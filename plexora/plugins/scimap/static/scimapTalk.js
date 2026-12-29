@@ -107,7 +107,8 @@ window.ScimapTalk = (function () {
         case "text":
             if (e.agent) break;
             turn.next = e.next || null;
-            turn.asks = /\?\s*$/.test(e.text || "");
+            // With a suggestion beside it, a closing question is an offer to take up, not something it waits for.
+            turn.asks = !turn.next && /\?\s*$/.test(e.text || "");
             if (!String(e.text || "").trim()) {
                 if (last && last.kind === "text" && last.live) turn.items.pop();
                 break;
@@ -165,6 +166,11 @@ window.ScimapTalk = (function () {
             turn.last = e.cell_id;
             turn.doing = e.stage === "started" ? e.cell_id : null;
             break;
+        case "show":
+            // An earlier step was brought back or its plots changed: the exchange stands beside it.
+            turn.shown = e.cell_id;
+            turn.sent = Boolean(e.asked);
+            break;
         case "live": {
             // Gates being set on the images: watched under the step for as long as it goes on.
             const open = [...turn.items].reverse().find((i) => i.kind === "live" && i.cell === e.cell_id && i.open);
@@ -221,7 +227,8 @@ window.ScimapTalk = (function () {
         const out = [];
         let at = null;
         state.turns.forEach((turn, k) => {
-            if (turn.after && have.has(turn.after)) at = turn.after;
+            const home = turn.shown && !turn.cells.length && have.has(turn.shown) ? turn.shown : turn.after;
+            if (home && have.has(home)) at = home;
             const push = (kind, item, key) => out.push({ kind, item, turn, key: turn.n + ":" + key, after: at,
                 last: k === state.turns.length - 1 });
             push("asked", null, "asked");
@@ -235,8 +242,21 @@ window.ScimapTalk = (function () {
             const cells = turn.cells.filter((c) => have.has(c));
             if (cells.length) at = lastOf(cells, cellIds) || at;
             if (turn.state !== "running") push("end", null, "end");
+            if (home && home === turn.shown && !turn.cells.length) beside(out, turn, home, cellIds);
         });
         return out;
+    }
+
+    /** The exchange about step `home` stands right under it: before the words that lead on to the next step. */
+    function beside(out, turn, home, order) {
+        const from = out.findIndex((p) => p.turn === turn);
+        const next = order.slice(order.indexOf(home) + 1);
+        let to = -1;
+        out.slice(0, from).forEach((p, i) => {
+            if ((p.kind === "say" || p.kind === "text") && p.after === home && next.length && p.turn.cells.some((c) => next.includes(c))
+                && p.item !== [...p.turn.items].reverse().find((x) => x.kind === "text")) to = i;
+        });
+        if (to >= 0) out.splice(to, 0, ...out.splice(from));
     }
 
     function lastOf(cells, order) {

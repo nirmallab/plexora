@@ -28,6 +28,8 @@ from plexora.plugins.scimap.server.adapter import RunError
 MAX_BYTES = 50 * 1024 * 1024
 #: Vertices per outline sent to the page for drawing.
 BUDGET = 300
+#: What SCIMAP Pro's reader leaves out, as the sheet says it.
+SKIPPED = {"no area": "with no area (a line or a point)"}
 _SUFFIXES = {".geojson": "json", ".json": "json", ".csv": "csv", ".tsv": "csv", ".txt": "csv"}
 
 _cache_lock = threading.Lock()
@@ -57,17 +59,55 @@ def _given_name(path: Path) -> str:
         return path.name
 
 
+#: The columns an OMERO table names its image in, the readable one first (`image_id` is a number of the server's).
+_IMAGE_COLUMNS = ("image_name", "imagename", "image", "imageid", "image_id")
+#: The columns it names a region in.
+_NAME_COLUMNS = ("name", "roi_name", "text", "label")
+_SHAPES = ("all_points", "geometry", "polygon", "roi")
+_IMAGE = "__image__"
+
+
+def _omero_table(path: Path):
+    """An OMERO export with its regions named in `Name` and its images, when it says them, in `_IMAGE`.
+
+    The export names the image as OMERO knows it ("501"), never as the notebook does: read as it is, no cell was in
+    any region, and a file over several images put them all on one."""
+    import pandas as pd
+
+    name = _given_name(path)
+    try:
+        table = pd.read_csv(path, sep=None, engine="python", encoding="utf-8-sig")
+    except Exception as exc:  # noqa: BLE001 - whatever a file that is no table raises
+        raise RunError("invalid_input", f"{name} could not be read as a table.") from exc
+    lowered = {str(c).strip().lower(): c for c in table.columns}
+    if not any(c in lowered for c in _SHAPES):
+        raise RunError("invalid_input", f"{name} holds no ROI outlines. Export the ROIs from OMERO as a CSV with an "
+                                        f"all_points column.")
+    named = [lowered[c] for c in _NAME_COLUMNS if c in lowered]
+    names = pd.Series([None] * len(table), index=table.index, dtype=object)
+    for column in named:
+        said = table[column].map(lambda v: str(v).strip() if pd.notna(v) and str(v).strip() else None)
+        names = names.where(names.notna(), said)
+    images = next((table[lowered[c]].map(lambda v: "" if pd.isna(v) else str(v)) for c in _IMAGE_COLUMNS
+                   if c in lowered), None)
+    table = table.drop(columns=[lowered[c] for c in _IMAGE_COLUMNS if c in lowered])
+    table["Name"] = [v or f"ROI {i + 1}" for i, v in enumerate(names)]
+    if images is not None:
+        table[_IMAGE] = images
+    return table
+
+
 def _tool_of(path: Path):
     """`(tool, roi)`: which reader, and what to hand it. A Plexora export from
     another project names that project's image: the name is dropped, the
     person places the file on an image here."""
     if _SUFFIXES.get(path.suffix.lower()) == "csv":
-        return "omero", str(path)
+        return "omero", _omero_table(path)
     try:
         # utf-8-sig: Windows tools start a file with a byte-order mark, which plain utf-8 refused.
         document = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
-        raise RunError("invalid_input", f"{_given_name(path)} is not a GeoJSON file: {exc}") from exc
+        raise RunError("invalid_input", f"{_given_name(path)} is not a GeoJSON file, or it is cut short.") from exc
     if isinstance(document, dict) and isinstance(document.get("plexora") or document.get("bridge"), dict):
         member = dict(document.get("plexora") or document.get("bridge"))
         member.pop("image_id", None)
@@ -78,6 +118,11 @@ def _tool_of(path: Path):
             features.append({**feature, "properties": properties})
         return "plexora", {"type": "FeatureCollection", "features": features, "plexora": member}
     return "qupath", document
+
+
+def _skipped_words(skipped) -> str:
+    left = ", ".join(f"{v} {SKIPPED.get(k, k)}" for k, v in (skipped or {}).items() if v)
+    return f" to use ({left} skipped)" if left else ""
 
 
 def parse(notebook_id, filename, data: bytes) -> dict:
@@ -101,13 +146,24 @@ def parse(notebook_id, filename, data: bytes) -> dict:
         path.unlink(missing_ok=True)
         path.with_suffix(".meta.json").unlink(missing_ok=True)
         raise
+    if not read["regions"]:
+        path.unlink(missing_ok=True)
+        path.with_suffix(".meta.json").unlink(missing_ok=True)
+        raise RunError("invalid_input", f"{name} holds no ROIs{_skipped_words(read['skipped'])}.")
     from plexora.plugins.scimap.server import notebooks
 
     work = notebooks.work_of(document, regions.data_of(document))
     images = [{"name": i["name"], "project": i["project"]} for i in regions.images_of(document, work)]
+    names = [i["name"] for i in images]
+    said = list(dict.fromkeys(r["image"] for r in read["regions"] if r["image"]))
+    by_name = match_image(name, names)
+    # A file over several images is placed image by image; one image named in the file beats the file's name.
+    parts = [{"image": s, "match": match_image(s, names), "ids": [r["id"] for r in read["regions"] if r["image"] == s]}
+             for s in said] if len(said) > 1 else []
     return {"file": token, "name": name, "tool": read["tool"], "skipped": read["skipped"],
             "regions": [{k: v for k, v in r.items() if k != "full"} for r in read["regions"]],
-            "match": match_image(name, [i["name"] for i in images]), "images": images}
+            "match": (match_image(said[0], names) if len(said) == 1 else None) or by_name, "parts": parts,
+            "images": images}
 
 
 def _path_of(document, token) -> Path:
@@ -134,13 +190,17 @@ def regions_of(document, token) -> dict:
             return _reads_cache[key]
     tool, roi = _tool_of(path)
     try:
-        read = rois.read(roi, tool=tool, vertexBudget=0)
-    except (ValueError, TypeError) as exc:
+        read = rois.read(roi, tool=tool, imageId=_IMAGE, vertexBudget=0)
+    except Exception as exc:  # noqa: BLE001 - a wrong outline raises the geometry library's own errors
         raise RunError("invalid_input", f"{_given_name(path)}: {exc}") from exc
+    # The cells are counted on the image the person chose, whatever the file calls it.
+    if tool == "omero":
+        roi = roi.drop(columns=[_IMAGE], errors="ignore")
     meta_path = path.with_suffix(".meta.json")
     name = json.loads(meta_path.read_text(encoding="utf-8")).get("name") if meta_path.exists() else path.name
     out = {"tool": tool, "name": name, "path": str(path), "roi": roi, "skipped": read["skipped"], "regions": [
-        {"id": r["id"], "name": r["name"], "category": r["category"], "bounds": r["bounds"], "area": r["area"],
+        {"id": r["id"], "name": r["name"], "category": r["category"] or r["name"] or "", "bounds": r["bounds"],
+         "area": r["area"], "image": (r.get("image") or None) if tool == "omero" else None,
          "outline": _thinned(r["outline"], BUDGET), "full": r["outline"]} for r in read["regions"]]}
     with _cache_lock:
         _reads_cache[key] = out

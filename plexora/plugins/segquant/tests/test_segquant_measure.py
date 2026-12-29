@@ -231,3 +231,34 @@ def test_a_dataset_with_no_masks_is_refused(client):  # noqa: F811
     body = reply.get_json()
     assert body["error"] == "No image of this dataset has a mask to measure."
     assert [x["project"] for x in body["skipped"]] == ["synth", "synth2", "synth3"]
+
+
+def test_every_measurement_offered_is_one_scimap_pro_takes():
+    """The page's switches, by SCIMAP Pro's own names: "polarity" was never one, and every such run failed."""
+    import re
+    from pathlib import Path
+
+    from scimappro.im.quantify import FEATURE_GROUPS
+
+    from plexora.plugins.segquant.server import routes
+
+    pages = (Path(routes.__file__).parent.parent / "static" / "segquantPages.js").read_text(encoding="utf-8")
+    block = pages[pages.index("const MEASURE = ["):]
+    offered = re.findall(r'^\s+\["(\w+)"', block[:block.index("];")], re.M)
+    assert "polarization" in offered and set(offered) <= set(FEATURE_GROUPS)
+    assert routes._features({"features": ["morphology", "polarity"]}) == ["morphology", "polarization"]
+    assert routes._features({}) == ["morphology"]
+
+
+def test_reverting_a_measure_leaves_the_projects_own_mask_and_earlier_table(client, tmp_path):  # noqa: F811
+    from plexora.plugins.segquant.server import attach
+
+    c, _ = client
+    mask = write_mask(tmp_path)
+    first = measured(c, mask)
+    again = measured(c, mask)
+    assert again["attached"]["previous"] == {"mask": str(mask), "table": first["files"]["table"]}
+    reply = c.post(f"/plugins/segquant/api/jobs/{again['id']}/revert", json={"confirm": True})
+    assert reply.status_code == 200, reply.get_json()
+    assert attach.current("synth")["mask"] == str(mask)
+    assert Path(first["files"]["table"]).exists() and attach.current("synth")["table"]

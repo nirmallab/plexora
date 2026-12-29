@@ -37,7 +37,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 46  # 46: a step's reach is said in µm where the pixel size is known; 45: Cell-cell interaction and Boundaries say in how much of the tissue or the edge, Hotspots, Proximity score and Cell aggregates how much of it their places cover; 44: Normalize says what the cells held before scaling, PCA & neighbors whether a component follows the counts per cell; 43: Batch correction reads its mixing against shuffled images and names the cell type that lost the most; 41: a comparison leads with what passes, Mixed model names only that and says the rest as notes; 38: Cell composition and Marker expression between two regions read across patients; 36: Cell aggregates counts its patches, against chance and across patients; 35: Find markers says which groups' markers hold across patients; 34: Spatially variable genes ranked by strength, counted against the control probes and tested across patients; 33: Proximity score says whether its zone is more than chance; 32: Distance gradients leads with a trend tested across the patients, inside the cells that carry the marker; 31: Hotspots says where several are concentrated together and whether they meet more than by chance; 30: Boundaries around one region say who stands at its edge, tested across patients; 29: small images still name the pair the test across them reads, and a pair left out of some images says so; Spatial distance names two different types, how many images agree, and the pairs its test across images finds; 27: neighborhoods counted by patient when one has several images, and those most of whose cells come from one named in the notes; 25: Cell polarization over several images leads with a pair that passes its test across them, names the markers that point one way whatever the neighbor, and counts the markers that share one direction; 23: over several images the polarization headline leads with a pair tested in the most images, "in 1 of 4 images" when not all, and in how many its adjusted p passed; 22: Cell polarization names the cell types it never tested in its notes (3 named, the rest counted); 21: the share of labels a neighbor decided is said on Cell types only, compact ("32 cells (<0.1%) labelled partly from their neighbors (spill 32)"), never on the spatial steps after it; 20: Find markers carries `hidden` and `prevalence` for the page-drawn Top markers view; 19: distance headline and "In your result" leave out an image's pair under 20 cells of the target kind ("N pairs left out: ..."), its distances written out ("8,780 px", never "8.78e+03"); 18: numbered compare groups said with their column ("dead = 1"); the heatmap tip names the values its means read, in the plot note's words; batch "Image mixing rose: 3.26 → 5.94 (12 = fully mixed)"; a kind with itself "cluster 2 cells next to each other"; SVG says no clear pattern when no feature passes SCIMAP Pro's adjusted p < 0.05; 17: result-text audit -- "In your result" names labels with their column ("cluster 7"), ratios under 1 said as "0.77x", never "1.3x less"; spatially variable features ranked by their median over images; distance says when no pair sits farther than chance; "Looks fine" never under a warning; the top-marker note says its 1.5x rule; 16:headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 74  # 48: Cell-cell interaction names two different types first; 47: Check these by cell type, and the types a step counted as 0 whose gate failed; 46: a step's reach is said in µm where the pixel size is known; 45: Cell-cell interaction and Boundaries say in how much of the tissue or the edge, Hotspots, Proximity score and Cell aggregates how much of it their places cover; 44: Normalize says what the cells held before scaling, PCA & neighbors whether a component follows the counts per cell; 43: Batch correction reads its mixing against shuffled images and names the cell type that lost the most; 41: a comparison leads with what passes, Mixed model names only that and says the rest as notes; 38: Cell composition and Marker expression between two regions read across patients; 36: Cell aggregates counts its patches, against chance and across patients; 35: Find markers says which groups' markers hold across patients; 34: Spatially variable genes ranked by strength, counted against the control probes and tested across patients; 33: Proximity score says whether its zone is more than chance; 32: Distance gradients leads with a trend tested across the patients, inside the cells that carry the marker; 31: Hotspots says where several are concentrated together and whether they meet more than by chance; 30: Boundaries around one region say who stands at its edge, tested across patients; 29: small images still name the pair the test across them reads, and a pair left out of some images says so; Spatial distance names two different types, how many images agree, and the pairs its test across images finds; 27: neighborhoods counted by patient when one has several images, and those most of whose cells come from one named in the notes; 25: Cell polarization over several images leads with a pair that passes its test across them, names the markers that point one way whatever the neighbor, and counts the markers that share one direction; 23: over several images the polarization headline leads with a pair tested in the most images, "in 1 of 4 images" when not all, and in how many its adjusted p passed; 22: Cell polarization names the cell types it never tested in its notes (3 named, the rest counted); 21: the share of labels a neighbor decided is said on Cell types only, compact ("32 cells (<0.1%) labelled partly from their neighbors (spill 32)"), never on the spatial steps after it; 20: Find markers carries `hidden` and `prevalence` for the page-drawn Top markers view; 19: distance headline and "In your result" leave out an image's pair under 20 cells of the target kind ("N pairs left out: ..."), its distances written out ("8,780 px", never "8.78e+03"); 18: numbered compare groups said with their column ("dead = 1"); the heatmap tip names the values its means read, in the plot note's words; batch "Image mixing rose: 3.26 → 5.94 (12 = fully mixed)"; a kind with itself "cluster 2 cells next to each other"; SVG says no clear pattern when no feature passes SCIMAP Pro's adjusted p < 0.05; 17: result-text audit -- "In your result" names labels with their column ("cluster 7"), ratios under 1 said as "0.77x", never "1.3x less"; spatially variable features ranked by their median over images; distance says when no pair sits farther than chance; "Looks fine" never under a warning; the top-marker note says its 1.5x rule; 16:headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -283,6 +283,7 @@ def work_of(document, data_id=None) -> dict:
     from plexora.plugins.scimap.server import pieces as _pieces
 
     hidden = set(_pieces.columns(_pieces.FOUND))
+    hidden |= tools.join_copy(work)  # the image again: listed as a phenotype beside the cell types
     if hidden & {c.get("name") for c in work.get("columns") or []}:
         work["columns"] = [c for c in work["columns"] if c.get("name") not in hidden]
     work = _notebook_colors(document, work)
@@ -293,7 +294,12 @@ def work_of(document, data_id=None) -> dict:
     work = _column_names(document, work, data_id or MAIN)
     # The kind of data (imaging, single-cell RNA, spots, bins) and the unit of
     # its coordinates: which matrix a step reads, what a radius is in.
-    work = {**work, **modes.work_facts(document, work)}
+    facts_ = modes.work_facts(document, work)
+    if data_id and data_id != MAIN:
+        # A subset is the same tissue: what its own file does not say of the coordinates (their unit, the pixel
+        # size) is what the data it came from said, or its distances fell back to pixels.
+        facts_ = {k: v for k, v in facts_.items() if v is not None or record.get(k) is None}
+    work = {**work, **facts_}
     # The markers a step leaves out by default: nuclear stains by their whole name, on imaging only
     # (BEGINNER-R5-07: DNAAF1 is a gene). The page reads this list rather than a pattern of its own.
     work["stains"] = [str(m) for m in work.get("markers") or () if tools.is_stain(m, work)]
@@ -601,7 +607,13 @@ def _offer_fixes(document, work, status, availability, said=None) -> None:
         target, need = fix.get("tool"), fix.get("need")
         if tool_id == "compare" and need == "replicates":
             # Owner D14 (mock-up M2, UX-R5-19): the reason stays, and the row adds the step as a description:
-            # shares side by side per image, no test.
+            # shares side by side per image, no test. With images enough and no groups yet, what is missing is their
+            # groups: the row opens Sample details (2026-12-29: it added a step comparing "batch").
+            prepare = next((c for c in cells if c.get("tool") == "prepare"), None)
+            if prepare and len((work or {}).get("images") or ()) >= 2 * tools.MIN_SAMPLES \
+                    and not tools.image_groups(document, work):
+                said_row["fix"] = {"label": "Add sample details", "action": "samples", "cell": prepare["id"]}
+                continue
             said_row["fix"] = {"label": "Add anyway", "action": "add", "tool": "compare",
                                "params": {"describe": True}}
             continue
@@ -814,13 +826,15 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
             # "Showing v2 (v3 was cancelled)": the head says which result is on show.
             happened = "was cancelled" if attempt.get("status") == "cancelled" else "failed"
             cell["showing"] = f"Showing v{current} (v{attempt['version']} {happened})"
+    from plexora.plugins.scimap.server import export
+
     # C8: the deleted steps Undo can bring back, newest last (their records stay in the document).
-    deleted = [{"id": d["cell"]["id"], "tool": d["cell"]["tool"], "name": tools.TOOLS[d["cell"]["tool"]]["name"],
+    deleted = [{"id": d["cell"]["id"], "tool": d["cell"]["tool"], "name": export._step_name(d["cell"]),  # noqa: SLF001
                 "at": d.get("at"), "dropped": d.get("dropped", False)}
                for d in document.get("deleted") or [] if d.get("cell", {}).get("tool") in tools.TOOLS]
     from plexora.plugins.scimap.server import subsets
 
-    from plexora.plugins.scimap.server import images as _images
+    from plexora.plugins.scimap.server import images as _images, palette
 
     out = {"notebook": {**document, "cells": cells, "deleted": deleted, "data_pending": pending_data(document)},
            "working": _public_work(work),
@@ -829,6 +843,8 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
            "data": _data_view(document),
            # Clustering's suggested names, per column: the one lookup every legend and table reads.
            "names": _names_view(notebook_id, document),
+           # The colors picked for groups, by the person or the assistant: a page redraws when one changes elsewhere.
+           "picked": palette.picked(notebook_id),
            # The tree of subsets: every Subset step's node and the definitions not built yet.
            "subsets": subsets.view(document),
            "availability": availability, "roles": roles,
@@ -1122,11 +1138,34 @@ def name_lookup(names) -> dict:
                                   "markers": list((candidates[0].get("support") or [])[:results.HOVER_MARKERS])
                                   if candidates else [],
                                   "other": r.get("other"), "note": results.lead_note(r.get("notes"), r.get("tier"))}
+        if r.get("made"):
+            out[str(r["cluster"])]["made"] = list(r["made"])
     return out
 
 
+def _niche_names(rows) -> list:
+    """Neighborhood detection's suggested names as Clustering's records, so a legend, an axis and the Name groups
+    table read one lookup: "domain_2" beside "B cell". `made`: the cell types that define it. One nothing could be
+    named by is "unknown", so it is never filled in for the person."""
+    out = []
+    for r in rows or ():
+        name, made = str(r.get("name") or ""), [str(t.get("kind")) for t in r.get("types") or ()]
+        if not name or name == str(r.get("id")):
+            continue
+        no_type = all(k.lower() in _no_type() for k in made)
+        out.append({"cluster": str(r["id"]), "name": name, "tier": "unknown" if no_type else "likely",
+                    "candidates": [], "made": made})
+    return out
+
+
+def _no_type() -> frozenset:
+    from plexora.plugins.scimap.server import headlines
+
+    return headlines.NOT_A_TYPE
+
+
 def _cluster_names(notebook_id, document, data_id=None, work=None) -> dict:
-    """`{data_id: {column: names records}}` of every Clustering step whose shown result has suggested names, read
+    """`{data_id: {column: names records}}` of every Clustering and Neighborhood detection step whose shown result has suggested names, read
     from its cached summary (no file is opened; a summary not built yet adds nothing until it is). Keyed by the data
     object too: two clusterings on different data that share a column name never share names. `work` is the data
     object's record when the caller is building it (`work_of` -> `_column_names`): never `work_of` again, which
@@ -1134,7 +1173,7 @@ def _cluster_names(notebook_id, document, data_id=None, work=None) -> dict:
     out = {}
     works = {data_id: work} if work is not None else {}
     for cell in document.get("cells") or ():
-        if cell.get("tool") != "cluster" or not notebook_id:
+        if cell.get("tool") not in ("cluster", "neighborhoods") or not notebook_id:
             continue
         where = data_id_of(document, cell)
         if data_id is not None and where != data_id:
@@ -1143,16 +1182,18 @@ def _cluster_names(notebook_id, document, data_id=None, work=None) -> dict:
         label = (run.get("effective") or {}).get("label")
         if not label or not run.get("run_id"):
             continue
-        if where not in works:
+        niches = cell["tool"] == "neighborhoods"
+        if where not in works and not niches:
             works[where] = work_of(document, where)
-        if not tools.run_on_expression(run.get("effective"), document, works[where]):
+        if not niches and not tools.run_on_expression(run.get("effective"), document, works[where]):
             continue  # a clustering of a spatial or aggregated layer: never named (owner, 2026-12-06)
         try:
             cached = store.get_result(notebook_id, run["run_id"]) or {}
         except Exception:  # noqa: BLE001 -- names are a courtesy; the page draws without them
             continue
-        if cached.get("names"):
-            out.setdefault(where, {})[label] = cached["names"]
+        names = _niche_names((cached.get("niches") or {}).get("rows")) if niches else cached.get("names")
+        if names:
+            out.setdefault(where, {})[label] = names
     return out
 
 
@@ -1260,6 +1301,16 @@ def _cell_view(cell, document, work, roles):
                                                                          document, exclude=mine,
                                                                          tool=cell["tool"], cell_id=cell["id"])
                               for name, choices in out["choices"].items()}
+    # Count each: the column it will count, named on the field (it read "Automatic", and what that was, nowhere).
+    if work.get("exists") and "replicate" in out["choices"] and roles_of.get("replicate") == "replicates" \
+            and not ran.get("replicate"):
+        try:
+            counted = tools.replicate_for(document, work, roles)
+        except Exception:  # noqa: BLE001 -- a guess at the unit never stops the page
+            counted = None
+        if counted in out["choices"]["replicate"]:
+            out["choice_defaults"]["replicate"] = counted
+            out["counts"] = counted
     if work.get("exists") and any(f["kind"] == "label" for f in tool.get("fields", [])):
         # The name an empty Result name field shows: what the next run would write (tools.auto_label).
         try:
@@ -1290,8 +1341,8 @@ def _cell_view(cell, document, work, roles):
         # The distance results that hold each image's distance against chance (Compare groups' Distance setting).
         out["chance"] = [r for r in tools.columns_for("result", roles, work) if resultpairs.has_chance(work, r)]
     if out["choices"].get("result"):
-        # Hotspots holds three results a comparison can read, each said in words.
-        named = {r: said for r in out["choices"]["result"] if (said := resultpairs.part_said(document, r, work))}
+        # Each by its step ("08 Spatial distance"), what it holds in words where a step has several.
+        named = {r: said for r in out["choices"]["result"] if (said := resultpairs.step_said(document, r, work))}
         if named:
             out["choice_names"] = named
     if any(f.get("show_if_pairs") for f in tool.get("fields", [])) and tools.install_has("tl.compareGroups", "features"):
@@ -1317,7 +1368,7 @@ def _cell_view(cell, document, work, roles):
             kept = [c for c in out["choices"]["group"] if c == chosen.get("group") and c not in groups]
             out["choices"]["group"] = groups + kept
             out["choice_defaults"]["group"] = ran.get("group") or (groups[0] if groups else None)
-    if cell["tool"] in ("compare", "mixed_model") and "by" in out["choice_defaults"] and not ran.get("by") \
+    if cell["tool"] in ("compare", "mixed_model", "fold_change") and "by" in out["choice_defaults"] and not ran.get("by") \
             and work.get("exists"):
         # The form shows what the step will compare: the condition compare_prefill proposes, never the first
         # sample column in table order, a patient id (PRINCIPLES-24). Mixed model's Patient likewise.
@@ -1386,6 +1437,19 @@ def _cell_view(cell, document, work, roles):
         from plexora.plugins.scimap.server import functionstep
 
         out["function"] = functionstep.form(cell, document, work, roles)
+    if cell.get("opened_as") in tools.SHORTCUTS:
+        out["named"] = tools.SHORTCUTS[cell["opened_as"]]["name"]  # the row that was clicked, not the step behind it
+    if cell["tool"] == "custom_plot":
+        from plexora.plugins.scimap.server import plotstep
+
+        out["named"] = plotstep.title(cell.get("params"))
+    if cell["tool"] == "subset":
+        # By what it holds: a list of steps all called "Subset" did not say which was the tumor.
+        made = data_object(document, f"d_{cell['id']}")
+        if made and made.get("name") and made["name"] != "Subset":
+            out["named"] = made["name"] if made["name"].startswith("Subset ") else f"Subset: {made['name']}"
+            if out.get("chips") and made.get("n_cells"):
+                out["chips"] = [f"{made['n_cells']:,} cells", *out["chips"]]
     if document.get("adopted") and (cell.get("run") or {}).get("status") == "done":
         from plexora.plugins.scimap.server import datacard
 
@@ -1866,6 +1930,9 @@ def _apply(document, op):
             replaced_at = document["cells"].index(old)
             document["cells"].remove(old)
             op["_replaced"] = old["id"]
+            if any(c.get("run") or c["tool"] == "gate" for c in document["cells"][replaced_at:]):
+                # Steps have run after it since (gates applied): the new one may read them, so it comes last.
+                replaced_at = None
         if not op.get("offer"):
             # A result's own offer (Merge 3 and 4, Leave flagged cells out) is
             # a step the result asks for: a guided analysis lets it through
@@ -1878,6 +1945,9 @@ def _apply(document, op):
             from plexora.plugins.scimap.server import views as _views
 
             cell["views"] = _views.clean_panels(tool_id, op["views"]) or None
+            shown = json.dumps(cell["views"] or [])
+            cell["opened_as"] = next((k for k, row in tools.SHORTCUTS.items()
+                                      if row["opens"] == tool_id and f'"{row["view"]}"' in shown), None)
         # Only a page's tool pick is staged; an agent's or a follow-up's step never is.
         if op.get("staged") and tool_id != "prepare":
             cell["staged"] = True
@@ -2853,7 +2923,8 @@ def prepare_options(document, params) -> dict:
             "leave_out": list(params.get("leave_out") or ()) or None,
             # DNA, AF and background are no markers: left out unless switched off for a flat table,
             # kept unless switched on for a table read as it is (working.drop_dna_default).
-            "drop_dna": bool(drop) if drop is not None else working.drop_dna_default(document["context"]["projects"]),
+            "drop_dna": bool(drop) if drop is not None else working.drop_dna_default(
+                document["context"]["projects"], own),
             "file": params.get("file"),
             "path": own.get("path") if own.get("copied_from") else None,
             "metadata": _sample_metadata(document)}
@@ -3044,23 +3115,24 @@ def _unverified(cell, document) -> bool:
         (lineage.derive(cell, document, {}) or {}).get("state") == "not_verified"
 
 
-def run_all(notebook_id, unverified=False) -> list:
+def run_all(notebook_id, unverified=False, outdated=False) -> list:
     """Queue every step that needs a run, in order. The whole chain is
     queued while the working file is reserved for this notebook, so a Run all
     (or a single run) from another notebook on the same file queues behind
     it, never between its steps (BEGINNER-R4-03). `unverified`: "Re-run the
     notebook", which also runs every result an older Plexora made
-    (ARCHITECTURE-R5-06)."""
+    (ARCHITECTURE-R5-06). `outdated`: "Update all", only the steps with a result that is out of date, so one never
+    run, or still to be confirmed, holds nothing up."""
     from plexora.plugins.scimap.server import sharing
 
     document = store.load(notebook_id)
+    due_states = ("outdated",) if outdated else ("idle", "failed", "outdated", "cancelled")
     again = {c["id"] for c in document["cells"] if unverified and _unverified(c, document)}
-    # C8 (WP06 left): what is refused whatever runs before it is refused now,
-    # every one of them, and nothing is queued: a Compare groups never
-    # confirmed would otherwise fail only when its turn came.
+    # C8 (WP06 left): what is refused whatever runs before it is said now, every one of them: a Compare groups
+    # never confirmed would otherwise fail only when its turn came. The other steps run: nothing reads its result.
     refused = []
     for cell in document["cells"]:
-        if _cell_view(cell, document, {}, {})["state"] not in ("idle", "failed", "outdated", "cancelled") \
+        if _cell_view(cell, document, {}, {})["state"] not in due_states \
                 and cell["id"] not in again:
             continue
         if cell["tool"] == "compare" and not tools.ran_on(cell) \
@@ -3072,30 +3144,32 @@ def run_all(notebook_id, unverified=False) -> list:
             refused.append({"cell_id": cell["id"], "error": RunError(
                 "invalid_input", prefill["text"] if prefill else "Confirm what to compare first.",
                 {"reason": "confirm", "confirm": prefill}, title="Confirm the comparison first").to_dict()})
-    if refused:
-        return refused
-    queued = []
+    unready = {r["cell_id"] for r in refused}
+    queued = refused
     path = (document.get("working") or {}).get("path") or ""
     # The steps that read a step queued here go out of date only once it finishes, so a Run all stopped one
     # level down and needed a click per level. Everything downstream of a queued step comes along; a step
     # whose inputs turn out unchanged reuses its result (same call, same read stamps).
     due = {c["id"] for c in document["cells"]
-           if _cell_view(c, document, {}, {})["state"] in ("idle", "failed", "outdated", "cancelled")} | again
+           if _cell_view(c, document, {}, {})["state"] in due_states} | again
     reach = lineage.dependents(document)
     downstream = set()
     for cell_id in due:
         downstream |= set((reach.get(cell_id) or {}).get("direct") or ()) | set((reach.get(cell_id) or {}).get("later") or ())
     with sharing.chain(path, notebook_id, document.get("title") or "another notebook") as jobs:
         for cell in document["cells"]:
+            if cell["id"] in unready:
+                continue
             shown = _cell_view(cell, document, {}, {})
             state = shown["state"]
-            if cell["id"] in downstream and cell["id"] not in due and cell["tool"] != "prepare":
+            if cell["id"] in downstream and cell["id"] not in due and cell["tool"] != "prepare" \
+                    and (state == "done" or not outdated):
                 state = "outdated"
             if (shown.get("derived") or {}).get("switch") and not lineage.stale(cell) and cell["id"] not in again:
                 # The step it reads now writes another column (a rerun with other settings): it keeps
                 # reading the old one until the person keeps it or switches. Running it again changes nothing.
                 continue
-            if state in ("idle", "failed", "outdated", "cancelled") or cell["id"] in again:
+            if state in due_states or cell["id"] in again:
                 try:
                     queued.append(run_cell(notebook_id, cell["id"]))
                     jobs.append(queued[-1]["job_id"])
@@ -3237,6 +3311,14 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                         used = effective.get("regions") or {}
                         regionstep.keep_originals(work["path"], used.get("added") or (), used.get("left") or ())
                     outcome, _receipts = _calls(work, effective, document, run_id, job, calls_made)
+                    if tool_id == "subset":
+                        # Written from the data it subsets, and carrying its bridge id: a file of its own from the
+                        # start, before a page reads it (ARCHITECT-R4-04).
+                        from plexora.plugins.scimap.server import sharing
+
+                        made = str((effective.get("data") or {}).get("path") or "")
+                        if made and os.path.isfile(made):
+                            sharing.fresh_identity(made)
                     if job.cancel_requested and outcome.get("mode") == "out-of-core" and effective.get("label"):
                         adapter.drop_result(work["path"], effective["label"])
                         raise runner.Cancelled()
@@ -3250,8 +3332,17 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                 if writing is not None:
                     writing.commit()
         else:
-            job.say("Summarizing")
-            outcome = {"outputs": [], "experimental_unit": None, "warnings": []}
+            from plexora.plugins.scimap.server import registry
+
+            entry = registry.added(tool_id)
+            if entry is not None and entry.run is not None:
+                # A tool that keeps files of its own (Custom plot): made here, so what goes wrong fails the run.
+                document = store.load(notebook_id)
+                outcome = entry.run(notebook_id, effective, document, work_for(document, cell_id),
+                                    _version_dir(notebook_id, _find(document, cell_id), record["version"]), job)
+            else:
+                job.say("Summarizing")
+                outcome = {"outputs": [], "experimental_unit": None, "warnings": []}
     except runner.Cancelled:
         _finish(notebook_id, cell_id, {**record, "status": "cancelled", "finished_at": time.time()})
         raise
@@ -3621,6 +3712,11 @@ FOLDS = ("regions", "subset")
 
 def _finish(notebook_id, cell_id, run):
     store.put_run(notebook_id, run)
+    same = {}
+    if run["status"] == "done":
+        from plexora.plugins.scimap.server import subsets
+
+        same = subsets.unchanged(store.load(notebook_id), skip=cell_id)
 
     def change(document):
         cell = _find(document, cell_id)
@@ -3656,6 +3752,9 @@ def _finish(notebook_id, cell_id, run):
             elif cell["tool"] == "regions":
                 cell["regions_pending"] = None
             lineage.after_run(document, cell, run, previous, tools.TOOLS[cell["tool"]]["name"])
+            for other in document["cells"]:
+                if other["id"] in same:
+                    other["accepted"] = {**(other.get("accepted") or {}), **same[other["id"]]}
         else:
             # A failed or cancelled run keeps the last good result on show,
             # however many attempts failed since (ARCHITECTURE-R5-02). The
@@ -3690,12 +3789,6 @@ def _register_subset(document, cell, run, previous):
     if not made.get("id"):
         return
     column = (document.get("working") or {}).get("image_column")
-    if made.get("path") and os.path.isfile(made["path"]):
-        # The subset file is written from the data it subsets and carries its
-        # bridge id; it is a new file and gets its own (ARCHITECT-R4-04).
-        from plexora.plugins.scimap.server import sharing
-
-        sharing.fresh_identity(made["path"])
     info = working.describe(made["path"], image_column=column) if made.get("path") else {}
     entries = [d for d in document.get("data") or [] if isinstance(d, dict)]
     old = next((d for d in entries if d.get("id") == made["id"]), None)
@@ -3732,31 +3825,57 @@ def save_data(notebook_id, items) -> dict:
     """Save each `{data_id, path}` among the user's files, through Scimap
     Pro's `io.writeH5ad`. A subset moves there and the notebook then reads it
     from there; the prepared data is copied (its file stays the working file).
+    A name with no folder goes in the results folder. A file already there is
+    replaced only when the person says so (`overwrite`), and never one this
+    notebook works on; nothing is written until every place is good.
     Returns the page's view."""
     import os
 
     from plexora.plugins.scimap.server.adapter import scimappro
 
     document = store.load(notebook_id)
-    sm = scimappro()
-    done = {}
+    # A subset's file moves: a step still reading or writing it would lose it.
+    if any(i.get("data_id") != MAIN for i in items or []) and runner.active(notebook_id, draws=False):
+        raise RunError("busy", "A step is still running. Save when it has finished.")
+    home = document.get("results_dir") or str(store.cache_dir(notebook_id) / "data")
+    working_on = {os.path.realpath(d["path"]): d["name"] for d in data_list(document) if d.get("path")}
+    done, writes = {}, []
     for item in items or []:
         obj = data_object(document, item.get("data_id"))
         dest = str(item.get("path") or "").strip()
         if obj is None or not dest:
             continue
-        dest = os.path.abspath(os.path.expanduser(dest))
-        if not dest.lower().endswith(".h5ad"):
+        folder = dest.endswith(("/", os.sep))
+        dest = os.path.abspath(os.path.join(home, os.path.expanduser(dest)))
+        if folder or os.path.isdir(dest):
             dest = os.path.join(dest, os.path.basename(obj["path"] or f"{obj['id']}.h5ad"))
+        elif not dest.lower().endswith(".h5ad"):
+            dest += ".h5ad"
         if obj.get("path") and os.path.abspath(obj["path"]) == dest:
             done[obj["id"]] = dest
             continue
         if not obj.get("path") or not os.path.exists(obj["path"]):
             raise RunError("precondition_missing", f"The file of {obj['name']} is missing; locate it first.")
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        with working.reading(obj["path"]):
-            sm.io.writeH5ad(obj["path"], outputDir=dest, overwrite=bool(item.get("overwrite")),
-                            verbose=False, progress=False)
+        name = os.path.basename(dest)
+        if os.path.realpath(dest) in working_on:
+            raise RunError("invalid_input", f"{name} is the file of {working_on[os.path.realpath(dest)]}, which this "
+                                            f"notebook works on. Choose another name.")
+        if any(dest == other for _obj, other, _over in writes):
+            raise RunError("invalid_input", f"Two of these would be saved as {name}. Give each its own name.")
+        if os.path.exists(dest) and not item.get("overwrite"):
+            raise RunError("invalid_input", f"{name} is already in that folder.",
+                           {"reason": "exists", "data_id": obj["id"], "path": dest})
+        writes.append((obj, dest, bool(item.get("overwrite"))))
+    sm = scimappro() if writes else None
+    for obj, dest, overwrite in writes:
+        try:
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with working.reading(obj["path"]):
+                sm.io.writeH5ad(obj["path"], outputDir=dest, overwrite=overwrite, verbose=False, progress=False)
+        except OSError as exc:
+            raise RunError("invalid_input", f"{os.path.basename(dest)} could not be written in "
+                                            f"{os.path.dirname(dest)}. Check that you may write there and that there is "
+                                            f"room.", {"error": str(exc)[:300]}) from exc
         done[obj["id"]] = dest
     if not done:
         return view(notebook_id)
@@ -4819,7 +4938,8 @@ def _summary(notebook_id, cell_id, refresh=False) -> dict:
             raise RunError("precondition_missing", "The working file is missing.")
         effective = dict(edits.effective(run.get("effective") or {}, edit, work=work))
         effective["experimental_unit"] = run.get("experimental_unit")
-        if cell["tool"] == "umap":
+        _own_files(notebook_id, cell, run, effective)
+        if cell["tool"] in ("umap", "pca"):
             effective["display"] = {"color": _umap_color(cell, document, work)}
         if cell["tool"] == "quality":
             effective["types_column"] = _types_column(document, work, exclude=effective.get("label"))
@@ -4833,6 +4953,11 @@ def _summary(notebook_id, cell_id, refresh=False) -> dict:
                            f"The result {exc.args[0] if exc.args else ''} is no longer in the working file. "
                            "Run the step again.") from exc
     body["run_id"] = run["run_id"]
+    feature = lexicon.words(work.get("data_mode"))["Feature"]
+    if feature != "Marker":  # Counted data: the tables' Marker column holds genes.
+        for column in (body.get("table") or {}).get("columns") or ():
+            if column.get("label") == "Marker":
+                column["label"] = feature
     body["v"] = SUMMARY_VERSION
     body["stamps"] = stamps
     if edits.shown(edit):
@@ -4895,7 +5020,8 @@ def _figure_inputs(notebook_id, cell_id):
     _in_file(document, cell, run)
     edit = edits.edit_of(document, cell, work)
     effective = dict(edits.effective(run.get("effective") or {}, edit, work=work))
-    display = {"color": _umap_color(cell, document, work)} if cell["tool"] == "umap" else {}
+    _own_files(notebook_id, cell, run, effective)
+    display = {"color": _umap_color(cell, document, work)} if cell["tool"] in ("umap", "pca") else {}
     if results.hand_used(effective, drawn_for(document, effective)):
         work = {**work, "_hand": True}  # a comparison of labels drawn by hand shows no p, as its table
     if edits.shown(edit):
@@ -4925,6 +5051,23 @@ def _figure_inputs(notebook_id, cell_id):
         # Colours a person picked: a plot drawn before the pick is drawn again (views read only "color").
         display["palette"] = picked
     return cell, run, work, effective, display
+
+
+def _own_files(notebook_id, cell, run, effective) -> None:
+    """Where a step that keeps files of its own finds this run's (Custom plot). Told when it is read, never stored:
+    a notebook's folder can move."""
+    from plexora.plugins.scimap.server import registry
+
+    entry = registry.added(cell["tool"])
+    if entry is not None and entry.run is not None and run.get("version"):
+        effective["files"] = str(_version_dir(notebook_id, cell, run["version"]))
+
+
+def _files_kept(cell, dest) -> bool:
+    """Whether a version of such a step still has them."""
+    from plexora.plugins.scimap.server import plotstep
+
+    return cell["tool"] == plotstep.TOOL and plotstep.kept(dest)
 
 
 def _in_file(document, cell, run):
@@ -5275,8 +5418,7 @@ def _types_column(document, work, exclude=None):
     the data is not a cell type. None without an image column either."""
     roles = tools.column_roles(document, work)
     image = (work or {}).get("image_column") or "imageid"
-    # The join of a dataset's projects keeps each cell's project as "batch": the image again, never cell types.
-    joined = {"batch"} if (work or {}).get("mode") == "concatenate" else set()
+    joined = tools.join_copy(work)
     choices = [c for c, r in roles.items() if c != exclude and c != image and c not in joined and
                (r == "clusters" or (r == "labels" and not tools._BATCH_NAME.search(str(c))))]  # noqa: SLF001
     if choices:
@@ -5297,7 +5439,9 @@ def _umap_color(cell, document, work):
         ((shown.get("effective") or {}).get("display") or {}).get("color")
     if chosen and chosen in roles:
         return chosen
-    choices = tools.columns_for("labels", roles)
+    # What the cells are (types, clusters), whenever it was made: neighborhoods, aggregates and ROIs say where they sit.
+    choices = [c for c in tools.columns_for("labels", roles) if roles[c] in ("labels", "clusters")] \
+        or tools.columns_for("labels", roles)
     return tools._latest(choices, document) if choices else None
 
 
@@ -5414,7 +5558,7 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
         column = effective.get("label")
         if (effective.get("kwargs") or {}).get("focus"):
             column = f"{column}_zone"
-    elif tool_id == "umap":
+    elif tool_id in ("umap", "pca"):
         column = _umap_color(cell, document, work)
     elif tool_id == "quality":
         column = effective.get("label")
@@ -5829,6 +5973,8 @@ def _describe_change(run, parent, work) -> str:
     mine = tools.chips(tool_id, run.get("effective") or {}, work) if run.get("effective") else []
     if parent is None or not parent.get("effective"):
         return " · ".join(mine[:4])
+    if (run["effective"].get("code") or "") != (parent["effective"].get("code") or ""):
+        return "Code changed"
     their_list = tools.chips(tool_id, parent.get("effective") or {}, work)
     theirs = set(their_list)
     changed = [c for c in mine if c not in theirs and not c.startswith("Seed")] or \
@@ -5891,7 +6037,8 @@ def history(notebook_id, cell_id) -> dict:
         held = is_current or versions.is_saved(dest)
         refused = None if is_current else versions.refused(dest)
         restorable = status == "done" and cell["tool"] != "prepare" and bool(
-            (run.get("effective") or {}).get("key")) and (is_current or versions.is_saved(dest))
+            (run.get("effective") or {}).get("key")) and (is_current or versions.is_saved(dest)) \
+            or status == "done" and _files_kept(cell, dest)
         rows.append({
             "version": run["version"], "parent": run.get("parent"), "run_id": run["run_id"],
             "status": status, "current": is_current, "how": how,
@@ -5971,6 +6118,19 @@ def make_current(notebook_id, cell_id, version, timeout=600, confirm=False) -> d
         raise RunError("invalid_input", "Only a finished version can be made current.")
     if run["run_id"] == (cell.get("run") or {}).get("run_id"):
         return view(notebook_id)
+    name = tools.TOOLS[cell["tool"]]["name"]
+
+    def change(doc):
+        c = _find(doc, cell_id)
+        previous = c.get("run") or {}
+        c["run"] = run
+        c["params"] = dict(run.get("params") or c.get("params") or {})
+        lineage.after_make_current(doc, c, run, previous, name)
+
+    if _files_kept(cell, _version_dir(notebook_id, cell, run["version"])):
+        # A Custom plot's picture is with its version: nothing in the working file changes.
+        store.mutate(notebook_id, change)
+        return view(notebook_id)
     if cell["tool"] == "prepare" or not (run.get("effective") or {}).get("key"):
         # Nothing in the file to put back: the version's settings become the
         # step's, to run again.
@@ -6004,15 +6164,6 @@ def make_current(notebook_id, cell_id, version, timeout=600, confirm=False) -> d
             store.mutate(notebook_id, change)
         _notify(notebook_id, (run.get("effective") or {}).get("label"))
         return True
-
-    name = tools.TOOLS[cell["tool"]]["name"]
-
-    def change(doc):
-        c = _find(doc, cell_id)
-        previous = c.get("run") or {}
-        c["run"] = run
-        c["params"] = dict(run.get("params") or c.get("params") or {})
-        lineage.after_make_current(doc, c, run, previous, name)
 
     job = runner.submit(runner.Job("restore", work_fn, notebook_id=notebook_id, cell_id=cell_id,
                                    label=f"Making v{run['version']} current"))
@@ -6352,7 +6503,10 @@ def embedding_info(notebook_id, cell_id=None, data_id=None) -> dict:
     context = document["context"]
     labelled = [c for c in document.get("label_columns") or []
                 if any(col["name"] == c for col in work.get("columns") or [])]
+    # The cell types this data has: a map to draw on opens in them (scimapRegionSheet.js).
+    types = _types_column(document, work)
     return {**out, "notebook_id": notebook_id, "title": document.get("title"),
+            "types": types if types in ((out.get("columns") or {}).get("labels") or ()) else None,
             "projects": list(context.get("projects") or []),
             "context": {"kind": context["kind"], "id": context["id"], "name": context["name"]},
             "label_columns": labelled, "file": os.path.basename(work["path"]),

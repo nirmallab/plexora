@@ -13,6 +13,7 @@ from plexora.plugins.scimap.server import notebooks
     ("regions", "done", True, False, False), ("regions", "done", True, True, True)])
 def test_a_finished_step_folds(monkeypatch, tool, status, auto, was, folded):
     document = {"cells": [{"id": "c", "tool": tool, "collapsed": was, "params": {}}]}
+    monkeypatch.setattr(notebooks.store, "load", lambda _id: document)
     monkeypatch.setattr(notebooks.store, "put_run", lambda *a: None)
     monkeypatch.setattr(notebooks.store, "mutate", lambda _id, change: change(document) or document)
     monkeypatch.setattr(notebooks, "record_names", lambda *a: None)

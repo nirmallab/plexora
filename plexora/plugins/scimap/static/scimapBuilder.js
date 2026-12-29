@@ -328,7 +328,8 @@ function newState(p) {
       : r.st === "matched" ? r.to : r.st === "check" ? r.opts[0][0] : r.st === "unmatched" ? "" : "not"])),
     matchOk: !!p.matches_ok || !MATCH_ROWS.some(toCheck), matchOpen: !p.matches_ok && MATCH_ROWS.some(toCheck),
     matchMore: false, matchTouched: {},
-    route: p.route === "auto" || p.route === "custom" ? p.route : null,
+    // Automatic until customized: ready to run as it opens, never a question first (owner 2026-12-29).
+    route: p.route === "custom" ? "custom" : "auto",
     // "gmm": the person chose GMM gates for the markers Automatic reads with no gate (tools.ungated_refusal)
     ungated: p.ungated === "gmm" ? "gmm" : null,
     model: modelFrom(p),
@@ -483,14 +484,16 @@ const CHECK = '<svg viewBox="0 0 12 12" width="11" height="11" fill="none" strok
 /* context on top, then two numbered steps: 1 match markers, 2 choose how (open once step 1 is done) */
 function strip() {
   const t = markerTotals(), done = S.matchOk;
-  const title2 = { auto: "Automatic", custom: "Custom" }[S.route] || "Choose how";
+  const callable = Object.keys(KB).filter((f) => kbFor(KB[f].name) && KB[f].rule).length;
+  const title2 = S.route === "custom" ? "Custom" : "Automatic";
+  const said2 = S.route === "custom" ? "" : `${callable} cell type${callable === 1 ? "" : "s"} this panel can call`;
   return `<div class="strip">
     <button class="pick" id="ctb-pT"><span class="k">Tissue</span><b>${esc(S.tissue || "—")}</b>${CHEV(true)}</button>
     <button class="pick" id="ctb-pD"><span class="k">Disease</span><b>${esc(S.disease || "None")}</b>${CHEV(true)}</button>
     <button class="pick" id="ctb-pS"><span class="k">Species</span><b>${esc(S.species || "Not set")}</b>${CHEV(true)}</button></div>
   <section class="stp${done ? " done" : " cur"}"><button class="sh" id="ctb-s1h" aria-expanded="${S.matchOpen}"><span class="sn">${done ? CHECK : "1"}</span><b>Match markers</b>
     <span class="sstat">${t.check ? `<span class="dot"></span>${t.check} to check · ` : ""}${t.matched} of ${t.total} matched</span>${CHEV(!S.matchOpen)}</button>${S.matchOpen ? matchPanel() : ""}</section>
-  <section class="stp two${done ? " cur" : " wait"}"><div class="sh"><span class="sn">2</span><b>${title2}</b>${done ? "" : '<span class="sstat">after step 1</span>'}</div>`;
+  <section class="stp two${done ? " cur" : " wait"}"><div class="sh"><span class="sn">2</span><b>${title2}</b><span class="sstat">${done ? said2 : "after step 1"}</span></div>`;
 }
 /* Match markers (mock-up M5): closest match pre-filled, ambiguous first, confirmed with one button */
 function matchPanel() {
@@ -530,38 +533,28 @@ function renderStep() {
     return;
   }
   if (!L.data) { b.innerHTML = '<p class="ctb-note"><span class="sm-spin"></span>Reading the knowledge base for this panel…</p>'; return; }
-  const nAuto = Object.keys(KB).filter((f) => kbFor(KB[f].name) && KB[f].rule).length;
   const routeChanged = L.lastRoute !== S.route; L.lastRoute = S.route;
-  if (!S.route) {
-    b.innerHTML = strip() + `<div class="cards">
-      <button class="route" id="ctb-rAuto">${GO_ICON}<h3>Automatic</h3><p>${nAuto} cell type${nAuto === 1 ? "" : "s"} this panel can call</p>
-        <div class="mini">${Object.keys(KB).filter((f) => kbFor(KB[f].name) && KB[f].rule).slice(0, 8).map((f) => esc(KB[f].name)).join(" · ")}${nAuto > 8 ? " …" : ""}</div></button>
-      <button class="route" id="ctb-rCustom">${GO_ICON}<h3>Custom</h3><p>Start from the knowledge base, or empty</p>
-        <div class="mini">Write your own cell types and markers</div></button></div>`;
-    bind("rAuto", () => { S.route = "auto"; save(); renderStep(); });
-    bind("rCustom", (e) => { S.chooseFrom = S.route || null; S.choose = true; openBuilder(fromKB(KB_TREE), e.currentTarget); });
-  } else if (S.route === "auto") {
+  if (S.route !== "custom") {
     const types = fromKB(KB_TREE);
     const open = ungatedReads();
     b.innerHTML = strip() + `<div class="sg-wrap" id="ctb-sg"></div><div class="sg-detail" id="ctb-sgD"></div>
       ${ungatedNote(open)}
       <div><button class="lnk" id="ctb-callT" style="margin-left:-6px">Call${CHEV(!S.callOpen)}</button>${S.callOpen ? `<div class="call" style="margin-top:6px">${esc(callText().replace("workflow=text,\n    ", ""))}</div>` : ""}</div>
-      <div class="row-actions"><button class="btn" id="ctb-rBack">Back</button><span class="sp"></span><button class="btn" id="ctb-rCust">Customize</button></div>`;
+      <div class="row-actions"><span class="sp"></span><button class="btn" id="ctb-rCust">Customize</button></div>`;
     mountGraph($$("sg"), types, $$("sgD"));
     bind("ugSet", () => checkGate(open[0]));
     bind("ugGmm", () => { S.ungated = "gmm"; save(); renderStep(); });
     bind("ugUndo", () => { S.ungated = null; save(); renderStep(); });
-    bind("rBack", () => { S.route = null; save(); renderStep(); });
-    bind("rCust", (e) => openBuilder(fromKB(KB_TREE), e.currentTarget));
+    bind("rCust", (e) => { S.chooseFrom = "auto"; S.choose = true; openBuilder(fromKB(KB_TREE), e.currentTarget); });
     bind("callT", () => { S.callOpen = !S.callOpen; renderStep(); });
-  } else if (S.route === "custom") {
+  } else {
     // the user's own tree, drawn like the Automatic graph: a click on a cell type opens the sheet on it, out of that node
     const open = customUngated();
     b.innerHTML = strip() + `<div class="sg-wrap editable" id="ctb-sg"></div>
       ${ungatedNote(open)}
       <div class="row-actions"><button class="btn" id="ctb-rBack">Automatic instead</button><span class="sp"></span><button class="btn" id="ctb-rEdit">Edit</button></div>`;
     mountGraph($$("sg"), S.model.types, null, (n, el) => { use(L); openBuilder(null, el, n && n.uid); });
-    bind("rBack", () => { S.route = null; save(); renderStep(); });
+    bind("rBack", () => { S.route = "auto"; save(); renderStep(); });
     bind("rEdit", (e) => openBuilder(null, e.currentTarget));
     bind("ugSet", () => checkGate(open[0]));
     bind("ugGmm", () => { S.ungated = "gmm"; save(); renderStep(); });
@@ -611,7 +604,9 @@ function mountGraph(wrap, types, detail, open) {   // open(n, el): the step's ow
       <div class="rl">${!n ? `<span class="kbrule">${count(types)} cell types${nStates ? ` · ${nStates} state${nStates === 1 ? "" : "s"}` : ""}</span>` : r ? tokensHTML(r) : `<span class="kbrule">${n.children.length ? "through subtypes" : "no markers"}</span>`}</div></div>`; });
   wrap.innerHTML = html + `</div><div class="sg-info"></div><div class="sg-zoom"><button class="ibtn" data-z="in" title="Zoom in">${PLUS_ICON}</button><button class="ibtn" data-z="out" title="Zoom out">${MINUS_ICON}</button><i></i><button class="ibtn" data-z="fit" title="Fit">${FIT_ICON}</button>${open ? `<button class="ibtn" data-z="edit" data-tip="Edit">${EXPAND_ICON}</button>` : onSheet ? "" : `<button class="ibtn" data-z="full" data-tip="Open large">${EXPAND_ICON}</button>`}</div>`;
   const inner = wrap.querySelector(".sg-in"), info = wrap.querySelector(".sg-info");
-  const z = d3.zoom().scaleExtent([0.3, 2.5]).filter((e) => !e.target.closest(".sg-zoom") && (!e.button || e.type === "wheel"))
+  const z = d3.zoom().scaleExtent([0.3, 2.5])
+    // In a step the wheel scrolls the notebook, a pinch (or Ctrl / Cmd) zooms; the large view has nothing to scroll.
+    .filter((e) => !e.target.closest(".sg-zoom") && (e.type === "wheel" ? onSheet || e.ctrlKey || e.metaKey : !e.button))
     .on("zoom", (e) => { const t = e.transform; inner.style.transform = `translate(${t.x}px,${t.y}px) scale(${t.k})`; gridTo(wrap, t, 18); });
   const zs = d3.select(wrap).call(z).on("dblclick.zoom", null);
   // whole: every node in view, however small (the Fit button). Opening never goes below SG_READ: a tree of 36
@@ -897,7 +892,7 @@ function openBuilder(types, origin, sel) {
     // A sheet that went without closing (the page torn down under it): gone. Its unanswered choice goes with it,
     // so the step offers Custom and Start empty again (owner 2026-12-17).
     SHEET = null; BL = null;
-    if (S.choose && !types) { S.choose = false; S.route = S.chooseFrom || null; }
+    if (S.choose && !types) { S.choose = false; S.route = S.chooseFrom || "auto"; }
   }
   const open = !!SHEET;   // already open (Start empty in the chooser): only the tree is replaced
   if (types) { S.model = { types, states: S.model.states && S.model.states.length ? S.model.states : [] }; S.undo = []; S.redo = []; S.collapsed = new Set(); }
@@ -915,11 +910,11 @@ function openBuilder(types, origin, sel) {
     sheet = SHEET = window.ScimapSheet.open(ws, {
       label: "Cell types", cls: "sm-ctb sm-ctb-sheet", origin,
       head: [TITLE, ...HEAD], body: MAIN, focus: $("cIn"),
-      closeTo: () => (S.route === "custom" ? $$("sg") : $$("rCustom")),
+      closeTo: () => (S.route === "custom" ? $$("sg") : $$("rCust")),
       onEscape: escapeInside,
       onClose: () => {
         closePop(); if (tipEl) tipEl.hidden = true; use(BL);
-        if (S.choose) { S.choose = false; S.route = S.chooseFrom || null; }
+        if (S.choose) { S.choose = false; S.route = S.chooseFrom || "auto"; }
         save(false); renderStep();   // the step under the sheet already shows the edited tree
       },
       // only this sheet's own state: a sheet that finishes closing after the next one opened leaves that one be
@@ -1805,7 +1800,7 @@ function renderComposer() {
   // nothing to suggest: what you can do next
   if (!chips.length) chips = [{ t: "Add a state", ic: "state", kind: "cmd", a: () => startState(null) }, { t: "Upload a workflow", ic: "upload", kind: "cmd", a: () => $("fileIn").click() }];
   // every row keeps its height, so the composer never resizes as things come and go
-  $("cHead").innerHTML = `<span class="c-ic${icon === OLI.state ? " vi" : ""}">${icon}</span><b class="c-t">${q}</b>${crumb ? `<span class="c-cr">${crumb}</span>` : ""}${inhH ? `<span class="inh muted-rule">${inhH}</span>` : ""}`;
+  $("cHead").innerHTML = `<span class="c-ic${icon === OLI.state ? " vi" : ""}">${icon}</span><b class="c-t"${C.mode === "name" || C.mode === "markers" || (C.mode === "add" && !n && !S.model.types.length) ? ' data-cue="ask"' : ""}>${q}</b>${crumb ? `<span class="c-cr">${crumb}</span>` : ""}${inhH ? `<span class="inh muted-rule">${inhH}</span>` : ""}`;
   $("cX").hidden = !(C.target || C.at || C.mode !== "add");
   // templates are of the whole tree: offered while no one cell type is being edited
   $("cTpl").hidden = !$("cX").hidden; $("composer").classList.toggle("tpls", !$("cTpl").hidden);
@@ -2213,7 +2208,7 @@ function paramsOf() {
   const rows = rowsFrom(S.model);
   // While the chooser asks (Customize this graph, or Start empty) nothing is chosen yet: the step keeps the route
   // it had, so a reload or a page drawn again offers Custom and Start empty again (owner 2026-12-17).
-  return { engine: "strict", route: S.choose ? S.chooseFrom || null : S.route || null, ungated: S.ungated || null, tissue: S.tissue || null, disease: S.disease || null,
+  return { engine: "strict", route: S.choose ? S.chooseFrom || "auto" : S.route, ungated: S.ungated || null, tissue: S.tissue || null, disease: S.disease || null,
     species: S.species ? S.species.toLowerCase() : null, matches: S.match, matches_ok: !!S.matchOk,
     mode: { Careful: "conservative", Balanced: "balanced", Exploratory: "exploratory" }[S.settings.mode] || "balanced",
     kb_states: S.settings.kbStates !== false, uncertainty: !!S.settings.borderline, kb: S.settings.kb !== false,
@@ -2303,7 +2298,7 @@ function openOnArrival(L) {
   want.done = true;
   use(L);
   if (S.route === "custom") openBuilder(null, null);
-  else { S.chooseFrom = S.route || null; S.choose = true; openBuilder(fromKB(KB_TREE), null); }
+  else { S.chooseFrom = S.route; S.choose = true; openBuilder(fromKB(KB_TREE), null); }
 }
 
 /** Open the builder on a step from outside its body (the step's menu): no origin, so the sheet rises. */

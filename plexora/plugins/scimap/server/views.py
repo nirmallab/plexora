@@ -201,6 +201,8 @@ class Ctx:
     #: so the views name them and a long list opens on the volcano.
     what: str | None = None
     features: list = field(default_factory=list)
+    #: The data file, for `opening`.
+    path_of: str | None = None
     #: Boundaries around one region: the region, the places a cell type is scored at, and the types scored there
     #: (`results.edge_types`).
     edge_of: str | None = None
@@ -226,6 +228,8 @@ class Ctx:
     #: Distance gradients: the structure distances are measured from (one value of the reference column).
     #: Fold change: the reference it divides by.
     reference: str | None = None
+    #: Fold change by a sample column: its values in words when they say nothing alone ("Recurred = yes").
+    fold_words: dict | None = None
     #: Compare groups, Association and Survival: what one counted value belongs to, in a word ("patient").
     counted: str = "sample"
     #: Mixed model: the column naming the patient each image is nested in.
@@ -325,6 +329,19 @@ class Ctx:
         return len(self.markers) > MANY_FEATURES
 
     @property
+    def opening(self) -> list:
+        """The features a plot of the values opens on with none chosen: the markers in panel order; of hundreds of
+        genes, those with the most counts (the first of the alphabet is mostly zeros)."""
+        if self.imaging or not self.many_features or not self.path_of:
+            return self.markers
+        from plexora.plugins.scimap.server import countfigs
+
+        try:
+            return countfigs.top_genes(self.path_of, self.markers, n=MANY_FEATURES) or self.markers[:MANY_FEATURES]
+        except OSError:
+            return self.markers[:MANY_FEATURES]
+
+    @property
     def many(self) -> bool:
         return len(self.images) > 1
 
@@ -384,6 +401,18 @@ def _markers_top(work, label):
         return None
 
 
+def _none_pass(path, key) -> bool:
+    """True when the test across images left no pair under `P_CUT`: its matrix greyed out says nothing."""
+    from plexora.plugins.scimap.server import results
+
+    try:
+        adjusted = [float(p) for p in results._uns_frame(path, key)["pval_adj"]]  # noqa: SLF001
+    except Exception:  # noqa: BLE001 -- another test's shape: the plot opens as before
+        return False
+    known = [p for p in adjusted if p == p]
+    return bool(known) and min(known) >= P_CUT
+
+
 def across_test(eff, work, of=None) -> dict | None:
     """Cell-cell interaction's test across images, as SCIMAP Pro recorded it: the `tl.summarizeSamples` call
     the step ran after `sp.spatialCooccurrence` (3 images or more, each replicate counted once). Its uns key is
@@ -421,7 +450,7 @@ def across_test(eff, work, of=None) -> dict | None:
             min_p = None
         out = {"key": key, "n": int(params.get("nReplicates") or 0), "unit": unit,
                "min_p": min_p if min_p is not None and min_p == min_p else None,
-               "can_reach": bool(params.get("canReachAlpha"))}
+               "can_reach": bool(params.get("canReachAlpha")), "none_pass": _none_pass(path, key)}
     if len(_ACROSS) > 64:
         _ACROSS.clear()
     _ACROSS[stamp] = out
@@ -446,6 +475,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
             layers=[str(v) for v in (work.get("layers") or (["raw", "X"] if raw else ["X"])) if v not in (None, "None", "")],
             color=(display or {}).get("color"),
             linked=bool((display or {}).get("linked")),
+            path_of=str(work["path"]) if work.get("path") else None,
             mode=work.get("data_mode"), unit=unit_of(work), um_per_px=_um_per_px(work),
             matrix=dict(work.get("matrix") or {}), x_logged=bool(work.get("x_logged")),
             colors={name: dict(info.get("colors") or {}) for name, info in columns.items()},
@@ -505,6 +535,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     if tool_id == "interaction":
         c.significance = across_test(eff, work)
         k = eff.get("kwargs") or {}
+        c.pieces = k.get("imageId") not in (None, image)
         method = k.get("graphMethod", k.get("method"))
         if method == "knn" and k.get("knn"):
             c.graph = {"knn": int(k["knn"])}
@@ -677,6 +708,13 @@ def context(tool_id, eff, work, display=None) -> Ctx:
     if tool_id == "fold_change":
         ref = [str(v) for v in (eff.get("kwargs") or {}).get("fromGroup") or ()]
         c.path = work.get("path")
+        c.by = (eff.get("kwargs") or {}).get("imageId")
+        if c.by and c.by != ((work or {}).get("image_column") or "imageid"):
+            from plexora.plugins.scimap.server import headlines
+
+            held = next((col.get("categories") or () for col in work.get("columns") or [] if col["name"] == c.by), ())
+            c.fold_words = headlines.fold_words(c.by, held, ref)
+            ref = [c.fold_words.get(v, v) for v in ref]
         c.reference = (", ".join(ref[:2]) + (f" and {len(ref) - 2} more" if len(ref) > 2 else "")) if ref else None
     c.density =shown.get("density") if tool_id == "composition" else None
     if c.density:
@@ -1069,7 +1107,7 @@ def controls(c: Ctx) -> dict:
                       "section": "style", "type": "toggle",
                       "note": "Every other cell in gray." if c.tool == "interaction"
                       else "The rest of the tissue in gray."},
-        "markers": {"label": "Markers", "section": "data", "type": "multi", "choices": c.markers, "noun": "markers"},
+        "markers": {"label": "{Features}", "section": "data", "type": "multi", "choices": c.markers, "noun": "{features}"},
         # Spatially variable genes: which genes stand in a view, and a map of one beside the cell types.
         "gene_count": {"label": "{Features} shown", "section": "data", "type": "range", "min": 5, "max": 60, "step": 5,
                        "unit": ""},
@@ -1100,10 +1138,10 @@ def controls(c: Ctx) -> dict:
                        "choices": _seg(("place", "Place"), ("types", "Cell types"))},
         # Related clusters (`RELATED`): the markers its matrix shows, none chosen meaning the default set, and what
         # the tree is built from.
-        "related_markers": {"label": "Markers", "section": "data", "type": "multi", "choices": c.markers,
-                            "noun": "markers", "defaulted": True,
-                            "note": "Default: every marker (Show: All), or each cluster's top marker against the "
-                                    "rest, then the second markers they share (Show: Differing)."},
+        "related_markers": {"label": "{Features}", "section": "data", "type": "multi", "choices": c.markers,
+                            "noun": "{features}", "defaulted": True,
+                            "note": "Default: every {feature} (Show: All), or each cluster's top {feature} against the "
+                                    "rest, then the second {features} they share (Show: Differing)."},
         # Related clusters' and neighborhoods' Show (owner, 2026-12-22): on the plot, beside Cut the tree into.
         "related_pick": {"label": "Show", "section": "data", "type": "segment",
                          "choices": _seg(("all", "All"), ("differing", "Differing")),
@@ -1111,9 +1149,9 @@ def controls(c: Ctx) -> dict:
         # Related neighborhoods (`RELATED_NEIGHBORHOODS`, owner 2026-12-16): compared by cell-type make-up or by
         # marker means; the cell types its matrix shows when by make-up.
         "compare_by": {"label": "Compare by", "section": "data", "type": "segment",
-                       "choices": _seg(("kinds", "Cell types"), ("markers", "Markers")),
+                       "choices": _seg(("kinds", "Cell types"), ("markers", "{Features}")),
                        "note": "Cell types: each neighborhood's share of each cell type, what neighborhoods are "
-                               "found from. Markers: each neighborhood's mean of each marker."},
+                               "found from. {Features}: each neighborhood's mean of each {feature}."},
         "related_kinds": {"label": "Cell types", "section": "data", "type": "multi", "choices": c.kinds,
                           "noun": "cell types", "defaulted": True,
                           "note": "Compare by Cell types only. Default: every cell type (Show: All), or each "
@@ -1201,10 +1239,10 @@ def controls(c: Ctx) -> dict:
                                  "kind measured to. Fewer, and the distance says how sparse that kind is, not how "
                                  "close. 0 reads every pair."},
         "standard": {"label": "Color scale", "section": "statistic", "type": "segment",
-                     "choices": _seg(("column", "Marker"), ("row", "Group"), ("none", "None")),
-                     "note": "Each marker, or each group, as z-scores; or the means as they are."},
+                     "choices": _seg(("column", "{Feature}"), ("row", "Group"), ("none", "None")),
+                     "note": "Each {feature}, or each group, as z-scores; or the means as they are."},
         "dotscale": {"label": "Color scale", "section": "statistic", "type": "segment",
-                     "choices": _seg(("marker", "Marker"), ("group", "Group"))},
+                     "choices": _seg(("marker", "{Feature}"), ("group", "Group"))},
         "bars": {"label": "Values", "section": "statistic", "type": "segment",
                  "choices": _seg(("percent", "Share"), ("absolute", "Count")),
                  "note": "With some left out, the others still add to 100%."},
@@ -1232,7 +1270,7 @@ def controls(c: Ctx) -> dict:
         "region": {"label": c.per_noun[:1].upper() + c.per_noun[1:], "section": "data", "type": "one",
                    "choices": (c.contrast or {}).get("regions") or []},
         "feature": {"label": "{Feature}" if c.compared else _one_said(c) if c.what in (None, "composition") else
-                    {"expression": "Marker", "measure": "Measure",
+                    {"expression": "{Feature}", "measure": "Measure",
                      "result": resultpairs.noun(c.pairs, many=False)}.get(c.what, "Feature"),
                     "section": "data", "type": "one",
                     "choices": ([*HOT_MAPS] if c.together else []) + (c.features or c.kinds),
@@ -1536,13 +1574,23 @@ def _matrix_kw(c, o, **extra):
     return dict(layer=None if r["layer"] == "X" else r["layer"], _log=True if r["log"] else None, **extra)
 
 
+def _gates_kw(c, o) -> dict:
+    """The gates a distribution draws: `uns["gates"]`, which are log1p values, on a logged reading only."""
+    r = resolve(c, o)
+    logged = r["log"] or r["layer"] == "log" or (r["layer"] == "X" and not _needs_log(c, "X"))
+    return {"gates": True} if _gated_dots(c) and logged else {}
+
+
 def _order(c, column, chosen=None):
     """A bar chart's categories in natural order (0, 1, 2, ..., 10), in the call itself, so the page, the
     download and a rerun of the call agree (PR-4). Only the chosen ones when some are."""
+    from plexora.plugins.scimap.server import regions
     from plexora.plugins.scimap.server.results import natural
 
     values = c.images if column == c.image else c.categories(column)
     picked = [v for v in natural(values) if not chosen or v in set(chosen)]
+    # The cells in no ROI come after the ROIs, never before them.
+    picked.sort(key=lambda v: (str(v) == regions.OUTSIDE) + 2 * (str(v) == regions.NO_REGIONS))
     return picked or None
 
 
@@ -1553,8 +1601,19 @@ def _sizes(c, o):
                 horizontal=o.get("horizontal") == "h" or None, color=_custom_colors(c, c.image))
 
 
+def _one_bar(c, o) -> int | None:
+    """How many images a Sizes bar would stack, when that is too many to tell apart (`figures._one_bar_a_group`)."""
+    from plexora.plugins.scimap.server import figures
+
+    images = len(_clean(o, "images") or c.images)
+    return images if (o.get("bars") or "absolute") == "absolute" and images > figures.IMAGES_STACKED else None
+
+
 def _noun(c):
-    return "neighborhood" if FAMILY.get(c.tool) in ("neighborhoods", "nbh_labels") else "group"
+    """What the step's groups are, in a word: "cell type", "cluster", "neighborhood", else "group"."""
+    if FAMILY.get(c.tool) in ("neighborhoods", "nbh_labels"):
+        return "neighborhood"
+    return {"cluster": "cluster", "celltypes": "cell type", "name_groups": "cell type"}.get(c.tool, "group")
 
 
 def _bars_title(o, share, count):
@@ -1615,10 +1674,10 @@ DOTPLOT = View("dotplot", "Dot plot", "Mean and the share of cells expressing", 
 #: Beside the gated dot plot: the same shares per image, as numbers (WP30, BIOLOGIST-09). Each cell's
 #: share is SCIMAP Pro's dot plot fraction of one image (`figures.gate_table`).
 ABOVE_GATE = View("above_gate", "Above the gate", "% of each group above each gate, per image", "table",
-                  "dotplot", _dotplot, "% of each group above each gate, per image",
+                  "dotplot", _dotplot, lambda c, o: f"% of each {_noun(c)} above each gate, per image",
                   controls=("markers", "images"), kind="rows", when=lambda c: _gated_dots(c))
 VIOLIN = View("violin", "Violin", "The spread of a {feature} in each group", "violin", "violin", _violin,
-              lambda c, o: "Spread of " + ", ".join(_violin(c, o)["keys"]) + " by group",
+              lambda c, o: "Spread of " + ", ".join(_violin(c, o)["keys"]) + f" by {_noun(c)}",
               controls=("markers", "images", "layer", "log"), quick=("markers",), axes={"x": "group"},
               # No markers by default: figures.prepare puts the step's own top
               # markers in place of the first three of the panel (PR-3).
@@ -1658,7 +1717,8 @@ UMAP_TISSUE = View("tissue", "Tissue map", "The same colors, in the tissue", "ma
 
 SIZES = View("sizes", "Sizes", "How many cells each group holds, by image", "columns", "barplot", _sizes,
              lambda c, o: _bars_title(o | {"bars": o.get("bars") or "absolute"},
-                                      f"Share of cells per {_noun(c)}", f"Cells per {_noun(c)}") + (", by image" if c.many else ""),
+                                      f"Share of cells per {_noun(c)}", f"Cells per {_noun(c)}")
+             + (", by image" if c.many and not _one_bar(c, o) else ""),
              controls=("groups", "images", "bars", "horizontal"), defaults={"bars": "absolute"},
              axes={"x": "group", "series": "image"})
 
@@ -1734,12 +1794,15 @@ def _by_sample(c, o):
     r = resolve(c, {**o, "all": True})
     within = o.get("within")
     return dict(draw="by_image", within=within if within in c.groups else None, markers=r["markers"], layer=r["layer"],
+                most=MANY_FEATURES if c.many_features and not _clean(o, "markers") else None,
                 log=r["log"], reads=r["reads"], by=image_group(c, o), sort=_sorted_by(c, o))
 
 
 def _by_sample_title(c, o) -> str:
     within, by, sort = o.get("within"), image_group(c, o), _sorted_by(c, o)
-    return ("Mean of each marker in " + (_label_said(c, within) if within in c.groups else "every cell") + ", per image"
+    what = f"The {MANY_FEATURES} {{features}} that differ most between images, in " \
+        if c.many_features and not _clean(o, "markers") else "Mean of each {feature} in "
+    return (what + (_label_said(c, within) if within in c.groups else "every cell") + ", per image"
             + (f", by {by}" if by else "") + (f", highest {sort} first" if sort else ""))
 
 
@@ -1797,7 +1860,8 @@ def _contrast_drawn(kind):
             return False
         if c.compared:
             return bool(c.features) and (kind == "heatmap" or c.many)
-        if not c.contrast:
+        # No region held enough cells in enough images: nothing was tested, so nothing across them is drawn.
+        if not c.contrast or not c.contrast.get("regions"):
             return False
         if kind == "pairs":
             return bool(c.contrast["reference"]) and c.many
@@ -1821,7 +1885,7 @@ def _region_kind(c, o) -> str | None:
 
 
 def _set_against(c) -> str:
-    return str((c.contrast or {}).get("reference") or "the rest of its image")
+    return str((c.contrast or {}).get("reference") or "the whole image")
 
 
 def _region_title(c, o) -> str:
@@ -2039,7 +2103,7 @@ def whole_bins(c) -> tuple[float, int]:
     size = 10.0 ** math.floor(math.log10(far / 12))
     step = next(size * k for k in (1, 2, 5, 10, 20) if far / (size * k) <= 12)
     step = max(step, 1.0) if far >= 3 else step
-    bins = max(1, math.ceil(far / step - 1e-6))
+    bins = max(1, math.ceil(far / step - 0.02))  # 12 µm kept as 37 px reads 12.025
     return float(f"{step * bins:.6g}"), bins
 
 
@@ -2197,6 +2261,8 @@ def _cooccurrence(**fixed):
                    subsetNeighbourPhenotype=_clean(o, "to"),
                    clusterRows=_cluster(o, "name"), clusterColumns=_cluster(o, "name"))
         out.update(fixed)
+        if out["kind"] == "network":
+            out["customColors"] = _custom_colors(c, c.source)
         if out["kind"] != "heatmap":
             out.pop("clusterRows")
             out.pop("clusterColumns")
@@ -2226,6 +2292,9 @@ def p_cut(o) -> float:
 SIGNIFICANCE = ("significant", "pval")
 SIGNIFICANCE_DEFAULTS = {"significant": lambda c: bool((getattr(c, "significance", None) or {}).get("can_reach")),
                          "pval": P_CUT}
+#: A pair matrix: with no pair under the cut it opens in color, said over the plot (all gray shows nothing).
+MATRIX_SIGNIFICANCE = {**SIGNIFICANCE_DEFAULTS, "significant": lambda c: SIGNIFICANCE_DEFAULTS["significant"](c)
+                       and not c.significance.get("none_pass")}
 
 
 #: The most groups By image stands its images in, and the pairs each view opens with.
@@ -2291,8 +2360,17 @@ def _area_plots(kind):
                       and (c.areas_test is not None if kind == "samples" else c.many if kind == "chance" else True))
 
 
+def _area_opened(c, o) -> dict:
+    """The map's options, on the image where the pair drawn stands out most until the person picks an image."""
+    if _clean(o, "image") or not c.path or not c.area_pairs:
+        return o
+    best = tissueshare.best_image(c.path, c.label, c.tool, _area_pick(c, o))
+    return {**o, "image": best} if best else o
+
+
 def _area_image(c, o) -> str:
     """The step's own image under the one on screen: itself, or the piece of tissue in it when the step ran by piece."""
+    o = _area_opened(c, o)
     image = _one(c, o)
     if image in c.area_images or not c.area_images:
         return image
@@ -2313,12 +2391,26 @@ def places_spec(c, o) -> dict:
             "only": bool(o.get("area_only"))}
 
 
+def _areas_tested(c) -> list:
+    """The pairs the test across the images holds: one too few images could be read for has none, and SCIMAP Pro
+    refuses the whole plot for it."""
+    from plexora.plugins.scimap.server import results
+
+    try:
+        tested = results._uns_frame(c.path, c.areas_test["key"])  # noqa: SLF001
+        # A pair no image could be read for is a row with no median.
+        held = {str(k) for k, v in zip(tested.index, tested["median"]) if v is not None and v == v}
+    except (KeyError, OSError):
+        return c.area_pairs
+    return [k for k in c.area_pairs if k in held or tissueshare.turned(k) in held]
+
+
 def _area_kwargs(kind):
     def kw(c, o):
         out = dict(kind=kind, label=c.label)
         if kind == "samples":
             out.update(significance=c.areas_test["key"], pVal=P_CUT)
-            shown = c.area_pairs[:pair_count(o, AREA_ROWS)]
+            shown = _areas_tested(c)[:pair_count(o, AREA_ROWS)]
         else:
             shown = [_area_pick(c, o)]
         if c.tool == "interaction":
@@ -2327,7 +2419,7 @@ def _area_kwargs(kind):
             # One side of the edge at a time, as SCIMAP Pro draws it.
             place = (o.get("edge_place") if o.get("edge_place") in ("inner edge", "outer edge") else "outer edge") \
                 if kind == "samples" else shown[0].rpartition(resultpairs.SEPARATOR)[2]
-            held = c.area_pairs if kind == "samples" else shown
+            held = _areas_tested(c) if kind == "samples" else shown
             types = [k.rpartition(resultpairs.SEPARATOR)[0] for k in held if k.endswith(resultpairs.SEPARATOR + place)]
             out.update(place=place, phenotypes=types[:pair_count(o, AREA_ROWS)] or None)
         if kind == "chance":
@@ -2358,8 +2450,10 @@ def _area_title(kind):
         name = _area_said(c, _area_pick(c, o))
         if kind == "chance":
             by = image_group(c, o)
-            return f"{name}: share of the {of} where they {does}, against chance" + (f", by {by}" if by else "")
-        return f"Where they {does}: {name}, in {_one(c, o) or 'the tissue'}"
+            from plexora.plugins.scimap.server import headlines
+
+            return f"{headlines._capital(name)}: share of the {of} where they {does}, against chance" + (f", by {by}" if by else "")
+        return f"Where they {does}: {name}, in {_one(c, _area_opened(c, o)) or 'the tissue'}"
     return title
 
 
@@ -2498,28 +2592,34 @@ RELATED_NEIGHBORHOODS = View("related", "Related neighborhoods", "Which neighbor
                              when=lambda c: c.tool == "neighborhoods" and bool(c.group) and len(c.groups) > 1
                              and (bool(c.source) or bool(c.markers)))
 
+def _two(c, o) -> tuple:
+    """Two markers' pair: the ones chosen, else the first two a plot opens on."""
+    first = _clean(o, "markerA") or next(iter(c.opening), "")
+    return first, _clean(o, "markerB") or next((m for m in c.opening if m != first), "")
+
+
 #: Marker views of the values themselves, not of the groups: offered by Marker expression and by every
 #: labelling step (Cell types from gates, Clustering), so the guided gates route needs no Marker expression step
 #: to see them (owner 2026-12-11).
 MARKER_VIEWS = (
-    View("correlation", "Marker correlation", "Which markers rise and fall together", "grid", "correlation",
-         lambda c, o: _matrix_kw(c, o, by="marker", subsetMarkers=_clean(o, "markers") or c.markers,
+    View("correlation", "{Feature} correlation", "Which {features} rise and fall together", "grid", "correlation",
+         lambda c, o: _matrix_kw(c, o, by="marker", subsetMarkers=_clean(o, "markers") or c.opening,
                                  clusterRows=_cluster(o, "cluster"), clusterColumns=_cluster(o, "cluster")),
-         "Correlation between markers", controls=("markers", "layer", "log", "order"),
+         lambda c, o: "Correlation between " + (f"the {len(c.opening)} genes with the most counts"
+                                                if len(c.opening) < len(c.markers) and not _clean(o, "markers") else "{features}"),
+         controls=("markers", "layer", "log", "order"),
          axes={"x": "marker", "y": "marker"},
          defaults={"order": "cluster", **READING},
          actions=({"label": "{y} against {x}", "view": "two", "set": {"markerA": "y", "markerB": "x"}},)),
-    View("two", "Two markers", "The density of one marker against another", "density", "densityPlot2D",
-         lambda c, o: _matrix_kw(c, o, markerA=_clean(o, "markerA") or (c.markers[0] if c.markers else None),
-                                 markerB=_clean(o, "markerB") or (c.markers[1] if len(c.markers) > 1 else None),
-                                 subset=_clean(o, "images"), imageId=c.image),
-         lambda c, o: "{} against {}".format(_clean(o, "markerA") or (c.markers[0] if c.markers else ""),
-                                             _clean(o, "markerB") or (c.markers[1] if len(c.markers) > 1 else "")),
+    View("two", "Two {features}", "The density of one {feature} against another", "density", "densityPlot2D",
+         lambda c, o: _matrix_kw(c, o, markerA=_two(c, o)[0], markerB=_two(c, o)[1],
+                                 subset=_clean(o, "images"), imageId=c.image, **_gates_kw(c, o)),
+         lambda c, o: "{} against {}".format(*_two(c, o)),
          controls=("markerA", "markerB", "images", "layer", "log"), quick=("markerA", "markerB"),
-         defaults=dict(READING), when=lambda c: len(c.markers) > 1),
-    View("histograms", "Histograms", "Each marker's distribution over all cells", "hist", "distPlot",
-         lambda c, o: _hist(c, o), "Distribution of each marker", controls=("markers", "images", "layer", "log"),
-         quick=("markers",), defaults={"markers": lambda c: c.markers[:6], **READING}),
+         defaults={"markerA": lambda c: _two(c, {})[0], "markerB": lambda c: _two(c, {})[1], **READING}, when=lambda c: len(c.markers) > 1),
+    View("histograms", "Histograms", "Each {feature}'s distribution over all cells", "hist", "distPlot",
+         lambda c, o: _hist(c, o), lambda c, o: _hist_title(c, o), controls=("markerA", "images", "layer", "log"),
+         quick=("markerA",), defaults={"markerA": lambda c: _hist_marker(c, {}), **READING}),
 )
 
 
@@ -2597,7 +2697,7 @@ CATALOGUE = {
                                top=pair_count(o, 60)),
              lambda c, o: f"Cell types in each {c.per_noun}, against {_set_against(c)}",
              controls=("pair_count",), defaults={"pair_count": 60}, when=_contrast_drawn("heatmap")),
-        View("enrichment", "Against the rest of the image", "Each value's cell types against the rest of its image",
+        View("enrichment", "Against the whole image", "Each value's cell types against its whole image",
              "hbars", "volcano", lambda c, o: dict(label=c.enrichment, kind="bars", groupBy="roi", names="feature"),
              lambda c, o: f"Cell types in each {c.per_noun} against the whole image (log2 observed / expected)",
              # Drawn without a test across the images, or by a SCIMAP Pro without pl.roiContrast.
@@ -2670,7 +2770,7 @@ CATALOGUE = {
         replace(TABLE, hint="The test's numbers, sortable", when=lambda c: bool(c.compared)),
         HEATMAP, DOTPLOT, ABOVE_GATE, VIOLIN,
         # How brightly one kind of cell stains, sample by sample: the others pool every image (2026-12-27).
-        View("by_image", "By image", "Each marker in one kind of cell, image by image", "grid", None, _by_sample,
+        View("by_image", "By image", "Each {feature} in one kind of cell, image by image", "grid", None, _by_sample,
              _by_sample_title, controls=("within", "image_group", "markers", "sort_by", "layer", "log"),
              quick=("within", "image_group", "sort_by"), kind="lines", axes={"x": "image", "y": "marker"},
              defaults={"within": lambda c: WITHIN_ALL, "image_group": "", "sort_by": "", **READING},
@@ -2684,7 +2784,7 @@ CATALOGUE = {
              _distance("chance"), lambda c, o: CHANCE_TITLE,
              controls=("images", "from", "to") + SIGNIFICANCE + ("target_cells", "order"),
              quick=("images",), axes=PAIR, when=lambda c: c.shuffled,
-             defaults={**DISTANCE_DEFAULTS, **SIGNIFICANCE_DEFAULTS},
+             defaults={**DISTANCE_DEFAULTS, **MATRIX_SIGNIFICANCE},
              actions=(SEE_IN_TISSUE,
                       {"label": "This pair in each image", "view": "images", "set": {"from": "y", "to": "x"}},
                       {"label": "Distribution for this pair", "view": "distribution", "set": {"from": "y", "to": "x"}},
@@ -2742,13 +2842,13 @@ CATALOGUE = {
     "interaction": (
         View("matrix", "Matrix", "Every pair against chance", "grid", "spatialCooccurrence", _cooccurrence(),
              "Neighbors against chance (log2 ratio: above 0 more, below 0 fewer)",
-             controls=("from", "to") + SIGNIFICANCE + ("order",), axes=PAIR, defaults=dict(SIGNIFICANCE_DEFAULTS),
+             controls=("from", "to") + SIGNIFICANCE + ("order",), axes=PAIR, defaults=dict(MATRIX_SIGNIFICANCE),
              actions=(SEE_IN_TISSUE,
                       {"label": "This pair in each image", "view": "byimage", "set": {"from": "y", "to": "x"}},
                       {"label": "{y} with every cell type", "set": {"from": "y", "to": None}})),
         View("network", "Network", "The pairs that stand out, as a graph", "network", "spatialCooccurrence",
              _cooccurrence(kind="network"), "Pairs that are neighbors more or less than chance",
-             controls=("from", "to") + SIGNIFICANCE, defaults=dict(SIGNIFICANCE_DEFAULTS)),
+             controls=("from", "to") + SIGNIFICANCE, defaults=dict(MATRIX_SIGNIFICANCE)),
         View("byimage", "By image", "The scores of each image", "grid", "spatialCooccurrence",
              _by_image, _by_image_title,
              controls=("image_group", "pair_count", "from", "to"), quick=("image_group", "pair_count"),
@@ -2799,12 +2899,14 @@ CATALOGUE = {
              actions=({"label": "Show {y} in {x}", "view": "overlay", "set": {"group": "y", "image": "x"}},),
              defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else ""},
              when=_by_image_niches),
-        View("markers", "Marker heatmap", "Mean of each marker in each neighborhood", "grid", "heatmap", _heatmap,
+        View("markers", "{Feature} heatmap", "Mean of each {feature} in each neighborhood", "grid", "heatmap", _heatmap,
              "Mean expression by neighborhood", controls=("groups", "markers", "layer", "log", "standard", "order"),
              axes={"x": "marker", "y": "group"}, defaults={"order": "cluster", "layer": "X", "log": False}),
         RELATED_NEIGHBORHOODS,
         View(SIZES.id, "Sizes by image", SIZES.hint, SIZES.icon, SIZES.fn, SIZES.kw, SIZES.title,
-             controls=SIZES.controls, axes=SIZES.axes, defaults=SIZES.defaults),
+             controls=SIZES.controls, axes=SIZES.axes, defaults=SIZES.defaults,
+             # By image shows the same over many of them, and the table under the plots their sizes.
+             when=lambda c: not (_by_image_niches(c) and _one_bar(c, {}))),
         View("voronoi", "Voronoi tiles", "Each cell's tile, colored by neighborhood", "voronoi", "voronoi",
              lambda c, o: dict(colorBy=c.group, subset=[_one(c, o)], xCoordinate=c.x, yCoordinate=c.y,
                                imageId=c.image, colors=_custom_colors(c, c.group)),
@@ -2821,9 +2923,20 @@ def _pick_group(c, o):
     return value if value in c.groups else None
 
 
+def _hist_marker(c, o):
+    """The one marker Histograms draws (the plot shows one at a time)."""
+    return _clean(o, "markerA") or next(iter(_clean(o, "markers") or []), None) or c.top \
+        or next(iter(c.opening), None)
+
+
 def _hist(c, o):
-    return _matrix_kw(c, o, markers=(_clean(o, "markers") or c.markers[:6]), subset=_clean(o, "images"),
-                      imageId=c.image)
+    one = _hist_marker(c, o)
+    return _matrix_kw(c, o, markers=[one] if one else None, subset=_clean(o, "images"), imageId=c.image,
+                      **_gates_kw(c, o))
+
+
+def _hist_title(c, o):
+    return f"Distribution of {_hist_marker(c, o) or 'each marker'}"
 
 
 #: What a Top markers panel can rank by, and its axis title.
@@ -3092,7 +3205,7 @@ CATALOGUE["compare"] = (
     # Owner D14 (mock-up M2): added with fewer than 3 per group, the shares side by side per image; no test.
     View("described", "Shares by group", "Each image's shares, side by side within each group", "grouped",
          "barplot", lambda c, o: _grouped(c, {**o, "groupby": c.by}),
-         "Describe only: fewer than 3 images per group, so no test", controls=("groups",),
+         lambda c, o: f"Share of cells per image, by {c.by} (not tested)", controls=("groups",),
          axes={"x": "image", "series": "group"}, when=lambda c: c.described and bool(c.by)),
     replace(TABLE, when=lambda c: not c.described),
 )
@@ -3485,7 +3598,7 @@ def _gradient_map(c, o):
     out["_color_title"] = (_profile_feature(c, o) if marker else f"Distance to {c.reference or 'the structure'}") + (
         _in_kind(c, o) if g != WITHIN_ALL else "")
     out["_color_note"] = (f"{c.read_layer or 'X'} values" if marker
-                          else {"px": "Pixels", "um": "Microns", "µm": "Microns"}.get(c.length_unit, c.length_unit or ""))
+                          else {"px": "Pixels", "um": "Distance in µm", "µm": "Distance in µm"}.get(c.length_unit, c.length_unit or ""))
     if not marker and c.far:
         out["_color_range"] = [0.0, float(c.far)]  # the distances the step read; farther is the far end's color
     return out
@@ -3543,7 +3656,7 @@ CATALOGUE["gradients"] = (
     View("bytype", "By cell type", "How far each cell type's cells sit from the structure", "violin", "violin",
          lambda c, o: dict(keys=[f"{c.label}_distance"], groupBy=c.group, subset=_clean(o, "images"),
                            imageId=c.image, customColors=_custom_colors(c, c.group)),
-         lambda c, o: f"Distance ({c.length_unit}) to {_from(c)}, by {_said(c.group)}", controls=("images",),
+         lambda c, o: f"Distance ({c.length_unit}) to {_from(c)}, in each {_said(c.group).removesuffix("s")}", controls=("images",),
          when=lambda c: bool(c.group) and bool(c.label)),
     TABLE,
 )
@@ -3666,9 +3779,9 @@ CATALOGUE["quality"] = (
          controls=("color", "image", "points"), quick=("image",), defaults={"points": 1.0},
          kind="embedding", when=lambda c: bool(c.images)),
     View("histograms", "Marker histograms", "Each marker's spread: look for a clear positive peak",
-         "hist", "distPlot", _hist, "Distribution of each marker",
-         controls=("markers", "images", "layer", "log"), quick=("markers",),
-         defaults={"markers": lambda c: c.markers[:6], **READING}),
+         "hist", "distPlot", _hist, _hist_title,
+         controls=("markerA", "images", "layer", "log"), quick=("markerA",),
+         defaults={"markerA": lambda c: _hist_marker(c, {}), **READING}),
     TABLE,
 )
 
@@ -3698,10 +3811,10 @@ CATALOGUE["graph"] = (
     View("pca", "Components", "The cells on their first two principal components",
          "scatter", "pca",
          lambda c, o: dict(useRep="X_pca", showVariance=True, components=[0, 1],
-                           colorBy=_chosen_color(c, o, None), customColors=_custom_colors(c, _chosen_color(c, o, None))),
-         lambda c, o: "Principal components 1 and 2" + (f", colored by {_color_said(c, _chosen_color(c, o, None))}"
-                                                       if _chosen_color(c, o, None) else ""),
-         controls=("color", "points"), defaults={"points": 1.0}, kind="embedding"),
+                           colorBy=_chosen_color(c, o, c.color), customColors=_custom_colors(c, _chosen_color(c, o, c.color))),
+         lambda c, o: "Principal components 1 and 2" + (f", colored by {_color_said(c, _chosen_color(c, o, c.color))}"
+                                                       if _chosen_color(c, o, c.color) else ""),
+         controls=("color", "points"), defaults={"points": 1.0, "color": lambda c: c.color}, kind="embedding"),
     # How many components are enough, and whether one of them is how much was read of a cell (2026-12-27).
     View("variance", "How many", "What each component explains, and whether it follows the counts per {unit}", "columns", None,
          lambda c, o: dict(draw="components"), "What each component explains", kind="lines"),
@@ -3933,10 +4046,6 @@ def polar_value(c, o):
     return pick if pick in ("effect", "excess") or (pick == "interface" and c.contact) else "effect"
 
 
-#: Red toward, blue away: SCIMAP Pro's diverging map, which the page's arrows share.
-POLAR_SAID = "red toward, blue away"
-
-
 def _polar(kind, *, rows="marker", columns="toward", one_image=False, test=None):
     """`test`: what greys a heatmap's squares under Significant only: "own" where each square is one image (its
     own test), "across" where they average images (the step's test across them), None where nothing can."""
@@ -3984,9 +4093,9 @@ def _polar_failed(c, o, own) -> str:
     from plexora.plugins.scimap.server import install
 
     if not install.has_param("pl.spatialPolarization", "significance"):
-        return "; hatched: adjusted p 0.05 or more" if own else ""
+        return "hatched: adjusted p 0.05 or more" if own else ""
     pval = _polar_cut(c, o, "own" if own else "across").get("pVal")
-    return "" if pval is None else f"; gray: adjusted p {pval:g} or more"
+    return "" if pval is None else f"gray: adjusted p {pval:g} or more"
 
 
 def _toward_words(c):
@@ -3999,24 +4108,28 @@ def _in_cells(c, o, every=False):
 
 
 def _polar_title(what):
+    """The colors are said by the key, not here: a title long enough to be cut says less."""
+    def said(*parts):
+        parts = [p for p in parts if p]
+        return f" ({'; '.join(parts)})" if parts else ""
+
     def title(c, o):
         marker, toward = polar_marker(c, o), polar_toward(c, o)
         value = {"excess": "share toward", "interface": "brighter at the contact"}.get(polar_value(c, o))
-        said = f"{value}, {POLAR_SAID}" if value else POLAR_SAID
         if what == "matrix":
-            where = f"; the mean of {len(c.images)} images" if c.many else _polar_failed(c, o, True)
-            return f"Each marker pointing toward {_toward_words(c)}{_in_cells(c, o, True)} ({said}{where})"
+            where = f"mean of {len(c.images)} images" if c.many else _polar_failed(c, o, True)
+            return f"Each marker pointing toward {_toward_words(c)}{_in_cells(c, o, True)}{said(value, where)}"
         if what == "byimage":
-            return (f"Each marker pointing toward {_toward_words(c)}{_in_cells(c, o, True)} in {polar_image(c, o)} "
-                    f"({said}{_polar_failed(c, o, True)})")
+            return (f"Each marker pointing toward {_toward_words(c)}{_in_cells(c, o, True)} in {polar_image(c, o)}"
+                    f"{said(value, _polar_failed(c, o, True))}")
         if what == "groups":
-            return f"{marker} pointing toward {_toward_words(c)}, in each cell type ({said})"
+            return f"{marker} pointing toward {_toward_words(c)}, in each cell type{said(value)}"
         if what == "regions":
-            return f"{marker} pointing toward {_toward_words(c)}, in each ROI ({said})"
+            return f"{marker} pointing toward {_toward_words(c)}, in each ROI{said(value)}"
         if what == "images":
             by = image_group(c, o)
             return (f"{marker} pointing toward {_toward_words(c)}{_in_cells(c, o)}, in each image"
-                    + (f", by {by}" if by else "") + f" ({said})")
+                    + (f", by {by}" if by else "") + said(value))
         if what == "profile":
             return f"{marker} toward {toward}{_in_cells(c, o)}: the score by distance to the nearest ({c.length_unit})"
         return f"{marker} toward {toward}{_in_cells(c, o)}: each cell's angle to its neighbors carrying it"
@@ -4431,7 +4544,12 @@ _KEYS = {"length_unit", "images", "image", "groups", "from", "to", "target", "ma
          # A pair's Image overlay with its image off: the cells alone (scimapEmbed.js `imageMode`).
          "imagemode",
          # The groups a legend click hid on the page: a download leaves them out (figures.hide_groups).
-         "hidden"}
+         "hidden",
+         # Other arguments of the plotting function, as `name = value` lines (`figures.extra_of`): what the
+         # function takes and no control sets.
+         "extra"}
+#: The longest text `extra` holds.
+EXTRA_MAX = 4000
 
 
 #: The most items a stored display list keeps (hidden markers, groups shown).
@@ -4466,7 +4584,7 @@ def clean_opts(opts) -> dict:
         elif value is None:
             continue
         else:
-            value = str(value)[:200]
+            value = str(value)[:EXTRA_MAX if key == "extra" else 200]
         out[key] = value
     return out
 
@@ -4543,7 +4661,9 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         base.pop("log", None)
     o = {**base, **opts}
     c = shown_in(c, o)
-    title = view.title(c, o) if callable(view.title) else (view.title or view.name)
+    from plexora.plugins.scimap.server import lexicon as words_of
+
+    title = words_of.fill(view.title(c, o) if callable(view.title) else (view.title or view.name), c.mode)
     kwargs = view.kw(c, o) if view.kw else {}
     if c.tool == "gradients" and view.fn in SCATTER_FNS and o.get("tint") != "marker" and not chosen_cmap(o):
         o = {**o, "cmap": "nearness"}
@@ -4600,6 +4720,10 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
     if c.group and c.names.get(c.group):
         # Clustering's suggested names beside its ids, on the page's figure and the download (figures._named_ticks).
         out["names"] = dict(c.names[c.group])
+    if view.fn == "boundary" and view.id == "meets" and c.names.get(c.source):
+        out["names"] = dict(c.names[c.source])  # its rows and columns are the regions, not the cell types at their edges
+    if view.fn == "violin" and len(kwargs.get("keys") or ()) == 1 and kwargs["keys"][0] not in c.markers:
+        out["score"] = str(kwargs["keys"][0])  # a value per cell the step made: its axis says which
     axis = _length_axis(view, c)
     if axis:
         out["length_axis"] = axis
@@ -4612,6 +4736,7 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         if c.tool == "polarization" and view.id in ("tissue", "overlay"):
             out["scatter"]["polar"] = polar_spec(c, o)
     if view.id == "areas_map":
+        o = _area_opened(c, o)
         out["scatter"] = {**scatter_spec("spatialScatterPlot", _scatter(c, o, c.group if c.tool == "boundary" else c.source),
                                          c, o), "places": places_spec(c, o)}
     if "layer" in view.controls or view.fn in ("heatmap", "dotplot", "rankFeatures"):
@@ -4633,6 +4758,8 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
 
         r["words"] = lexicon.words(c.mode)
         out["resolved"] = r
+    if view.id == SIZES.id and _one_bar(c, o):
+        out["resolved"] = {**(out.get("resolved") or {}), "stacked_images": _one_bar(c, o)}
     return out
 
 

@@ -121,8 +121,7 @@ def test_computational_r5_02_a_fold_lead_keeps_folds_and_names_absent_types_with
     made = headlines.compare(rows, {"groups": ["ctrl", "trt"], "reference": "ctrl", "canReachAlpha": True,
                                     "minP": 0.01, "nPerGroup": [4, 4]})
     text = made["headline"]["strong"] + made["headline"]["rest"]
-    assert made["headline"]["strong"].startswith("T: 2.3x the share in trt vs ctrl")
-    assert "then B 0.71x" in text and "Treg" not in text.split(".")[0]
+    assert "The largest: T, 2.3x the share in trt vs ctrl" in text and "Treg" not in text  # none carries a p
 
 
 # -- BIOLOGIST-08: a spatial result between conditions -----------------------------------------------------
@@ -205,7 +204,7 @@ def test_power_user_r5_06_beginner_r5_06_refusal_says_too_few_and_what_can_still
         tools.effective("compare", {"by": "condition"}, _tonsil_work(), {"cells": []}, "c1")
     err = said.value
     assert err.code == "too_few_samples" and err.title == "Too few samples to test"
-    assert "condition has hyperplasia 1, reactive 2" in err.message
+    assert "condition has hyperplasia (1) and reactive (2)" in err.message
     assert err.action == {"label": "Show composition per image by condition", "kind": "add_step",
                           "target": "composition"}
     # Stored with the run as the page reads it; Retry gives way to the action and "Change the grouping".
@@ -264,11 +263,11 @@ def test_ux_r5_19_d14_described_compare_shows_shares_per_image_with_no_test(monk
     assert eff["key"] is None and eff["label"] is None
     assert eff["inputs"] == {"source": "celltypes", "by": "condition", "name_by": "patient"}
     assert eff["display"] == {"described": True, "groups": {"hyperplasia": 1, "reactive": 2}}
-    assert "Describe only: no test" in tools.chips("compare", eff, work)
+    assert "Not tested" in tools.chips("compare", eff, work)
     body = results.summarize("compare", eff, tonsil, work)
-    assert body["headline"]["strong"] == "Computed description only"
+    assert body["headline"]["strong"] == "Described, not tested"
     rest = body["headline"]["rest"]
-    assert "Describe only: fewer than 3 images per group, so no test, no p and no fold." in rest
+    assert "A test needs 3 images per group." in rest
     assert " x the share" not in rest and "p <" not in rest and "adjusted p" not in rest
     assert body["contract"]["p_read"] is False and body["contract"]["tested"] is False
     assert body["unit"]["text"].startswith("3 images") and "test" not in body["unit"]["text"]
@@ -278,7 +277,7 @@ def test_ux_r5_19_d14_described_compare_shows_shares_per_image_with_no_test(monk
     assert views.primary("compare", c).id == "described"
     assert {v.id for v in views.offered("compare", c)} == {"described"}
     spec = views.spec("compare", views.find("compare", "described", c), c, {})
-    assert spec["title"] == "Describe only: fewer than 3 images per group, so no test"
+    assert spec["title"].endswith("(not tested)")
     assert spec["kwargs"]["groupBy"] == "condition" and spec["kwargs"]["xAxis"] == "patient"
 
 

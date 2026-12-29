@@ -3008,6 +3008,12 @@ input[type="checkbox"].sm-check {
     flex: 1; min-height: 104px; max-height: 240px; border: 0; outline: 0; resize: vertical; padding: 8px 10px; margin: 0;
     font-family: var(--sm-mono); font-size: 12px; line-height: 22px; color: var(--sm-ink); background: #fff; box-sizing: border-box;
 }
+/* Custom plot's code: as tall as it is long, up to 24 lines. */
+.sm-code-editor { position: relative; width: min(760px, 100%); }
+.sm-code-use { background: var(--sm-surface, #fff); bottom: 10px; font-size: 12px; left: 46px; position: absolute; }
+.sm-code-use[hidden] { display: none; }
+.sm-code-editor .sm-adv-text { max-height: 548px; line-height: 20px; overflow: auto; white-space: pre; min-height: 136px; }
+.sm-code-editor .sm-adv-gutter { max-height: 548px; line-height: 20px; }
 .sm-adv-messages { display: flex; flex-direction: column; gap: 6px; max-width: 860px; }
 .sm-adv-error, .sm-adv-notice { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 6px; font-size: 12px; }
 .sm-adv-error { background: var(--sm-fail-fill); border: 1px solid var(--sm-fail-edge); color: #7a271a; }
@@ -3215,6 +3221,11 @@ input[type="checkbox"].sm-check {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+.sm-figure-plot.is-waiting { position: relative; }
+.sm-figure-plot.is-waiting > :not(.sm-figure-wait) { opacity: .25; pointer-events: none; transition: opacity 120ms var(--sm-ui-ease); }
+.sm-figure-plot.is-waiting:not(:has(> .sm-figure-wait))::after { color: var(--text-muted); content: "Drawing…"; font-size: 12.5px;
+    left: 0; position: absolute; right: 0; text-align: center; top: min(45%, 200px); }
 
 .sm-figure-wait {
     color: var(--text-muted);
@@ -3598,7 +3609,7 @@ input[type="checkbox"].sm-check {
 
 .sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-legend:not(.is-scale) .sm-emb-legend-row {
     gap: 6px;
-    height: 20px;
+    min-height: 20px;
 }
 
 .sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-legend:not(.is-scale) .sm-emb-legend-n {
@@ -3629,6 +3640,49 @@ input[type="checkbox"].sm-check {
 
 .sm-insp-pair > .sm-ui-field {
     width: 100%;
+}
+
+/* What the assistant set on a plot beyond its controls, one line each. */
+.sm-insp-extra {
+    align-items: center;
+    display: grid;
+    font-size: 12px;
+    gap: 8px;
+    grid-template-columns: auto minmax(0, 1fr) 22px;
+    line-height: 18px;
+    min-height: 24px;
+}
+
+.sm-insp-extra > code {
+    color: var(--text-secondary, #526075);
+    font-family: var(--sm-mono);
+    font-size: 11px;
+}
+
+.sm-insp-extra > span {
+    color: var(--sm-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sm-insp-extra > button {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    color: var(--text-muted, #6b7689);
+    cursor: pointer;
+    display: inline-flex;
+    height: 22px;
+    justify-content: center;
+    padding: 0;
+    width: 22px;
+}
+
+.sm-insp-extra > button:hover {
+    background: #f1f3f7;
+    color: var(--sm-ink);
 }
 
 .sm-view-table-bar {
@@ -4841,9 +4895,6 @@ input[type="checkbox"].sm-check {
 .sm-insp-next-text span {
     color: var(--text-muted);
     font-size: 11.5px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 /* A step's state, as a dot (the step card; the rail's colours). */
@@ -6357,6 +6408,17 @@ input[type="checkbox"].sm-check {
     overflow: auto;
 }
 
+/* A note in words gets a line's room: squeezed at the table's end it made its row ten lines tall. */
+.sm-plain-scroll .sm-table td:last-child:not(.is-num, .is-input, .is-muted, :first-child) { min-width: 180px; }
+
+.sm-plain-scroll .sm-table td:first-child:not(.is-num, .is-input) { min-width: 128px; }
+
+/* A heading takes two lines before it pushes its column out of sight ("Mean Recurred = yes"). */
+.sm-plain-scroll .sm-table th { max-width: 104px; vertical-align: bottom; white-space: normal; }
+
+/* Names on one line ("Fibroblast (likely)", "E-cadherin"): they wrapped while the table scrolled sideways anyway. */
+.sm-plain-scroll .sm-table td:not(:last-child) { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .sm-plain-scroll .sm-table thead th {
     background: var(--surface-1);
     position: sticky;
@@ -6722,6 +6784,7 @@ input[type="checkbox"].sm-check {
 
 /* The steps: numbered dots that become checks, joined by a line that fills. */
 .sm-setup-rail { margin: 28px 0 4px; }
+.sm-setup-rail[hidden] { display: none; }
 .sm-setup-steps {
     --done: 0;
     display: flex;
@@ -7983,6 +8046,8 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+/* A smaller window cuts the data's name before the step's. */
+.sm-cell-head .sm-data-chip { flex-shrink: 40; min-width: 64px; }
 
 .sm-save-section {
     display: flex;
@@ -8007,6 +8072,10 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 
 .sm-save-row .sm-save-where {
     grid-column: 2 / -1;
+}
+
+.sm-save-row .sm-save-where[hidden] {
+    display: none;
 }
 
 .sm-save-state {
@@ -9257,7 +9326,7 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 }
 
 @container (min-width: 720px) {
-    .sm-figures.is-pair {
+    .sm-figures.is-pair:not(:has(.sm-figure.is-crowded)) {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
@@ -10090,6 +10159,11 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     width: 0;
 }
 
+/* Segments are 28px themselves; as wide as the column, they went under the strut, a row down. */
+.sm-form > .sm-form-control:has(> .sm-seg:first-child)::before {
+    display: none;
+}
+
 .sm-wf-progress .sm-ui-ring {
     height: 20px;
     width: 20px;
@@ -10139,10 +10213,9 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     white-space: nowrap;
 }
 
-/* A step's notes (the data it reads, a confirm, a run that was stopped): one compact amber strip each, its
+/* A step's notes (the data it reads, a run that was stopped): one compact amber strip each, its
    button small and outlined at its right (owner, 2026-12-06). Other notes built on these classes (a slide
    effect before Clustering) take the same look. */
-.sm-confirm,
 .sm-scope-note {
     align-items: center;
     border: 1px solid var(--sm-warn-edge);
@@ -10157,7 +10230,6 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     padding: 3px 4px 3px 10px;
 }
 
-.sm-confirm > .sm-btn,
 .sm-scope-note > .sm-btn {
     background: var(--surface-1);
     border-color: var(--sm-warn-edge);
@@ -10168,21 +10240,14 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     padding: 0 9px;
 }
 
-.sm-confirm > .sm-btn:hover:not(:disabled),
 .sm-scope-note > .sm-btn:hover:not(:disabled) {
     background: #fffaf0;
     border-color: #ddc48c;
 }
 
-.sm-scope-note,
-.sm-confirm {
-    /* Inset like the other notes in a step: the confirm strip ran edge to edge, under the step's border. */
+.sm-scope-note {
+    /* Inset like the other notes in a step. */
     margin: 8px 16px 0;
-}
-
-.sm-confirm b {
-    font-family: var(--font-mono, ui-monospace, monospace);
-    font-weight: 600;
 }
 
 /* The note's mark: a small circled "!" (the owner's mock-up), drawn from the dot every note already carries. */
@@ -10400,7 +10465,13 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 
 .sm-wf-stagecard.is-flash { border-color: var(--sm-ink); box-shadow: 0 0 0 1px var(--sm-ink); }
 .sm-wf-stagecard-head { align-items: center; display: flex; gap: 10px; min-width: 0; }
-.sm-wf-stagecard-text { display: flex; flex-direction: column; min-width: 0; }
+.sm-wf-stagecard-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.sm-wf-stagecard-more { color: var(--text-secondary, #475467); font-weight: 500; gap: 6px; }
+.sm-wf-stagecard-more .sm-ic { transition: transform .15s; }
+.sm-wf-stagecard-more[aria-expanded="true"] .sm-ic { transform: rotate(180deg); }
+.sm-wf-stagecard.is-folded { padding-block: 10px; }
+.sm-wf-stagecard.is-folded .sm-wf-stagecard-text { align-items: baseline; flex-direction: row; gap: 10px; }
+.sm-wf-stagecard.is-folded > .sm-wf-stagecard-note, .sm-wf-stagecard.is-folded > .sm-wf-stagecard-routes { display: none; }
 .sm-wf-stagecard-title { color: var(--sm-ink); font-size: 14px; font-weight: 600; }
 .sm-wf-stagecard-sub { color: var(--text-secondary, #475467); font-size: 12px; }
 .sm-wf-stagecard-note { color: var(--text-secondary, #475467); font-size: 12px; line-height: 1.4; margin: 0; }
@@ -10563,16 +10634,24 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
 .sm-wf-final-empty { color: var(--text-muted); font-size: 12px; margin: 0; }
 
 /* Look next: suggestions, not findings, so smaller and without chips. */
-.sm-wf-final-later { display: flex; flex-direction: column; gap: 6px; }
+.sm-wf-final-later[open] > .sm-wf-final-sec-ttl { margin-bottom: 6px; }
 
 .sm-wf-final-sec-ttl {
-    color: var(--text-muted);
-    font-size: 11px;
+    align-items: center;
+    color: var(--text-secondary, #475467);
+    cursor: pointer;
+    display: flex;
+    font-size: 12.5px;
     font-weight: 600;
-    letter-spacing: 0.06em;
+    gap: 6px;
+    list-style: none;
     margin: 0;
-    text-transform: uppercase;
 }
+
+.sm-wf-final-sec-ttl::-webkit-details-marker { display: none; }
+.sm-wf-final-sec-ttl .sm-ic { height: 12px; transition: transform 0.15s; width: 12px; }
+.sm-wf-final-later[open] > .sm-wf-final-sec-ttl .sm-ic { transform: rotate(90deg); }
+.sm-wf-final-sec-ttl:hover { color: var(--sm-ink); }
 
 .sm-wf-final-list.is-next { border-top: 0; }
 .sm-wf-final-item.is-next { border-bottom: 0; display: block; padding: 2px 0 2px 14px; position: relative; }
@@ -10798,6 +10877,8 @@ button.sm-tbl-th:focus-visible { box-shadow: inset var(--su-ring, 0 0 0 3px rgba
     margin: 0 0 6px;
     padding: 14px var(--sm-ui-gutter) 14px;
 }
+
+.sm-insp-stepcard .sm-insp-sum { padding: 14px 0 0; }
 
 .sm-insp-stepcard p {
     color: var(--text-secondary, #475467);
@@ -11651,6 +11732,11 @@ p.sm-ui-combo-note {
 @container sm-annot (max-width: 460px) {
     .sm-annot-table.has-offers .sm-annot-row { grid-template-columns: minmax(44px, 0.6fr) minmax(0, 1fr) minmax(120px, 2fr) 36px 22px; }
 }
+/* Ids that are words ("domain_10") are read whole. */
+.sm-annot-table.has-long-ids .sm-annot-row { grid-template-columns: minmax(96px, 0.8fr) minmax(56px, 0.5fr) minmax(0, 1.5fr) minmax(170px, 2.4fr) 60px 96px; }
+@container sm-annot (max-width: 600px) {
+    .sm-annot-table.has-long-ids .sm-annot-row { grid-template-columns: minmax(88px, 0.8fr) minmax(48px, 0.5fr) minmax(0, 1.1fr) minmax(130px, 2.2fr) 40px 22px; }
+}
 
 /* A distance's Linear / Log on the plot's own bar and the tissue map's (views.py quick). */
 .sm-ui-seg.sm-view-quick {
@@ -12351,3 +12437,11 @@ html:has(#sm_workspace) {
 }
 /* Sample details asked for by name (scimapSetup.js, showSamples): its card clear of the top edge. */
 [data-guide="setup.step:samples"] { scroll-margin-top: 14px; }
+
+/* A folded step is one quiet row: its settings and delete show on hover, on focus and on the step worked in
+   (owner 2026-12-29, "declutter the UI"). The menu has both, always. */
+@media (hover: hover) {
+    .sm-cell.is-folded .sm-cell-head :is(.sm-cog, .sm-cell-x) { opacity: 0; transition: opacity .12s; }
+    .sm-cell.is-folded:is(:hover, :focus-within) .sm-cell-head :is(.sm-cog, .sm-cell-x) { opacity: 1; }
+}
+.sm-check-more { align-self: flex-start; font-size: 12px; }

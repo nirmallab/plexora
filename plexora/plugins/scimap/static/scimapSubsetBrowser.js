@@ -41,13 +41,15 @@ window.ScimapSubsetBrowser = (function () {
         meta: { title: "Sample or metadata", icon: "database", say: "Image, sample, batch and more" },
         map: { title: "A shape on the tissue", icon: "lasso", say: "Draw around cells on the map" },
     };
+    /** What the cells in no ROI are called (server/figures.py NO_ROI_WORDS). */
+    const NO_ROI = { Outside: "Outside ROIs", "No regions": "No ROIs" };
     const ORDER = ["types", "rois", "markers", "gates", "numbers", "meta", "map"];
 
     /** Every variable the fields offer: {key, kind, label, hint, variable, profile, column}. */
     function catalogue(fields, gated, layer) {
         const out = [];
         const skip = new Set([fields.x_column, fields.y_column].filter(Boolean));
-        (fields.columns || []).filter((c) => c.name !== "source_row").forEach((c) => {
+        (fields.columns || []).filter((c) => c.name !== "source_row" && c.kind !== "id").forEach((c) => {
             const kind = c.kind === "category" ? (ROLE[c.role] || "meta") : c.kind === "number" ? "numbers" : "meta";
             out.push({ key: "obs:" + c.name, kind, label: c.name, column: c,
                 hint: c.kind === "category" ? (c.n ? c.n + " values" : "") : skip.has(c.name) ? "position" : "",
@@ -98,7 +100,8 @@ window.ScimapSubsetBrowser = (function () {
         const o = options || {};
         const fields = o.fields || { columns: [], markers: [], layers: [] };
         const markersMode = false;
-        const layers = ["X", ...(fields.layers || []).filter((l) => l !== fields.gated && l !== "X")];
+        const layers = ["X", ...(fields.layers || []).filter((l) => l !== fields.gated && l !== "X"
+            && !/^polarization[XY]$/.test(l))];   // the two parts of an arrow: no value of a marker to keep cells by
         let layer = layers.includes("log") ? "log" : "X";
         let items = catalogue(fields, o.gated, layer);
         const profiles = new Map();
@@ -111,20 +114,35 @@ window.ScimapSubsetBrowser = (function () {
         const markersPane = h("div.sbb-pane");
         scroller.append(cellsPane, markersPane);
         let body = cellsPane;
-        const useCells = () => { body = cellsPane; cellsPane.textContent = ""; cellsPane.hidden = false; markersPane.hidden = true; };
+        const useCells = () => { setting = null; paintFoot(); body = cellsPane; cellsPane.textContent = ""; cellsPane.hidden = false; markersPane.hidden = true; };
         const useMarkers = () => { body = markersPane; markersPane.textContent = ""; markersPane.hidden = false; cellsPane.hidden = true; };
         const close = h("button.sbb-x", { type: "button", "aria-label": "Close", onclick: () => shut() }, icon("x", "sm"));
         const title = h("strong", null, o.title || "Subset");
         const sub = h("span", null, "From " + (o.parentName || "All cells"));
         const tabs = h("div.sbb-parts", { role: "tablist" });
         const count = h("span.sbb-count");
-        const foot = h("footer.sbb-foot", null, count, h("span.sbb-grow"),
-            h("button.sbb-btn.is-primary", { type: "button", onclick: () => shut() }, "Done"));
+        const allDone = [count, h("span.sbb-grow"), h("button.sbb-btn.is-primary", { type: "button", onclick: () => shut() }, "Done")];
+        const foot = h("footer.sbb-foot", null, ...allDone);
+        // While a condition is set the foot is the condition's: its count, Cancel and Add. One way on at a time, and never
+        // below the fold. `setting` is that foot and how the condition is applied: closing the panel keeps what was chosen.
+        let setting = null;
+        const paintFoot = () => foot.replaceChildren(...(setting && tab === "cells" ? setting.foot : allDone));
         const panel = h("section.sbb", { role: "dialog", "aria-label": "Edit " + (o.title || "subset") },
             h("header.sbb-head", null, h("div.sbb-title", null, title, sub), close), tabs, scroller, foot);
-        const scrim = h("div.sbb-scrim", { onclick: () => shut() });
+        // A click past the panel does what it was aimed at (a card, its +): the tree moves once the panel is gone, so
+        // a second click found nothing there.
+        const scrim = h("div.sbb-scrim", { onclick: (e) => {
+            scrim.hidden = true;
+            const under = document.elementFromPoint(e.clientX, e.clientY);
+            const hit = under && under.closest("button, .sb-node");
+            if (hit && host.contains(hit) && !panel.contains(hit)) hit.click();
+            if (!closed) shut();
+        } });
         host.append(scrim, panel);
         let tab = o.tab === "markers" ? "markers" : "cells";
+        // What one feature is called on this data: a marker, or a gene on counts.
+        const one = o.feature || "marker", One = one[0].toUpperCase() + one.slice(1);
+        const titleOf = (k) => k === "markers" ? One + " expression" : KINDS[k].title;
         let pending = null;   // what a chosen condition goes to (a new row, or a row set again)
 
         const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
@@ -166,7 +184,7 @@ window.ScimapSubsetBrowser = (function () {
             useCells();
             const counts = {};
             items.forEach((it) => { counts[it.kind] = (counts[it.kind] || 0) + 1; });
-            const search = searchField("Search every column and marker", (q) => { if (q) stepList(null, q); }, null);
+            const search = searchField("Search every column and " + one, (q) => { if (q) stepList(null, q); }, null);
             body.append(h("div.sbb-steprow", null,
                 h("button.sbb-back", { type: "button", "aria-label": "Back to the cells", onclick: () => showCells() }, icon("chevL", "sm")),
                 h("strong", null, "Add a condition"), h("span.sbb-label", null, "Step 1 of 3 · what to keep cells by")), search.node);
@@ -184,7 +202,7 @@ window.ScimapSubsetBrowser = (function () {
                     onclick: () => (k === "map" ? pick(items.find((it) => it.kind === "map")) : stepList(k, "")),
                     onkeydown: (e) => arrows(e, ".sbb-kind") },
                 h("span.sbb-kind-icon", null, icon(meta.icon, "sm")),
-                h("span.sbb-kind-text", null, h("strong", null, meta.title),
+                h("span.sbb-kind-text", null, h("strong", null, titleOf(k)),
                     h("span", null, k === "map" ? meta.say : examples.join(", ") + (n > 3 ? " and " + (n - 3).toLocaleString() + " more" : ""))),
                 k === "map" ? h("span.sbb-kind-count") : h("span.sbb-kind-count", null, n.toLocaleString()),
                 icon("chevR", "xs")));
@@ -205,14 +223,14 @@ window.ScimapSubsetBrowser = (function () {
             let q = query || "";
             const head = h("div.sbb-steprow", null,
                 h("button.sbb-back", { type: "button", "aria-label": "Back", onclick: () => stepKinds() }, icon("chevL", "sm")),
-                h("strong", null, kind ? KINDS[kind].title : "Everything"));
+                h("strong", null, kind ? titleOf(kind) : "Everything"));
             lastKind = kind;
             if (kind === "markers" && layers.length > 1) {
                 head.append(h("span.sbb-grow"), h("span.sbb-label", null, "Values"), ...layers.map((l) => h("button.sbb-seg" + (l === layer ? ".is-on" : ""), {
                     type: "button", onclick: () => { layer = l; items = catalogue(fields, o.gated, layer); stepList(kind, q); } }, l)));
             }
             const list = h("div.sbb-list");
-            const search = searchField(kind === "rois" ? "Find an ROI column" : kind ? "Find a " + KINDS[kind].title.toLowerCase() : "Search every column and marker",
+            const search = searchField(kind === "rois" ? "Find an ROI column" : kind ? "Find a " + titleOf(kind).toLowerCase() : "Search every column and " + one,
                 (value) => { q = value; paintRows(); },
                 () => { const first = list.querySelector(".sbb-row"); if (first) first.click(); });
             search.input.value = q;
@@ -226,8 +244,8 @@ window.ScimapSubsetBrowser = (function () {
                 if (!shown.length) { list.append(h("div.sbb-empty", null, "Nothing matches “" + q + "”.")); return; }
                 const groups = kind ? [[kind, shown]] : ORDER.map((k) => [k, shown.filter((it) => it.kind === k)]).filter(([, l]) => l.length);
                 groups.forEach(([k, rows]) => {
-                    if (!kind) list.append(h("div.sbb-group", null, KINDS[k].title, h("span", null, String(rows.length))));
-                    const grid = h("div.sbb-rows" + (k === "markers" || k === "gates" ? ".is-dense" : ""));
+                    if (!kind) list.append(h("div.sbb-group", null, titleOf(k), h("span", null, String(rows.length))));
+                    const grid = h("div.sbb-rows" + (k === "markers" || k === "gates" ? ".is-dense" : rows.some((it) => String(it.label).length > 14) ? ".is-long" : ""));
                     rows.slice(0, 600).forEach((it) => grid.append(row(it)));
                     list.append(grid);
                     if (rows.length > 600) list.append(h("div.sbb-more", null, (rows.length - 600).toLocaleString() + " more: type to narrow"));
@@ -307,8 +325,8 @@ window.ScimapSubsetBrowser = (function () {
 
         function byName() {
             let q = "";
-            const grid = h("div.sbb-mgrid", { role: "group", "aria-label": "Markers" });
-            const search = searchField("Find a marker", (value) => { q = value; paint(); }, null);
+            const grid = h("div.sbb-mgrid", { role: "group", "aria-label": One + "s" });
+            const search = searchField("Find a " + one, (value) => { q = value; paint(); }, null);
             body.append(h("div.sbb-steprow", null, search.node,
                 h("button.sbb-link", { type: "button", onclick: () => pasteBox() }, "Paste a list")), grid);
             let drag = null;   // {on}: what a drag sets every pill it crosses to
@@ -340,7 +358,7 @@ window.ScimapSubsetBrowser = (function () {
                     });
                     grid.append(pill);
                 });
-                if (!grid.children.length) grid.append(h("div.sbb-empty", null, "No marker matches “" + q + "”."));
+                if (!grid.children.length) grid.append(h("div.sbb-empty", null, "No " + one + " matches “" + q + "”."));
                 else if (matches.length > PILLS) {
                     grid.append(h("div.sbb-empty", null, "First " + PILLS + " of " + matches.length.toLocaleString()
                         + " · search, or Paste a list"));
@@ -359,7 +377,7 @@ window.ScimapSubsetBrowser = (function () {
                 const words = area.value.split(/[\s,;]+/).map((w) => w.trim()).filter(Boolean);
                 const found = [...new Set(words.map((w) => lower.get(w.toLowerCase())).filter(Boolean))];
                 const missing = words.filter((w) => !lower.has(w.toLowerCase()));
-                note.textContent = words.length ? plural(found.length, "marker") + " found"
+                note.textContent = words.length ? plural(found.length, one) + " found"
                     + (missing.length ? "; not in this data: " + missing.slice(0, 8).join(", ") + (missing.length > 8 ? "…" : "") : "") : "";
                 keep.disabled = !found.length;
                 return found;
@@ -374,12 +392,12 @@ window.ScimapSubsetBrowser = (function () {
         }
 
         function byColumn() {
-            const list = h("div.sbb-rows");
+            const list = h("div.sbb-rows" + (varColumns.some((c) => c.name.length > 14) ? ".is-long" : ""));
             varColumns.forEach((c) => list.append(h("button.sbb-row", { type: "button", onclick: () => byValue(c),
                 onkeydown: (e) => arrows(e, ".sbb-row") },
             h("span.sbb-rname", null, c.name),
             h("span.sbb-rsub", null, c.kind === "number" ? "number" : new Set(c.values).size + " values"), h("span.sbb-rviz"))));
-            body.append(h("p.sbb-note", null, "Choose markers by what adata.var records about them."), list);
+            body.append(h("p.sbb-note", null, "Choose " + one + "s by what adata.var records about them."), list);
         }
 
         function byValue(c) {
@@ -391,7 +409,7 @@ window.ScimapSubsetBrowser = (function () {
             const apply = h("button.sbb-btn.is-primary", { type: "button",
                 onclick: () => { picked.clear(); chosen.forEach((m) => picked.add(m)); stepMarkers("name"); } });
             const say = () => {
-                result.textContent = chosen.length ? plural(chosen.length, "marker") + ": " + chosen.slice(0, 10).join(", ") + (chosen.length > 10 ? "…" : "") : "No marker yet.";
+                result.textContent = chosen.length ? plural(chosen.length, one) + ": " + chosen.slice(0, 10).join(", ") + (chosen.length > 10 ? "…" : "") : "No " + one + " yet.";
                 apply.textContent = "Keep these " + chosen.length;
                 apply.disabled = !chosen.length;
             };
@@ -402,14 +420,14 @@ window.ScimapSubsetBrowser = (function () {
                 const counts = new Map();
                 index.forEach(([, i]) => counts.set(c.values[i], (counts.get(c.values[i]) || 0) + 1));
                 const on = new Set();
-                const list = h("div.sbb-rows");
+                const list = h("div.sbb-rows.is-long");
                 [...counts.entries()].sort((a, b) => b[1] - a[1]).forEach(([value, n]) => {
                     const node = h("button.sbb-row.sbb-checkrow", { type: "button", role: "checkbox", onclick: () => {
                         if (on.has(value)) on.delete(value); else on.add(value);
                         node.classList.toggle("is-on", on.has(value));
                         chosen = index.filter(([, i]) => on.has(c.values[i])).map(([m]) => m);
                         say(); } },
-                    h("i.sbb-check", null, icon("check", "xs")), h("span.sbb-rname", null, value), h("span.sbb-rsub", null, plural(n, "marker")));
+                    h("i.sbb-check", null, icon("check", "xs")), h("span.sbb-rname", null, value), h("span.sbb-rsub", null, plural(n, one)));
                     list.append(node);
                 });
                 body.append(list);
@@ -436,7 +454,7 @@ window.ScimapSubsetBrowser = (function () {
         function paintMarkersBar() {
             const bar = body.querySelector(".sbb-mbar") || h("div.sbb-mbar");
             bar.textContent = "";
-            bar.append(h("span.sbb-mcount", null, picked.size + " of " + names.length + " markers kept"),
+            bar.append(h("span.sbb-mcount", null, picked.size + " of " + names.length + " " + one + "s kept"),
                 h("button.sbb-link", { type: "button", onclick: () => { names.forEach((m) => picked.add(m)); stepMarkers("name"); } }, "All"),
                 h("button.sbb-link", { type: "button", onclick: () => { picked.clear(); stepMarkers("name"); } }, "None"));
             if (!bar.isConnected) body.prepend(bar);
@@ -463,12 +481,13 @@ window.ScimapSubsetBrowser = (function () {
                 "aria-selected": tab === id ? "true" : "false", onclick: () => setTab(id) },
             h("span.sbb-part-n", null, String(n)), h("span.sbb-part-text", null, h("strong", null, name, h("span", null, slot)), h("span", null, say)));
             tabs.append(part("cells", 1, "Cells", "adata.obs", conditions ? plural(conditions, "condition") : "Every cell of its parent"),
-                part("markers", 2, "Markers", "adata.var", picked.size === names.length ? "All " + names.length : picked.size + " of " + names.length));
+                part("markers", 2, One + "s", "adata.var", picked.size === names.length ? "All " + names.length : picked.size + " of " + names.length));
         }
 
         function setTab(next) {
             if (tab === "markers" && next !== "markers") commitMarkers();
             tab = next;
+            paintFoot();
             if (tab === "markers") {
                 if (markersPane.childElementCount) { body = markersPane; markersPane.hidden = false; cellsPane.hidden = true; } else stepMarkers("name");
             } else if (cellsPane.childElementCount) { body = cellsPane; cellsPane.hidden = false; markersPane.hidden = true; } else showCells();
@@ -506,6 +525,8 @@ window.ScimapSubsetBrowser = (function () {
             if (observer) observer.disconnect();
             useCells();
             const made = { leaf: row ? JSON.parse(JSON.stringify(row.leaf)) : F.leafFor(variable, o.gated), neg: row ? Boolean(row.neg) : false };
+            // Cells are kept by a marker they are high in: a new condition starts there.
+            if (!row && variable.type === "marker") F.applyOperator(made, "atLeast");
             const name = variable.type === "gate" ? variable.name + " gate" : variable.name;
             body.append(h("div.sbb-steprow", null,
                 h("button.sbb-back", { type: "button", "aria-label": "Back", onclick: () => (row ? showCells() : stepList(kind || lastKind, "")) }, icon("chevL", "sm")),
@@ -513,20 +534,26 @@ window.ScimapSubsetBrowser = (function () {
             const ops = h("div.sbb-ops");
             const value = h("div.sbb-value");
             const preview = h("p.sbb-preview");
-            const apply = h("button.sbb-btn.is-primary", { type: "button", onclick: () => { if (F.complete(made.leaf)) { const d = done; if (d) d(made); showCells(); } } },
+            const keep = () => { if (!F.complete(made.leaf)) return false; if (done) done(made); return true; };
+            const apply = h("button.sbb-btn.is-primary", { type: "button", onclick: () => { if (keep()) showCells(); } },
                 row ? "Save the condition" : "Add the condition");
-            body.append(ops, value, preview, h("div.sbb-steprow", null, h("span.sbb-grow"),
-                h("button.sbb-btn", { type: "button", onclick: () => showCells() }, "Cancel"), apply));
+            body.append(ops, value);
+            setting = { keep: () => touched && keep(), foot: [preview, h("span.sbb-grow"),
+                h("button.sbb-btn", { type: "button", onclick: () => showCells() }, "Cancel"), apply] };
+            paintFoot();
             const profileKey = variable.type === "obs" ? { obs: variable.name }
                 : variable.type === "marker" ? Object.assign({ marker: variable.name }, variable.layer ? { layer: variable.layer } : {})
                     : variable.type === "gate" ? { marker: variable.name, layer: o.gated } : null;
             let summary = null;
-            let currentOp = F.operatorOf({ leaf: made.leaf, neg: made.neg }, fields, o.gated);
+            let currentOp = !row && variable.type === "marker" ? "atLeast" : F.operatorOf({ leaf: made.leaf, neg: made.neg }, fields, o.gated);
             if (profileKey && o.profile) {
                 o.profile([profileKey], { bins: 48, maxCategories: 300 }).then((answer) => { summary = answer[0] || null; paintValue(); }).catch(() => {});
             }
             let previewTimer = 0;
+            const first = JSON.stringify([made.leaf, made.neg]);
+            let touched = false;
             const ask = () => {
+                touched = JSON.stringify([made.leaf, made.neg]) !== first;
                 apply.disabled = !F.complete(made.leaf);
                 clearTimeout(previewTimer);
                 if (!F.complete(made.leaf) || !o.preview) { preview.textContent = ""; return; }
@@ -552,7 +579,8 @@ window.ScimapSubsetBrowser = (function () {
                         paintOps(); paintValue();
                     } }, op.label)));
                 if (list.length > 1) ops.append(segs);
-                if (variable.type !== "gate" && variable.type !== "polygon") {
+                // "is none of" says it already; a filter saved with the switch on keeps it.
+                if (variable.type !== "gate" && variable.type !== "polygon" && (made.neg || !list.some((op) => op.id === "none"))) {
                     ops.append(h("span.sbb-grow"), h("button.sbb-toggle" + (made.neg ? ".is-on" : ""), { type: "button", role: "switch",
                         "aria-checked": made.neg ? "true" : "false", onclick: () => { made.neg = !made.neg; paintOps(); ask(); } },
                     h("i"), h("span", null, "Leave these out")));
@@ -572,19 +600,23 @@ window.ScimapSubsetBrowser = (function () {
                     const colors = ((fields.columns || []).find((c) => c.name === variable.name) || {}).colors || {};
                     const known = counted.map((v) => v.value);
                     (((fields.columns || []).find((c) => c.name === variable.name) || {}).categories || []).forEach((v) => { if (!known.includes(String(v))) known.push(String(v)); });
+                    // The ROIs first; the cells in none of them last, in words.
+                    const inRois = ((fields.columns || []).find((c) => c.name === variable.name) || {}).role === "regions";
+                    const word = (v) => (inRois && NO_ROI[v]) || v;
+                    if (inRois) known.sort((a, b) => Number(a in NO_ROI) - Number(b in NO_ROI));
                     const byValue = new Map(counted.map((v) => [v.value, v]));
                     const max = Math.max(1, ...counted.map((v) => v.kept));
                     let q = "";
-                    const list = h("div.sbb-rows" + (known.some((v) => v.length > 22) ? ".is-long" : ""));
+                    const list = h("div.sbb-rows.is-long");
                     const paintList = () => {
                         list.textContent = "";
-                        known.filter((v) => !q || v.toLowerCase().includes(q)).forEach((v) => {
+                        known.filter((v) => !q || word(v).toLowerCase().includes(q)).forEach((v) => {
                             const c = byValue.get(v);
                             const node = h("button.sbb-row.sbb-checkrow.sbb-valrow" + (picked2.has(v) ? ".is-on" : ""), { type: "button", role: "checkbox",
                                 onclick: () => { if (picked2.has(v)) picked2.delete(v); else picked2.add(v); leaf[key] = known.filter((x) => picked2.has(x)); node.classList.toggle("is-on"); ask(); } },
                             h("i.sbb-check", null, icon("check", "xs")),
                             // The name in its own span: a flex row's bare text cannot end in an ellipsis, so a long name was cut mid-letter.
-                            h("span.sbb-rname", { title: v }, colors[v] ? h("i.sbb-swatch", { style: { background: colors[v] } }) : null, h("span.sbb-rtext", null, v)),
+                            h("span.sbb-rname", { title: v }, colors[v] ? h("i.sbb-swatch", { style: { background: colors[v] } }) : null, h("span.sbb-rtext", null, word(v))),
                             h("span.sbb-vbar", null, h("i", { style: { width: c ? Math.round(100 * c.kept / max) + "%" : "0%" } })),
                             h("span.sbb-rsub", null, c ? c.kept.toLocaleString() : ""));
                             list.append(node);
@@ -595,7 +627,8 @@ window.ScimapSubsetBrowser = (function () {
                     paintList();
                 } else if (op === "between" || op === "atLeast" || op === "atMost") {
                     const set = (a, b) => { if (op !== "atMost") leaf.min = a; if (op !== "atLeast") leaf.max = b; paintValue(); ask(); };
-                    value.append(F.histogram(summary, op === "atMost" ? null : leaf.min, op === "atLeast" ? null : leaf.max, set, op, 80));
+                    value.append(h("p.sbb-note", { "data-cue": "value" }, op === "between" ? "Drag across the bars, or type the numbers." : "Click on the bars, or type the number."),
+                        F.histogram(summary, op === "atMost" ? null : leaf.min, op === "atLeast" ? null : leaf.max, set, op, 80));
                     const field = (which) => {
                         const input = h("input.sbb-num", { type: "text", inputmode: "decimal", value: leaf[which] === null || leaf[which] === undefined ? "" : String(leaf[which]),
                             placeholder: "—", "aria-label": which === "min" ? "From" : "To" });
@@ -622,6 +655,7 @@ window.ScimapSubsetBrowser = (function () {
         function shut() {
             if (closed) return;
             commitMarkers();
+            if (setting) { setting.keep(); setting = null; }
             closed = true;
             if (observer) observer.disconnect();
             clearTimeout(timer);

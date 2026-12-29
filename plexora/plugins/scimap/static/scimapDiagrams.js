@@ -151,6 +151,12 @@ window.ScimapDiagrams = (function () {
             rows.forEach((y, i) => { out += `<rect class="sm-dg-acc" x="88" y="${y - 3}" width="${[10, 24, 16, 20][i]}" height="5" rx="1.5"/>`; });
             return out;
         },
+        // Two axes and a figure of one's own between them.
+        custom_plot() {
+            let out = `<path class="sm-dg-rule" d="M14 10v50h94"/><path class="sm-dg-acc-s sm-dg-thick" d="M20 50C36 46 40 20 58 24s20 22 46-8"/>`;
+            [[26, 40], [38, 34], [48, 44], [62, 36], [74, 48], [84, 30], [96, 40]].forEach((p) => { out += dot(p, "sm-dg-ink", 2.2); });
+            return out + dot([58, 24], "sm-dg-acc", 3.2);
+        },
         fold_change() {
             let out = `<path class="sm-dg-rule" d="M56 4v64"/>`;
             [[11, 40], [22, 22], [33, -14], [44, 8], [55, -30]].forEach(([y, v]) => {
@@ -205,6 +211,7 @@ window.ScimapDiagrams = (function () {
         mixed_model: "#9a4a96",
         fold_change: "#3d7fb8",
         functions: "#4d6485",
+        custom_plot: "#7a5c9e",
         polarization: "#c0566e",
     };
     const FALLBACK = "#5c6b82";

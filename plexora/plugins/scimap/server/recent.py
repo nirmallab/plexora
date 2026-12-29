@@ -37,9 +37,12 @@ def rows(limit=3) -> list:
         seen.add(row["id"])
         steps = int(row.get("steps") or 0)
         when = row.get("updated_at") or stamp
+        # The data's name leads, as on the Samples page: most notebooks are called "Analysis" or "Dataset analysis".
+        name = (row.get("context") or {}).get("name")
+        own = None if row["title"].startswith(("Analysis", "Dataset analysis")) else row["title"]
         out.append({
-            "title": row["title"],
-            "meta": "Analysis notebook · " + (f"{steps} step{'' if steps == 1 else 's'}" if steps else "no steps yet"),
+            "title": name or row["title"],
+            "meta": (own if own and name else "Analysis notebook") + " · " + (f"{steps} step{'' if steps == 1 else 's'}" if steps else "no steps yet"),
             "href": f"plugins/scimap/notebook/{row['id']}",
             # The projects' `lastOpenedAt` is this machine's local time with no zone: the same here.
             "opened": datetime.datetime.fromtimestamp(float(when)).isoformat(),

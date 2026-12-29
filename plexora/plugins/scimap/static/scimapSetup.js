@@ -162,6 +162,9 @@ window.ScimapSetup = (function () {
             });
             this.wanted = step === "samples" ? "data" : step || null;
             const samples = step === "samples";
+            // On prepared data the sheet alone, with one Done: each edit is written into the data as it is made, so
+            // walking through Columns, Preprocess and Prepare again to add a patient column did nothing.
+            this.onlySamples = samples && this.prepared();
             if (samples) this.state.samplesOpen = true;
             this.toSamples = samples;
             if (this.data) this.start();
@@ -201,7 +204,7 @@ window.ScimapSetup = (function () {
                 this.state.step = this.visible().some((s) => s.id === asked) ? asked : this.firstStep();
                 this.state.seen.add(this.state.step);
             }
-            remember(this.nb.id, this.state.step);
+            if (!this.onlySamples) remember(this.nb.id, this.state.step);
             this.paint();
         }
 
@@ -387,9 +390,12 @@ window.ScimapSetup = (function () {
                 }
                 byKey.get(key).rows.push(r);
             });
-            // One AnnData split into a project per image is checked once.
+            // AnnData files with the same columns, read the same way, are checked once (a page per file asked 43 times
+            // of 43 images); so is one file split into a project per image.
             this.anndata().forEach((r) => {
-                const key = "ad:" + r.src + "|" + (r.type || "");
+                const roles = r.roles || {};
+                const key = "ad:" + (r.type || "") + "|" + ((r.subset || {}).column ? r.src
+                    : JSON.stringify([(r.metadata || []).slice().sort(), ["cell_id", "x", "y", "image_id"].map((k) => roles[k] || null), r.missing || []]));
                 if (!byKey.has(key)) {
                     const group = { key, rows: [], anndata: true };
                     byKey.set(key, group);
@@ -713,7 +719,8 @@ window.ScimapSetup = (function () {
         blocked() {
             const step = this.state.step;
             if (step === "data") {
-                if (!(this.data.rows || []).length) return "Add a cell table to continue";
+                const rows = this.data.rows || [];
+                if (!rows.length || !rows.some((r) => r.has_table)) return "Add a cell table to continue";
                 return "";
             }
             if (step === "columns") {
@@ -879,7 +886,8 @@ window.ScimapSetup = (function () {
             if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !typing &&
                 !/^(BUTTON|A)$/.test(tag) && !this.running && this.state.step !== "review") {
                 e.preventDefault();
-                this.next();
+                if (this.onlySamples) this.close();
+                else this.next();
                 return true;
             }
             return false;
@@ -889,6 +897,8 @@ window.ScimapSetup = (function () {
 
         paint(dir) {
             if (!this.main || !this.data) return;
+            // No table to map or preprocess: only the first page has anything to do.
+            if (!this.editing && !this.onlySamples && this.state.step && !(this.data.rows || []).some((r) => r.has_table)) this.state.step = "data";
             this.paintTop();
             this.paintRail();
             this.paintStage(dir);
@@ -904,6 +914,14 @@ window.ScimapSetup = (function () {
             // Prepared, not "a working file exists": an AnnData used in place has one before it is prepared.
             const again = this.prepared();
             this.top.innerHTML = "";
+            if (this.onlySamples) {
+                this.top.append(Kit.tile("list"),
+                    h("div.sm-setup-heading", null, h("h1", null, "Sample details"),
+                        h("p", null, "One row per image: its patient, treatment group, outcome or anything else to compare by.")),
+                    h("button.sm-icon-btn.sm-setup-x", { type: "button", "aria-label": "Close sample details", "data-tooltip": "Close  Esc",
+                        onclick: () => this.close() }, icon("x")));
+                return;
+            }
             this.top.append(
                 Kit.tile("layers"),
                 h("div.sm-setup-heading", null,
@@ -916,6 +934,8 @@ window.ScimapSetup = (function () {
 
         paintRail() {
             this.rail.classList.toggle("is-editing", Boolean(this.editing));
+            this.rail.hidden = Boolean(this.onlySamples);
+            if (this.onlySamples) { this.rail.innerHTML = ""; return; }
             if (this.editing) {
                 const label = (STEPS.find((s) => s.id === this.state.step) || {}).label || "";
                 this.rail.innerHTML = "";
@@ -1000,6 +1020,7 @@ window.ScimapSetup = (function () {
 
         /** Sample details asked for by name: the page stands at its sheet, below however many projects there are. */
         showSamples(node) {
+            if (this.onlySamples) return; // the sheet is the whole page
             const card = node.querySelector('[data-guide="setup.step:samples"]');
             if (card) requestAnimationFrame(() => { if (card.isConnected) card.scrollIntoView({ block: "start" }); });
         }
@@ -1012,6 +1033,13 @@ window.ScimapSetup = (function () {
                 return;
             }
             this.foot.classList.remove("is-hidden");
+            if (this.onlySamples) {
+                this.foot.append(h("span.sm-setup-foot-back"), h("span.sm-spacer"),
+                    h("span.sm-setup-note", { role: "status" }, h("span.sm-muted", null, "Saved as you go")),
+                    h("button.sm-btn.sm-btn-primary.sm-setup-go", { type: "button", onclick: () => this.close() },
+                        icon("check", "xs"), h("span", null, "Done")));
+                return;
+            }
             const step = this.state.step;
             this.foot.classList.toggle("is-editing", Boolean(this.editing));
             if (this.editing) {
@@ -1086,11 +1114,14 @@ window.ScimapSetup = (function () {
         stepData(node) {
             const d = this.data;
             const rows = d.rows || [];
+            if (this.onlySamples) { node.append(this.samplesFold()); return; }
             this.head(node, rows.length ? "Choose the data" : "Add your data",
                 rows.length ? "Each table is a project in Plexora. Projects added here are analyzed together."
                     : "One row per cell, with its position and a column per marker.");
             if (this.state.split) node.append(this.splitCard());
             if (rows.length) {
+                const card = this.noTableCard();
+                if (card) node.append(card);
                 node.append(this.projectsCard());
                 // Said plainly: there is nothing to save here, and so nothing for Cancel to undo.
                 node.append(h("p.sm-setup-asyougo", null, icon("info", "xs"), h("span", null,
@@ -1101,6 +1132,23 @@ window.ScimapSetup = (function () {
             } else {
                 node.append(this.dropZone(false));
             }
+        }
+
+        /** Images with no cell table: the way to one, made here from the image. Null when every project has its table. */
+        noTableCard() {
+            const rows = this.data.rows || [];
+            const bare = rows.filter((r) => !r.has_table);
+            if (!bare.length) return null;
+            const all = bare.length === rows.length;
+            const title = all ? (rows.length === 1 ? "This image has no cell table yet" : "These images have no cell tables yet")
+                : some(bare.map((r) => r.project), 3) + (bare.length === 1 ? " has" : " have") + " no cell table yet";
+            const segments = this.data.segments;
+            return Kit.card({ className: "is-notice" }, Kit.row({ icon: "image", title,
+                desc: segments ? "Segment & Quantify makes one from the image: the cells, their positions and each marker."
+                    : "Add the table your segmentation software wrote, one row per cell.",
+                control: segments ? h("button.sm-btn.sm-btn-primary.sm-btn-sm", { type: "button",
+                    onclick: () => { window.location.href = this.ws.viewerHref(bare[0].project, "tool=segquant"); } },
+                h("span", null, bare.length === 1 ? "Make the cell table" : "Make the cell tables"), icon("chevR", "xs")) : null }));
         }
 
         importButtons() {
@@ -1481,10 +1529,9 @@ window.ScimapSetup = (function () {
             if (group.anndata && first.type === "xenium") {
                 this.head(node, "Read from the Xenium run", "SCIMAP Pro's Xenium reader reads " + first.file + " itself; there is nothing to map.");
             } else if (group.anndata) {
-                this.head(node, "Check how " + first.file + " is read", (first.type === "spatialdata" ? "A SpatialData table" : "An AnnData file") +
-                    " says which columns are features and which are metadata. Only what it cannot say is asked here.");
+                this.head(node, "Check how " + (new Set(group.rows.map((r) => r.src)).size > 1 ? "the " + group.rows.length + " tables are" : first.file + " is") + " read", "");
             } else {
-                this.head(node, "Map the columns", group.rows.length > 1 ? "One mapping for " + what + "." : "Check the columns of " + what + ".");
+                this.head(node, "Map the columns", group.rows.length > 1 ? "" : "Check the columns of " + what + ".");
             }
             if (groups.length > 1) {
                 const tabs = h("div.sm-setup-groups", { role: "tablist", "aria-label": "Tables" });
@@ -1508,8 +1555,9 @@ window.ScimapSetup = (function () {
             }
             if (group.rows.length > 1) {
                 const panels = new Set(group.rows.map((r) => (r.marker_names || []).join("\u0000"))).size;
-                const every = group.rows.length === this.tabular().length;
-                node.append(h("p.sm-setup-applies", null, icon("copy", "xs"),
+                const every = group.rows.length === (group.anndata ? this.anndata() : this.tabular()).length;
+                // "The 4 tables" is in an AnnData group's title already.
+                if (!group.anndata || !every || panels > 1) node.append(h("p.sm-setup-applies", null, icon("copy", "xs"),
                     h("span", null, (every ? "Applies to all " + group.rows.length + " tables." : "Applies to " + some(names, 3) + ".")
                         + (panels > 1 ? " Each keeps its own markers." : ""))));
                 // Their answers differ today: say whose are shown, and that
@@ -1603,7 +1651,7 @@ window.ScimapSetup = (function () {
             };
             const split = (first.subset || {}).column;
             const facts = h("ul.sm-setup-facts", null,
-                fact(plural(first.markers || 0, "variable") + " are the features; " + plural(obs.length, "obs column") + " " + (obs.length === 1 ? "is" : "are") + " metadata."),
+                fact(plural(first.markers || 0, "feature") + " and " + plural(obs.length, "column") + " of cell details."),
                 split ? fact("Each project is one image of this file: " + some(group.rows.map((r) => (r.subset || {}).value).filter(Boolean), 5) + ", by " + split + ".") : null);
             const pickers = split ? [] : [["image_id", "Image ID", "One image"]];
             // X and Y always: the file may hold several position pairs (µm and pixels).
@@ -1621,8 +1669,9 @@ window.ScimapSetup = (function () {
                     pick.node));
             });
             return h("div.sm-setup-stack", null,
-                Kit.card({ title: "What the file says" }, facts),
-                Kit.card({ title: "Column mapping" }, h("div.sm-kit-card-body", null, grid)));
+                Kit.card({ title: group.rows.length > 1 ? "What the files hold" : "What the file holds" }, facts),
+                Kit.card({ title: "Column mapping" }, h("div.sm-kit-card-body", null, grid)),
+                first.no_positions || this.counts() ? null : this.pixelCard(group));
         }
 
         // -- 3. Preprocess ------------------------------------------------------------
@@ -2116,6 +2165,7 @@ window.ScimapSetup = (function () {
             if (!found.length) {
                 const off = window.ScimapUi.toggle({ on: false, label: "Leave out DNA, autofluorescence and background" });
                 off.node.disabled = true;
+                if (this.counts()) return null;  // Counted genes have no such channels.
                 return Kit.row({ icon: "nucleus", title: "DNA, autofluorescence and background",
                     desc: "SCIMAP Pro's list of nuclear, blank, autofluorescence and background channels found none here.",
                     control: h("span.sm-setup-switch.is-off", null, off.node, h("span.sm-setup-switch-text", null, "None")) });
@@ -2322,6 +2372,16 @@ window.ScimapSetup = (function () {
                                         : xy ? (!ownXY ? "Not chosen" : first.no_positions ? "None" : "From the file") : "None")));
                     });
                     line("table", "Column mapping", map, edit("columns"), "mapping");
+                    // Every distance and radius rests on it: said before the run, the one that is missing above all.
+                    if (!first.no_positions && !this.counts()) {
+                        const sizes = Array.from(new Set(rows.filter((r) => r.has_table).map((r) => r.pixel_size || null)));
+                        const known = sizes.filter(Boolean).map(Number).sort((a, b) => a - b);
+                        const text = !known.length ? "Not set · distances in the table's own units"
+                            : (known.length === 1 ? String(known[0]) : known[0] + " to " + known[known.length - 1]) + " µm"
+                                + (sizes.includes(null) ? " · not set for some images" : "");
+                        line("distance", "Pixel size", known.length ? h("strong.sm-setup-num", null, text) : h("span.sm-muted", null, text),
+                            tables.some((r) => !(r.image && r.pixel_size)) ? edit("columns") : null, "pixel");
+                    }
                 }
             }
             const sheet = d.samples || {};

@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261228_onplot6"
+VERSION = "20261229_human106"
 
 
 def _blueprint():
@@ -114,6 +114,8 @@ PLUGIN = Plugin(
         "scimapReading.js",
         # Which step the plot sidebar follows as the notebook scrolls, its summary's parts, the rail of steps.
         "scimapFollow.js",
+        # Where to click next: a shimmer, in a pause.
+        "scimapCue.js",
         "scimapInspector.js",
         "scimapGate.js",
         "scimapRegions.js",

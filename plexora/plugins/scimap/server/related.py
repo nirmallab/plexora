@@ -215,24 +215,31 @@ def payload(path, column, markers, *, layer=None, log=False, logged=True, image=
         "means": np.round(means[sent].to_numpy(float), 4).tolist(),
         "z": np.round(z_all[:, [index[m] for m in sent]], 3).tolist() if sent else [[] for _ in clusters],
         "logged": bool(logged), "tree_from": "shown" if from_shown else "default",
-        "tree": built, "compare": "markers", "control": "related_markers", "words": WORDS["clusters"],
+        "tree": built, "compare": "markers", "control": "related_markers", "words": words("clusters"),
         "pick": pick, "picks": len(every) <= ALL_MOST,
     }
 
 
 #: The words the page writes for each kind of tree (scimapRelated.js `words`).
-#: What the tree views send, versioned on its own (notebooks._view_key). 3: Show, every feature by default or the
+#: What the tree views send, versioned on its own (notebooks._view_key). 4: genes by their word (2026-12-29); 3: Show, every feature by default or the
 #: differing ones (2026-12-22); 2: neighborhoods by cell type or marker, the words of each (2026-12-16).
-VERSION = 3
+VERSION = 4
 
 WORDS = {
-    "clusters": {"group": "cluster", "groups": "clusters", "feature": "marker", "features": "markers",
-                 "step": "Name the clusters", "scale": "Mean expression, scaled per marker"},
-    "neighborhoods": {"group": "neighborhood", "groups": "neighborhoods", "feature": "marker", "features": "markers",
-                      "step": "Name the neighborhoods", "scale": "Mean expression, scaled per marker"},
+    "clusters": {"group": "cluster", "groups": "clusters", "feature": "{feature}", "features": "{features}",
+                 "step": "Name the clusters", "scale": "Mean expression, scaled per {feature}"},
+    "neighborhoods": {"group": "neighborhood", "groups": "neighborhoods", "feature": "{feature}", "features": "{features}",
+                      "step": "Name the neighborhoods", "scale": "Mean expression, scaled per {feature}"},
     "kinds": {"group": "neighborhood", "groups": "neighborhoods", "feature": "cell type", "features": "cell types",
               "step": "Name the neighborhoods", "scale": "Share of the neighborhood, scaled per cell type"},
 }
+
+
+def words(kind, mode=None) -> dict:
+    """What the page writes for one kind of tree, a feature being a marker or a gene."""
+    from plexora.plugins.scimap.server import lexicon
+
+    return {key: lexicon.fill(text, mode) for key, text in WORDS[kind].items()}
 
 
 def kind_shares(path, column, source):
@@ -287,7 +294,7 @@ def kinds_payload(path, column, source, *, shown=None, tree_from="default", coun
         "means": np.round(shares.to_numpy(float), 4).tolist(),
         "z": np.round(zscores(shares), 3).tolist(),
         "logged": False, "tree_from": "shown" if from_shown else "default", "tree": built,
-        "compare": "kinds", "control": "related_kinds", "words": WORDS["kinds"],
+        "compare": "kinds", "control": "related_kinds", "words": words("kinds"),
         "pick": pick, "picks": len(every) <= ALL_MOST,
     }
 

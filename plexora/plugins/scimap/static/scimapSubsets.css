@@ -85,8 +85,12 @@
 .sm-workspace .sb-users { display: inline-flex; align-items: center; gap: 2px; font-size: 10px; font-weight: 600; color: var(--sb-muted); margin-left: auto; }
 .sm-workspace .sb-users .sm-ic { width: 9px; height: 9px; }
 /* The data in use for analysis (owner 2026-12-17): one quiet tag on its node, and on the card's button. */
-.sm-workspace .sb-inuse { flex: none; font-size: 9.5px; font-weight: 600; letter-spacing: .02em; padding: 1px 5px; border-radius: 999px; background: var(--sb-ink); color: #fff; margin-left: 6px; }
-.sm-workspace .sb-inuse + .sb-mark, .sm-workspace .sb-inuse + .sb-users { margin-left: auto; }
+.sm-workspace .sb-inuse { flex: none; font-size: 9.5px; font-weight: 600; letter-spacing: .02em; padding: 1px 5px; border-radius: 999px; background: var(--sb-ink); color: #fff; }
+.sm-workspace .sb-count .sb-tags { display: inline-flex; gap: 4px; margin-left: auto; align-self: center; }
+.sm-workspace .sb-count .sb-inuse, .sm-workspace .sb-count .sb-parent { font-size: 9.5px; }
+.sm-workspace .sb-count .sb-inuse { color: #fff; }
+.sm-workspace .sb-count .sb-parent { color: var(--sb-accent-ink); }
+.sm-workspace .sb-counting { margin: 0; font-size: 12px; color: var(--sb-muted); }
 .sm-workspace .sb-parent { flex: none; font-size: 9.5px; font-weight: 600; letter-spacing: .02em; padding: 0 5px; border-radius: 999px; border: 1px solid #c4def0; background: var(--sb-card); color: var(--sb-accent-ink); }
 .sm-workspace .sb-btn.sb-use.is-inuse { opacity: 1; cursor: default; color: var(--sb-ink); }
 .sm-workspace .sb-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; margin-left: auto; border: 1.5px solid var(--sb-faint); }
@@ -98,7 +102,8 @@
 .sm-workspace .sb-st-running .sb-mark { border-color: var(--sb-accent); border-right-color: transparent; animation: sb-spin 900ms linear infinite; }
 .sm-workspace .sb-count { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
 .sm-workspace .sb-count b { font-size: 13px; font-weight: 600; color: var(--sb-ink); }
-.sm-workspace .sb-count span { font-size: 11px; color: var(--sb-muted); }
+.sm-workspace .sb-count span { font-size: 11px; color: var(--sb-muted); white-space: nowrap; }
+.sm-workspace .sb-count > span:not(.sb-tags) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sm-workspace .sb-bar { height: 3px; border-radius: 2px; background: var(--sb-well); overflow: hidden; }
 .sm-workspace .sb-bar i { display: block; height: 100%; background: var(--sb-accent); border-radius: 2px; transition: width 240ms var(--sb-ease); }
 .sm-workspace .sb-node.is-root .sb-bar { visibility: hidden; }
@@ -342,7 +347,7 @@
 
 /* -- choosing what a subset reads (scimapSubsetBrowser.js): a panel beside the card, in steps ------------- */
 .sm-workspace .sbb-scrim { position: absolute; top: 0; bottom: 0; left: 384px; right: 0; z-index: 10; background: none; }   /* the tree and the map stay clear beside the panel: they follow each choice */
-.sm-workspace .sbb { position: absolute; z-index: 11; top: 12px; bottom: 12px; left: 392px; width: min(600px, calc(100% - 408px));
+.sm-workspace .sbb { position: absolute; z-index: 11; top: 12px; bottom: 12px; left: 392px; width: min(420px, calc(100% - 408px));
   background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: 12px; display: grid;
   box-shadow: 0 1px 2px rgba(15,23,42,.06), 0 18px 48px rgba(15,23,42,.16); overflow: hidden; color: var(--text-primary); font-size: 12px;}
 .sm-workspace .sbb-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 14px 4px 20px; }
@@ -516,7 +521,7 @@
 .sm-workspace .sbb-kind-text strong { font-size: 13px; font-weight: 600; }
 /* step 2: names only, in columns */
 .sm-workspace .sbb-list { margin: 0 -8px; gap: 2px; }
-.sm-workspace .sbb-rows { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 8px; }
+.sm-workspace .sbb-rows { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 8px; }
 .sm-workspace .sbb-rows.is-dense { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
 .sm-workspace .sbb-row, .sm-workspace .sbb-rows.is-dense .sbb-row { grid-template-columns: minmax(0, 1fr) auto; height: 30px; padding: 0 8px; }
 .sm-workspace .sbb-rname { font-size: 12.5px; font-weight: 500; }

@@ -74,6 +74,12 @@ def mask_and_table(job: dict) -> tuple[str | None, str | None]:
     return mask or files.get("inputCells"), files.get("table")
 
 
+def given_mask(job: dict) -> bool:
+    """Whether the run measured a mask it was given and wrote none of its own."""
+    files = job.get("files") or {}
+    return bool(files.get("inputCells")) and not (files.get("cells") or files.get("masks"))
+
+
 def _notify(project_name: str, hard: bool = True):
     """Tell open viewers of the project. Hard: reload the page (a new mask). Soft:
     re-read the record and layers in place (the same files, corrected)."""
@@ -135,10 +141,11 @@ def use(job: dict, folder: Path, replaced: bool = False, previous: dict | None =
         except KeyError:
             now = {"mask": None, "table": None}
         mine = holds(job, folder, now)
-        if mine["mask"] or mine["table"]:
-            previous = earlier.get("previous") or {"mask": None, "table": None}
-        else:
-            previous = _originals(now)
+        if given_mask(job):
+            # The mask it measured is the person's, on the project before the run: a Revert leaves it there.
+            mine["mask"] = False
+        before, kept = _originals(now), earlier.get("previous") or {}
+        previous = {kind: kept.get(kind) if mine[kind] else before[kind] for kind in ("mask", "table")}
     datasets.configure_project(job["project"], segmentation=mask, data=table, cell_id="CellID",
                                x="X_centroid", y="Y_centroid")
     try:

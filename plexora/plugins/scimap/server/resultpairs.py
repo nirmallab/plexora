@@ -100,7 +100,7 @@ VALUES = {
                 "said": "AUROC", "one": "Marker", "many": "markers"},
     "composition": {"title": "Difference in what the regions hold", "axis": "Log2 difference between the groups",
                     "ends": ("fewer there", "more there"), "value": "Log2 region against its reference",
-                    "zero": "same in both", "unit": "times", "effect": "against the rest of the image, {0} as many",
+                    "zero": "same in both", "unit": "times", "effect": "against the whole image, {0} as many",
                     "one": "Cell type", "many": "comparisons", "parts": "{1} in {0}"},
     "expression": {"title": "Difference between the two regions", "axis": "Difference in the log difference",
                    "ends": ("lower there", "higher there"), "value": "Log difference between the regions",
@@ -169,6 +169,28 @@ def part_said(document, result, work=None) -> str | None:
     return f"{eff['label']}: " + PARTS[cell["tool"]][part].format(reach=reach_said(eff.get("kwargs"), work))
 
 
+def step_said(document, result, work=None) -> str | None:
+    """How a picker names a spatial result: by the step it came from, never its key ("08 Spatial distance",
+    "08 Spatial distance: share within 12 µm")."""
+    from plexora.plugins.scimap.server.tools import TOOLS
+
+    base = result[:-len(EDGE)] if str(result).endswith(EDGE) else None
+    cell, part = step_of(document, result)
+    edge = cell is None and base is not None
+    if edge:
+        cell, part = step_of(document, base)
+    if cell is None:
+        return None
+    number = next(i for i, c in enumerate(document["cells"], 1) if c is cell)
+    said = f"{number:02d} {(TOOLS.get(cell.get('tool')) or {}).get('name') or cell.get('tool')}"
+    if edge:
+        return f"{said}: who stands at the edge"
+    if part:
+        reach = reach_said(cell["run"]["effective"].get("kwargs"), work)
+        return f"{said}: " + PARTS[cell["tool"]][part].format(reach=reach)
+    return said
+
+
 def reach_said(kwargs, work=None) -> str:
     """A Spatial distance step's Count within in words: "20 µm", "6.5 µm" for 20 px of 0.325 µm, or "20 px"."""
     from plexora.plugins.scimap.server import tools, views
@@ -231,7 +253,7 @@ def value(pairs) -> dict | None:
                 "axis": f"Difference in share {near}{beyond}", "value": f"Share {near}{beyond}",
                 "zero": "chance" if pairs.get("chance") else None}
     if entry and pairs.get("tool") == "composition":
-        beside = f"against {pairs['beside']}" if pairs.get("beside") else "against the rest of the image"
+        beside = f"against {pairs['beside']}" if pairs.get("beside") else "against the whole image"
         many = "as many per mm²" if pairs.get("per_area") else "as many"
         return {**entry, "effect": f"{beside}, {{0}} {many}", "value": f"Log2 {beside}"}
     if entry and pairs.get("tool") == "expression" and pairs.get("beside"):

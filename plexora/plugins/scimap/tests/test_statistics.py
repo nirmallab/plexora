@@ -296,7 +296,7 @@ def test_compare_refuses_too_few_replicates_naming_each_group(monkeypatch, world
     # Adjusted for site: site A holds responders only, so it is refused with the level and the counts.
     with pytest.raises(ValueError) as said:
         tools.effective("compare", {"by": "response", "source": "ct", "strata": "site"}, work, doc, "c1")
-    assert str(said.value).startswith("Adjusted for site: in A, response has R 6. Each level needs two groups "
+    assert str(said.value).startswith("Adjusted for site: in A, response has R (6). Each level needs two groups "
                                       "with 3 samples each")
     # Within each condition: 3 R and 3 NR in both, so it runs.
     eff = tools.effective("compare", {"by": "response", "source": "ct", "strata": "condition"}, work, doc, "c1")
@@ -307,7 +307,7 @@ def test_compare_refuses_too_few_replicates_naming_each_group(monkeypatch, world
         tools.effective("compare", {"by": "condition", "what": "expression", "replicate": "imageid"},
                         _work(rows=few), doc, "c1")
     assert said.value.code == "too_few_samples"
-    assert "condition has ctrl 3, trt 2. No test was run." in said.value.message
+    assert "condition has ctrl (3) and trt (2). No test was run." in said.value.message
     assert said.value.action is None  # a marker comparison has no shares to describe instead
 
 
@@ -317,7 +317,7 @@ def test_compare_runs_on_markers_and_a_measure_with_n_in_the_table(world, cohort
     _run(cohort, eff)
     body = results.summarize("compare", eff, cohort, work)
     said = headlines.text(body["headline"])
-    assert said.startswith("Score: shifted +") and "6 vs 6 images" in said and "adjusted p" in said
+    assert said.startswith("Score: ") and " higher in " in said and "6 vs 6 images" in said and "adjusted p" in said
     labels = [c["label"] for c in body["table"]["columns"]]
     assert labels[0] == "Measure" and {"n ctrl", "n trt", "p", "Adjusted p"} <= set(labels)
     assert body["unit"]["text"] == "12 images (6 ctrl, 6 trt), each counted once."
@@ -555,7 +555,9 @@ def test_survival_runs_with_hazard_ratios_curves_and_a_plain_headline(world, coh
     _run(cohort, eff)
     body = results.summarize("survival", eff, cohort, work)
     said = headlines.text(body["headline"])
-    assert " goes with a " in body["headline"]["strong"] and "risk of the event" in body["headline"]["strong"]
+    # Nothing passes: said first, and the largest only as what it is.
+    assert body["headline"]["strong"] == "No clear link with time to the event"
+    assert " goes with a " in said and "risk of the event" in said
     assert "per 10 points of share" in said or ("per SD (" in said and "points of share)" in said)
     assert "12 images," in said and " events" in said
     assert body["unit"]["text"] == "12 images, each counted once."

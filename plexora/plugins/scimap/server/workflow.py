@@ -575,9 +575,14 @@ def stages(document, work, bits, wf=None) -> list:
     # requires are resolved; while one of those is still to do, the stage is
     # simply not open yet (it would otherwise count as resolved and move the
     # pointer past steps nobody has done).
+    # So is one that waits for a result a step gives (`provided_by`: cell labels) while a required step before it
+    # is to do: "4 not possible here" stood beside steps that only waited for Cell types (2026-12-29).
     status_of = {s["id"]: s["status"] for s in out}
+    to_do = False
     for stage in out:
-        if stage["status"] == "blocked" and any(status_of.get(r) not in RESOLVED for r in stage["requires"]):
+        waits = to_do and stage.get("provided_by")
+        to_do = to_do or (not stage["optional"] and stage["status"] not in RESOLVED)
+        if stage["status"] == "blocked" and (waits or any(status_of.get(r) not in RESOLVED for r in stage["requires"])):
             stage["status"] = None
             status_of[stage["id"]] = None
     # The pointer: the first required stage not resolved.
@@ -814,13 +819,14 @@ def final_summary(document, work, listed, bits=None) -> dict:
     and the actions. Compare's action carries why it cannot run, when it
     cannot (BEGINNER-R5-05). Nothing is worked out here that a step did not
     compute."""
-    from plexora.plugins.scimap.server import headlines, notebooks, reading, store
+    from plexora.plugins.scimap.server import headlines, notebooks, reading, store, tools
 
     mode = (work or {}).get("data_mode")
     cells = {c["id"]: c for c in document.get("cells") or []}
     done = [cells[cid] for s in listed if s["status"] == "done" for cid in s.get("cells") or [] if cid in cells]
     done.sort(key=lambda c: FINAL_ORDER.index(c["tool"]) if c["tool"] in FINAL_ORDER else len(FINAL_ORDER))
     sentences, hypotheses, look, seen, families, told = [], [], [], set(), set(), set()
+    here = {str(tools.TOOLS[c["tool"]]["name"]) for c in done if c["tool"] in tools.TOOLS}
     for cell in done:
         if len(sentences) >= FINAL_MAX or cell["tool"] in seen:
             continue
@@ -831,8 +837,8 @@ def final_summary(document, work, listed, bits=None) -> dict:
         cached = (store.get_result(document["id"], run["run_id"])
                   if run and run.get("run_id") and document.get("id") else None)
         line = _final_line(cell["tool"], cached)
-        if not line:
-            continue
+        if not line or line.startswith("Too few "):
+            continue  # nothing was found out there: a later step of the same tool may say something
         seen.add(cell["tool"])
         told.add(reading.family_of(cell["tool"]))
         sentences.append({"kind": "computed", "text": line, "cell": cell["id"]})
@@ -864,6 +870,9 @@ def final_summary(document, work, listed, bits=None) -> dict:
         if could and len(hypotheses) < FINAL_HYPOTHESES:
             hypotheses.append({"kind": "hypothesis", "text": _plain(could["text"], "Could mean:"), "cell": cell["id"]})
         then = reading.look_next(cell["tool"], mode)
+        # A step named as the next one ("Cell–cell interaction, to see ...") that is already here is not next.
+        if then and any(then.startswith(name) for name in here):
+            then = None
         if then and len(look) < FINAL_HYPOTHESES:
             look.append({"kind": "next", "text": then, "cell": cell["id"]})
     n_images = len((work or {}).get("images") or []) or 1

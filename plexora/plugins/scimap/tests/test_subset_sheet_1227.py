@@ -158,7 +158,7 @@ def test_the_counts_of_the_subsets_listed_under_all_cells_arrive():
         const total = cell(), rows = ["a", "b"].map((id) => ({ dataset: { id }, n: cell(), querySelector() { return this.n; } }));
         const card = { querySelector: () => total, querySelectorAll: () => rows };
         const S = { sel: null, counts: { total: 10, nodes: { a: { kept: 4 } } } };
-        new Function("S", "card", "fmt", "resultNode", code + "paintResult();")(S, card, (n) => (n == null ? "–" : String(n)), null);
+        new Function("S", "card", "fmt", "startCount", "resultNode", code + "paintResult();")(S, card, (n) => (n == null ? "–" : String(n)), () => S.counts.total, null);
         console.log(JSON.stringify([total.textContent, ...rows.map((r) => r.n.textContent)]));
     """, STATIC / "scimapSubsetSheet.js")
     assert got == ["10", "4", "–"]
@@ -228,9 +228,9 @@ def test_a_marker_clicked_off_reaches_the_card_beside_the_open_panel():
         const h = () => ({ isConnected: true, append() {} });
         const body = { querySelector: () => h(), prepend() {} };
         const o = { markers: { onChange: (list) => said.push(list) } };
-        const paint = new Function("names", "picked", "h", "body", "o", "paintTabs", "stepMarkers",
+        const paint = new Function("names", "picked", "h", "body", "o", "paintTabs", "stepMarkers", "one",
             'let pickedAtOpen = [...picked].sort().join("\\n");' + code + "return paintMarkersBar;")(
-            names, picked, h, body, o, () => {}, () => {});
+            names, picked, h, body, o, () => {}, () => {}, "marker");
         paint(); picked.delete("CD31"); paint(); picked.delete("SMA"); paint(); paint();
         picked.clear(); paint(); names.forEach((m) => picked.add(m)); paint();
         console.log(JSON.stringify(said));

@@ -151,7 +151,7 @@ def test_the_plots_read_as_shares(world):
         entry = figures.draw("compare", eff, str(path), work, view.id)
         assert "error" not in entry, (view.id, entry.get("error"))
     entry = figures.draw("compare", eff, str(path), work, "samples")
-    assert "pair measured" in (entry.get("note") or "") and "::" not in str(entry["figure"]["layout"])
+    assert "pair was measured" in (entry.get("note") or "") and "::" not in str(entry["figure"]["layout"])
 
 
 @needs
@@ -197,3 +197,15 @@ def test_a_mixed_model_reads_it_with_two_images_per_patient(world, monkeypatch):
     eff = tools.effective("mixed_model", {"by": "condition", "patient": "patient", "what": "result",
                                           "result": f"{label}_within"}, work, document, "c1")
     assert f"{label}_within_chance" in eff["kwargs"].values(), eff["kwargs"]
+
+
+def test_the_lead_says_its_own_counts_when_the_groups_are_yes_and_no():
+    from plexora.plugins.scimap.server import headlines
+
+    rows = [{"feature": "B near T", "effect": -0.5, "effectType": "hodgesLehmann", "pval": 0.03, "pval_adj": 1.0,
+             "effect_reference": "no", "n_no": 4, "n_yes": 4, "test": "mannwhitney", "ci_low": -0.8, "ci_high": -0.01},
+            {"feature": "T near B", "effect": -0.1, "effectType": "hodgesLehmann", "pval": 0.5, "pval_adj": 1.0,
+             "effect_reference": "no", "n_no": 7, "n_yes": 6, "test": "mannwhitney", "ci_low": -0.8, "ci_high": 0.4}]
+    params = {"groupBy": "Recurred", "groups": ["no", "yes"], "nPerGroup": [7, 6], "replicateBy": "patient"}
+    said = headlines.text(headlines.compare(rows, params, noun="pairs")["headline"])
+    assert "4 vs 4 patients" in said and "6 vs 7" not in said

@@ -84,7 +84,7 @@ CARDS = {
 #: stores these ids, and agents add the tool itself.
 SHORTCUTS = {
     "density": {"name": "Cell density", "icon": "density", "opens": "composition", "view": "density",
-                "summary": "Cells of each kind per mm² of tissue, per image (SCIMAP Pro tl.cellDensity)."},
+                "summary": "Cells of each kind per mm² of tissue, per image."},
 }
 
 #: The steps of Statistics: each tests across samples, never across cells.
@@ -210,7 +210,6 @@ PURITIES_AROUND, PATCH_RADII = (-20, -10, 0, 10, 20), (2 / 3, 1.0, 1.5)
 PATCH_LAYOUTS = 50
 UNIT_HELP = "Choose the patient when one has several images: each is counted once."
 LABELS_HELP = "Automatic: the labels the spatial steps read, else the latest."
-SHARE_HELP = "Share of each label per sample."
 NUMBER_HELP = "A per-cell number; its mean per sample is {}."
 WHAT_HELP = "What is tested per sample: label shares, marker means, a number column's mean, or a spatial step's result."
 CHANCE_HELP = ("Cells sit closer where there are more of them. Against chance leaves that out: each image's value "
@@ -301,7 +300,7 @@ TOOLS = {
         "name": "Cell composition", "icon": "bars", "call": None,
         "summary": "How many cells of each kind, per image, ROI or other group.",
         "fields": [_f("source", "Cell labels", "column", None, role="labels_states",
-                      help="Cell labels, or the named states the Cell types step gives within each type."),
+                      help="The labels to count."),
                    # Not `split`: that is the views' facet control (views.controls).
                    _f("split_by", "Split by", "column", None, role="splits",
                       help="Counts per image by default, or per value of another column. ROIs, neighborhoods and "
@@ -383,12 +382,12 @@ TOOLS = {
                    _f("knn", "Nearest", "number", 10, min=1, max=100, step=1,
                       show_if={"graph": "knn"}),
                    _f("area", "Areas", "number", 0, naming=False, min=0, max=10000, step=10, unit="px",
-                      takes=("sp.spatialCooccurrence", "areaSize"),
+                      group="advanced", takes=("sp.spatialCooccurrence", "areaSize"),
                       help="Also finds in how much of the tissue two types meet more than by chance, looking in "
                            "squares this wide. 200 µm suits most tissue: in smaller ones a rare type cannot be "
                            "tested. At least three times the Radius. 0 skips it."),
                    _f("fixed", "Held in place", "categories", None, of="source", optional=True, noun="cell types",
-                      placeholder="None", takes=("sp.spatialCooccurrence", "areaSize"), naming=False,
+                      placeholder="None", group="advanced", takes=("sp.spatialCooccurrence", "areaSize"), naming=False,
                       help="For Areas: the cell types the others stay out of, such as tumor cells. Types kept out of "
                            "the same nests are crowded into the rest and seem to meet for that alone."),
                    # POWER-USER-13: Permutations first, then Seed, both under More settings.
@@ -442,8 +441,12 @@ TOOLS = {
                       help="What is compared per sample: label shares, cells per mm², marker means, a number column's "
                            "mean, or a spatial step's result."),
                    _f("by", "Compare", "column", None, role="samples"),
+                   # Only a column of three groups or more has some to leave out (scimapCells.js `show_if_groups`).
+                   _f("groups", "Groups", "categories", None, of="by", noun="groups", optional=True,
+                      show_if_groups=3, placeholder="Every group",
+                      help="Choose some to leave the others out, such as a group with too few samples."),
                    _f("source", "Labels", "column", None, role="labels", show_if={"what": ["composition", "density"]},
-                      help=SHARE_HELP),
+                      help="What each cell is called."),
                    _f("markers", "Markers", "markers", None, show_if={"what": "expression"},
                       help="Leave empty to compare every marker."),
                    _f("layer", "Expression values", "layer", None, group="advanced", show_if={"what": "expression"},
@@ -505,7 +508,7 @@ TOOLS = {
                       help="A sample column with two values, such as responder and non-responder. With more "
                            "(CR, PR, SD, PD), Responding group splits them in two."),
                    _f("source", "Labels", "column", None, role="labels", show_if={"what": ["composition", "density"]},
-                      help=SHARE_HELP),
+                      help="What each cell is called."),
                    _f("markers", "Markers", "markers", None, show_if={"what": "expression"},
                       help="Leave empty to test every marker."),
                    _f("layer", "Expression values", "layer", None, group="advanced", show_if={"what": "expression"},
@@ -541,7 +544,7 @@ TOOLS = {
                       help="A sample column holding whether the event happened (1, yes, dead) or not "
                            "(0, no, alive)."),
                    _f("source", "Labels", "column", None, role="labels", show_if={"what": ["composition", "density"]},
-                      help=SHARE_HELP),
+                      help="What each cell is called."),
                    _f("markers", "Markers", "markers", None, show_if={"what": "expression"},
                       help="Leave empty to test every marker."),
                    _f("layer", "Expression values", "layer", None, group="advanced", show_if={"what": "expression"},
@@ -921,9 +924,10 @@ TOOLS = {
                            "per group."),
                    # Values of the column chosen above (scimapCells.js `categories`).
                    _f("from", "From", "categories", None, of="by", noun="references",
-                      placeholder="Choose one or more", need=1, need_text="Choose the reference in From",
-                      help="The reference: one or more, their cells pooled. Every ratio divides by its share."),
-                   _f("to", "To", "categories", None, of="by", noun="samples", optional=True,
+                      first=True,
+                      help="The reference: one or more, their cells pooled. Every ratio divides by its share. The "
+                           "first in order until one is chosen."),
+                   _f("to", "To", "categories", None, of="by", noun="samples", optional=True, placeholder="Every other",
                       help="Each one is set against the reference on its own. Empty compares every other."),
                    _f("normalize", "Shares, not counts", "toggle", True, group="advanced",
                       help="Divide each sample's counts by its own total first. Off compares raw counts, fair "
@@ -1036,6 +1040,14 @@ CHOICE_HELP = {
 }
 for (_tool, _name), _said in CHOICE_HELP.items():
     next(f for f in TOOLS[_tool]["fields"] if f["name"] == _name)["choice_help"] = _said
+
+# The result's name has a good default: under More settings wherever the step asks something else (owner 2026-12-29,
+# "declutter the UI").
+for _spec in TOOLS.values():
+    _shown = [f for f in _spec["fields"] if not f.get("group") and f["kind"] != "label"]
+    for _field in _spec["fields"]:
+        if _field["kind"] == "label" and _shown and not _field.get("group"):
+            _field["group"] = "advanced"
 
 #: Which tool's result a "Requires …" reason names.
 ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels": "cell labels",
@@ -1748,7 +1760,7 @@ def describe(shortcuts=False) -> list:
     another tool's step on one view (SHORTCUTS), with `opens` and `view`.
     `plots`: the tool's result has views in the plot sidebar (views.CATALOGUE
     by its family), so a folded step says where they are, not "no plots"."""
-    from plexora.plugins.scimap.server import views
+    from plexora.plugins.scimap.server import registry, views
 
     out = []
     for key, title, ids in CATEGORIES:
@@ -1758,6 +1770,7 @@ def describe(shortcuts=False) -> list:
                 rows.append({"id": i, **{k: v for k, v in TOOLS[i].items()},
                              "fields": [f for f in TOOLS[i]["fields"] if _taken(f)],
                              "run_label": run_label(i, TOOLS[i].get("name")),
+                             "find": registry.find_words(i),
                              "plots": bool(views.CATALOGUE.get(views.FAMILY.get(i))),
                              **({"card": dict(CARDS[i])} if i in CARDS else {})})
             elif shortcuts:
@@ -1791,6 +1804,21 @@ def shortcut_availability(shortcut_id, base, document, work) -> dict:
 RESULT = "uns:"
 
 
+#: A column of the file that says what each cell is, by its name.
+_TYPES_NAMED = re.compile(r"phenotype|cell.?(type|class|state)|annotat|label|lineage|cluster|leiden|louvain|subtype|"
+                          r"population|identity", re.I)
+_YES_NO = frozenset({"true", "false", "yes", "no", "y", "n", "t", "f", "0", "1", "0.0", "1.0"})
+
+
+def _says_little(name, values) -> bool:
+    """A column of the file that tells no kinds of cell apart: one value for every cell, or yes and no
+    ("TouchesBorder"). One named for cell types is taken at its word."""
+    if values is None or _TYPES_NAMED.search(str(name)):
+        return False
+    said = {str(v).strip().lower() for v in values}
+    return len(said) < 2 or said <= _YES_NO
+
+
 def column_roles(document, work) -> dict:
     """`{column: role}` for every categorical column a step can read.
 
@@ -1798,20 +1826,22 @@ def column_roles(document, work) -> dict:
     groups passes on the role of what it named); a sample metadata column
     (patient, condition) is `samples`; a quality flag is `flags`; any other
     categorical column already in the working file (a phenotype column that
-    came with the data, say) counts as cell labels.
+    came with the data, say) counts as cell labels, unless it has one value or
+    only yes and no (`traits`: offered beside real labels, never read by default).
 
     In the file's own order, then the sample columns in the sheet's: the first of a role is what a step reads
     when none is chosen, so the order never varies from one start of Plexora to the next."""
     roles = {}
     columns = (work or {}).get("columns") or []
     present = dict.fromkeys(c["name"] for c in columns if c.get("kind") == "category")
+    values = {c["name"]: c.get("categories") for c in columns if c.get("kind") == "category"}
     skip = (work or {}).get("image_column") or "imageid"
     sampled = [name for name in sample_columns(document) if name in present]
     for name in present:
         # The microscope's fields (CosMx: `fov`) are where a cell was imaged, never what it is.
         # A column kept as it came, before ROI labels were added to it, is no grouping of its own.
         if name != skip and name not in sampled and not is_field_of_view(name) and not name.endswith("_before_ROIs"):
-            roles[name] = "labels"
+            roles[name] = "traits" if _says_little(name, values[name]) else "labels"
     roles.update(dict.fromkeys(sampled, "samples"))
     # Regions already in the file: a viewer's Map to cells, QC regions, a
     # column named for regions. Grouped and compared like the step's own.
@@ -1929,6 +1959,17 @@ _IMAGE_LEVEL: dict = {}
 _IMAGE_LEVEL_LAST: dict = {}
 
 
+def join_copy(work, columns=None, images=None) -> set:
+    """`{"batch"}` when it is the image again: the join of a dataset's projects keeps each cell's project under that
+    name. A `batch` the file came with holds fewer values than there are images, and stays a sample detail."""
+    if (work or {}).get("mode") != "concatenate":
+        return set()
+    images = len((work.get("images") if images is None else images) or ())
+    held = next((int(c.get("n") or 0) for c in (work.get("columns") if columns is None else columns) or []
+                 if c.get("name") == "batch"), 0)
+    return {"batch"} if images and held >= images else set()
+
+
 def image_level_columns(document) -> dict:
     """`{column: {image: value}}`: the categorical columns that came with the data (no step wrote them) holding
     one value per image and two values or more across the images -- a condition or patient the person brought
@@ -1941,7 +1982,9 @@ def image_level_columns(document) -> dict:
     if not path:
         return {}
     image = work.get("image_column") or "imageid"
-    made = set()
+    from plexora.plugins.scimap.server import pieces as _pieces
+
+    made = set(_pieces.columns(_pieces.FOUND))  # bookkeeping, never a sample detail
     for cell in (document or {}).get("cells") or []:
         run = cell.get("run") or {}
         for each in (run, run.get("previous") or {}):
@@ -1968,8 +2011,9 @@ def image_level_columns(document) -> dict:
     try:
         info = working.describe(path, image_column=image)
         n_images = len(info.get("images") or ())
+        copied = join_copy(work, info.get("columns"), info.get("images"))
         names = [c["name"] for c in info.get("columns") or []
-                 if c.get("kind") == "category" and c["name"] != image and c["name"] not in made
+                 if c.get("kind") == "category" and c["name"] != image and c["name"] not in made | copied
                  and 2 <= int(c.get("n") or 0) <= max(n_images, 2)]
         if names and n_images >= 2:
             frame = working.obs_columns(path, [image, *names])
@@ -2022,7 +2066,7 @@ def too_few_samples(document, columns) -> str:
         _n, column, counts = min(tallies)
         worst = (column, counts)
     elif columns:
-        return f"Needs {MIN_SAMPLES} samples per group, and a column such as condition"
+        return "Needs to know which group each sample is in, such as treated or control"
     if worst is None:
         return ""
     column, counts = worst
@@ -2036,8 +2080,9 @@ def columns_for(role, roles, work=None) -> list:
     if role == "labels":
         # Regions group cells too: offered after the cell labels, never chosen
         # by default (`default_choice`).
-        return ([c for c, r in roles.items() if r in ("labels", "clusters", "neighborhoods", "aggregates")]
-                + [c for c, r in roles.items() if r == "regions"])
+        found = ([c for c, r in roles.items() if r in ("labels", "clusters", "neighborhoods", "aggregates")]
+                 + [c for c, r in roles.items() if r == "regions"])
+        return found + ([c for c, r in roles.items() if r == "traits"] if found else [])
     if role == "areas":
         # Boundaries: partitions of the tissue, never cell labels -- ROIs, then neighborhoods and aggregates.
         order = {"regions": 0, "neighborhoods": 1, "aggregates": 2}
@@ -2049,7 +2094,7 @@ def columns_for(role, roles, work=None) -> list:
         # Cell composition's Split by: the image first (the default), then ROIs, neighborhoods and aggregates,
         # clusters and other cell labels, then the sample columns of two values or more.
         image = (work or {}).get("image_column") or "imageid"
-        order = {"regions": 0, "neighborhoods": 1, "aggregates": 2, "clusters": 3, "labels": 4}
+        order = {"regions": 0, "neighborhoods": 1, "aggregates": 2, "clusters": 3, "labels": 4, "traits": 5}
         found = sorted((c for c, r in roles.items() if r in order and c != image), key=lambda c: order[roles[c]])
         return [image] + found + [c for c in columns_for("samples", roles, work) if c != image]
     if role == "result":
@@ -2218,8 +2263,10 @@ def availability(tool_id, document, work, status) -> dict:
     if not status.get("installed") or not status.get("compatible"):
         return off("")
     if tool_id == "prepare":
+        # A table used in place is there before its Prepare ran: no check mark until that has.
+        waiting = any(c.get("tool") == "prepare" and not c.get("run") for c in (document or {}).get("cells") or [])
         return {"enabled": True, "reason": "", "link": None,
-                "done": bool(work and work.get("exists")),
+                "done": bool(work and work.get("exists")) and not waiting,
                 "start": not (work and work.get("exists"))}
     if tool_id == "gating":
         return {"enabled": True, "reason": "", "link": None, "viewer": True}
@@ -2883,7 +2930,8 @@ def cluster_name_calls(work, label, image, before=(), document=None) -> list:
     owned = {((c.get("run") or {}).get("effective") or {}).get("label") for c in (document or {}).get("cells") or ()
              if c.get("tool") != "cluster"}
     if ranked not in owned:
-        calls.append({"key": "sc.rankFeatures", "label": ranked, "role": "markers",
+        # Optional too: one cluster has nothing to rank against, and is still the answer.
+        calls.append({"key": "sc.rankFeatures", "label": ranked, "role": "markers", "optional": True,
                       "writes": [f"uns:{ranked}", f"uns:{ranked}_params"],
                       "kwargs": markers_kwargs(label, defaults("markers").get("method"), ranked, matrix)})
     named = names_label(label)
@@ -2993,18 +3041,25 @@ def raw_confirmed(document, work) -> bool:
 
 def corrected_reps(document, work) -> list:
     """The corrected representations (`obsm` keys) this notebook's Batch correction steps wrote on this data,
-    oldest first. Only a done run's, and only while the data still holds it."""
+    oldest first. Only a done run's, and only while the data still holds it. A subset made after a correction holds
+    it for its own cells: read there too, before its own corrections (owner, 2026-12-28: correct, then check quality,
+    and the UMAP went back to the uncorrected values)."""
     work = work or {}
     data_id = work.get("data_id") or "main"
     held = set(work.get("obsm") or []) if "obsm" in work else None
+    came_from = {d.get("id"): d.get("source") or "main" for d in (document or {}).get("data") or []}
+    line = [data_id]
+    while held is not None and line[0] in came_from and came_from[line[0]] not in line:
+        line.insert(0, came_from[line[0]])
     out = []
-    for cell in (document or {}).get("cells") or []:
-        run = cell.get("run") or {}
-        if cell.get("tool") != "batch" or run.get("status") != "done" or (cell.get("data_id") or "main") != data_id:
-            continue
-        rep = ((run.get("effective") or {}).get("display") or {}).get("rep")
-        if rep and (held is None or rep in held) and rep not in out:
-            out.append(rep)
+    for where in line:
+        for cell in (document or {}).get("cells") or []:
+            run = cell.get("run") or {}
+            if cell.get("tool") != "batch" or run.get("status") != "done" or (cell.get("data_id") or "main") != where:
+                continue
+            rep = ((run.get("effective") or {}).get("display") or {}).get("rep")
+            if rep and (held is None or rep in held) and rep not in out:
+                out.append(rep)
     return out
 
 
@@ -3403,7 +3458,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     quality = None
     across_n = None
     gates_revision = None
-    gate_thresholds = None
+    gate_thresholds = gate_logged = None
     gated_key = None
     gmm_gates = None
     read_as = None
@@ -3670,6 +3725,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         # The thresholds themselves, stored with the run (proposal A6).
         # The Automatic route names no markers: it reads every gate, so it keeps every one.
         gate_thresholds = _gates.thresholds(document, used or None)
+        gate_logged = _gates.logged(document)
     elif tool_id == "compare":
         samples = columns_for("samples", roles, work)
         by = p.get("by")
@@ -3688,6 +3744,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         if replicate == by:
             raise ValueError("Count each sample by another column than the groups compared.")
         tally = group_tally(document, work, by, replicate)
+        every = tally
+        tally, only = _chosen_groups(p, document, work, by, replicate, tally)
         if p.get("describe"):
             # Added anyway with too few samples (owner D14, UX-R5-19): each image's shares side by side by the
             # group column, from the file at every view. No SCIMAP Pro test, so no p and no fold.
@@ -3701,9 +3759,11 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             what = stat_what(tool_id, p)
             short = {g: n for g, n in tally.items() if n < MIN_SAMPLES}
             if tally and (short or len(tally) < 2):
-                raise too_few(by, tally, replicate, work, describe=what == "composition")
+                raise too_few(by, tally, replicate, work, describe=what == "composition", regroup=True)
             values, matrix, read, made = _stat_values(p, what, "compare", roles, work, document, source, inputs, label)
             before += made
+            if what == "result":
+                _measured_enough(document, work, values, by, replicate, tally)
             what = "result" if what == "density" else what
             kwargs = {"groupBy": by, "what": SCIMAP_WHAT[what], "values": values, "replicateBy": replicate,
                       "label": label, **matrix}
@@ -3714,8 +3774,13 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             elif chosen is None and what == "result" and read["result"]["tool"] == "markers":
                 chosen, kept = leading_markers(values, work)
                 read["result"] = {**read["result"], **({"leading": kept} if kept else {})}
+            elif chosen is None and what == "result" and read["result"]["tool"] == "density":
+                # The labels alone: "All cells" beside them is no cell type, its range hid every other row's.
+                chosen = _held_labels(work, source)
             if chosen:
                 kwargs["features"] = chosen
+            if only:
+                kwargs["includeSamples"] = only
             reference = str(p.get("reference") or "").strip()
             if reference:
                 if tally and reference not in tally:
@@ -3735,7 +3800,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                     raise ValueError("Adjusted for needs a newer SCIMAP Pro (tl.compareGroups strataBy).")
                 if pair and strata == pair:
                     raise ValueError("Adjust for another column than the one the samples are paired by.")
-                _strata_check(document, work, by, replicate, strata)
+                _strata_check(document, work, by, replicate, strata, list(tally) if only else None)
                 kwargs["strataBy"] = strata
                 inputs["strata"] = strata
             # The refusal is the point: fewer than this per group is a study-size problem (SCIMAP Pro's own
@@ -3749,7 +3814,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                 # one with two different values (0 in all images but one) as a yes or no, and its odds ratio would
                 # stand among differences in share.
                 kwargs["method"] = "mannwhitney" if reference or len(tally) == 2 else "kruskal"
-            display = {"what": what, "groups": tally, **read}
+            display = {"what": what, "groups": tally, **read,
+                       **({"without": [g for g in every if g not in tally]} if only else {})}
             left_out = leave_one_out(label, sum(tally.values()),
                                      (len(chosen) if chosen else compared(what, values, inputs, document, work))
                                      * (max(1, len(tally) - 1) if reference else 1))
@@ -4049,7 +4115,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     elif tool_id == "mixed_model":
         kwargs, display = _mixed_model(p, roles, work, document, source, label, image, inputs)
     elif tool_id == "fold_change":
-        kwargs, display = _fold_change(p, roles, work, source, label, image, inputs)
+        kwargs, display = _fold_change(p, roles, work, document, source, label, image, inputs)
     elif tool_id == "polarization":
         kwargs, made, display, call = _polarization(p, document, work, source, label, image, space, xy)
         before += made
@@ -4277,7 +4343,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
             # revision, which makes a rerun after the QC changed a new run).
             **({"checks": quality, "check": "position"} if quality is not None else {}),
             **({"gates": gates_revision} if gates_revision else {}),
-            **({"gate_thresholds": gate_thresholds} if gate_thresholds is not None else {}),
+            **({"gate_thresholds": gate_thresholds, "gate_logged": gate_logged} if gate_thresholds is not None else {}),
             **({"gated_key": gated_key} if gated_key else {}),
             # The gates pp.rescale fitted by GMM, not the person's: {read: {marker: [image]}, unread: {...}}.
             **({"gmm_gates": gmm_gates} if gmm_gates and (gmm_gates["read"] or gmm_gates["unread"]) else {}),
@@ -4399,7 +4465,17 @@ def default_choice(role, choices, roles, document, exclude=(), tool=None, cell_i
         return choices[0]  # the image: today's Cell composition, Batch correction's default batch
     if role in ("labels", "labels_states"):
         plain = [c for c in choices if roles.get(c) not in ("regions", "neighborhoods", "states", "aggregates")]
-        choices = plain or [c for c in choices if roles.get(c) != "regions"] or choices
+        plain = [c for c in plain if roles.get(c) != "traits"]
+        choices = plain or [c for c in choices if roles.get(c) not in ("regions", "traits")] or choices
+        made = {((c.get("run") or {}).get("effective") or {}).get("label") for c in document.get("cells") or []}
+        if not made & set(choices):
+            # Nothing named here yet: of the file's own columns, one named for cell types before a condition or a site.
+            choices = [c for c in choices if _TYPES_NAMED.search(str(c))] or choices
+        if tool in NAMED_FIRST:
+            # Where cells sit reads as "CD8 T cells near tumor", not "7 near 1": numbered clusters only where the
+            # data has no names, or once Name groups named them.
+            choices = [c for c in choices if roles.get(c) != "clusters"
+                       and (c in made or _TYPES_NAMED.search(str(c)))] or choices
     if role == "clusters_first" and tool == "name_groups":
         named = set()
         for other in document.get("cells") or []:
@@ -4422,9 +4498,14 @@ def default_choice(role, choices, roles, document, exclude=(), tool=None, cell_i
         edges = {((c.get("run") or {}).get("effective") or {}).get("label") for c in document.get("cells") or []
                  if c.get("tool") == "boundary"}
         choices = [c for c in choices if c not in edges] or choices
+        # Regions drawn or found across the tissue before cell aggregates, which are many and small.
+        choices = [c for c in choices if roles.get(c) != "aggregates"] or choices
     return _latest(choices, document)
 
 
+#: Steps that open on named cell types before numbered clusters.
+NAMED_FIRST = frozenset({"distance", "interaction", "neighborhoods", "proximity", "aggregates", "hotspots", "boundary",
+                         "gradients"})
 #: Steps that read cell labels with positions: the labels a region comparison defaults to.
 SPATIAL_READERS = ("distance", "interaction", "neighborhoods", "region_enrichment", "proximity", "aggregates")
 
@@ -4540,7 +4621,7 @@ def _replicate(p, roles, work, image):
 
 
 def _roi_enrichment(roi, source, image, min_cells, label, outside=()) -> dict:
-    """`sp.roiEnrichment`'s arguments: each value of `roi` against the rest of its image, image by image, for
+    """`sp.roiEnrichment`'s arguments: each value of `roi` against its whole image, image by image, for
     the kinds of `source`. Cell types by ROI's call, and Cell composition's split by ROIs, neighborhoods or
     aggregates. `outside`: more values that are no place of their own, such as the cells in no patch."""
     return {"roi": roi, "feature": source, "imageId": image, "perImage": True,
@@ -4906,7 +4987,61 @@ def one_group(document, by) -> str:
     return f"{by} has {have}{tail}: choose a sample column with two groups or more."
 
 
-def too_few(by, tally, replicate, work, describe=True):
+def _measured_enough(document, work, values, by, replicate, tally):
+    """Refuse a comparison of a spatial result that too few samples have a value of, before it runs: Distance
+    gradients from an ROI is measured only in the images holding one."""
+    from plexora.plugins.scimap.server import results
+
+    try:
+        frame = results._samples_frame(work["path"], values).drop(columns="nCells", errors="ignore")  # noqa: SLF001
+        held = {str(i) for i in frame.index[frame.notna().any(axis=1)]}
+    except Exception:  # noqa: BLE001 -- not a table of images: SCIMAP Pro's own check stands
+        return
+    unit_of = _units_of(document, work, replicate)
+    if not held & set(unit_of):
+        return
+    rows, seen = _sample_rows(document), {g: set() for g in tally}
+    for img, unit in unit_of.items():
+        group = str((rows.get(img) or {}).get(by) or "").strip()
+        if group in seen and img in held:
+            seen[group].add(unit)
+    left = {g: len(u) for g, u in seen.items()}
+    if left != tally and min(left.values(), default=0) < MIN_SAMPLES:
+        raise too_few(by, left, replicate, work, describe=False, regroup=True,
+                      of=resultpairs.step_said(document, values, work) or values)
+
+
+def said_tally(tally) -> str:
+    """`{group: samples}` in words: "dMMR (5) and pMMR, no recurrence (2)". A group's name may hold a comma."""
+    said = [f"{g} ({n})" for g, n in (tally or {}).items()]
+    return " and ".join(([", ".join(said[:-1])] if said[1:] else []) + said[-1:]) or "none"
+
+
+def _chosen_groups(p, document, work, by, replicate, tally):
+    """Compare groups' Groups: `(the tally of the ones compared, their samples)`, `(tally, None)` when every group
+    is. SCIMAP Pro is told which samples to read, so a group left out is in neither the test nor its plots."""
+    picked = [str(g) for g in p.get("groups") or [] if str(g) in tally]
+    if not picked or set(picked) == set(tally):
+        return tally, None
+    if len(picked) < 2:
+        raise ValueError(f"Choose two groups of {by} or more, or none to compare every group.")
+    if not install_has("tl.compareGroups", "includeSamples"):
+        raise ValueError("Leaving a group out needs a newer SCIMAP Pro (tl.compareGroups includeSamples).")
+    rows = _sample_rows(document)
+    held = {}
+    for img, unit in _units_of(document, work, replicate).items():
+        group = str((rows.get(img) or {}).get(by) or "").strip()
+        if group:
+            held.setdefault(unit, set()).add(group)
+    both = [u for u, g in held.items() if g & set(picked) and g - set(picked)]
+    if both:
+        raise ValueError(f"{replicate} {both[0]} has samples in a group left out too: count each image, or compare "
+                         "every group.")
+    return ({g: n for g, n in tally.items() if g in picked},
+            sorted(u for u, g in held.items() if g & set(picked)))
+
+
+def too_few(by, tally, replicate, work, describe=True, regroup=False, of=None):
     """The refusal of a test with under MIN_SAMPLES per group, and what can still be done (BEGINNER-R5-06,
     POWER-USER-R5-06): describe the shares per image by the groups, or choose another grouping. `describe`: the
     shares can be shown instead (a composition); otherwise the refusal says only that there is no test."""
@@ -4914,17 +5049,25 @@ def too_few(by, tally, replicate, work, describe=True):
 
     image = (work or {}).get("image_column") or "imageid"
     unit = "image" if replicate in (None, image) else str(replicate)
-    have = ", ".join(f"{g} {n}" for g, n in tally.items()) or "none"
-    if describe:
-        message = (f"Testing needs {MIN_SAMPLES} {unit}s per group; {by} has {have}. You can still describe the "
-                   f"shares per image by {by}, without a test.")
+    have = said_tally(tally)
+    message = f"Testing needs {MIN_SAMPLES} {unit}s per group{'.' if of else ';'} " + (
+        f"{of} has a value in {sum(tally.values())} {unit}s: {have}." if of else f"{by} has {have}.")
+    detail = {"reason": "too_few_samples", "by": by, "groups": dict(tally), "unit": unit}
+    enough = [g for g, n in tally.items() if n >= MIN_SAMPLES]
+    if len(enough) > 1 and regroup:
+        # The other groups can still be compared: the small one left out, in one click.
+        short = [g for g in tally if g not in enough]
+        detail["enough"] = enough
+        action = {"label": f"Compare without {short[0]}" if len(short) == 1 else f"Compare the other {len(enough)}",
+                  "kind": "step_params", "target": "groups", "params": {"groups": enough}}
+        detail["describe"] = bool(describe)
+    elif describe:
+        message += f" You can still describe the shares per image by {by}, without a test."
         action = {"label": f"Show composition per image by {by}", "kind": "add_step", "target": "composition"}
     else:
-        message = f"Testing needs {MIN_SAMPLES} {unit}s per group; {by} has {have}. No test was run."
+        message += " No test was run."
         action = None
-    return RunError("too_few_samples", message, {"reason": "too_few_samples", "by": by, "groups": dict(tally),
-                                                 "unit": unit},
-                    title="Too few samples to test", action=action)
+    return RunError("too_few_samples", message, detail, title="Too few samples to test", action=action)
 
 
 def _has_function(key) -> bool:
@@ -5087,6 +5230,14 @@ def chosen_pairs(p, values, work, tool=None, document=None) -> list | None:
     return found
 
 
+def _held_labels(work, source):
+    """The labels of a column, as `tl.cellDensity` names its rows; None when they are not known."""
+    if not install_has("tl.compareGroups", "features"):
+        return None
+    column = next((c for c in (work or {}).get("columns") or [] if c.get("name") == source), None)
+    return [str(v) for v in (column or {}).get("categories") or []] or None
+
+
 def patterned_genes(values, work) -> tuple:
     """`(genes, {"n", "of", "least"})`: the genes of a Spatially variable genes result a comparison of groups tests,
     those past every control probe in at least 3 images, and in more than a gene without a pattern would be by chance
@@ -5211,20 +5362,20 @@ def _units_of(document, work, replicate) -> dict:
     return out
 
 
-def _strata_check(document, work, by, replicate, strata):
+def _strata_check(document, work, by, replicate, strata, groups=None):
     """Adjusted for: every level holds two groups or more, each with MIN_SAMPLES replicates; else a refusal that
-    names the level, the groups and how many."""
+    names the level, the groups and how many. `groups`: the ones compared, when some are left out."""
     rows = _sample_rows(document)
     seen = {}
     for img, unit in _units_of(document, work, replicate).items():
         values = rows.get(img) or {}
         level, group = str(values.get(strata) or "").strip(), str(values.get(by) or "").strip()
-        if level and group:
+        if level and group and (groups is None or group in groups):
             seen.setdefault(level, {}).setdefault(group, set()).add(unit)
     for level, groups in sorted(seen.items()):
         tally = {g: len(u) for g, u in sorted(groups.items())}
         if len(tally) < 2 or min(tally.values()) < MIN_SAMPLES:
-            have = ", ".join(f"{g} {n}" for g, n in tally.items())
+            have = said_tally(tally)
             raise ValueError(f"Adjusted for {strata}: in {level}, {by} has {have}. Each level needs two groups "
                              f"with {MIN_SAMPLES} samples each; adjust for a coarser column, or leave it empty.")
 
@@ -5273,7 +5424,9 @@ def _density_call(document, work, source, label) -> dict:
             "kwargs": {"phenotype": source, "imageId": (work or {}).get("image_column") or "imageid",
                        "xCoordinate": (work or {}).get("x_column") or "X_centroid",
                        "yCoordinate": (work or {}).get("y_column") or "Y_centroid",
-                       "micronsPerUnit": microns, "label": named}}
+                       "micronsPerUnit": microns, "label": named,
+                       # "All cells" is no cell type: it took a row, and a share of the correction, in each test.
+                       **({"includeTotal": False} if install_has("tl.cellDensity", "includeTotal") else {})}}
 
 
 def _stat_values(p, what, tool_id, roles, work, document, source, inputs, label=None):
@@ -5923,11 +6076,15 @@ def _mixed_model(p, roles, work, document, source, label, image, inputs):
     return kwargs, display
 
 
-def _fold_change(p, roles, work, source, label, image, inputs):
+def _fold_change(p, roles, work, document, source, label, image, inputs):
     """Fold change: `tl.foldChange`, each cell type's share in each To value over its share in the From values
     pooled, for values of the image column or of a sample column (its images' cells pooled per value). A ratio of
     one against another: no test. A value the column does not hold is refused, never dropped. `(kwargs, display)`."""
-    by = p.get("by") or image
+    asked = [p.get("from")] if isinstance(p.get("from"), str) else p.get("from") or ()
+    images = {str(i) for i in work.get("images") or ()}
+    # The sample column Compare groups would propose; the images when the reference named is one of them.
+    by = p.get("by") or (image if asked and set(map(str, asked)) <= images else
+                         compare_prefill(document, work, roles)["by"] or image)
     if by not in columns_for("replicates", roles, work):
         raise ValueError(gone(by, "replicates"))
     have = _category_info(work).get(by) or ([str(i) for i in work.get("images") or ()] if by == image else [])
@@ -5941,10 +6098,11 @@ def _fold_change(p, roles, work, source, label, image, inputs):
                              + (", ..." if len(have) > 6 else "") + ".")
         return list(dict.fromkeys(picked))
 
-    reference, targets = chosen("from"), chosen("to")
+    targets = chosen("to")
+    # The first in order, as Compare groups' reference, until one is chosen.
+    reference = chosen("from") or [v for v in have if v not in targets][:1]
     if not reference:
-        raise ValueError(f"Choose the reference in From: one or more values of {by}"
-                         + (f", such as {have[0]}." if have else "."))
+        raise ValueError(f"Choose the reference in From: one or more values of {by}.")
     both = [v for v in targets if v in reference]
     if both:
         raise ValueError(f"{both[0]} is in both From and To: a sample is not compared with itself.")
@@ -6060,6 +6218,13 @@ def _rep_words(rep) -> str:
     return "the " + headlines.column_title(rep)
 
 
+def _feature(work) -> str:
+    """One feature of this data in words: a marker, or a gene on counts."""
+    from plexora.plugins.scimap.server import lexicon
+
+    return lexicon.words((work or {}).get("data_mode"))["feature"]
+
+
 def chips(tool_id, eff, work, ran=None) -> list:
     """The settings line under a completed step's title. `ran` is the run's
     recorded lineage: what SCIMAP Pro reports it read wins over the form."""
@@ -6099,7 +6264,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
             words = [w for w in words if w]
             out.append("On the PCA & neighbors graph" + (f" ({', '.join(words)})" if words else ""))
         else:
-            out.append(f"{used} of {n_markers} markers")
+            out.append(f"1 {_feature(work)}" if n_markers == 1 else f"{used} of {n_markers} {_feature(work)}s")
             left = [m for m in work.get("markers") or [] if m not in set(k.get("subsetMarkers") or ())] \
                 if k.get("subsetMarkers") and len(work.get("markers") or []) - used <= 3 else []
             left = [m for m in left if not is_stain(m, work)]
@@ -6122,7 +6287,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
     elif tool_id == "batch":
         shown = eff.get("display") or {}
         out += ["Harmony" if k.get("method") == "harmony" else "ComBat", f"Batch {k.get('batch')}",
-                f"{len(shown['markers'])} of {n_markers} markers"
+                f"{len(shown['markers'])} of {n_markers} {_feature(work)}s"
                 if shown.get("markers") and len(shown["markers"]) < n_markers else None,
                 f"{shown.get('components')} components" if shown.get("components") else None,
                 f"Mixing strength {k['theta']:g}" if k.get("theta") is not None else None,
@@ -6158,7 +6323,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
         else:
             out += [f"By {group}", f"Per {split}" if split else (f"Per image, by {by}" if by else "Per image")]
         if eff.get("key") == "sp.roiEnrichment":
-            out.append(f"Against {k['reference']}" if k.get("reference") else "Against the rest of each image")
+            out.append(f"Against {k['reference']}" if k.get("reference") else "Against the whole image")
             if k.get("omit"):
                 out.append(f"Without {', '.join(k['omit'])}")
             if k.get("measure") == "density":
@@ -6168,7 +6333,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
     elif tool_id == "name_groups":
         rename = k.get("rename") or {}
         n = sum(len(v) for v in rename.values())
-        out += [f"From {k.get('fromColumn')}", f"{n} named as {len(rename)}"]
+        out += [f"From {k.get('fromColumn')}", f"{n} named" if n == len(rename) else f"{n} groups into {len(rename)} names"]
     elif tool_id == "markers":
         out += [f"By {k.get('groupBy')}", {"wilcoxon": "Wilcoxon"}.get(k.get("method"), "t-test")]
         out += _across_chip(eff, work)
@@ -6203,7 +6368,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
     elif tool_id == "compare":
         if (eff.get("display") or {}).get("described"):
             out += [f"By {(eff.get('inputs') or {}).get('by')}", f"Shares of {k.get('groupBy')}",
-                    "Describe only: no test"]
+                    "Not tested"]
         elif k.get("what") == "result":
             read = (eff.get("display") or {}).get("result") or {}
             source = (eff.get("inputs") or {}).get("result") or k.get("values")
@@ -6220,6 +6385,8 @@ def chips(tool_id, eff, work, ran=None) -> list:
             out += [f"By {k.get('groupBy')}", f"Mean of {k.get('values')}", f"Each {k.get('replicateBy')} once"]
         else:
             out += [f"By {k.get('groupBy')}", f"Share of {k.get('values')}", f"Each {k.get('replicateBy')} once"]
+        if (eff.get("display") or {}).get("without"):
+            out.append("Without " + " and ".join(map(str, eff["display"]["without"])))
         if k.get("pairBy"):
             out.append(f"Paired by {k['pairBy']}")
         if k.get("strataBy"):
@@ -6403,3 +6570,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
 from plexora.plugins.scimap.server import functionstep  # noqa: E402
 
 functionstep.install()
+
+from plexora.plugins.scimap.server import plotstep  # noqa: E402
+
+plotstep.install()

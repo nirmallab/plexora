@@ -146,7 +146,7 @@ def test_the_step_says_where_two_types_meet_and_how_much_could_be_tested(tissue)
     body = _body(tissue, "interaction")
     row = next(r for r in body["share_of"]["rows"] if {r["a"], r["b"]} == {"T", "M"})
     assert row["tested"] > 0.3 and row["above"] >= 6
-    assert "of the tissue" in body["headline"]["rest"] and "could be tested" in body["headline"]["rest"]
+    assert "of the tissue" in body["headline"]["rest"] and "held enough of both to test" in body["headline"]["rest"]
     assert len(json.dumps(body["share_of"])) < 20_000
     # What passes 5% FDR, square by square, is said with it and is in the table; it is never more than where they meet.
     assert 0 < row["certain"] <= row["share"]

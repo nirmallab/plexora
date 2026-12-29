@@ -123,7 +123,8 @@ window.ScimapSubsetFilter = (function () {
 
     // -- words: the server's subsets.words, so a filter reads aloud as it is edited ----
 
-    const num = (v) => { const n = Number(v); return Number.isFinite(n) ? String(+n.toPrecision(6)) : String(v); };
+    // Two decimals at most, three figures under 1: the row itself keeps the exact value.
+    const num = (v) => { const n = Number(v); return !Number.isFinite(n) ? String(v) : String(Math.abs(n) >= 1 ? +n.toFixed(2) : +n.toPrecision(3)); };
     function values(list, limit = 3) {
         const v = (Array.isArray(list) ? list : [list]).map(String);
         if (v.length <= limit + 1) return v.length <= 2 ? v.join(" or ") : v.slice(0, -1).join(", ") + " or " + v[v.length - 1];
@@ -196,7 +197,7 @@ window.ScimapSubsetFilter = (function () {
     /** The operators a variable offers, and what each writes. */
     function operators(variable, fields) {
         if (variable.type === "polygon") return [{ id: "inside", label: "inside" }];
-        if (variable.type === "gate") return [{ id: "pos", label: "positive" }, { id: "neg", label: "negative" }];
+        if (variable.type === "gate") return [{ id: "pos", label: "Positive" }, { id: "neg", label: "Negative" }];
         if (variable.type === "marker") return [{ id: "between", label: "between" }, { id: "atLeast", label: "at least" }, { id: "atMost", label: "at most" }];
         const kind = columnKind(fields, variable.name);
         if (kind === "category") return [{ id: "any", label: "is any of" }, { id: "none", label: "is none of" }];
@@ -298,7 +299,8 @@ window.ScimapSubsetFilter = (function () {
             const start = at(e);
             svg.setPointerCapture(e.pointerId);
             let last = start;
-            const round = (v) => +v.toPrecision(4);
+            // As fine as the plot is wide: two decimals over a span of 6, whole numbers over 60,000.
+            const round = (v) => +v.toFixed(Math.max(0, Math.min(8, 2 - Math.floor(Math.log10(span)))));
             const move = (ev) => {
                 last = at(ev);
                 const p = Math.min(start, last), q = Math.max(start, last);
@@ -318,7 +320,10 @@ window.ScimapSubsetFilter = (function () {
                         lo !== null && lo !== undefined && Math.abs(start - lo) < Math.abs(start - (hi ?? x1)) ? (hi ?? null) : round(start));
                     return;
                 }
-                onRange(op === "atMost" ? null : round(p), op === "atLeast" ? null : round(q));
+                // Dragged to the end of the plot: no limit on that side.
+                const edge = span / (2 * n), low = p <= x0 + edge ? null : round(p), high = q >= x1 - edge ? null : round(q);
+                if (op !== "atMost" && op !== "atLeast" && low === null && high === null) onRange(round(x0), null);
+                else onRange(op === "atMost" ? null : op === "atLeast" ? round(p) : low, op === "atLeast" ? null : op === "atMost" ? round(q) : high);
             };
             svg.addEventListener("pointermove", move);
             svg.addEventListener("pointerup", up);
@@ -378,7 +383,7 @@ window.ScimapSubsetFilter = (function () {
             box.append(list);
             const adds = h("div.sb-adds",
                 null,
-                h("button.sb-link", { type: "button", onclick: (e) => addRow(group, e.currentTarget) }, icon("plus", "xs"),
+                h("button.sb-link", { type: "button", "data-cue": group.items.length ? null : "first", onclick: (e) => addRow(group, e.currentTarget) }, icon("plus", "xs"),
                     h("span", null, group.items.length ? "Condition" : "Add a condition")),
                 group.items.length && top ? h("button.sb-link", { type: "button", onclick: () => {
                     group.items.push({ kind: "group", op: group.op === "all" ? "any" : "all", neg: false, items: [] });

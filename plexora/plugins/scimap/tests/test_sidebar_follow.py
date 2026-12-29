@@ -256,7 +256,8 @@ def test_the_workspace_drives_the_follow_and_the_old_steps_list_is_gone():
     for gone in ("sm-insp-step-n", "sm-insp-steps", "Select a plot to customize it", "nbAcc", '"Steps"'):
         assert gone not in insp
     summary = _between(insp, "paintSummary(nb) {", "sumSection(id, title, content, sub) {")
-    assert "window.ScimapFollow.summary(this.ctx)" in summary and "this.ctx.runAll()" in summary
+    assert "window.ScimapFollow.summary(this.ctx)" in summary
+    assert "runAll" not in summary  # the top bar's own button is the one
     assert "this.ctx.guideButton" in summary
     # The data row is the top bar's own picker.
     assert "this.ctx.pickData(e.currentTarget)" in insp and "dataEntry: () => this.dataEntry()" in work
@@ -319,7 +320,7 @@ const seen = (id, on) => { const target = {}; f.nodes.set(id, target); f.idOf = 
 f.lookAt("b");
 const added = shown;
 const press = (id) => f.press({ target: { closest: (s) => (s === "[data-cell]" ? { dataset: { cell: id } } : null) } });
-press("b");                             // a click on its settings
+f.nodes.set("b", {}); press("b");      // a click on its settings
 const worked = f.decideNow();
 seen("b", false);                       // first measured, below the fold: it still holds
 const below = f.decideNow();

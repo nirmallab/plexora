@@ -78,7 +78,7 @@ def test_a_finished_steps_footer_is_under_its_result_and_its_notes():
     assert "section.append(...configureBody(cell, ctx))" in settings and "doneBar" not in settings
     # The guided Next block stays outside the card (smAfter), and the done footer never says "Next:" (next: false).
     bar = cells[cells.index("function doneBar(cell, ctx, o)"):cells.index("function opensButton")]
-    assert bar.count("next: false") == 2
+    assert bar.count("next: false") == 3    # the third: a custom plot's, with Rerun as its main button
     assert "section.smAfter = after(cell, ctx, isNext ? foot : null)" in cells
 
 

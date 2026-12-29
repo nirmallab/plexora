@@ -278,7 +278,7 @@ window.ScimapRelated = (function () {
             const rec = nameOf ? nameOf(id) : null;
             // "Epithelial (1)" and "Epithelial (2)" are one name told apart only while they are apart.
             const name = rec && rec.name ? (members.length > 1 ? String(rec.name).replace(/ \(\d+\)$/, "") : String(rec.name)) : null;
-            if (name) count.set(name, (count.get(name) || 0) + 1);
+            if (name && name !== "Unknown") count.set(name, (count.get(name) || 0) + 1);
         });
         return Array.from(count.keys()).sort((a, b) => count.get(b) - count.get(a));
     }
@@ -732,6 +732,7 @@ window.ScimapRelated = (function () {
             const card = (members, k, made, inkColour) => {
                 const key = made ? "@" + made : groupKey(members);
                 const sug = suggestions(members, nameOf);
+                const told = members.filter((id) => suggestions([id], nameOf).length).length;
                 const diff = mostDifferent(members, payload);
                 const input = h("input.sm-input.sm-related-name-input", { type: "text", value: nameFor(members, made),
                     "data-made": made || null,
@@ -770,7 +771,7 @@ window.ScimapRelated = (function () {
                 const short2 = members.length < 2;
                 const sugText = short2 ? (members.length ? "Drag one more " + WORDS.group + " here to make it a group"
                     : "Drag " + WORDS.groups + " here from a group or from Not in a group")
-                    : !sug.length ? "No suggestions" : sug.length === 1 ? "All " + sug[0]
+                    : !sug.length ? "No suggestions" : sug.length === 1 ? (told === members.length ? "All " : told + " of " + members.length + ": ") + sug[0]
                     : sug.length + " different: " + sug.slice(0, 3).join(", ") + (sug.length > 3 ? "…" : "");
                 const diffText = diff && diff.d > 0 ? diff.marker + " higher in " + diff.hi + " than " + diff.lo + " (" +
                     (kinds ? Math.round(diff.d) + " points" : diff.d.toFixed(1) + " log") + ")" : null;

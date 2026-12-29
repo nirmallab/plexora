@@ -424,8 +424,9 @@ window.ScimapPrepare = (function () {
         const head = h("div.sm-dc-head", null, h("strong", null, "Here is your data"),
             card.checks ? h("span.sm-dc-meta", null, card.checks === 1 ? "1 thing to check" : card.checks + " things to check") : null,
             h("span.sm-spacer"),
+            // Asked until another step has used the data; after that there is nothing left to agree to.
             card.confirmed ? h("span.sm-dc-done", null, icon("check", "xs"), "Confirmed")
-                : button("Looks right", { kind: "primary", class: "sm-btn-sm", onclick: (e) => send({ action: "confirm" }, e.currentTarget) }));
+                : (ctx.nb.cells || []).some((c) => c.id !== cell.id && c.state === "done") ? null : button("Looks right", { kind: "primary", class: "sm-btn-sm", onclick: (e) => send({ action: "confirm" }, e.currentTarget) }));
         return h("section.sm-dc" + (card.confirmed ? ".is-confirmed" : ""), { "aria-label": "Here is your data" }, head, grid);
     }
 
@@ -435,7 +436,7 @@ window.ScimapPrepare = (function () {
     function unitPicker(p, choose) {
         const readings = (p.readings || []).length ? p.readings : [{ unit: "um", microns_per_unit: 1, spacing_um: p.spacing }];
         if (!readings.some((r) => r.unit === "px")) readings.push({ unit: "px", microns_per_unit: p.pixel_size || null, spacing_um: null });
-        const words = { um: "Micrometres", px: "Pixels" };
+        const words = { um: "Micrometers", px: "Pixels" };
         const box = h("div.sm-dc-more.sm-dc-units");
         box.append(h("p.sm-dc-why", null, p.picture ? "Each cell is drawn as a 10 µm disc. Pick the drawing where they look cell-sized."
             : "The unit every radius and distance is entered in."));
@@ -528,7 +529,7 @@ window.ScimapPrepare = (function () {
         const sources = w.sources || [];
         if (sources.length > 1) parts.push(sources.length + " projects joined");
         const st = String(((ctx.view || {}).data_type || {}).mode || "").startsWith("st-");
-        parts.push(n(w.n_cells) + " cells", (w.markers || []).length + (st ? " genes" : " markers"));
+        parts.push(n(w.n_cells) + " cells", (w.markers || []).length + (st ? " gene" : " marker") + ((w.markers || []).length === 1 ? "" : "s"));
         const reading = w.reading;
         if (reading && reading.mode) parts.push(reading.mode === "stream" ? "streamed from disk" : "in memory");
         return parts.join(" · ");

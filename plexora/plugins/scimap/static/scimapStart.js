@@ -65,6 +65,7 @@ window.ScimapStart = (function () {
             const kind = window.ScimapUi.segmented({ label: "Browse for a file or a folder", value: this.kind,
                 choices: [{ value: "file", label: "File", icon: "file" }, { value: "folder", label: "Folder", icon: "folder" }],
                 onChange: (v) => { this.kind = v; } });
+            this.kindSeg = kind;
             this.browse = h("button.sm-btn.sm-btn-primary.sm-start-browse", { type: "button", onclick: () => this.pick() },
                 icon("folder", "sm"), h("span", null, "Browse"));
             this.foundBox = h("div.sm-start-found", { hidden: true, role: "region", "aria-live": "polite", "aria-label": "Found" });
@@ -171,6 +172,9 @@ window.ScimapStart = (function () {
             const single = answers.length === 1 ? answers[0] : null;
             const name = single ? single.name : parentName(paths[0]);
             this.field.dataset.check = missing ? "bad" : tables.some((t) => !t.error) ? "ok" : importable ? "other" : "bad";
+            // The next Browse opens on what was found: a folder of tables, or one table.
+            this.kind = !single || single.kind === "folder" ? "folder" : "file";
+            this.kindSeg.set(this.kind);
             this.show({ tables, other, warnings, importable, missing, name, paths,
                 folder: single ? single.kind === "folder" : true });
         }

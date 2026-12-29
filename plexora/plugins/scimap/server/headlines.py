@@ -50,6 +50,15 @@ DISTANCE_NULL = "Chance is the labels shuffled within each image, positions kept
 NOT_A_TYPE = frozenset({"unknown", "other", "unassigned", "none", "nan", ""})
 
 
+def two_types(a, b) -> bool:
+    """Whether a pair is of two different named types: not a type with itself, not with its own "(likely)" calls, and
+    neither a cell nothing was called. A finding is named from these first: cells of one vessel, or of one nest, are
+    next to each other by what they are."""
+    a, b = (re.sub(r" \(likely\)$", "", str(k)).lower() for k in (a, b))
+    return a != b and not {a, b} & NOT_A_TYPE
+
+
+
 # -- small words -------------------------------------------------------------
 
 
@@ -85,6 +94,16 @@ def p_text(p) -> str:
         said = f"{p:.3f}"
         return (said if (float(said) < 0.05) == (p < 0.05) else f"{p:.5f}").rstrip("0")
     return f"{p:.2g}" if p < 0.01 else f"{p:.2f}".rstrip("0").rstrip(".")
+
+
+def plain(v, sign="+") -> str:
+    """A measured difference in digits: "+0.0912", "-1,136", never "-1.14e+03"."""
+    return f"{v:{sign},.0f}" if abs(v) >= 100 else f"{v:{sign}.3g}"
+
+
+def lower_higher(e) -> str:
+    """A difference in what was measured, its direction in a word: "163 lower", "0.0912 higher"."""
+    return f"{plain(abs(e), '')} {'lower' if e < 0 else 'higher'}" if e else "no different"
 
 
 def times(log2) -> str:
@@ -238,9 +257,9 @@ def _effect_phrase(row, groups, reference, pairs=None):
     else:
         unit = (pairs or {}).get("unit") or "px"
         said = resultpairs.effect(e, pairs, unit, (pairs or {}).get("um_per_px"))
-        phrase = "no effect measured" if e is None else f"{said or f'shifted {e:+.3g}'}{vs}"
+        phrase = "no effect measured" if e is None else f"{said or lower_higher(e)}{vs}"
         extra = []
-        span = resultpairs.interval(lo, hi, pairs, unit) if said else f"{lo:+.3g} to {hi:+.3g}" \
+        span = resultpairs.interval(lo, hi, pairs, unit) if said else f"{plain(lo)} to {plain(hi)}" \
             if lo is not None and hi is not None else None
         interval = f"{round(100 * level) if level else 95}% interval {span}" if span else None
     note = row.get("ci_note")
@@ -299,6 +318,10 @@ def ranked_by(pairs):
     return "passing" if (pairs or {}).get("tool") in resultpairs.MANY else bool(pairs)
 
 
+#: A type all but absent from one group leads only from this many points of the cells: under it, it is a handful of cells.
+TINY_POINTS = 0.5
+
+
 def rank_compare(rows, by_p=False) -> list:
     """Compare rows in the order the headline and the table read them: the ones that pass first (a lead in bold that did
     not pass read as the finding), and among them a type absent from one arm first (by its point difference), then
@@ -321,8 +344,9 @@ def rank_compare(rows, by_p=False) -> list:
 
     def size(r):
         arm = floored(r)
-        if arm in ("reference", "group"):
-            return (0, -abs(_finite(r.get("share_difference")) or 0.0))
+        points = abs(_finite(r.get("share_difference")) or 0.0)
+        if arm in ("reference", "group") and points >= TINY_POINTS:
+            return (0, -points)
         e = _finite(r.get("effect"))
         if e is not None and not arm:
             return (1, -abs(e))
@@ -437,18 +461,34 @@ def _arm_tally(row, groups, per, reference, many) -> str:
 
 
 _NUMBER = re.compile(r"-?\d+(\.\d+)?")
+#: Group names that mean nothing without their column: "more in yes".
+_BARE = frozenset({"yes", "no", "y", "n", "true", "false", "positive", "negative", "pos", "neg", "+", "-", "high", "low",
+                   "medium", "mid", "intermediate", "left", "right", "present", "absent", "other"})
 
 
 def group_words(params) -> dict:
-    """`{value: words}` when every group a comparison compares is a number: each said with its column, "dead = 1"
+    """`{value: words}` when every group a comparison compares is a number, or a word that says nothing alone ("yes",
+    "high", "left"): each said with its column, "dead = 1"
     ("1.0" read as "1"), so "in 1.0 vs 0.0" names what was compared. {} for groups with names of their own."""
     params = params or {}
     by = str(params.get("groupBy") or "")
     groups = [str(g) for g in (params.get("groups") if params.get("groups") is not None else [])]
-    if not by or not groups or not all(_NUMBER.fullmatch(g) for g in groups):
+    if not by or not groups or not all(_NUMBER.fullmatch(g) or g.strip().lower() in _BARE for g in groups):
         return {}
     word = column_word(by) if _name_base(by) else by
     return {g: f"{word} = {re.sub(r'\.0+$', '', g)}" for g in groups}
+
+
+def fold_words(by, samples, references) -> dict:
+    """`group_words` of Fold change's samples and its reference: "less in Recurred = no", never "less in no"."""
+    return group_words({"groupBy": by, "groups": [*dict.fromkeys([*map(str, samples), *map(str, references)])]})
+
+
+def outcome_words(params) -> dict:
+    """`group_words` of Association with outcome's two outcomes: "higher in Recurred = yes"."""
+    params = params or {}
+    two = [str(params.get(k) or "") for k in ("responder", "nonResponder")]
+    return group_words({"groupBy": params.get("response"), "groups": two}) if all(two) else {}
 
 
 def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample", column=None, pairs=None) -> dict:
@@ -462,7 +502,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
     in trt"), never as a fold against the pseudocount (COMPUTATIONAL-R5-02).
     """
     params = params or {}
-    if params.get("features") is not None and len(params["features"]):
+    if params.get("features") is not None and len(params["features"]) and (pairs or {}).get("tool") != "density":
         kept = (pairs or {}).get("patterned") or (pairs or {}).get("leading")
         noun = noun if kept and (pairs or {}).get("tool") == "markers" else ("patterned " if kept else "chosen ") + noun
     groups = [str(g) for g in (params.get("groups") if params.get("groups") is not None else [])]
@@ -497,7 +537,9 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
         groups = [said.get(x, x) for x in groups]
         reference = said.get(reference, reference)
         rows = [{**r, **{k: said.get(str(r.get(k)), r.get(k)) for k in ("effect_group", "effect_reference", "group")
-                         if r.get(k) is not None}} for r in rows]
+                         if r.get(k) is not None},
+                 # Each row's own counts are kept under the group's name: they follow it into words.
+                 **{f"n_{w}": r[f"n_{g}"] for g, w in said.items() if f"n_{g}" in r}} for r in rows]
         ranked = rank_compare(rows, by_p=ranked_by(pairs))
     absent = [str(r.get("feature")) for r in rows if floored(r)]
     if absent:
@@ -572,8 +614,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
                  f"{none_pass(len(rows), noun)} an adjusted p below {alpha:g}; that does not show they are "
                  "alike.")
         contract["passing"] = hits
-    if (ranked_by(pairs) == "passing" or (pairs or {}).get("tool") in ("composition", "expression")) and (
-            contract.get("passing") == 0 or g["note"]):
+    if contract.get("passing") == 0 or g["note"]:
         strong, rest = _no_pattern_differs(name, strong, [] if lead_floor else extra, rows, noun, g, many)
         contract["quiet"] = True
     left = len(every) - len(rows)
@@ -584,19 +625,20 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
 
 
 def _no_pattern_differs(name, strong, extra, rows, noun, g, many) -> tuple:
-    """Compare groups on many genes (`resultpairs.MANY`) or on two regions, when nothing passes, or nothing could: that first, and the largest
-    difference only as what it is. A lead in bold, though it did not pass, read as the finding."""
+    """Compare groups when nothing passes, or nothing could: that first, and the largest difference (the surest, of a
+    spatial result's pairs) only as what it is. A lead in bold, though it did not pass, read as the finding."""
     told = strong[len(name) + 2:]
     why = "; ".join(extra)
     if g["note"]:
-        return f"Too few {many} to show a difference", f". {g['note']} The largest: {name}, {told} ({why})."
+        return f"Too few {many} to show a difference", f". {g['note']} The largest: {name}, {told}" + (
+            f" ({why})." if why else ".")
     alpha = g["alpha"]
     if len(rows) == 1:
         return f"{name}: no difference shown between the groups", (
-            f" ({told}; {why}). That does not show they are alike.")
+            f" ({'; '.join(x for x in (told, why) if x)}). That does not show they are alike.")
     return ("No difference between the groups passes",
             f": of {len(rows):,} {noun}, none has an adjusted p below {alpha:g}. That does not show they are alike. "
-            f"The largest: {name}, {told} ({why}).")
+            f"The largest: {name}, {told}" + (f" ({why})." if why else "."))
 
 
 def _too_few_measured(rows, params, noun, many, column, hand) -> dict:
@@ -741,9 +783,8 @@ def compare_described(shares, by, groups, *, sample_word="image", hand=False, un
     if shares:
         top = shares[0]
         lead = f" Largest gap between the group medians: {top['type']}, {top['gap']:.1f} points."
-    return {"headline": {"strong": "Computed description only",
-                         "rest": f": {tally} {many} by {by}{of}. Describe only: fewer than 3 {counted} per group, "
-                                 f"so no test, no p and no fold.{lead}"},
+    return {"headline": {"strong": "Described, not tested",
+                         "rest": f": {tally} {many} by {by}{of}. A test needs 3 {counted} per group.{lead}"},
             "contract": {"effect": "share", "p_read": False, "describes": True, "tested": False,
                          "drawn_by_hand": bool(hand), "by": by, "groups": dict(groups)}}
 
@@ -754,7 +795,7 @@ def _signed(e, pairs) -> str:
     """A runner-up's difference: in points for a share, as measured otherwise."""
     from plexora.plugins.scimap.server import resultpairs
 
-    return f"{resultpairs.points(e, '+')} points" if resultpairs.is_share(pairs) else f"{e:+,.3g}"
+    return f"{resultpairs.points(e, '+')} points" if resultpairs.is_share(pairs) else plain(e)
 
 
 def _tested_noun(what, pairs=None) -> str:
@@ -768,6 +809,14 @@ _PAIR_MORE = {"distance": "farther apart", "distance_within": "more often", "int
               "hotspots_overlap": "share hotspots more often", "proximity_overlap": "share the same spots more"}
 
 
+def _by_p(row) -> tuple:
+    """How a test's rows are ranked before their effect: the adjusted p, and among rows where nothing passes the p
+    itself (a correction ties them: the sentence named B cell where the table led with CD8 T cell)."""
+    adjusted, p = _finite(row.get("pval_adj")), _finite(row.get("pval"))
+    adjusted = 1.0 if adjusted is None else adjusted
+    return adjusted, (0.0 if adjusted < ALPHA else 1.0 if p is None else p)
+
+
 def association(rows, params, *, column=None, what="composition", pairs=None, hand=False, sample_word="sample") -> dict:
     """Association with outcome: the feature that separates the two outcomes best, which way, by how much (the
     separation: the chance a responder is higher than a non-responder, 0.5 is chance, with its interval), on how
@@ -778,8 +827,7 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
     replicate = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
     one, many = _replicate_word(replicate, sample_word)
     usable = [r for r in rows if _finite(r.get("auc")) is not None]
-    ranked = sorted(usable, key=lambda r: (_finite(r.get("pval_adj")) if _finite(r.get("pval_adj")) is not None
-                                           else 1.0, -abs((_finite(r.get("auc")) or 0.5) - 0.5)))
+    ranked = sorted(usable, key=lambda r: (*_by_p(r), -abs((_finite(r.get("auc")) or 0.5) - 0.5)))
     n_r, n_o = params.get("nResponder"), None
     if n_r is not None and params.get("nSamples") is not None:
         n_o = int(params["nSamples"]) - int(n_r)
@@ -791,6 +839,9 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
                 "per_group": [int(n_r), int(n_o)] if n_o is not None else [], "groups": [responder, other]}
     noun, share = _tested_noun(what, pairs), what == "composition"
     more = _PAIR_MORE.get((pairs or {}).get("tool"), "higher")
+    said = outcome_words(params)
+    if said:
+        contract["group_words"] = said
     if pairs:
         contract["more"] = more
     if not ranked:
@@ -800,8 +851,9 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
     higher = str(lead.get("higherIn") or "")
     auc, lo, hi = separation(lead, responder)
     name = feature_name(lead.get("feature"), column)
+    higher = said.get(higher, higher)
     if higher in ("", "neither", "nan"):
-        strong = f"{name}: no difference in medians between {responder} and {other}"
+        strong = f"{name}: no difference in medians between {said.get(responder, responder)} and {said.get(other, other)}"
     elif pairs:
         strong = f"{name}: {more} in {higher}"
     elif not share:
@@ -832,13 +884,24 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
     else:
         hits = sum(1 for r in rows if (_finite(r.get("pval_adj")) or 1.0) < ALPHA)
         contract["passing"] = hits
-        rest += (f" {hits} of {len(rows)} {noun} pass an adjusted p below {ALPHA:g}." if hits else
-                 f"{none_pass(len(rows), noun)} an adjusted p below {ALPHA:g}; that does not show they "
-                 "do not matter.")
+        if not hits and len(rows) > 1:
+            strong, rest = _none_leads("No clear link with the outcome", strong, extra, rows, noun)
+        else:
+            rest += (f" {hits} of {len(rows)} {noun} pass an adjusted p below {ALPHA:g}." if hits else
+                     f"{none_pass(len(rows), noun)} an adjusted p below {ALPHA:g}; that does not show they "
+                     "do not matter.")
     if lo is not None and hi is not None and lo <= 0.5 <= hi:
         rest += " Its interval reaches 0.5: with this many samples the separation could be chance."
         contract["interval_reaches_chance"] = True
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+
+
+def _none_leads(first, lead, extra, rows, noun) -> tuple:
+    """Many features tested and none passes: that first, and the strongest only as what it is. A lead in bold that did
+    not pass read as the finding (as `_no_pattern_differs` for a comparison)."""
+    lead = lead[0].lower() + lead[1:] if lead.startswith(("Higher ", "A higher ", "More ", "Longer ")) else lead
+    return first, (f": of {len(rows):,} {noun}, none has an adjusted p below {ALPHA:g}. That does not show they do not "
+                   f"matter. The strongest: {lead} ({'; '.join(extra)}).")
 
 
 def _share(v) -> str:
@@ -918,8 +981,7 @@ def survival(rows, params, *, column=None, what="composition", pairs=None, hand=
     replicate = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
     one, many = _replicate_word(replicate, sample_word)
     usable = [r for r in rows if _finite(r.get("hazardRatio")) is not None and _finite(r.get("hazardRatio")) > 0]
-    ranked = sorted(usable, key=lambda r: (_finite(r.get("pval_adj")) if _finite(r.get("pval_adj")) is not None
-                                           else 1.0, -abs(math.log(_finite(r.get("hazardRatio"))))))
+    ranked = sorted(usable, key=lambda r: (*_by_p(r), -abs(math.log(_finite(r.get("hazardRatio"))))))
     n, events = params.get("nSamples"), params.get("nEvents")
     contract = {"effect": "hazard ratio", "n_tests": len(rows), "p_read": not hand, "describes": bool(hand),
                 "drawn_by_hand": bool(hand), "alpha": ALPHA,
@@ -961,9 +1023,12 @@ def survival(rows, params, *, column=None, what="composition", pairs=None, hand=
     else:
         hits = sum(1 for r in rows if (_finite(r.get("pval_adj")) or 1.0) < ALPHA)
         contract["passing"] = hits
-        rest += (f" {hits} of {len(rows)} {noun} pass an adjusted p below {ALPHA:g}." if hits else
-                 f"{none_pass(len(rows), noun)} an adjusted p below {ALPHA:g}; that does not show they "
-                 "do not matter.")
+        if not hits and len(rows) > 1:
+            strong, rest = _none_leads("No clear link with time to the event", strong, extra, rows, noun)
+        else:
+            rest += (f" {hits} of {len(rows)} {noun} pass an adjusted p below {ALPHA:g}." if hits else
+                     f"{none_pass(len(rows), noun)} an adjusted p below {ALPHA:g}; that does not show they "
+                     "do not matter.")
     if events is not None and int(events) < 20:
         rest += f" With {int(events)} {plural(int(events), 'event')} this is a lead, not a finding."
         contract["few_events"] = True
@@ -1132,10 +1197,10 @@ POLAR_UNIT_ACROSS = ("A square is the mean over images, and its p tests that mea
 #: How many of a marker's pairs must pass, and what share of all it was tested toward must lean the same way, for
 #: the marker to be said to point the same way whatever it is asked about.
 POLAR_ALIKE_LEAST, POLAR_ALIKE_SHARE = 3, 0.85
-#: What the arrows' colour is: the per-cell number the test averages.
-POLAR_COLOR_NOTE = ("An arrow's colour is the cosine of the cell's cleaned vector to its neighbors that carry the "
-                    "pair's other marker or cell type: the per-cell number the test averages, not a test of one "
-                    "cell.")
+#: What the arrows' colour is. The test averages the vector's projection (its strength times this cosine).
+POLAR_COLOR_NOTE = ("An arrow's color is how squarely the cell faces its neighbors that carry the pair's other marker "
+                    "or cell type, from -1 (away) to +1 (toward). The mean score averages that times the cell's "
+                    "strength.")
 
 
 def _polar_pair(r, toward_column, group_column) -> str:
@@ -1213,22 +1278,37 @@ def polarization(rows, *, images=1, blocks=0, toward_column=None, group_column=N
         # A pair that passes across the images leads, whichever images tested it: its own n is in the p.
         hits = [r for r in rows if _finite(r.get("effect")) is not None
                 and _finite(r.get("p_adjusted")) is not None and r["p_adjusted"] < ALPHA]
+    elif images > 1:
+        # No p across the images: a pair leads by the images it passes in.
+        most = max((int(r.get("passed") or 0) for r in usable), default=0)
+        hits = [r for r in usable if most and int(r.get("passed") or 0) == most]
     lead = max(hits or usable, key=lambda r: abs(r["effect"]))
     way = "toward" if lead["effect"] > 0 else "away from"
     who, toward = _polar_pair(lead, toward_column, group_column)
     contract.update(marker=lead["marker"], toward=lead["toward"], group=lead.get("group"), effect=lead["effect"],
                     significant=len(hits))
     strong = f"{who} points {way} {toward}"
+    # A pair no test stands behind is never the bold line: it is named after, as the largest.
+    read = _finite(lead.get("padj")) if images == 1 else (True if reach else lead.get("passed"))
+    largest = strong[:1].upper() + strong[1:]
+    if not hits and read is not None:
+        strong = "No marker points toward or away from another beyond chance"
     if images == 1:
         p = _finite(lead.get("padj"))
         # The lead pair's own blocks: summed over every row they would count each block once per pair.
         blocks = int(lead.get("blocks") or blocks)
         contract["blocks"] = blocks
+        said = f"score {lead['effect']:+.3f}"
+        if p is not None and not hits:
+            return {"headline": {"strong": strong,
+                                 "rest": f".{none_pass(len(usable), 'tested pairs')} an adjusted p below {ALPHA:g}. "
+                                         f"Largest: {largest} ({said}, adjusted p {p_text(p)}, {blocks:,} spatial "
+                                         "blocks). That does not show the cells point nowhere."},
+                    "contract": contract, "notes": notes}
         rest = (f" (score {lead['effect']:+.3f}, adjusted p {p_text(p)}, {blocks:,} spatial blocks)."
                 if p is not None else f" (score {lead['effect']:+.3f}).")
-        rest += (f" {len(hits)} of {len(usable)} tested pairs pass an adjusted p below {ALPHA:g}." if hits else
-                 f"{none_pass(len(usable), 'tested pairs')} an adjusted p below {ALPHA:g}; that does not show "
-                 "the cells point nowhere.")
+        if hits:
+            rest += f" {len(hits)} of {len(usable)} tested pairs pass an adjusted p below {ALPHA:g}."
     else:
         seen = int(lead.get("images") or images)
         over = f"over {images} images" if seen == images else f"in {seen} of {images} images"
@@ -1248,20 +1328,24 @@ def polarization(rows, *, images=1, blocks=0, toward_column=None, group_column=N
                         f"{n} {plural(n, across['unit'])}). {passing} of {total:,} tested pairs "
                         f"{plural(passing, 'passes', 'pass')} an adjusted p below {ALPHA:g}.")
             elif reach and passing:
-                rest = (f" (mean score {lead['effect']:+.3f} {over}), but over all cells no pair passes across "
-                        f"{units}. {passing} within one cell type {plural(passing, 'does', 'do')}: By cell type "
-                        "shows them.")
+                rest = (f" across {units}, over all cells. {passing} {plural(passing, 'pair', 'pairs')} within one "
+                        f"cell type {plural(passing, 'passes', 'pass')}: By cell type shows them.")
             elif reach:
-                rest = (f" (mean score {lead['effect']:+.3f} {over}), but none of {total:,} tested pairs passes an "
-                        f"adjusted p below {ALPHA:g} across {units}; that does not show the cells point nowhere.")
+                rest = (f": none of {total:,} tested pairs passes an adjusted p below {ALPHA:g} across {units}. "
+                        f"Largest: {largest} (mean score {lead['effect']:+.3f} {over}). That does not show the "
+                        "cells point nowhere.")
             else:
                 floor = across.get("min_p")
                 rest = (f" (mean score {lead['effect']:+.3f} {over}). Across {units} the test cannot reach "
                         f"p < {ALPHA:g}" + (f" (smallest possible p {floor:.3g})" if floor is not None else "")
                         + ": this describes the images.")
             return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
-        rest = (f" (mean score {lead['effect']:+.3f} {over}{way_p}). Each image is tested on its own; "
-                "open One image for its p-values.")
+        if not hits and passed is not None:
+            rest = (f" in any image. Largest: {largest} (mean score {lead['effect']:+.3f} {over}). That does not "
+                    "show the cells point nowhere.")
+        else:
+            rest = (f" (mean score {lead['effect']:+.3f} {over}{way_p}). Each image is tested on its own; "
+                    "open One image for its p-values.")
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
 
 
@@ -1877,8 +1961,8 @@ def _mixed_effect(row, composition) -> tuple:
         said = f"{100 * e:+.1f} points of share"
         interval = f"95% interval {100 * lo:+.1f} to {100 * hi:+.1f}" if lo is not None and hi is not None else None
     else:
-        said = f"{e:+.3g}"
-        interval = f"95% interval {lo:+.3g} to {hi:+.3g}" if lo is not None and hi is not None else None
+        said = plain(e)
+        interval = f"95% interval {plain(lo)} to {plain(hi)}" if lo is not None and hi is not None else None
     return said, interval
 
 
@@ -1895,8 +1979,7 @@ def mixed_model(rows, params, *, groups=None, images=None, per_patient=None, com
     groups, images = dict(groups or {}), dict(images or {})
     noun = "cell types" if composition else _tested_noun("result", pairs)
     fitted = [r for r in rows if str(r.get("test")) in MIXED_FITTED and _finite(r.get("effect")) is not None]
-    ranked = sorted(fitted, key=lambda r: (_finite(r.get("pval_adj")) if _finite(r.get("pval_adj")) is not None
-                                           else 1.0, -abs(_finite(r.get("effect")) or 0.0)))
+    ranked = sorted(fitted, key=lambda r: (*_by_p(r), -abs(_finite(r.get("effect")) or 0.0)))
     short = [r for r in rows if str(r.get("test")) == "insufficient"]
     least = params.get("minGroups") or 3
     contract = {"effect": "coefficient", "reference": reference, "groups": list(groups), "patient": one,
@@ -1946,7 +2029,7 @@ def mixed_model(rows, params, *, groups=None, images=None, per_patient=None, com
     for r in ([r for r in passed if r is not lead] if passed else ranked[1:])[:2]:
         e = _finite(r.get("effect"))
         bits.append(f"{feature_name(r.get('feature'), column)} " + (f"{100 * e:+.1f} points" if composition
-                                                                    else f"{e:+.3g}")
+                                                                    else plain(e))
                     + (f" in {r.get('group')}" if len(groups) > 2 else ""))
     if bits:
         rest += "; then " + ", ".join(bits)
@@ -1994,7 +2077,9 @@ def fold_change(rows, params, *, pooled=False, sample_word="image", column=None)
     known)."""
     params = params or {}
     refs = [str(v) for v in params.get("fromGroup") or ()]
-    reference = (", ".join(refs[:2]) + (f" and {len(refs) - 2} more" if len(refs) > 2 else "")) if refs else \
+    words = fold_words(params.get("imageId"), {str(r["sample"]) for r in rows}, refs) if pooled else {}
+    said = [words.get(v, v) for v in refs]
+    reference = (", ".join(said[:2]) + (f" and {len(refs) - 2} more" if len(refs) > 2 else "")) if refs else \
         "the reference"
     normalize = bool(params.get("normalize", True))
     what = "the share" if normalize else "the count"
@@ -2018,7 +2103,7 @@ def fold_change(rows, params, *, pooled=False, sample_word="image", column=None)
     lead = ranked[0]
     many = len(samples) > 1
     name = feature_name(lead["feature"], column)
-    strong = f"{_capital(name)}: {times(math.log2(lead['ratio']))} {what} in {lead['sample']} vs {reference}"
+    strong = f"{_capital(name)}: {times(math.log2(lead['ratio']))} {what} in {words.get(str(lead['sample']), lead['sample'])} vs {reference}"
     extra = []
     share, ref_share = _finite(lead.get("share")), _finite(lead.get("reference"))
     if normalize and share is not None and ref_share is not None:
@@ -2030,7 +2115,7 @@ def fold_change(rows, params, *, pooled=False, sample_word="image", column=None)
         if str(r["feature"]) not in named and len(nxt) < 2:
             named.add(str(r["feature"]))
             nxt.append(r)
-    bits = [f"{feature_name(r['feature'], column)}{' in ' + str(r['sample']) if many else ''} "
+    bits = [f"{feature_name(r['feature'], column)}{' in ' + words.get(str(r['sample']), str(r['sample'])) if many else ''} "
             f"{times(math.log2(r['ratio']))}" for r in nxt]
     if bits:
         rest += "; then " + ", ".join(bits)
@@ -2286,7 +2371,7 @@ def _pair_name(a, b):
 
 
 def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=None, floor=None,
-                column=None) -> dict:
+                column=None, pieces=False) -> dict:
     """Cell-cell interaction: the most enriched and most avoided pairs by
     observed over expected, pairs under the count floor left unread, the
     null said plainly, and with several images the per-image agreement
@@ -2314,8 +2399,16 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
     # Many small images: no type fills one, and the test across them still reads the pair.
     few = not pool
     pool = pool or [p for p in readable if _finite(p.get("p")) is not None]
-    up = max((p for p in pool if p["log_ratio"] > 0), key=lambda p: p["log_ratio"], default=None)
-    down = min((p for p in pool if p["log_ratio"] < 0), key=lambda p: p["log_ratio"], default=None)
+    passed = {id(p) for p in _across_hits(readable, across)}
+
+    def lead_of(sign):
+        """The strongest pair one side of chance: one the test across images finds before one it does not, and two
+        different types before a type with itself."""
+        side = [p for p in pool if p["log_ratio"] * sign > 0]
+        return max(side, default=None, key=lambda p: (id(p) in passed, two_types(p["from"], p["to"]),
+                                                      p["log_ratio"] * sign))
+
+    up, down = lead_of(1), lead_of(-1)
     small = sorted({k for p in readable if not large(p) for k in (p["from"], p["to"])
                     if not (kinds.get(k) or {}).get("large", True)})
     contract = {"effect": "log2 observed/expected", "p_read": False, "describes": True, "count_floor": COUNT_FLOOR,
@@ -2352,7 +2445,7 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
         pair = (f"{kind(p['from'])} cells are never neighbors of each other" if p["from"] == p["to"]
                 else f"{kind(p['from'])} and {kind(p['to'])} are never neighbors")
         n = int(p.get("n_images") or 1)
-        where = f" in {p.get('absent', n)} of {n} images" if n_images > 1 else ""
+        where = f" in {p.get('absent', n)} of {n} {'pieces of tissue' if pieces else 'images'}" if n_images > 1 else ""
         return f"{pair}{where}; about {_about(p.get('expected'))} expected"
 
     if up is None and down is None:
@@ -2377,7 +2470,8 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
         # How many images agree, said with the lead: "1.2x chance, above it in 3 of 4 images".
         agree = lead["above"] if lead is up else lead["n_images"] - lead["above"]
         k = int(lead["n_images"])
-        rest = (f", {'above' if lead is up else 'below'} it in {agree} of {k} {plural(k, 'image')}"
+        rest = (f", {'above' if lead is up else 'below'} it in {agree} of {k} "
+                + (f"{plural(k, 'piece')} of tissue" if pieces else plural(k, "image"))
                 + (" with both" if k < n_images else "") + rest)
     rest += "."
     # The headline says the effect, and the test only when it found pairs (computed); why the test cannot
@@ -2386,6 +2480,13 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
     across_said = _across_line(readable, across, n_images, column).strip()
     if _across_hits(readable, across):
         rest += " " + across_said
+    elif lead is not None and contract["p_read"]:
+        # Tested, and nothing holds: that is the finding, the strongest pair only what was seen.
+        n = int(across.get("n") or 0)
+        seen = f"{strong}{rest}"
+        strong = f"No pair differs from chance across {n} {plural(n, str(across.get('unit') or 'image'))}"
+        rest = f" at an adjusted p below {ALPHA:g}. The strongest seen: {seen}"
+        notes.append(across_said)
     elif across_said:
         notes.append(across_said)
     extreme = max(readable, key=lambda p: abs(p["log_ratio"]), default=None)
@@ -2464,8 +2565,10 @@ def _across_line(readable, across, n_images=0, column=None, named=True) -> str:
     if not named:
         return (f" Across {units}, {len(hits)} of {int(across['n_tested'])} pairs differ from chance at an adjusted p "
                 f"below {ALPHA:g}.")
+    # The pairs of two different types first, those together before those apart: what a person asked the step for.
+    told = sorted(hits, key=lambda p: (not two_types(p["from"], p["to"]), p["log_ratio"] < 0, -abs(p["log_ratio"])))
     named = ", ".join(f"{_pair_name(feature_name(p['from'], column), feature_name(p['to'], column))} "
-                      f"({times(p['log_ratio'])})" for p in hits[:3])
+                      f"({times(p['log_ratio'])})" for p in told[:3])
     more = f" and {len(hits) - 3} more" if len(hits) > 3 else ""
     return (f" Across {units}, {len(hits)} {plural(len(hits), 'pair')} {plural(len(hits), 'differs', 'differ')} "
             f"from chance at an adjusted p below "
@@ -2575,9 +2678,13 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
         two = [p for p in pool if str(p["from"]) != str(p["to"])]
         named = [p for p in two if not {str(p["from"]).lower(), str(p["to"]).lower()} & NOT_A_TYPE]
         # Two different types when any two are closer than chance; else a type's own cells, which nearly always are.
-        near = min(next((some for some in (named, two) if any(p["log_ratio"] < 0 for p in some)), pool),
+        # The pairs the test across images finds lead, where it finds any.
+        proven = {(p["from"], p["to"]) for p in _across_hits(measured, across)}
+        held = [[p for p in some if (p["from"], p["to"]) in proven] for some in (named, two)]
+        near = min(next((some for some in (*held, named, two) if any(p["log_ratio"] < 0 for p in some)), pool),
                    key=lambda p: p["log_ratio"])
-        far = max(named or two or pool, key=lambda p: p["log_ratio"])
+        far = max(next((some for some in held if any(p["log_ratio"] > 0 for p in some)), named or two or pool),
+                  key=lambda p: p["log_ratio"])
 
         def agree(p):
             k = int(p.get("n_images") or 1)
@@ -2604,6 +2711,11 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
                     f"{times(far['log_ratio'])}{agree(far)}.")
         if hits:
             rest += " " + across_said
+        elif (across or {}).get("n_tested") and across.get("can_reach_alpha"):
+            # Tested, and nothing holds: that leads, as in Cell-cell interaction.
+            n = int(across.get("n") or 0)
+            rest = f" at an adjusted p below {ALPHA:g}. The closest seen: {strong}{rest}"
+            strong = f"No pair differs from chance across {n} {plural(n, str(across.get('unit') or 'image'))}"
         extreme = max(measured, key=lambda p: abs(p["log_ratio"]))
         return out(strong, rest, ([under] if few or not large(extreme) else [])
                    + ([across_said] if across_said and not hits else []) + [DISTANCE_NULL])
@@ -2683,7 +2795,7 @@ _MADE_FROM = {"ROI": "An ROI drawn around a cell type holds more of it because o
 def regions_across(rows, across, *, noun="ROI", reference=None, measure="share", omit=(), sample_word="image",
                    too_small=None, column=None) -> dict:
     """Cell composition split by regions, tested across the images: which cell types each region holds more or less
-    of than `reference` (None: the rest of its image), each patient counted once. `rows`: `[{region, type, log_ratio,
+    of than `reference` (None: the whole image), each patient counted once. `rows`: `[{region, type, log_ratio,
     higher, lower, n, p_adjusted}]`; `across`: `{n, unit, n_tested, hits, can_reach_alpha, min_p}`."""
     contract = {"effect": "log2 ratio", "p_read": bool(across.get("n_tested") and across.get("can_reach_alpha")),
                 "test": "signed-rank", "across": across, "reference": reference, "measure": measure}
@@ -2692,7 +2804,7 @@ def regions_across(rows, across, *, noun="ROI", reference=None, measure="share",
     tested = [r for r in rows if r.get("p_adjusted") is not None]
     hits = sorted((r for r in tested if r["p_adjusted"] < ALPHA),
                   key=lambda r: (str(r["type"]).lower() in NOT_A_TYPE, -abs(r["log_ratio"])))
-    beside = reference or "the rest of the image"
+    beside = reference or "the whole image"
     what = "the cells per mm²" if measure == "density" else "the share"
     several = len({r["region"] for r in rows}) > 1
     things = "comparison" if several else "cell type"
@@ -2820,6 +2932,10 @@ def labels(body, tool) -> dict:
     """Clusters, cell types, names, neighborhoods: how many, and how even."""
     noun = {"neighborhoods": "neighborhoods", "cluster": "clusters", "celltypes": "cell types"}.get(tool, "groups")
     groups = body.get("groups") or []
+    if len(groups) == 1:
+        more = " Raise the resolution to look for more." if tool == "cluster" else ""
+        return {"headline": {"strong": f"One {noun[:-1]}", "rest": f" holds every cell ({body.get('n_cells', 0):,}).{more}"},
+                "contract": {"effect": None, "p_read": False, "describes": True}}
     rest = f" across {body.get('n_cells', 0):,} cells."
     if groups and body.get("largest_pct") is not None:
         smallest = min(groups, key=lambda g: g.get("count") or 0)
@@ -2839,7 +2955,7 @@ def cluster_warnings(groups, n_cells, n_markers, noun="markers") -> list[str]:
     """The over-splitting warnings a clustering's headline carries (QA-R5-08)."""
     out = []
     small = [g for g in groups or () if (g.get("count") or 0) < SMALL_CLUSTER]
-    if groups and len(small) / len(groups) > SMALL_SHARE:
+    if len(groups or ()) > 1 and len(small) / len(groups) > SMALL_SHARE:
         out.append(f"{len(small)} of {len(groups)} clusters hold under {SMALL_CLUSTER} cells: "
                    "likely over-split; try a lower resolution.")
     if n_markers is not None and n_markers < FEW_MARKERS:
@@ -2989,12 +3105,16 @@ def niche_sentence(niches) -> str | None:
     """For the headline: which neighborhoods hold up and which are doubtful, by name; None when no verdict
     agrees (the signals are shown side by side in the table either way)."""
     held, doubtful = niche_verdicts(niches)
+    total = len((niches or {}).get("rows") or [])
+    # Past three names the line is a list: how many, and the table under it says which.
+    said = [(_niche_names(rows) if len(rows) <= 3 else f"{len(rows)} of {total}", rows) for rows in (held, doubtful)]
     out = []
     if held:
-        out.append(f"{_capital(_niche_names(held))} {'hold' if len(held) > 1 else 'holds'} up")
+        out.append(f"{said[0][0]} {'hold' if len(held) > 1 else 'holds'} up")
     if doubtful:
-        out.append(f"{_niche_names(doubtful) if out else _capital(_niche_names(doubtful))} "
-                   f"{'are' if len(doubtful) > 1 else 'is'} doubtful")
+        out.append(f"{said[1][0]} {'are' if len(doubtful) > 1 else 'is'} doubtful")
+    if out:
+        out[0] = _capital(out[0])
     return "; ".join(out) + "." if out else None
 
 
@@ -3076,7 +3196,11 @@ def depth_left(found, middle, work, total=None) -> list:
 
 def with_cluster_checks(headline, warnings, stability) -> dict:
     """`headline` with the stability verdict and the over-splitting warnings after its text."""
-    extra = [w for w in [stability_words(stability), *(warnings or ())] if w]
+    stable = stability_words(stability)
+    if (stability or {}).get("verdict") == "separated" and any(
+            "too few" in w for w in (*(warnings or ()), (headline or {}).get("rest") or "")):
+        stable = None  # "Stable" beside "too few cells for stable clusters" said both at once
+    extra = [w for w in [stable, *(warnings or ())] if w]
     if not extra or not isinstance(headline, dict):
         return headline
     return {**headline, "rest": (headline.get("rest") or "").rstrip() + " " + " ".join(extra)}

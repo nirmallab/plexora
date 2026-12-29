@@ -210,7 +210,13 @@ def _nothing_clear(found) -> dict:
     """A comparison in which nothing passed. Its largest difference is not a finding, so it does not lead."""
     groups = found.get("groups") or ()
     between = f" between {groups[0]} and {groups[1]}" if len(groups) == 2 else ""
-    return {"title": f"No clear difference{between}", "detail": f"The largest: {_tidy(found['strong'])}.", "way": None,
+    # The step's own headline may say so already ("No difference between the groups passes"): its largest is then
+    # named after it.
+    most = _tidy(found["strong"])
+    if most.startswith("No "):
+        named = re.search(r"The largest: (.+?)(?: \(|[.;] |\.?$)", _tidy(found.get("rest") or ""))
+        most = named.group(1) if named else ""
+    return {"title": f"No clear difference{between}", "detail": f"The largest: {most}." if most else "", "way": None,
             "stat": None}
 
 
@@ -222,7 +228,7 @@ def _as_asked(claim, found) -> dict:
 
 def _said(tool, body, trend) -> list:
     """The rows of one step's result that stand out, each as a title, a line and a number; at most `PER_STEP`."""
-    from plexora.plugins.scimap.server import questions
+    from plexora.plugins.scimap.server import headlines, questions
 
     if tool == "distance":
         rows, kept, seen = _distances(body), [], set()
@@ -248,11 +254,16 @@ def _said(tool, body, trend) -> list:
             if same in seen:
                 continue
             seen.add(same)
-            kept.append((len(same) == 1, _pair(row, unit)))
+            kept.append((not headlines.two_types(*names), _pair(row, unit)))
         elif (said := _between(row)) is not None:
             kept.append((False, said))
-    # Two different cell types say more than one type beside itself: those first.
-    return [said for _, said in sorted(kept, key=lambda k: k[0])][:PER_STEP]
+    # Two different cell types say more than one type beside itself, and who sits together more than who keeps apart
+    # (a nest keeps every other type out): those first, the one furthest apart last.
+    said = [s for _, s in sorted(kept, key=lambda k: (k[0], bool(k[1].get("pair")) and k[1]["way"] != "up"))]
+    apart = next((s for s in said if s.get("pair") and s["way"] != "up"), None)
+    if apart is None or apart in said[:PER_STEP]:
+        return said[:PER_STEP]
+    return [*said[:PER_STEP - 1], apart]
 
 
 def line(tool, body, caution=None) -> str | None:
@@ -266,7 +277,7 @@ def line(tool, body, caution=None) -> str | None:
     if kept:
         said = kept[0]
     elif (contract.get("tested") or questions._tests_alone(tool)) and contract.get("passing") == 0 and not few:  # noqa: SLF001
-        said = _nothing_clear({"strong": (body.get("headline") or {}).get("strong"), "groups": contract.get("groups")})
+        said = _nothing_clear({**(body.get("headline") or {}), "groups": contract.get("groups")})
         caution = None
     else:
         said = _described(tool, body)

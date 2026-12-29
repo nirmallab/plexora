@@ -90,8 +90,8 @@ views:
   tissue:
     question: Where is the zone?
     note:
-      observed: Colored {units} are in the zone, each in its type's color; dark gray ones are of another type but have
-        every chosen type around them. The rest are light gray.
+      observed: Colored {units} are in the zone, each in its type's color; gold ones are of another type but have
+        every chosen type around them. The rest are light gray, and off over the image.
       hypothesis: Look for the zone in the same kind of place in several {sample}s.
     patterns:
     - see: The marked {units} line a border between two regions.

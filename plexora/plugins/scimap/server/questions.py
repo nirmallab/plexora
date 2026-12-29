@@ -460,6 +460,15 @@ def tested_rows(tool, body) -> list:
                  "smallest": across.get("n"), "of": "chance", "unit": "image", "scale": "log2",
                  "agree": [r.get("above"), r.get("n_images")]} for r in body.get("pairs") or []
                 if r.get("log_ratio") is not None]
+    if tool == "polarization":
+        # Its table is one test per image; what a sentence may say is the test across the patients or images.
+        across = contract.get("across") or {}
+        return [{"label": f"{r['marker']} toward {r['toward']}"
+                          + (f" in {r['group']}" if r.get("group") not in (None, "all") else ""),
+                 "effect": r["effect"], "p": r.get("p"), "q": r.get("p_adjusted", r.get("padj")),
+                 "n": r.get("n_replicates") or across.get("n") or r.get("images"), "smallest": across.get("n"),
+                 "of": "chance", "unit": across.get("unit") or "image", "scale": "score"}
+                for r in body.get("pairs") or [] if r.get("effect") is not None]
     table = body.get("table") or {}
     at = {c["key"]: i for i, c in enumerate(table.get("columns") or [])}
     groups = contract.get("groups") or []
@@ -728,6 +737,8 @@ def _size(row) -> str:
         return f"{abs(effect):.2g} percentage points {'more' if effect > 0 else 'less'} in {of} than in {row.get('against')}"
     if row.get("scale") == "separation":
         return f"higher in {of if effect > 0 else row.get('against')} (separation {abs(effect) * 2:.2f} of 1)"
+    if row.get("scale") == "score":
+        return f"mean score {effect:+.2g}"
     return f"{effect:+.2g} in {of} against {row.get('against')}"
 
 

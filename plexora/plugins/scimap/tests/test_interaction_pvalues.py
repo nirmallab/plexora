@@ -414,7 +414,8 @@ def test_pairs_the_test_finds_stay_in_the_headline():
     assert made["headline"]["rest"].endswith(
         " Across 8 images, 1 pair differs from chance at an adjusted p below 0.05: A next to B (2x).")
     assert not any("adjusted p" in n["text"] for n in made["notes"])
-    # None below the cut: said as a note, not in the headline.
+    # None below the cut: that is the headline, the strongest pair only what was seen.
     none = headlines.interaction([{**pairs[0], "p_adjusted": 0.2}], n_images=8, symmetric=True, across=across)
-    assert "adjusted p" not in headlines.text(none["headline"])
+    assert none["headline"]["strong"] == "No pair differs from chance across 8 images"
+    assert "The strongest seen: A next to B" in none["headline"]["rest"]
     assert any("no pair differs from chance" in n["text"] for n in none["notes"])

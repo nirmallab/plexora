@@ -56,6 +56,15 @@ def test_an_unused_pick_is_replaced_in_its_own_place(held):
     assert not held["doc"].get("deleted")
 
 
+def test_a_pick_replacing_one_from_before_a_run_step_comes_after_it(held):
+    """Cell types took an unused step's place above the Gate step it reads (2026-12-29)."""
+    first = ops(held, {"op": "add_cell", "tool": "cluster", "staged": True})[0]["_created"]
+    gate = ops(held, {"op": "add_cell", "tool": "gate"})[0]["_created"]
+    next(c for c in held["doc"]["cells"] if c["id"] == gate)["run"] = {"status": "done"}
+    ops(held, {"op": "add_cell", "tool": "umap", "staged": True, "replace_staged": first})
+    assert tools_of(held) == ["prepare", "gate", "umap"]
+
+
 def test_a_changed_setting_keeps_the_step(held):
     first = ops(held, {"op": "add_cell", "tool": "cluster", "staged": True})[0]["_created"]
     ops(held, {"op": "set_params", "id": first, "params": {"k": 5}})

@@ -176,8 +176,10 @@ window.ScimapDataOverview = (function () {
             if (other.length) groups.push({ role: "other", title: "Other groups", cols: other });
             const body = h("div.sm-dvo-annot");
             groups.filter((g) => g.cols.length).forEach((g) => {
+                const rows = () => h("div.sm-dvo-annot-rows", null, g.cols.map((c) => annotRow(c.name, byName.get(c.name) || c, made.get(c.name))));
+                // The steps' own working columns, many and by their stored names: folded, the labels one reads stay in view.
                 body.append(h("div.sm-dvo-annot-group", null, h("span.sm-dvo-annot-title", null, g.title),
-                    h("div.sm-dvo-annot-rows", null, g.cols.map((c) => annotRow(c.name, byName.get(c.name) || c, made.get(c.name))))));
+                    (g.role === "flags" || g.role === "other") && g.cols.length > 3 ? window.ScimapKit.fold({ label: g.cols.length + " columns", content: rows }).node : rows()));
             });
             if (!body.childNodes.length) body.append(h("p.sm-dvo-empty", null, "No label columns yet: phenotypes, clusters and ROIs appear here once a step makes them."));
             return card("Annotations", cats.length ? cats.length + (cats.length === 1 ? " column" : " columns") : null, body, "is-wide");

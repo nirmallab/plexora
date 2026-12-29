@@ -251,15 +251,15 @@ def test_interpretation_r5_17_the_download_has_the_pages_words(tmp_path):
     fig, _ax = figures._call(spec, str(path), returnFig=True)  # noqa: SLF001
     assert figures.download_words(fig, spec)
     labels = {a.get_xlabel() for a in fig.axes} | {a.get_ylabel() for a in fig.axes}
-    assert "z-score of the group mean (each marker)" in labels and "kmeans" in labels
-    assert "Mean expression in group" not in labels and "Categories" not in labels
+    assert "z-score of the group mean (each marker)" in labels and "Clusters" in labels
+    assert "kmeans" not in labels and "Mean expression in group" not in labels and "Categories" not in labels
     assert any(a.get_title(loc="left") == "z-score of the group mean, by clusters" for a in fig.axes)
     # A stacked share in percent, as on the page.
     fig, _ax = sm.pl.barplot(str(path), xAxis="imageid", yAxis="kmeans", method="percent", show=False,
                              returnFig=True, verbose=False)
     assert figures.download_words(fig, {"fn": "barplot", "kwargs": {}})
-    axis = next(a for a in fig.axes if "Share of bar" in a.get_ylabel())
-    assert axis.get_ylabel() == "Share of bar (%)"
+    axis = next(a for a in fig.axes if "Share of its cells" in a.get_ylabel())
+    assert axis.get_ylabel() == "Share of its cells (%)"
     assert axis.yaxis.get_major_formatter()(0.5, 0) == "50"
     # A violin's group axis is named, in the page's words.
     fig, _ax = sm.pl.violin(str(path), keys=["CD3"], groupBy="kmeans", show=False, returnFig=True, verbose=False)
@@ -311,7 +311,7 @@ def test_biologist_09_a_per_image_table_of_each_group_above_each_gate(tmp_path):
     entry = figures.draw("cluster", {"label": "kmeans"}, str(path), work, "above_gate", {})
     assert not entry.get("error"), entry
     table = entry["table"]
-    assert [col["label"] for col in table["columns"]] == ["Image", "kmeans", "% CD3+", "% CD20+", "% KI67+"]
+    assert [col["label"] for col in table["columns"]] == ["Image", "Clusters", "% CD3+", "% CD20+", "% KI67+"]
     rows = {(r[0], r[1]): r[2:] for r in table["rows"]}
     assert set(rows) == {(i, g) for i in ("a", "b") for g in ("0", "1", "2")}
     assert rows[("a", "0")][0] == pytest.approx(100.0)

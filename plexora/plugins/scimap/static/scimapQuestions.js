@@ -366,7 +366,7 @@ window.ScimapQuestions = (function () {
             else if (s.problem) lines.push(s.problem);
             if (s.stale) lines.push("The findings changed since ideas were last written.");
             else if (m && m.paid) lines.push("Read " + m.read + " paper" + (m.read === 1 ? "" : "s") + ", kept " + m.notes + " · " + (m.credits ? m.credits + " credit" + (m.credits === 1 ? "" : "s") + " · " : "") + ago(m.at));
-            else if (!s.can_pay) lines.push("From the steps alone. With the assistant, papers are read and more ideas written.");
+            else if (!s.can_pay) lines.push("From the steps alone. With BioCognia Intelligence, papers are read and more ideas written.");
             if (!s.search && s.search_why) lines.push(s.search_why);
             return lines.length ? h("p.sm-i-note", null, lines.join(" ")) : null;
         }
@@ -381,7 +381,7 @@ window.ScimapQuestions = (function () {
                         icon(open ? "chevD" : "chevR", "xs"),
                         h("span.sm-i-text", null, h("strong", null, i.text), h("span.sm-i-kind", null, i.kind_word + (i.by === "assistant" ? " · AI" : "")))),
                     i.test ? button(i.test.declared ? "Test this" : "Run " + i.test.name, { kind: "primary", class: "sm-btn-sm", onclick: () => this.testIdea(i) })
-                        : asks ? button("Ask the assistant", { class: "sm-btn-sm", icon: "assistant", onclick: () => this.askIdea(i) }) : null,
+                        : asks ? button("Ask AI", { class: "sm-btn-sm", icon: "assistant", onclick: () => this.askIdea(i) }) : null,
                     iconButton("x", "Hide this idea", () => this.sayIdea({ do: "dismiss", idea: i.id }))),
                 open ? h("dl.sm-i-facts", null,
                     i.why ? [h("dt", null, "Why"), h("dd", null, i.why, i.basis.map((b) => [" ", h("button.sm-as-cite", { type: "button", "data-tooltip": b.title,
@@ -389,7 +389,7 @@ window.ScimapQuestions = (function () {
                     i.known.length ? [h("dt", null, "Known"), h("dd", null, i.known.map((k) => h("span.sm-i-known", null, k.says + " ",
                         h("a", { href: k.url, target: "_blank", rel: "noopener noreferrer", "data-tooltip": k.title }, [k.venue, k.year].filter(Boolean).join(" ") || "paper"))))] : null,
                     i.test ? [h("dt", null, "Test"), h("dd", null, h("strong", null, i.test.name), i.shows ? ". " + i.shows : "",
-                        asks ? [" ", h("button.sm-q-link.is-inline", { type: "button", onclick: () => this.askIdea(i) }, "or ask the assistant")] : null)] : null,
+                        asks ? [" ", h("button.sm-q-link.is-inline", { type: "button", onclick: () => this.askIdea(i) }, "or ask AI")] : null)] : null,
                     i.needs ? [h("dt", null, "Needs"), h("dd", null, i.needs)] : null) : null);
         }
 

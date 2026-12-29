@@ -78,7 +78,7 @@ views:
     - see: A type comes mostly from one image.
       may_mean: Sample-specific biology.
       or: Batch or gate difference in that image.
-    cannot_conclude: That the type is a {feature} of that sample's condition.
+    cannot_conclude: That the type is caused by that sample's condition.
     mistakes: Forgetting images differ in total cell number.
     next: Check gates and staining of that image; Compare groups.
   contrast:
@@ -243,8 +243,7 @@ views:
     mistakes: Comparing angles of thin slices.
     next: Stacked share or table.
   enrichment:
-    question: Which kinds does each ROI, neighborhood or aggregate hold more or fewer of than the rest of its
-      {sample}?
+    question: Which kinds does each ROI, neighborhood or aggregate hold more or fewer of than its whole {sample}?
     note:
       observed: Bar = log2 of the cells of that type observed there over the number expected from the image's
         mix; the median over images. Gray bars rest on fewer than 3 expected cells.

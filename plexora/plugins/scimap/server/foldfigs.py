@@ -27,6 +27,8 @@ def describe(c) -> dict | None:
         rows, normalize = results.fold_records(c.path, c.label)
     except (KeyError, OSError):
         return None
+    words = c.fold_words or {}
+    rows = [{**r, "sample": words.get(str(r["sample"]), r["sample"])} for r in rows]
     return {"rows": rows, "reference": c.reference or "the reference", "shares": normalize,
             "floor": headlines.KIND_FLOOR["share"] / 100.0}
 
@@ -116,8 +118,14 @@ def restyle(data, layout, spec) -> None:
     _put(layout, "yaxis", " ")
     layout["height"] = ROW * len(drawn) + 70
     if fold["shares"]:
-        _side_column(layout, f"{short(drawn[0]['sample'], 12)} vs {short(fold['reference'], 12)}",
+        _side_column(layout, _heading(drawn[0]["sample"], fold["reference"]),
                      [(i, beside(r, fold), NOT) for i, r in enumerate(drawn)], room=132)
+
+
+def _heading(sample, reference) -> str:
+    """"yes vs no" over the shares: the column both are values of is on the axis already."""
+    a, b = (str(v).rsplit(" = ", 1)[-1] for v in (sample, reference))
+    return f"{short(a, 12)} vs {short(b, 12)}"
 
 
 def _squares(data, layout, fold) -> None:
@@ -172,7 +180,7 @@ def download(figure, spec) -> bool:
         axis.annotate(beside(r, fold), (1, i), xycoords=("axes fraction", "data"), xytext=(6, 0), va="center",
                       textcoords="offset points", ha="left", color=NOT, **look)
     if fold["shares"]:
-        axis.annotate(f"{short(drawn[0]['sample'], 12)} vs {short(fold['reference'], 12)}", (1, 1), xycoords="axes fraction",
+        axis.annotate(_heading(drawn[0]["sample"], fold["reference"]), (1, 1), xycoords="axes fraction",
                       xytext=(6, 3), textcoords="offset points", ha="left", va="bottom", color=NOT, **look)
     axis.axvline(0, color="#8a93a1", linewidth=0.7)
     # The file's words are larger against its width: the longest bar's number keeps clear of the names.

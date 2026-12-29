@@ -253,7 +253,12 @@ def by_image(spec, path, c, word) -> dict:
         raise ValueError(f"No image holds {FEWEST} of these cells.")
     groups = groups_of(path, c, kw.get("by"), {i: [i] for i in frame.index})
     sort = kw.get("sort")
-    names = ordered(frame.index, groups, frame[sort].to_dict() if sort in frame.columns else None)
+    whole = frame
+    if kw.get("most") and len(markers) > int(kw["most"]) and len(frame) > 1:
+        # Hundreds of genes and none chosen: those whose mean differs most between the images.
+        markers = [str(m) for m in frame.std(axis=0).sort_values(ascending=False).index[:int(kw["most"])]]
+        frame = frame[markers]
+    names = ordered(frame.index, groups, whole[sort].to_dict() if sort in whole.columns else None)
     values = frame.loc[names].to_numpy(float)
     spread = np.nanstd(values, axis=0)
     z = (values - np.nanmean(values, axis=0)) / np.where(spread > 0, spread, np.nan)
@@ -265,20 +270,20 @@ def by_image(spec, path, c, word) -> dict:
              "z": [[None if v != v else round(float(v), 3) for v in row] for row in z.T], "customdata": hover,
              "hovertemplate": "%{customdata}<extra></extra>", "hoverongaps": False, "xgap": 1 if len(names) <= NAMED else 0, "ygap": 1,
              "colorbar": {"title": {"text": "Against the other images (SD)", "side": "right"}, "x": 1.01,
-                          "tickvals": [-2, 0, 2], "ticktext": ["-2<br>dimmer", "0", "+2<br>brighter"]}}]
+                          "tickvals": [-2, 0, 2], "ticktext": ["-2<br>" + ("dimmer" if c.imaging else "lower"), "0", "+2<br>" + ("brighter" if c.imaging else "higher")]}}]
     notes, lines = _marks(names, groups)
     raw = {"data": data, "layout": {
         "annotations": notes, "shapes": [{**s, "line": {"color": "#ffffff", "width": 5}} for s in lines],
         "xaxis": {**_column_names(names, groups), "title": {"text": "Image"}},
         "yaxis": {"type": "category", "categoryorder": "array", "categoryarray": markers, "autorange": "reversed"}}}
     out = _finish(raw, spec)
-    note = f"Reads {kw['reads']} · each marker against its own mean over {_count(len(names), 'image')}"
+    note = f"Reads {kw['reads']} · each {'marker' if c.imaging else 'gene'} against its own mean over {_count(len(names), 'image')}"
     if few:
         note += f" · {_count(len(few), 'image')} with fewer than {FEWEST} of these cells left out"
     facts = {"n": len(names), "within": within, "markers": len(markers)}
     lead = sort if sort in markers else None
     if lead and len(names) > 1:
-        col = frame[lead]
+        col = whole[lead]
         facts["lead"] = [lead, str(col.idxmax()), float(col.max()), str(col.idxmin()), float(col.min())]
     if len(markers) >= 6 and len(names) > 2:
         # An image bright in nearly every marker is a brighter stain before it is a biology.

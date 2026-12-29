@@ -110,9 +110,9 @@ def test_the_two_steps_follow_batch_one_in_advanced():
     assert tools.TOOLS["boundary"]["call"] == "sp.boundaryAnalysis"
     assert tools.TOOLS["boundary"]["summary"].endswith("which cell types stand there.")
     more = {f["name"] for f in tools.TOOLS["gradients"]["fields"] if f.get("group") == "advanced"}
-    assert more == {"bins", "min_distance", "max_distance", "min_cells"}
+    assert more == {"bins", "min_distance", "max_distance", "min_cells", "label"}
     assert {f["name"] for f in tools.TOOLS["boundary"]["fields"] if f.get("group") == "advanced"} == {
-        "radius", "min_foreign"}
+        "radius", "min_foreign", "label"}
 
 
 def test_availability_gradients_needs_a_label_column_and_boundaries_needs_regions(monkeypatch):

@@ -451,7 +451,11 @@ def _number(value) -> str:
         number = float(value)
     except (TypeError, ValueError):
         return str(value)
-    return f"{number:g}"
+    # Two decimals at most, three figures under 1, as the page says it: the filter keeps the exact value.
+    if number != number or abs(number) in (float("inf"),):
+        return f"{number:g}"
+    said = f"{number:.2f}" if abs(number) >= 1 else f"{float(f'{number:.3g}'):.12f}"
+    return said.rstrip("0").rstrip(".") or "0"
 
 
 def _values(values, limit=3) -> str:
@@ -754,7 +758,29 @@ def evaluate(notebook_id, given, *, selected=None, describe=None) -> tuple:
             if packed is not None:
                 arrays.append(("mask", packed))
     out["has_mask"] = bool(arrays)
+    out["fullest"] = _fullest_image(main, arrays[0][1], total) if arrays else None
     return out, arrays
+
+
+def _fullest_image(work, packed, total):
+    """The image with the most of the selected cells, for the map to open on; None with one image or no cell."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import embedding, notebooks
+
+    if len(work.get("images") or []) < 2:
+        return None
+    try:
+        with notebooks._reading(work["path"]):
+            names, codes = embedding.categorical_codes(work["path"], work.get("image_column") or "imageid")
+    except (OSError, KeyError, ValueError):
+        return None
+    kept = np.unpackbits(np.asarray(packed, dtype=np.uint8), bitorder="little", count=total).astype(bool)
+    if len(codes) != total:
+        return None
+    on = np.asarray(codes)[kept]
+    on = on[(on >= 0) & (on < len(names))]
+    return str(names[int(np.bincount(on.astype(np.int64)).argmax())]) if len(on) else None
 
 
 def _ordered(tree) -> list:
@@ -849,6 +875,72 @@ def _to_main(document, notebooks, data_id, packed, n_here, total):
 
 def _same(a, b) -> bool:
     return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+def unchanged(document, skip=None) -> dict:
+    """`{cell_id: {token key: stamp}}` of the built subsets whose columns were written again and which would keep the
+    very same cells, with the same values in those columns: they and every step on them stay current. A region drawn
+    in the stroma left every result on the tumor out of date, and rebuilding it threw them away."""
+    from plexora.plugins.scimap.server import lineage, notebooks
+
+    out = {}
+    for cell in document.get("cells") or []:
+        if cell.get("tool") != "subset" or cell["id"] == skip or lineage.stale(cell):
+            continue
+        shown = lineage.shown_run(cell)
+        lin = (shown or {}).get("lineage") or {}
+        if not lin.get("recorded") or changed(document, cell, shown):
+            continue
+        sections = lineage.workspace_sections(lin.get("file")) or {}
+        accepted = cell.get("accepted") or {}
+        moved = {}
+        for token in lin.get("reads") or []:
+            now = (sections.get(lineage._sec(token)) or {}).get("stamp")  # noqa: SLF001
+            at = lineage.token_key(lin, token)
+            if token.get("stamp") and now and now != token["stamp"] and accepted.get(at) != now:
+                moved[at] = (token, now)
+        if not moved or any(token["slot"] != "obs" for token, _now in moved.values()):
+            continue
+        effective = shown.get("effective") or {}
+        try:
+            work = notebooks.work_of(document, cell.get("data_id") or notebooks.MAIN)
+            same = _same_cells(notebooks, work, (effective.get("data") or {}).get("path"),
+                               (effective.get("kwargs") or {}).get("where"), [t["name"] for t, _now in moved.values()])
+        except Exception:  # noqa: BLE001 -- not known to be the same: out of date, as it always was
+            continue
+        if same:
+            out[cell["id"]] = {at: now for at, (_token, now) in moved.items()}
+    return out
+
+
+def _same_cells(notebooks, work, path, where, columns) -> bool:
+    """Whether `where` keeps, of the data as it is now, exactly the cells a subset's file holds, and `columns` read the
+    same in both."""
+    import os
+
+    import numpy as np
+    from scimappro._store import openTable
+
+    if not path or not where or not os.path.isfile(path) or not work.get("exists"):
+        return False
+    held = _source_rows(notebooks, path)
+    found = _count(notebooks, work, [{"id": "it", "parent": None, "where": where}], ["it"], [])
+    packed = (found.get("masks") or {}).get("it")
+    if packed is None:
+        return False
+    kept = np.flatnonzero(np.unpackbits(np.asarray(packed, dtype=np.uint8), bitorder="little", count=int(work["n_cells"])))
+    if len(kept) != len(held) or not np.array_equal(np.sort(held), kept):
+        return False
+
+    def values(file):
+        with notebooks._reading(file):
+            table = openTable(file, path="", writable=False)
+            try:
+                return [np.asarray(table.obsValues(c)).astype(str) for c in columns]
+            finally:
+                table.close()
+
+    return all(np.array_equal(a[held], b) for a, b in zip(values(str(work["path"])), values(path)))
 
 
 def node_of_cell(document, cell) -> dict | None:

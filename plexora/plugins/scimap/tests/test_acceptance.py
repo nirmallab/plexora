@@ -415,7 +415,7 @@ def test_pr_2_5_new_step_defaults_that_differ_from_the_tools_own_show_on_the_ste
 def test_pr_3_1_a_violin_opens_on_the_steps_top_markers_and_names_them(built, client):
     b = built["one"]
     entry = _draw(client, b["nb"], b["cluster"], "violin")
-    shown = re.search(r"Spread of (.*) by group", entry["title"]).group(1).split(", ")
+    shown = re.search(r"Spread of (.*) by \S.*", entry["title"]).group(1).split(", ")
     result = _ok(client.get(f"{API}/{b['nb']}/cells/{b['cluster']}/result"))["result"]
     tops = [str(t[0]) for t in result["top_markers"] if t]
     assert shown and set(shown) <= set(tops) | set(sum((list(t) for t in result["top_markers"]), [])), shown
@@ -426,7 +426,7 @@ def test_pr_3_1_a_violin_opens_on_the_steps_top_markers_and_names_them(built, cl
 
 def test_pr_3_2_on_a_dataset_every_summary_of_several_images_says_how(built, client):
     b = built["three"]
-    how = re.compile(r"pooled|mean of|each image|per image|one image|of 3 images|image by image|averaged|compared inside \d+ of \d+", re.I)
+    how = re.compile(r"pooled|mean of|each image|per image|by image|one image|of 3 images|averaged|compared inside \d+ of \d+", re.I)
     missing = []
     for tool, view, entry in _plots(client, b):
         if entry.get("error") or entry.get("unavailable"):
@@ -447,7 +447,7 @@ def test_pr_3_3_every_control_that_picks_what_a_plot_shows_is_on_its_own_bar(bui
         for tool in ("cluster", "markers", "distance", "interaction", "composition", "quality", "neighborhoods"):
             for view in _catalogue(client, b["nb"], b[tool]):
                 picks = [c for c in view["controls"] if c in SELECTORS]
-                if view["id"] == "violin" or view["id"] == "histograms":
+                if view["id"] == "violin":
                     picks.append("markers")
                 off += [f"{tool}/{view['id']}:{c}" for c in picks if c not in view["quick"]]
     assert not sorted(set(off)), sorted(set(off))

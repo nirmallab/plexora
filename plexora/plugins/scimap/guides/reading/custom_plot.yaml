@@ -1,0 +1,24 @@
+# How to read this: a plot drawn by a few lines of code (server/plotstep.py). It can be any figure, so the words say
+# what holds for all of them and leave the rest to the plot's own title and labels.
+family: custom_plot
+line: null
+views:
+  picture:
+    question: What does the code in this step draw?
+    patterns:
+    - see: A difference between groups, or a trend.
+      may_mean: The {units} or {sample}s drawn differ in that way.
+      or: One {sample} supplies most of what is drawn.
+    cannot_conclude: A difference between conditions; the plot describes and tests nothing.
+    mistakes: Reading the plot without its code. Open Settings to see what is counted and what is left out.
+    next: Compare groups to test across {sample}s what the plot suggests.
+  table:
+    question: Which numbers does the plot rest on?
+    patterns:
+    - see: Few {units} or {sample}s behind a value.
+      may_mean: That value is uncertain.
+      or: The code left some of them out.
+    cannot_conclude: Anything about {sample}s not in this notebook.
+    mistakes: Comparing counts where the {sample}s differ in size.
+    next: The step's code, for how each number was made.
+look_next: 'Test what the plot suggests: a custom plot only describes these {sample}s.'

@@ -21,6 +21,7 @@ from __future__ import annotations
 import html
 import io
 import json
+import math
 import re
 import time
 import zipfile
@@ -63,10 +64,28 @@ def _slug(title):
     return re.sub(r"[^A-Za-z0-9._-]+", "_", title).strip("_") or "notebook"
 
 
+def _step_name(cell) -> str:
+    """A step's name; a Custom plot goes by its title."""
+    from plexora.plugins.scimap.server import functionstep, plotstep
+
+    if cell.get("tool") == plotstep.TOOL:
+        return plotstep.title(cell.get("params"))
+    if cell.get("tool") == functionstep.TOOL and (cell.get("params") or {}).get("function"):
+        return functionstep.title(cell["params"]["function"])
+    return tools.TOOLS.get(cell["tool"], {}).get("name", cell["tool"])
+
+
 def _call_lines(cell, run, work, document=None):
     """The Python for one step."""
     tool_id = cell["tool"]
     effective = run.get("effective") or {}
+    if effective.get("code"):
+        from plexora.plugins.scimap.server import plotstep
+
+        tables = plotstep._tables(document["id"], effective, document) if document else {}  # noqa: SLF001
+        return plotstep.script(effective, work, {
+            step: {"rows": t.astype(object).where(t.notna(), None).values.tolist(), "columns": list(t.columns)}
+            for step, t in tables.items()})
     key = effective.get("key")
     kwargs = effective.get("kwargs") or {}
     if tool_id == "prepare":
@@ -128,8 +147,9 @@ def _call_lines(cell, run, work, document=None):
     if tool_id == "regions":
         # Regions are read out of Plexora; outside it there is no viewer to
         # ask, so the script says so and keeps the calls for a run inside.
-        lines = ["# The ROIs were read out of Plexora's viewer. These calls need Plexora running;",
-                 "# elsewhere, export the ROIs as GeoJSON and use sm.hl.addExternalROI."]
+        lines = ["# The ROIs are read out of Plexora, so this step needs it running. Without it, the ROIs already in",
+                 "# the data file are used; for a file without them, export the ROIs as GeoJSON and use",
+                 "# sm.hl.addExternalROI."]
         added = (effective.get("regions") or {}).get("added") or {}
         if added:
             from plexora.plugins.scimap.server.regionstep import BEFORE
@@ -138,7 +158,11 @@ def _call_lines(cell, run, work, document=None):
             lines += [f"adata.obs[{name + BEFORE!r}] = adata.obs[{name!r}].copy()" for name in added]
         for step in [*(effective.get("before") or []), {"key": key, "kwargs": kwargs}, *(effective.get("after") or [])]:
             call = {k: v for k, v in (step.get("kwargs") or {}).items() if k != "peer"}
-            lines.append(f"sm.{step['key']}(adata, {_args(call, lines)})")
+            said = f"sm.{step['key']}(adata, {_args(call, lines)})"
+            kept = call.get("regionsLabel") if step["key"] == "hl.syncFromViewer" else None
+            lines += ["try:", f"    {said}", "except (sm.hl._viewers.ViewerUnavailable, ValueError):",
+                      f"    if {kept!r} not in adata.obs:", "        raise",
+                      '    print("Plexora is not open with these images: using the ROIs already in the file.")'] if kept else [said]
         return lines
     if key:
         lines = []
@@ -152,6 +176,8 @@ def _call_lines(cell, run, work, document=None):
                 lines.append("# Plexora's image QC; needs Plexora running with this project open.")
                 lines.append(f"sm.{step['key']}(adata, {_args(kwargs, lines)})")
                 continue
+            if step["key"] == "hl.syncToViewer":
+                continue  # the gates saved into Plexora: a script only needs their values, set below
             if step["key"] == "hl.syncFromViewer":
                 # Run outside Plexora, the script has no viewer to read the
                 # gates from. A Cell types run carries the thresholds it named
@@ -177,7 +203,8 @@ def _call_lines(cell, run, work, document=None):
         if tool_id == "umap" and kwargs.get("randomState") is None:
             # D10: the record says no seed was set, so a rerun lays the cells out anew.
             lines.append("# No seed was set: the layout differs each run. Pass randomState=0 to fix it.")
-        lines.append(f"sm.{key}(adata, {_args(kwargs, lines)})")
+        if key != "hl.syncToViewer":
+            lines.append(f"sm.{key}(adata, {_args(kwargs, lines)})")
         for step in effective.get("after") or []:
             lines.append(f"sm.{step['key']}(adata, {_args(dict(step.get('kwargs') or {}), lines)})")
         if tool_id in ("composition", "expression"):
@@ -405,29 +432,56 @@ def _run_gates_frame(effective) -> str | None:
     """`uns["gates"]` as a Cell types run saw it, from the thresholds stored
     with the run (`gate_thresholds`, `{project: {marker: [low, high]}}`): one
     row per marker, one column per image, the lower bound as the gate (what
-    `hl.syncFromViewer` writes). None for a run made before they were stored."""
+    `hl.syncFromViewer` writes), on the scale that call was told to bring them to. None for a run made before
+    they were stored."""
     stored = effective.get("gate_thresholds")
     if not isinstance(stored, dict):
         return None
-    images = []  # (image, project), as the run read them
+    images = []  # (image, project, log), as the run read them
     for step in effective.get("before") or []:
         if step.get("key") != "hl.syncFromViewer":
             continue
         kwargs = step.get("kwargs") or {}
         for image in kwargs.get("subset") or []:
-            images.append((str(image), str(kwargs.get("project"))))
+            images.append((str(image), str(kwargs.get("project")), bool(kwargs.get("log"))))
     if not images:
         return None
     markers = sorted({str(m) for project in stored.values() for m in (project or {})})
     rows = []
     for marker in markers:
         row = [marker]
-        for _image, project in images:
+        for _image, project, log in images:
             gate = (stored.get(project) or {}).get(marker)
-            row.append(float(gate[0]) if gate else None)
+            row.append(_on_scale(float(gate[0]), _was_logged(effective, project, stored), log) if gate else None)
         rows.append(row)
-    columns = ["markers", *(image for image, _ in images)]
+    columns = ["markers", *(image for image, _, _ in images)]
     return f"pd.DataFrame({rows!r}, columns={columns!r}).set_index('markers').astype(float)"
+
+
+#: No intensity's log1p comes near it (a 32-bit image's largest is 22): a gate above it is on the raw scale.
+_LOG_TOP = 25
+
+
+def _was_logged(effective, project, stored):
+    """Whether a run's stored gates of one project are on log1p. A run made before that was kept with it: raw when
+    a gate is too large for a log, else as the project's gates are now; None when nothing says."""
+    kept = (effective.get("gate_logged") or {}).get(project)
+    if kept is not None:
+        return bool(kept)
+    if any(gate[0] > _LOG_TOP for gate in (stored.get(project) or {}).values()):
+        return False
+    try:
+        from plexora.plugins.scimap.server import gates
+
+        return bool(gates._gates_of(project)["logged"])  # noqa: SLF001
+    except Exception:  # noqa: BLE001 -- the project is gone
+        return None
+
+
+def _on_scale(value, was, log) -> float:
+    if was is None or was == log:
+        return value
+    return math.log1p(max(value, 0.0)) if log else math.expm1(value)
 
 
 def _header(document):
@@ -462,12 +516,29 @@ def _unit_note(unit) -> str:
 
 
 def _script_colors(document, work) -> dict:
-    """The notebook's map (WP35) over the label columns the file holds."""
+    """The notebook's map (WP35) over the label columns its data hold: the main file's, and each subset's own."""
     from plexora.plugins.scimap.server import palette
 
     kept = palette.stored(document.get("id"))
-    names = {c.get("name") for c in work.get("columns") or () if c.get("kind") == "category"}
+    held = [work] if work.get("columns") else []
+    for entry in notebooks.data_list(document)[1:] if kept else ():
+        try:
+            held.append(notebooks.work_of(document, entry["id"]))
+        except Exception:  # noqa: BLE001 -- a subset whose file is gone: its steps are not exported either
+            continue
+    names = {c.get("name") for one in held for c in one.get("columns") or () if c.get("kind") == "category"}
     return {name: kept[name] for name in sorted(kept) if name in names and kept[name]}
+
+
+def _own_work(document, cell, work) -> dict:
+    """The data a step ran on: the main file's, or its subset's (whose gates, columns and units are its own)."""
+    data_id = notebooks.data_id_of(document, cell)
+    if data_id == notebooks.MAIN or cell["tool"] == "prepare":
+        return work
+    try:
+        return notebooks.work_of(document, data_id)
+    except Exception:  # noqa: BLE001 -- the subset's file is gone: what the main file says
+        return work
 
 
 def _program(document, work):
@@ -515,9 +586,9 @@ def _program(document, work):
         for entry in [e for e in labels if _reads_column(run, e[0])]:
             labels.remove(entry)
             blocks.append((f"## Label cells: {entry[0]}", "\n".join(_label_lines(document, *entry))))
-        name = tools.TOOLS.get(cell["tool"], {}).get("name", cell["tool"])
+        name = _step_name(cell)
         note = f"## {index:02d} {name}" + _unit_note(run.get("experimental_unit"))
-        lines = _call_lines(cell, run, work, document)
+        lines = _call_lines(cell, run, _own_work(document, cell, work), document)
         if cell["tool"] == "prepare":
             lines = [line.replace("__VALID__", names.get("d_valid", "adata_measured_cells")) for line in lines]
         if cell["tool"] != "prepare":
@@ -648,15 +719,71 @@ def _questions_html(document) -> str:
     return "".join(parts)
 
 
-def report(document, work) -> str:
+#: How long the report's plots may take in all, in seconds, and how wide each is kept, in pixels.
+REPORT_SECONDS = 120
+REPORT_WIDTH = 1400
+
+
+def _pictures(document, work):
+    """`(cell, run) -> html` of the plots a step shows, drawn as their downloads are. A plot that cannot be drawn
+    leaves the numbers under it; past `REPORT_SECONDS` in all, the rest say where to look."""
+    import base64
+    import io
+    import time
+
+    from PIL import Image
+
+    from plexora.plugins.scimap.server import figures, registry
+
+    began = time.monotonic()
+
+    def picture(raw) -> str:
+        with Image.open(io.BytesIO(raw)) as image:
+            image = image.convert("RGB")
+            if image.width > REPORT_WIDTH:
+                image = image.resize((REPORT_WIDTH, round(image.height * REPORT_WIDTH / image.width)), Image.LANCZOS)
+            out = io.BytesIO()
+            image.quantize(256).save(out, "PNG", optimize=True)
+        return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
+
+    def of(cell, run) -> str:
+        # An Image overlay is the image itself, read in the viewer: the report draws the step's own plot instead.
+        plotted = {**cell, "views": [p for p in cell.get("views") or [] if (p or {}).get("view") != "overlay"]}
+        try:
+            _, _, there, effective, display = notebooks._figure_inputs(document["id"], cell["id"])  # noqa: SLF001
+            own = registry.added(cell["tool"])
+            shown = ([{"name": "picture", "title": _step_name(cell)}] if own is not None and own.export is not None
+                     else figures.plan(cell["tool"], effective, there, display, plotted))
+        except Exception:  # noqa: BLE001 -- the numbers stand without the plot
+            return ""
+        made, drawn = [], set()
+        for spec in shown:
+            if time.monotonic() - began > REPORT_SECONDS:
+                made.append("<p class='meta'>Plot left out: this report was taking too long. It is in the notebook.</p>")
+                break
+            try:
+                raw, _ = notebooks.figure_file(document["id"], cell["id"], spec["name"], "png", view=spec.get("view"),
+                                               opts=spec.get("opts"))
+                if raw in drawn:
+                    continue  # two views of one result that download as the same figure
+                drawn.add(raw)
+                made.append(f"<figure><img alt='{html.escape(str(spec.get('title') or ''), quote=True)}' src='{picture(raw)}'>"
+                            f"<figcaption>{html.escape(str(spec.get('title') or ''))}</figcaption></figure>")
+            except Exception:  # noqa: BLE001 -- a view with no file (a table), or one that would not draw
+                continue
+        return "".join(made)
+
+    return of
+
+
+def report(document, work, pictures=None) -> str:
     head = _header(document)
     parts = [f"<h1>{html.escape(head['title'])}</h1>",
              f"<p class='meta'>{html.escape(head['context'])} · exported {head['exported']} · "
              f"{html.escape(', '.join(f'{k} {v}' for k, v in head['versions'].items()))}</p>",
-             "<p class='note'>A report to read: plots' numbers, tables and settings. "
-             "It is not a workflow; export a script to rerun the analysis.</p>", _questions_html(document)]
+             "<p class='note'>A report to read. To run the analysis again, export the script or the Jupyter notebook.</p>", _questions_html(document)]
     for index, cell, run in _done_cells(document):
-        name = tools.TOOLS.get(cell["tool"], {}).get("name", cell["tool"])
+        name = _step_name(cell)
         parts.append(f"<section><h2>{index:02d} {html.escape(name)}</h2>")
         chips = tools.chips(cell["tool"], run.get("effective") or {}, work)
         if chips:
@@ -674,6 +801,8 @@ def report(document, work) -> str:
             parts.append(f"<p>{html.escape(said)}</p>")
         if unit.get("text"):
             parts.append(f"<p class='meta'>{html.escape(unit['text'])}</p>")
+        if pictures:
+            parts.append(pictures(cell, run))
         # The caveats the page folds under the headline (what the test cannot say, what chance means).
         for note in body.get("notes") or ():
             if isinstance(note, dict) and note.get("kind") == "caveat" and note.get("text"):
@@ -718,7 +847,8 @@ def report(document, work) -> str:
              ".inres ul{margin:4px 0 8px;padding-left:18px;font-size:13px}.inres li{margin:2px 0}"
              ".tag{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;border-radius:4px;"
              "padding:1px 5px;margin-right:4px}.tag.computed{background:#eef2f7;color:#344054}"
-             ".tag.hypothesis{background:#fdf3e4;color:#8a5a14}")
+             ".tag.hypothesis{background:#fdf3e4;color:#8a5a14}figure{margin:12px 0 16px}figure img{max-width:min(100%,760px)}"
+             "figcaption{font-size:12px;color:#6b7689}")
     return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>{html.escape(head['title'])}"
             f"</title><style>{style}</style></head><body>{''.join(parts)}</body></html>")
 
@@ -926,7 +1056,7 @@ def build(notebook_id, fmt, include="workflow"):
     if fmt == "ipynb":
         return f"{name}.ipynb", "application/x-ipynb+json", ipynb(document, work)
     if fmt == "html":
-        return f"{name}.html", "text/html", report(document, work)
+        return f"{name}.html", "text/html", report(document, work, _pictures(document, work))
     if fmt == "scimap":
         if include not in ("workflow", "results", "data"):
             raise RunError("invalid_input", f"unknown contents {include!r}")

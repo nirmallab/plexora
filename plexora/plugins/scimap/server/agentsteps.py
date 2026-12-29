@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 
+from plexora.plugins.scimap.server import lexicon
 from plexora.plugins.scimap.server.adapter import RunError
 
 #: Rows of a table a model is sent; `rows` pages through the rest.
@@ -41,10 +42,12 @@ def _number(notebook, cell_id) -> int | None:
 
 
 def step_name(cell) -> str:
-    from plexora.plugins.scimap.server import functionstep, tools
+    from plexora.plugins.scimap.server import functionstep, plotstep, tools
 
     if cell.get("tool") == functionstep.TOOL:
         return functionstep.title((cell.get("params") or {}).get("function"))
+    if cell.get("tool") == plotstep.TOOL:
+        return plotstep.title(cell.get("params"))
     return (tools.TOOLS.get(cell.get("tool")) or {}).get("name") or str(cell.get("tool"))
 
 
@@ -307,6 +310,7 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS) -> dict:
         "reading": _text((body.get("interpretation") or {})) or None,
         "check": _text(body.get("check")) or None,
         "notes": said[:6], "table": main_table(body, rows),
+        "printed": body.get("printed"),
         "other_tables": [t["name"] for t in body.get("tables") or [] if t.get("name")],
         "saved_as": (((notebooks._shown_run(cell) or {}).get("effective") or {}).get("label")),  # noqa: SLF001
     }
@@ -325,14 +329,118 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS) -> dict:
                                                "Pro draws the images in name order."]
     except Exception:  # noqa: BLE001 -- the numbers are the answer; the plots are listed when they can be
         offered, drawn = views.CATALOGUE.get(family, ()), {}
-    out["plots"] = [{"view": v.id, "name": v.name, **({"open": True} if v.id in shown else {}),
+        display = {}
+    out["plots"] = [{"view": v.id, "name": lexicon.fill(v.name, (document.get("working") or {}).get("data_mode")), **({"open": True} if v.id in shown else {}),
+                     **({"colored_by": colored} if v.kind == "embedding" and family == "embedding"
+                        and (colored := (cell.get("params") or {}).get("color") or display.get("color")) else {}),
                      **({"settings": drawn[v.id]} if drawn.get(v.id) else {})}
                     for v in offered if v.id not in ("overlay", "table")]
     return {k: v for k, v in out.items() if v not in (None, "", [], {})}
 
 
+#: Rows of a plot's numbers a model is sent with a result; `plot` of scimap_read_notebook pages through the rest.
+PLOT_ROWS = 40
+
+
+def _round(value):
+    if isinstance(value, bool) or value is None:
+        return None if value is None else value
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return re.sub(r"<[^>]+>", " ", str(value)).strip()[:120]
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    return int(number) if number == int(number) and abs(number) < 1e15 else float(f"{number:.4g}")
+
+
+def _axis_said(layout, trace, which) -> str:
+    name = str(trace.get(f"{which}axis") or which)
+    title = (layout.get(f"{which}axis{name[1:]}") or {}).get("title")
+    text = title.get("text") if isinstance(title, dict) else title
+    return re.sub(r"<[^>]+>", " ", str(text or "")).strip()
+
+
+def drawn_table(entry) -> dict | None:
+    """The numbers a plot draws, as rows: its own table, else what its marks stand for (`{columns, rows, of}`)."""
+    from plexora.plugins.scimap.server.figures import _decode
+
+    held = entry.get("table")
+    if isinstance(held, dict) and held.get("rows"):
+        return {"columns": [c.get("label") if isinstance(c, dict) else str(c) for c in held.get("columns") or []],
+                "rows": [[_round(v) for v in row] for row in held["rows"]], "of": len(held["rows"])}
+    figure = entry.get("figure") or {}
+    layout, rows, columns = figure.get("layout") or {}, [], None
+    maps = [t for t in figure.get("data") or [] if t.get("type") == "heatmap"]
+    # Gray squares ("p ≥ 0.05") are a map of their own over the one with the scale: a mark on a pair, not its value.
+    marks = [t for t in maps if t.get("showscale") is False] if any(t.get("showscale") is not False for t in maps) else []
+    marked = {}
+
+    def listed(value):
+        value = _decode(value)
+        return [] if value is None else value.tolist() if hasattr(value, "tolist") else list(value) \
+            if isinstance(value, (list, tuple)) else [value]
+
+    for trace in figure.get("data") or []:
+        kind, name = trace.get("type"), _round(trace.get("name") or "")
+        x, y = listed(trace.get("x")), listed(trace.get("y"))
+        if trace.get("showlegend") and x == [None]:
+            continue
+        if kind == "heatmap":
+            z = listed(trace.get("z"))
+            if any(trace is t for t in marks):
+                marked.update({(_round(y[i] if i < len(y) else i), _round(x[j] if j < len(x) else j)): name
+                               for i, line in enumerate(z) for j, v in enumerate(line) if v is not None and v == v})
+                continue
+            bar = ((trace.get("colorbar") or {}).get("title") or {})
+            said = _round((bar.get("text") if isinstance(bar, dict) else bar) or name or "value")
+            columns = columns or [_axis_said(layout, trace, "y") or "row", _axis_said(layout, trace, "x") or "column", said]
+            rows += [[_round(y[i] if i < len(y) else i), _round(x[j] if j < len(x) else j), _round(v)]
+                     for i, line in enumerate(z) for j, v in enumerate(line) if v is not None and v == v]
+        elif kind in ("bar", "scatter", "scattergl", "box", "violin") and not maps:
+            columns = columns or ["series", _axis_said(layout, trace, "x") or "x", _axis_said(layout, trace, "y") or "y"]
+            if kind in ("box", "violin") and len(y) != len(x):
+                x = x or [trace.get("x0") or trace.get("name")] * len(y)
+                y = y or [trace.get("y0") or trace.get("name")] * len(x)
+            rows += [[name, _round(a), _round(b)] for a, b in zip(x, y) if a is not None and b is not None]
+    if marked and columns:
+        valued = {(r[0], r[1]) for r in rows}
+        rows = [[*r, marked.get((r[0], r[1]))] for r in rows] + [[*pair, None, said] for pair, said in marked.items() if pair not in valued]
+        columns = [*columns, "marked"]
+    return {"columns": columns, "rows": rows, "of": len(rows)} if rows else None
+
+
+def plot_numbers(notebook_id, cell_id, view, opts=None, *, offset=0, rows=PLOT_ROWS) -> dict:
+    """What a plot shows, as numbers and in the page's words. The plot is drawn (or read where it was drawn before)."""
+    from plexora.plugins.scimap.server import notebooks
+
+    entry = notebooks.view_for(notebook_id, cell_id, view, opts or {})
+    if entry.get("error") or entry.get("unavailable"):
+        return {"view": view, "not_drawn": entry.get("error") or entry["unavailable"]}
+    found = drawn_table(entry)
+    out = {"view": view, "title": entry.get("title"), "note": entry.get("note"),
+           "says": [s.get("text") for s in entry.get("in_result") or [] if isinstance(s, dict)][:5]}
+    if found:
+        offset, rows = max(0, int(offset or 0)), max(1, min(int(rows or PLOT_ROWS), 200))
+        out["table"] = {**found, "rows": found["rows"][offset:offset + rows], **({"from": offset} if offset else {})}
+    elif entry.get("scatter") or entry.get("image"):
+        out["look"] = "Drawn from every cell or as a picture: scimap_look_at_plot shows it."
+    return {k: v for k, v in out.items() if v not in (None, "", [], {})}
+
+
+def _drawn_now(notebook_id, cell_id, panels) -> list:
+    """The numbers behind the plots just asked for: the answer is often in one of them, and not in the table."""
+    out = []
+    for panel in panels[:2]:
+        try:
+            out.append(plot_numbers(notebook_id, cell_id, panel["view"], panel["opts"]))
+        except Exception:  # noqa: BLE001 -- the step's own table stands without it
+            continue
+    return out
+
+
 #: The settings of an open plot worth telling: what it is grouped by and what it is about.
-_TOLD = ("image_group", "from", "to", "split", "groupby")
+_TOLD = ("image_group", "from", "to", "split", "groupby", "extra")
 
 
 def _drawing(notebook_id, document, cell):
@@ -526,13 +634,47 @@ def _checked(tool, params):
         _refuse(" ".join(w if w.endswith((".", "?")) else w + "." for w in wrong[:5]), tool=tool)
 
 
+_RULES_TAKE = '`rules` is a list: [{"name": "T cells", "rule": "CD3+, CD20-"}], with "parent" for a kind of a type above it.'
+
+
+def _rules(given) -> list:
+    """Cell type rules as the form's rows, however they were written: the list, or `{type: rule}` with the rule as text
+    or as `{marker: "+"}`. What cannot be read is refused here, before a step is added: a rule left out in silence
+    made a step with none (2026-12-28)."""
+    def text(rule):
+        if isinstance(rule, dict):
+            signs = {"+": "+", "-": "-", "pos": "+", "neg": "-", "positive": "+", "negative": "-", "true": "+", "false": "-",
+                     "high": "+", "low": "-", "1": "+", "0": "-"}
+            wrong = [m for m, s in rule.items() if str(s).strip().lower() not in signs]
+            if wrong:
+                _refuse(f"The rule for {wrong[0]} is + or -, not {rule[wrong[0]]!r}. {_RULES_TAKE}")
+            return ", ".join(f"{m}{signs[str(s).strip().lower()]}" for m, s in rule.items())
+        if isinstance(rule, (list, tuple)):
+            return ", ".join(map(str, rule))
+        return str(rule or "")
+
+    if isinstance(given, dict):
+        given = [{"name": given["name"], **{k: v for k, v in given.items() if k != "name"}}] if "name" in given \
+            else [{"name": name, "rule": rule} for name, rule in given.items()]
+    if not isinstance(given, (list, tuple)):
+        _refuse(_RULES_TAKE)
+    rows = []
+    for r in given:
+        if not isinstance(r, dict) or not str(r.get("name") or "").strip():
+            _refuse(_RULES_TAKE)
+        if not any(r.get(k) for k in ("rule", "pos", "neg", "any", "may", "ifm")) and not r.get("kb"):
+            _refuse(f"{r['name']} has no rule. {_RULES_TAKE}")
+        rows.append({**r, "rule": text(r["rule"])} if r.get("rule") else dict(r))
+    return rows
+
+
 def _filled(tool, params, by) -> dict:
     """The settings an assistant's step runs with, beyond the ones it named. Cell types: rules on the gates (the
     form's own way of storing them). Quality: the lenient strictness, which flags only what stands far outside, and
     the cells on the tissue's edge kept, which are real cells."""
     params = dict(params or {})
     if tool == "celltypes" and params.get("rules"):
-        rows = [{"parent": "all", "kb": False, **r} for r in params["rules"] if isinstance(r, dict)]
+        rows = [{"parent": "all", "kb": False, **r} for r in _rules(params["rules"])]
         params.update(rules=rows, engine="strict", route="custom", matches_ok=True)
     if tool == "quality" and (by or {}).get("kind") == "assistant":
         params = {"strict": "lenient", "edge": False, **params}
@@ -637,8 +779,56 @@ def _run(notebook_id, cell_id, *, confirm=False, on_clash=None, wait=WAIT_SECOND
     return {"status": "done"}
 
 
+def _display_of(tool, wanted) -> tuple:
+    """`(views, display)`: the plots asked for, without the settings the step holds for them (a UMAP's `color`)."""
+    from plexora.plugins.scimap.server import tools
+
+    own = {f["name"] for f in (tools.TOOLS.get(tool) or {}).get("fields") or [] if f.get("display")}
+    if not own:
+        return wanted, {}
+    kept, display = [], {}
+    for v in wanted or []:
+        for key in ("settings", "opts"):
+            if isinstance(v, dict) and isinstance(v.get(key), dict):
+                display.update({k: x for k, x in v[key].items() if k in own})
+                v = {**v, key: {k: x for k, x in v[key].items() if k not in own}}
+        kept.append(v)
+    return kept, display
+
+
+def _display_held(notebook_id, cell_id, display) -> None:
+    """Refuse a display setting naming a column or marker the step's data does not have."""
+    from plexora.plugins.scimap.server import notebooks
+
+    document = _document(notebook_id)
+    work = notebooks.work_for(document, cell_id) if cell_id else notebooks.work_of(document, document.get("data_current"))
+    known = {c["name"] for c in work.get("columns") or []} | set(work.get("markers") or [])
+    wrong = [v for v in display.values() if v and str(v) not in known]
+    if wrong:
+        _refuse(f"The data has no column or marker {wrong[0]!r}. The cells are named in: "
+                f"{', '.join(labelled(notebook_id)) or 'no column yet'}.")
+
+
+def _lines(arguments) -> str:
+    """`{name: value}` as the lines a panel keeps (`opts["extra"]`)."""
+    return arguments if isinstance(arguments, str) else "\n".join(f"{k} = {v!r}" for k, v in dict(arguments).items())
+
+
+def _extra(tool, view, arguments) -> str:
+    """Other arguments of a plot's SCIMAP Pro function, checked against what it takes."""
+    from plexora.plugins.scimap.server import figures
+
+    text = _lines(arguments)
+    try:
+        figures.extra_of(tool, view, text)
+    except ValueError as exc:
+        _refuse(f"{view.id}: {exc}")
+    return text
+
+
 def _panels(tool, wanted):
-    """`views` as the step's plot panels: ids, or `{view, settings}`, checked against the tool's own views."""
+    """`views` as the step's plot panels: ids, or `{view, settings, arguments}`, checked against the tool's own views
+    and, for `arguments`, against what the plot's function takes."""
     import json
 
     from plexora.plugins.scimap.server import views
@@ -650,6 +840,7 @@ def _panels(tool, wanted):
         panel = {"view": v} if isinstance(v, str) else dict(v)
         if panel.get("view") not in known:
             _refuse(f"{tool} has no view {panel.get('view')!r}; it has {', '.join(sorted(known - {'overlay'})) or 'none'}.")
+        more = panel.pop("arguments", None)
         settings = panel.pop("settings", None) or panel.pop("opts", None) or {}
         if isinstance(settings, str):
             try:
@@ -659,9 +850,11 @@ def _panels(tool, wanted):
         takes = offered[panel["view"]].controls
         wrong = [k for k in settings if k not in takes]
         if wrong:
-            _refuse(f"The plot {panel['view']} has no setting {wrong[0]!r}; it has {', '.join(takes) or 'none'}.")
-        panels.append({**panel, "opts": {k: [v] if k in _MANY and isinstance(v, str) else v
-                                         for k, v in settings.items()}})
+            _refuse(f"The plot {panel['view']} has no setting {wrong[0]!r}; it has {', '.join(takes) or 'none'}. What its "
+                    "function takes besides goes in `arguments`.")
+        panels.append({**panel, "opts": {**{k: [v] if k in _MANY and isinstance(v, str) else v
+                                            for k, v in settings.items()},
+                                         **({"extra": _extra(tool, offered[panel["view"]], more)} if more else {})}})
     return panels
 
 
@@ -702,6 +895,13 @@ def _comparison(notebook_id, cell_id, tool, between) -> tuple:
     fields = {f["name"] for f in tools.TOOLS[test]["fields"]}
     params = {k: v for k, v in params.items() if k in fields}
     return test, {**params, **given}
+
+
+def _never_ran(notebook_id, cell_id) -> bool:
+    from plexora.plugins.scimap.server import notebooks
+
+    cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
+    return not cell.get("run") and not cell.get("job_id")
 
 
 def _state(notebook_id, cell_id) -> str | None:
@@ -902,13 +1102,19 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
         if tool and tool != cell["tool"]:
             _refuse(f"That step is {step_name(cell)}, not {tool}. Leave cell_id out to add a new step.")
         tool = cell["tool"]
+        views, display = _display_of(tool, views)
         _checked(tool, params)
         params = _filled(tool, params, None) if params else params
         ops = [{"op": "set_params", "id": cell_id, "params": params, "agent": True}] if params else []
     else:
         if not tool:
             _refuse("Name the tool to use.")
+        views, display = _display_of(tool, views)
+        if display:
+            _display_held(notebook_id, None, display)
+            params = {**display, **(params or {})}
         _checked(tool, params)
+        _filled(tool, params, by)    # read before anything runs: what cannot be read adds no step
         _compares_samples(notebook_id, tool, params)
         if only:
             cut = _cut(notebook_id, only, after=after, by=by, wait=wait, on_step=on_step)
@@ -921,7 +1127,7 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
                 **({"by": by} if by else {})}]
     panels = _panels(tool, views)
     taken = None
-    there = (cell_id if panels and not params and _state(notebook_id, cell_id) == "done" else None) if cell_id \
+    there = (cell_id if (panels or display) and not params and _state(notebook_id, cell_id) == "done" else None) if cell_id \
         else _already(notebook_id, ops[0])
     if there:
         ops, cell_id = [], there
@@ -934,6 +1140,9 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
     elif panels:
         both = _shown_too(notebook_id, there, panels)
         ops = [{"op": "set_views", "id": there, "views": both}] if both else []
+    if display and cell_id:
+        _display_held(notebook_id, cell_id, display)
+        ops.append({"op": "set_display", "id": cell_id, "display": display})
     if ops:
         notebooks.apply_ops(notebook_id, ops)
     made = cell_id or ops[0]["_created"]
@@ -948,6 +1157,9 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
         try:
             ran = _run(notebook_id, made, confirm=confirm, on_clash=on_clash, wait=wait, by=who)
         except Exception:
+            # Refused before it ran: an assistant's own new step says nothing on the page, and it tries again.
+            if not cell_id and who == "assistant" and _never_ran(notebook_id, made):
+                notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": made}])
             if on_step:
                 on_step(made, "failed")
             raise
@@ -964,6 +1176,10 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
     if taken and _adopted(notebook_id, made):
         out["taken_over_from"] = taken["taken"]["notebook"]
     out.update(digest(notebook_id, made))
+    if panels:
+        numbers = _drawn_now(notebook_id, made, panels)
+        if numbers:
+            out["plot_numbers"] = numbers
     if tool == "cluster":
         against = _second_look(notebook_id, made, by=by, wait=wait, on_step=on_step)
         if against:
@@ -1081,25 +1297,148 @@ def _described_already(notebook_id, cell_id) -> str | None:
     return None
 
 
-def change(notebook_id, cell_id, action, *, views=None, position=None, by=None) -> dict:
-    """The edits a person makes on a step's head: `remove`, `restore`, `move`, `views`, `stop`, `keep`."""
+#: The edits `change` makes, as the page's buttons do.
+CHANGES = ("show", "views", "colors", "version", "open", "close", "remove", "restore", "move", "keep", "stop", "title")
+
+
+def change(notebook_id, cell_id, action, *, views=None, position=None, colors=None, column=None, version=None,
+           title=None, on_show=None, by=None) -> dict:
+    """The edits a person makes on a step's head: go to it (`show`), choose its plots and how they look (`views`), set
+    its groups' colors (`colors`), put back an earlier version (`version`), fold and unfold it, remove, restore, move,
+    keep and stop it; and the notebook's `title`. `on_show(cell_id, asked)` brings the page to a step."""
     from plexora.plugins.scimap.server import notebooks
 
+    if action not in CHANGES:
+        _refuse(f"unknown change {action!r}; one of {', '.join(CHANGES)}")
+    if action == "title":
+        if not str(title or "").strip():
+            _refuse("Give the notebook's new title as `title`.")
+        notebooks.apply_ops(notebook_id, [{"op": "set_title", "title": title}])
+        return {"done": action, "title": _document(notebook_id)["title"]}
+    if not cell_id:
+        _refuse("Name the step by its cell_id.")
     if action == "stop":
         return {"cell_id": cell_id, "stopped": bool(notebooks.cancel_cell(notebook_id, cell_id))}
-    cell = None
-    if action != "restore":
-        cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
-    ops = {"remove": {"op": "remove_cell", "id": cell_id}, "restore": {"op": "restore_deleted", "id": cell_id},
-           "move": {"op": "move_cell", "id": cell_id, "to": max(0, int(position or 1) - 1)},
-           "views": {"op": "set_views", "id": cell_id,
-                     "views": _panels((cell or {}).get("tool"), views) if action == "views" else None}}
-    if action not in ops:
-        _refuse(f"unknown change {action!r}; one of {', '.join([*ops, 'stop'])}")
-    if action == "remove" and (cell.get("tool") == "prepare"):
-        _refuse("Prepare data stays: every step reads it.")
-    notebooks.apply_ops(notebook_id, [ops[action]])
-    return {"cell_id": cell_id, "done": action, "undo": "restore" if action == "remove" else None}
+    if action == "restore":
+        notebooks.apply_ops(notebook_id, [{"op": "restore_deleted", "id": cell_id}])
+        return {"cell_id": cell_id, "done": action}
+    cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
+    out = {"cell_id": cell_id, "step": _number(_document(notebook_id), cell_id), "done": action}
+
+    def shown(asked=False):
+        if on_show:
+            on_show(cell_id, asked)
+        return bool(on_show)
+
+    if action == "show":
+        notebooks.apply_ops(notebook_id, [{"op": "set_collapsed", "id": cell_id, "collapsed": False}])
+        return {**out, "on_the_page": shown(True)}
+    if action == "views":
+        return {**out, **_replot(notebook_id, cell, views), "on_the_page": shown()}
+    if action == "colors":
+        return {**out, **_colored(notebook_id, cell, colors, column)}
+    if action == "version":
+        return {**out, **_put_back(notebook_id, cell, version)}
+    if action == "remove":
+        if cell.get("tool") == "prepare":
+            _refuse("Prepare data stays: every step reads it.")
+        notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": cell_id}])
+        return {"cell_id": cell_id, "done": action, "undo": "restore"}
+    op = {"move": {"op": "move_cell", "id": cell_id, "to": max(0, int(position or 1) - 1)},
+          "keep": {"op": "keep", "id": cell_id},
+          "open": {"op": "set_collapsed", "id": cell_id, "collapsed": False},
+          "close": {"op": "set_collapsed", "id": cell_id, "collapsed": True}}[action]
+    notebooks.apply_ops(notebook_id, [op])
+    return {**out, "step": _number(_document(notebook_id), cell_id)}
+
+
+def _replot(notebook_id, cell, views) -> dict:
+    """The plots a step shows, set and drawn: one that cannot be drawn is refused with the reason and nothing changes."""
+    from plexora.plugins.scimap.server import notebooks
+
+    views, display = _display_of(cell["tool"], views)
+    panels = _panels(cell["tool"], views)
+    if not panels and not display:
+        _refuse("Name the plots to show as `views`.")
+    numbers = []
+    if panels and notebooks._shown_run(cell) and not display:  # noqa: SLF001
+        for panel in panels:
+            said = plot_numbers(notebook_id, cell["id"], panel["view"], panel["opts"])
+            if said.get("not_drawn"):
+                _refuse(f"{panel['view']} could not be drawn so: {said['not_drawn']} The step shows what it did before.")
+            numbers.append(said)
+    ops = [{"op": "set_views", "id": cell["id"], "views": panels}] if panels else []
+    if display:
+        _display_held(notebook_id, cell["id"], display)
+        ops.append({"op": "set_display", "id": cell["id"], "display": display})
+    notebooks.apply_ops(notebook_id, ops)
+    return {"shows": [p["view"] for p in panels], **({"display": display} if display else {}),
+            **({"plot_numbers": numbers[:2]} if numbers else {})}
+
+
+def _hex(color) -> str:
+    """A color as the notebook keeps it, from a name or a code."""
+    from matplotlib.colors import to_hex
+
+    try:
+        return to_hex(str(color).strip())
+    except ValueError:
+        _refuse(f"{color!r} is not a color: use a name or #RRGGBB.")
+
+
+def _colored(notebook_id, cell, colors, column) -> dict:
+    """Groups' colors, on every plot, map and download of the notebook."""
+    from plexora.plugins.scimap.server import notebooks, palette
+
+    if not isinstance(colors, dict) or not colors:
+        _refuse('Give `colors` as {"Neutrophils": "#d62728"}.')
+    work = notebooks.work_for(_document(notebook_id), cell)
+    known = {c["name"]: [str(v) for v in c.get("categories") or []] for c in work.get("columns") or []
+             if c.get("kind") == "category"}
+    eff = (notebooks._shown_run(cell) or {}).get("effective") or {}  # noqa: SLF001
+    inputs = eff.get("inputs") or {}
+    first = [column] if column else [eff.get("label"), inputs.get("labels"), inputs.get("source"),
+                                     (eff.get("display") or {}).get("color"), *known]
+    wanted = {str(k).casefold() for k in colors}
+    held = next((c for c in first if c in known and wanted <= {v.casefold() for v in known[c]}), None)
+    if held is None:
+        _refuse(f"No column holds {', '.join(map(str, colors))}." if not column else
+                f"{column} has no such groups; it has {', '.join(known.get(column, [])[:TYPES_NAMED]) or 'none'}.")
+    same = {v.casefold(): v for v in known[held]}
+    chosen = {same[str(k).casefold()]: _hex(v) for k, v in colors.items()}
+    for group, color in chosen.items():
+        palette.set_color(notebook_id, held, group, color)
+    drawn = [c["id"] for c in _document(notebook_id)["cells"] if c.get("tool") == "custom_plot"
+             and held in (((notebooks._shown_run(c) or {}).get("effective") or {}).get("columns") or ())]  # noqa: SLF001
+    return {"column": held, "colors": chosen, "meaning": "On every plot, map and download of this notebook.",
+            **({"run_again": drawn, "why": "A custom plot keeps the colors it was drawn with until it runs again."}
+               if drawn else {})}
+
+
+def _put_back(notebook_id, cell, version) -> dict:
+    from plexora.plugins.scimap.server import notebooks
+
+    runs = [r for r in notebooks._versions(notebook_id, cell["id"]) if r.get("status") == "done"]  # noqa: SLF001
+    now = (cell.get("run") or {}).get("run_id")
+    if version is None:
+        return {"versions": [{"version": r["version"], **({"current": True} if r["run_id"] == now else {}),
+                              "settings": r.get("params") or {}} for r in runs],
+                "how": "Call again with the version to put back."}
+    notebooks.make_current(notebook_id, cell["id"], int(version))
+    return digest(notebook_id, cell["id"])
+
+
+def settings_of(notebook_id, cell_id, view, given=None) -> dict:
+    """The settings to draw a plot with: those given, else the ones the step shows it with."""
+    from plexora.plugins.scimap.server import notebooks
+
+    cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
+    (wanted,), display = _display_of(cell["tool"], [{"view": view, "settings": given or {}}])
+    # A UMAP's color is the step's, a marker's too: the plot is drawn in it.
+    color = display.get("color") or ((cell.get("params") or {}).get("color") if cell["tool"] == "umap" else None)
+    held = _panels(cell["tool"], [wanted])[0]["opts"] if given else \
+        next((p.get("opts") or {} for p in cell.get("views") or [] if p.get("view") == view), {})
+    return {**held, **({"color": color} if color else {})}
 
 
 def picture(notebook_id, cell_id, view, opts=None) -> dict:

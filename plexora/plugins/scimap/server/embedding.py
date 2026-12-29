@@ -133,7 +133,8 @@ def label_of(key) -> str:
                        ("phate", "PHATE")):
         if word in low:
             base = str(key).removeprefix("X_")
-            return name if base.lower() == word else f"{name} ({base})"
+            again = re.fullmatch(rf"{word}[_ ]?(\d+)", base.lower())  # "umap_2", the second one made
+            return name if base.lower() == word else f"{name} {again.group(1)}" if again else f"{name} ({base})"
     return str(key).removeprefix("X_")
 
 
@@ -486,8 +487,12 @@ def _category_meta(path, column, cats, codes, work=None) -> dict:
             "colors": [colors.get(c) or fallback[c] for c in cats],
             "counts": [int(v) for v in counts], "missing": int(missing.sum()), "n": int(codes.size),
             **({"title": "Hotspots", "missingLabel": "Not hot" if palette.is_shared_map(cats) else "Neither"} if palette.is_hot_map(cats) else {}),
-            **({"title": "Zone"} if set(results.ZONE_REST) <= set(cats) else {}),
-            **({"title": "Patches", "says": {palette.NO_PATCH: palette.NO_PATCH_SAID}} if palette.NO_PATCH in cats else {}),
+            # `quiet`: the cells that are not what the map is about. Over the image they start switched off, since most
+            # cells are of them and their outlines covered the tissue (the page's hiddenSet).
+            **({"title": "Zone", "says": palette.ZONE_SAID, "quiet": ["outside"]}
+               if set(results.ZONE_REST) <= set(cats) else {}),
+            **({"title": "Patches", "says": {palette.NO_PATCH: palette.NO_PATCH_SAID}, "quiet": [palette.NO_PATCH]}
+               if palette.NO_PATCH in cats else {}),
             **({"names": [named.get(str(c)) for c in cats]} if named else {})}
 
 

@@ -258,7 +258,7 @@ def test_a_folded_umap_says_where_its_plots_are_and_opens():
     got = _node(_STEPCARD, STATIC / "scimapFollow.js", STATIC / "scimapInspector.js")
     assert "Its plots show here when the step is open." in got["folded"] and "no plots" not in got["folded"]
     assert "Its plots show here once they are drawn." in got["open"]
-    # A tool whose result has no views still says so.
-    assert "This step has no plots." in got["subset"]
+    # A step without plots offers what is next instead of saying it has none.
+    assert got["subset"].strip() == "Done"
     assert got["button"].strip() == "Open step" and got["opened"] == ["u"]
     assert got["noButton"] == [None, None]

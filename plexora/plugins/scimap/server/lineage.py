@@ -555,6 +555,8 @@ def record(document, cell, effective, work, calls, file=None) -> dict:
                          | {(effective.get("display") or {}).get("color")} - {None}):
         if f"obs:{column}" not in reads_:
             reads_.append(f"obs:{column}")
+    # The tables of other steps a Custom plot was drawn from (plotstep.plan).
+    reads_ += [s for s in effective.get("reads_sections") or () if s not in reads_]
     # Prepare's own bookkeeping columns are nobody's input, though a call that scans every column lists them.
     reads_ = [s for s in reads_ if s not in _PASSING and not s.startswith("obs:plexora_")]
     sections_now = workspace_sections(file) or {}

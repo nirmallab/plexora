@@ -227,6 +227,12 @@ def _of_all(drawn, groups) -> str | None:
     return f"{n} of {of} pairs differ" if n else f"none of {of} pairs differs"
 
 
+def _from_zero(values) -> bool:
+    """Whether a Samples plot's axis starts at 0: a count or a length whose values run from near it (23 to 350 per
+    mm²), where an axis cut above 0 would overstate the difference. Marker means on a log scale keep their own span."""
+    return bool(values) and 0 <= min(values) < 0.5 * max(values)
+
+
 def _roof(low, high, drawn) -> dict:
     """Where a Samples plot's brackets stand over its values: `{base, step, tick, top, bottom}` in the axis' units."""
     span = (high - low) or abs(high) or 1.0
@@ -260,6 +266,9 @@ def restyle(data, layout, spec) -> None:
         size = volcano_dot(sum(len(_values(t.get("x"))) for t in dots))
         for trace in dots:
             trace["marker"] = {**(trace.get("marker") or {}), "size": size, "opacity": 0.9}
+        axis = layout.setdefault("yaxis", {})
+        if isinstance(axis.get("range"), list) and axis["range"][0] == 0:
+            axis["range"] = [-0.02 * axis["range"][1], axis["range"][1]]  # a p of 1 sits on the axis: its dot is whole
 
 
 def _values(values) -> list:
@@ -281,7 +290,7 @@ def _put(layout, name, text) -> None:
 def _forest(data, layout, compare, pairs) -> None:
     from plexora.plugins.scimap.server import figures
 
-    given, rows, said, beside = _text(layout.get("xaxis")), [], {}, []
+    given, rows, said, beside, empty = _text(layout.get("xaxis")), [], {}, [], {}
     for trace in data:
         marker = trace.get("marker") or {}
         if trace.get("type") != "scatter" or not trace.get("error_x"):
@@ -301,6 +310,8 @@ def _forest(data, layout, compare, pairs) -> None:
         if compare.get("measured"):
             _hovered_points(trace)
         beside += zip(names, _hovered_p(trace))
+        for name, at in zip(names, _values(trace.get("x"))):
+            empty[name] = empty.get(name, True) and (at is None or at != at)
         rows += [v for v in names if v not in rows]
     narrow = max((len(r) for r in rows), default=0) > ONE_LINE
     title = effect_axis(given, compare, pairs, line="<br>" if narrow else None)
@@ -326,6 +337,11 @@ def _forest(data, layout, compare, pairs) -> None:
     if compare.get("tested") and beside and len(dict(beside)) == len(beside):
         # By its place, never its name: plotly reads the name "4" as the fifth row.
         _p_column(layout, [(rows.index(row), p) for row, p in beside])
+    # A row with no dot says why, as SCIMAP Pro's own file does.
+    none = "no ratio" if compare.get("ratio", True) else "no difference"
+    layout["annotations"] = [*(layout.get("annotations") or []), *(
+        {"text": none, "xref": "x", "x": 0, "yref": "y", "y": rows.index(name), "showarrow": False,
+         "bgcolor": "#ffffff", "font": {"size": 11, "color": NOT}} for name, bare in empty.items() if bare)]
 
 
 def pair_said(row) -> str:
@@ -340,6 +356,8 @@ def _left_out(data, layout, compare, pairs) -> None:
 
     def dots():
         return [t for t in data if t.get("type") == "scatter" and t.get("error_x")]
+    # Read before the forest's own look, which draws SCIMAP Pro's grey in the page's ink.
+    flipped = {id(t): _turns(t.get("marker") or {}) for t in dots()}
     _forest(data, layout, {**compare, "tested": False}, pairs)
     beside = {}
     for trace in dots():
@@ -349,7 +367,7 @@ def _left_out(data, layout, compare, pairs) -> None:
             beside.update(zip(names, (str(row[int(found.group(1))]) for row in trace["customdata"])))
     rows, turned = (layout.get("yaxis") or {}).get("categoryarray") or [], False
     for trace in dots():
-        marker, flips = trace.get("marker") or {}, _turns(trace.get("marker") or {})
+        marker, flips = trace.get("marker") or {}, flipped.get(id(trace), False)
         n = len(trace["y"]) if isinstance(trace.get("y"), list) else len(rows)
         flips = flips if isinstance(flips, list) else [flips] * n
         trace["marker"] = {**marker, "color": [TURNS if f else QUIET for f in flips]}
@@ -735,7 +753,7 @@ def _brackets(layout, names, compare, ends) -> None:
     if drawn["all"] is not None or drawn["over"]:
         layout["margin"] = {**(layout.get("margin") or {}), "t": 24}
     if drawn["brackets"] or drawn["over"]:
-        fixed = compare["share"] or compare.get("zero")
+        fixed = compare["share"] or compare.get("zero") or _from_zero(ends)
         at = _roof(min(ends + [0.0]) if fixed else min(ends), max(ends + [0.0]) if fixed else max(ends), drawn)
         for a, b, level, p in drawn["brackets"]:
             y = at["base"] + level * at["step"]
@@ -1046,7 +1064,7 @@ def _samples_file(axis, compare) -> None:
         axis.set_title(f"{p_name()} against {short(tests['baseline'])}", **look, color=NOT)
     if not values or not (drawn["brackets"] or drawn["over"]):
         return
-    fixed = compare["share"] or compare.get("zero")
+    fixed = compare["share"] or compare.get("zero") or _from_zero(values)
     at = _roof(min(values + [0.0]) if fixed else min(values), max(values + [0.0]) if fixed else max(values), drawn)
     for a, b, level, p in drawn["brackets"]:
         y = at["base"] + level * at["step"]

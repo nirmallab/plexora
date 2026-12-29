@@ -158,11 +158,13 @@ def test_run_all_goes_past_a_statistics_step_that_cannot_test(monkeypatch):
 
 
 def test_confirming_a_comparison_redraws_the_step():
-    """Compare groups' Confirm saved, but the strip and the off Run button stayed until a reload: the step's
-    signature did not include `confirm`."""
+    """The step's signature includes `confirm`, so a comparison agreed to elsewhere (the assistant) redraws it. Run is
+    the yes: no separate Confirm stands before it (2026-12-29)."""
     workspace = _js("scimapWorkspace.js")
     signature = workspace[workspace.index("        signature(cell) {"):workspace.index("        workflowKey() {")]
     assert "cell.confirm" in signature
+    cells = _js("scimapCells.js")
+    assert "confirmed: true" in workspace and "Confirm the comparison first" not in cells
 
 
 def test_rank_by_labels_fit_their_equal_segments():
@@ -191,7 +193,7 @@ def test_sidebar_details_that_read_wrong():
     assert 'cell.state === "done" ? doneNote(tool, cell)' in card
     # Only a tool whose result has no views says it has no plots; a folded one says where they are (2026-12-23).
     note = inspector[inspector.index("function doneNote(tool, cell)"):inspector.index("    function readWidth()")]
-    assert 'return "This step has no plots."' in note and "Its plots show here when the step is open." in note
+    assert 'return null;' in note and "Its plots show here when the step is open." in note
     # Reset view folds to its icon in the default sidebar, so Figure Builder keeps its words inside its border.
     css = (STATIC / "scimap.css").read_text(encoding="utf-8")
     assert ".sm-insp-reset.is-view-reset > span:not(.sm-ic)" in css and "is-view-reset" in inspector

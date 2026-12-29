@@ -767,8 +767,11 @@
 .sm-qr-card-check.is-waiting .sm-qr-card-check-name { color: var(--text-muted); }
 .sm-qr-card-check.is-done .sm-qr-card-check-name { color: var(--text-secondary); }
 .sm-qr-card-plan { display: flex; flex-direction: column; gap: 6px; padding: 12px 0 2px; }
-.sm-qr-card-plan > .sm-qr-card-count, .sm-qr-card-plan > .sm-qr-card-note { padding: 0 16px 0 44px; }
-.sm-qr-card-note { color: var(--text-muted); font-size: 12px; margin: 0; }
+.sm-qr-card-plan > .sm-qr-card-count { padding: 0 16px 0 44px; }
+.sm-qr-card-line { color: var(--text-secondary); font-size: 13px; line-height: 1.55; margin: 0; padding: 0 16px 0 44px; }
+.sm-qr-card-line .is-waiting { color: var(--text-muted); }
+.sm-qr-card-line .is-current { color: var(--sm-ink); font-weight: 600; }
+.sm-qr-card-line svg { color: var(--sm-ok-dot); margin-right: 3px; vertical-align: -1px; }
 .sm-qr-card-run { padding: 0 0 12px; }
 .sm-qr-card-run:empty { display: none; }
 .sm-qr-card-check-dot { background: var(--sm-warn-dot); border-radius: 50%; height: 7px; width: 7px; }

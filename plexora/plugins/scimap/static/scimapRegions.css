@@ -239,7 +239,7 @@
 /* The image on its own line; scale and offset side by side under it. */
 .sm-rg-place { display: grid; gap: 6px 10px; grid-template-columns: 84px minmax(0, 1fr); }
 .sm-rg-place label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.sm-rg-place label:first-child { grid-column: 1 / -1; }
+.sm-rg-place label:only-child { grid-column: 1 / -1; }
 .sm-rg-place label > span:first-child { color: var(--text-muted); font-size: 11px; font-weight: 600; }
 .sm-rg-pair { display: flex; gap: 6px; }
 .sm-rg-num { height: 30px; min-width: 0; width: 100%; }
@@ -278,7 +278,7 @@
     background: rgba(255, 255, 255, 0.94); border: 1px solid var(--border-subtle); border-radius: 10px; bottom: 12px;
     box-shadow: var(--sm-float); display: flex; padding: 4px; position: absolute; z-index: 3;
 }
-.sm-rg-dock:empty { display: none; }
+.sm-rg-dock:empty, .sm-rg-dock[hidden] { display: none; }
 .sm-rg-dock.is-left { flex-direction: column; gap: 4px; left: 12px; max-width: min(300px, calc(50% - 24px)); }
 .sm-rg-dock.is-right { align-items: stretch; flex-direction: column; gap: 2px; padding: 6px 10px 6px 10px; right: 12px; width: 220px; }
 .sm-rg-docktitle { color: var(--text-muted); font-size: 11px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
@@ -292,6 +292,9 @@
     position: absolute; transform: translateX(-50%); z-index: 3;
 }
 .sm-rg-mapfoot > * { pointer-events: auto; }
+/* Over an image the display bar is here too: the hint goes above it, clear of Point size. */
+.sm-rg-canvas.has-image .sm-rg-mapfoot { flex-direction: column-reverse; gap: 6px; max-width: calc(100% - 480px); }
+.sm-rg-canvas.has-image .sm-rg-status { max-width: 100%; }
 /* The bar keeps its own width; the hint beside it gives way (one line, cut short). */
 .sm-rg-mapfoot .sm-cells-bar { bottom: auto; flex: none; left: auto; max-width: none; position: static; transform: none; }
 .sm-rg-status {
@@ -468,6 +471,13 @@
 .sm-rg-topslot:empty { display: none; }
 .sm-rg-topslot .sm-rg-pick.sm-pick { border-color: var(--sm-ui-edge); min-width: 120px; }
 .sm-rg-topslot .sm-rg-pick.sm-pick:hover { border-color: var(--sm-ui-edge-strong); }
+/* A smaller window: every control keeps its size, and the last ones go to a second row before one is cut. */
+@media (max-width: 1360px) {
+    .sm-rg-top { display: flex; flex-wrap: wrap; justify-content: space-between; }
+    .sm-rg-toplabel { display: none; }
+    .sm-rg-topside, .sm-rg-topslot { flex: none; max-width: 100%; }
+    .sm-rg-topside .sm-ui-link { white-space: nowrap; }
+}
 .sm-rg-mapbody { display: flex; flex: 1; gap: 10px; min-height: 0; min-width: 0; }
 .sm-rg-canvas { flex: 1; min-height: 0; min-width: 0; position: relative; }
 .sm-rg-keycol { flex: none; max-width: 250px; min-width: 184px; overflow: auto; padding: 12px 12px 12px 0; width: 24%; }

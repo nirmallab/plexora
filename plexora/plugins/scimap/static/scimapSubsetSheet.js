@@ -37,7 +37,7 @@ window.ScimapSubsetSheet = (function () {
         let state = null;
         try { state = JSON.parse(sessionStorage.getItem(KEY(ws.notebookId)) || "null"); } catch (err) { state = null; }
         if (!state || !available(ws) || open_) return;
-        open(ws, { node: state.sel || null, panel: state.panel || null });
+        open(ws, { node: state.sel || null, panel: state.panel || null, again: true });
     }
 
     // Element.append() writes null as the text "null"; h() skips it. This does as h() does.
@@ -179,7 +179,14 @@ window.ScimapSubsetSheet = (function () {
             return Boolean(dataId) && dataId === current;
         }
         const inUseTag = () => h("span.sb-inuse", { "data-tooltip": "The data in use for analysis: new steps start on it" }, "In use");
+        /** What one feature is called on this data: a marker, or a gene on counts. */
+        const feature = () => {
+            const t = ws.view.data_type || {};
+            return /^st-/.test(String(t.mode || "")) || t.raw_counts ? "gene" : "marker";
+        };
         const parentTag = () => h("span.sb-parent", null, "Parent");
+        /** A box's tags, beside its count: on the name's line they left "Pass…" of "Passed quality". */
+        const tags = (id) => inUse(id) || above === id ? h("span.sb-tags", null, inUse(id) ? inUseTag() : null, above === id ? parentTag() : null) : null;
         const STATUS = {
             lazy: ["Not built", "A definition: counted as you go, nothing is copied until it is used."],
             unsaved: ["Not saved", "Built in the notebook's folder for the steps on it; Save to keep it among your files."],
@@ -192,12 +199,12 @@ window.ScimapSubsetSheet = (function () {
         function nodeHTML(el, d) {
             el.textContent = "";
             if (d.data.id === ROOT) {
-                el.className = "sb-node is-root" + (!S.sel ? " is-sel" : " is-onpath") + (above === ROOT ? " is-parent" : "");
+                el.className = "sb-node is-root" + (S.sel || startParent() ? " is-onpath" : " is-sel") + (above === ROOT ? " is-parent" : "");
                 const images = (ws.view.working || {}).images || [];
-                el.append(h("div.sb-nm", null, icon("database", "xs"), h("span.sb-name", null, "All cells"), inUse(ROOT) ? inUseTag() : null, above === ROOT ? parentTag() : null),
-                    h("div.sb-count", null, h("b", null, fmt(S.counts.total)), h("span", null, images.length > 1 ? images.length + " images" : "")),
+                el.append(h("div.sb-nm", null, icon("database", "xs"), h("span.sb-name", null, "All cells")),
+                    h("div.sb-count", null, h("b", null, fmt(S.counts.total)), tags(ROOT)),
                     h("div.sb-bar"),
-                    h("div.sb-rule.is-muted", null, childrenOf(ROOT).length ? childrenOf(ROOT).length + " subset" + (childrenOf(ROOT).length === 1 ? "" : "s") + " below" : "Add a subset below"),
+                    h("div.sb-rule.is-muted", null, (images.length > 1 ? images.length + " images · " : "") + (childrenOf(ROOT).length ? childrenOf(ROOT).length + " subset" + (childrenOf(ROOT).length === 1 ? "" : "s") + " below" : "add a subset below")),
                     addButton(ROOT));
                 return;
             }
@@ -207,22 +214,33 @@ window.ScimapSubsetSheet = (function () {
             const kids = childrenOf(n.id).length;
             const shut = S.collapsed.has(n.id);
             const err = c.error;
-            el.className = "sb-node sb-st-" + f.status + (S.sel === n.id ? " is-sel" : "") + (onPath.has(n.id) ? " is-onpath" : "") + (above === n.id ? " is-parent" : "")
+            el.className = "sb-node sb-st-" + f.status + ((S.sel || startParent()) === n.id ? " is-sel" : "") + (onPath.has(n.id) ? " is-onpath" : "") + (above === n.id ? " is-parent" : "")
                 + (err ? " is-error" : "") + (n.system ? " is-system" : "");
             const [word, tip] = STATUS[f.status] || STATUS.lazy;
             put(el,
-                h("div.sb-nm", null, h("span.sb-name", null, n.name), inUse(n.id) ? inUseTag() : null, above === n.id ? parentTag() : null,
+                h("div.sb-nm", null, h("span.sb-name", null, n.name),
                     f.users ? h("span.sb-users", { "data-tooltip": f.users + " step" + (f.users === 1 ? "" : "s") + " work on it" }, icon("play", "xs"), String(f.users)) : null,
                     h("span.sb-mark", { "data-tooltip": word + ": " + tip, "aria-label": word })),
-                h("div.sb-count", null, h("b", null, err ? "–" : fmt(c.kept)), h("span", null, err ? "" : pct(c.share))),
+                h("div.sb-count", null, h("b", null, err ? "–" : fmt(c.kept)), h("span", null, err ? "" : pct(c.share)), tags(n.id)),
                 h("div.sb-bar", null, h("i", { style: { width: err || c.share === undefined || c.share === null ? "0%" : Math.max(1, Math.round(c.share * 100)) + "%" } })),
                 h("div.sb-rule" + (n.expr ? "" : ".is-muted"), { "data-tooltip": err || null }, err ? err
-                    : F().words(n.expr, gated()) + (keptOf(n.id) ? " · " + keptOf(n.id).length + " markers" : "")),
+                    : said(n.expr) + (keptOf(n.id) ? " · " + keptOf(n.id).length + " " + feature() + "s" : "")),
                 kids ? h("button.sb-fold" + (shut ? ".is-shut" : ""), { type: "button", "aria-label": shut ? "Expand" : "Collapse",
                     onclick: (e) => { e.stopPropagation(); shut ? S.collapsed.delete(n.id) : S.collapsed.add(n.id); draw(); } },
                 shut ? "+" + descendants(n.id).length : icon("minus", "xs")) : null,
                 addButton(n.id),
                 h("button.sb-more", { type: "button", "aria-label": "More for " + n.name, onclick: (e) => { e.stopPropagation(); nodeMenu(e.currentTarget, n.id); } }, icon("dots", "xs")));
+        }
+
+        /** A filter in words. One that only leaves out what Check quality flagged is said as that: its columns
+         *  ("quality_r40_edge_small is fail") say nothing to a person. */
+        function said(expr) {
+            const names = [];
+            JSON.stringify(expr || null, (k, v) => { if (k === "obs") names.push(String(v)); return v; });
+            const checks = (ws.view.notebook.cells || []).filter((c) => c.tool === "quality")
+                .map((c) => ((c.run || {}).effective || {}).label).filter(Boolean);
+            return names.length && names.every((x) => checks.some((l) => x === l || x.startsWith(l + "_"))) ? "Passed Check quality"
+                : F().words(expr, gated());
         }
 
         function addButton(parent) {
@@ -271,7 +289,7 @@ window.ScimapSubsetSheet = (function () {
                             { duration: 280, delay: el._delay || 0, easing: EASE_OUT, fill: "backwards" });
                     });
                 }
-                el.onclick = (e) => { e.stopPropagation(); if (e.target.closest("button")) return; select(d.data.id === ROOT ? null : d.data.id); };
+                el.onclick = (e) => { e.stopPropagation(); if (e.target.closest("button")) return; select(d.data.id); };
                 el.ondblclick = (e) => { if (d.data.id !== ROOT && !d.data.n.system && !e.target.closest("button")) rename(d.data.id); };
                 el.onpointerdown = d.data.id === ROOT || d.data.n.system ? null : (e) => dragStart(e, d.data.id, el);
                 el.oncontextmenu = d.data.id === ROOT ? null : (e) => { e.preventDefault(); nodeMenu(pointAt(e), d.data.id); };
@@ -302,9 +320,11 @@ window.ScimapSubsetSheet = (function () {
         let aside = null;
         function clearOfPanel(id) {
             const p = lastPos[id], t = d3.zoomTransform(canvas), box = room();
-            if (!p || !canvas.clientWidth || t.applyX(p.x) >= box.left) return;
+            if (!p || !canvas.clientWidth) return;
+            const dx = Math.max(0, box.left - t.applyX(p.x)), dy = Math.max(box.top - t.applyY(p.y), Math.min(0, box.bottom - t.applyY(p.y + NODE_H)));
+            if (!dx && dy >= 0) return;
             if (!aside) aside = { from: t };
-            aside.to = t.translate((box.left - t.applyX(p.x)) / t.k, 0);
+            aside.to = t.translate(dx / t.k, Math.min(0, dy) / t.k);
             canvasSel.transition().duration(dur(320)).call(zoom.transform, aside.to);
         }
         function backFromPanel() {
@@ -319,17 +339,20 @@ window.ScimapSubsetSheet = (function () {
             const r = map ? map.insets() : { right: 0, bottom: 0 };
             const panel = S.browser && S.browser.el && S.browser.el.isConnected ? S.browser.el : null;
             const over = panel ? panel.offsetLeft + panel.offsetWidth - stage.offsetLeft : 0;
-            return { left: Math.max(0, over) + 24, top: 24, right: canvas.clientWidth - 24 - (r.right > canvas.clientWidth / 2 ? 0 : r.right),
-                bottom: canvas.clientHeight - 24 - (r.right > canvas.clientWidth / 2 ? r.bottom : 0) };
+            // Beside the map where a box fits there, otherwise above it (the panel open leaves no room beside).
+            const above = r.right > canvas.clientWidth / 2 || canvas.clientWidth - 48 - Math.max(0, over) - r.right < NODE_W;
+            return { left: Math.max(0, over) + 24, top: 24, right: canvas.clientWidth - 24 - (above ? 0 : r.right),
+                bottom: canvas.clientHeight - 24 - (above ? r.bottom : 0) };
         }
 
         function ensureVisible(p) {
             if (!canvas.clientWidth) return;
+            if (S.browser && S.browser.el && S.browser.el.isConnected) { clearOfPanel(S.sel); return; }
             const t = d3.zoomTransform(canvas), box = room();
             const x0 = t.applyX(p.x), x1 = t.applyX(p.x + NODE_W), y0 = t.applyY(p.y), y1 = t.applyY(p.y + NODE_H);
             let dx = 0, dy = 0;
             if (x0 < box.left) dx = box.left - x0; else if (x1 > box.right) dx = box.right - x1;
-            if (y1 > canvas.clientHeight - 24) dy = canvas.clientHeight - 24 - y1;
+            if (y1 > box.bottom) dy = box.bottom - y1;
             if (y0 + dy < box.top) dy = box.top - y0;
             if (dx || dy) canvasSel.transition().duration(dur(320)).call(zoom.translateBy, dx / t.k, dy / t.k);
         }
@@ -458,13 +481,14 @@ window.ScimapSubsetSheet = (function () {
         async function evaluate() {
             const seq = ++S.seq;
             const parent = S.sel ? (find(S.sel) || {}).parent || null : null;
+            const shown = S.sel || startParent();   // with nothing chosen, the box the card describes
             const asked = [];
             const describe = asked.slice(0, 8).map((v) => Object.assign({ node: parent, bins: 40 },
                 v.obs ? { obs: v.obs } : { marker: v.marker, layer: v.layer || null }));
             try {
                 const url = window.ScimapApi.url("/api/notebooks/" + encodeURIComponent(nbId) + "/subsets/evaluate");
                 const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ nodes: S.nodes.map(wire), selected: S.sel, describe }) });
+                    body: JSON.stringify({ nodes: S.nodes.map(wire), selected: shown, describe }) });
                 if (!response.ok) {
                     let said = null;
                     try { said = await response.json(); } catch (err) { said = null; }
@@ -477,7 +501,7 @@ window.ScimapSubsetSheet = (function () {
                 const next = new Map();
                 asked.slice(0, 8).forEach((v, i) => { const s = (meta.describe || [])[i]; if (s) next.set(v.key, s); });
                 S.summaries = next;
-                if (map) map.setMask(S.sel ? (arrays.mask || new Uint8Array(0)) : null, meta.total);
+                if (map) map.setMask(shown ? (arrays.mask || new Uint8Array(0)) : null, meta.total, meta.fullest);
             } catch (err) {
                 if (seq !== S.seq || S.closed) return;
                 S.error = err.message;
@@ -523,7 +547,7 @@ window.ScimapSubsetSheet = (function () {
             const headBox = h("div.sb-card-head");
             card.append(headBox);
             paintCardHead(headBox);
-            card.append(h("button.sb-from", { type: "button", onclick: () => select(n.parent || null) },
+            card.append(h("button.sb-from", { type: "button", onclick: () => select(n.parent || ROOT) },
                 h("span.sb-from-label", null, "From"), h("span.sb-from-name", null, parent ? parent.name : "All cells"),
                 h("span.sb-from-count", null, fmt(parent ? (S.counts.nodes[parent.id] || {}).kept : S.counts.total) + " cells")));
             const filterBox = h("div.sb-filter");
@@ -604,7 +628,8 @@ window.ScimapSubsetSheet = (function () {
             if (!list.length) box.append(h("div.sb-ro-row.is-muted", null, "Every cell of its parent"));
             list.forEach((x, i) => {
                 if (i) box.append(h("div.sb-join", null, join));
-                box.append(h("div.sb-ro-row", null, F().words(x, gated())));
+                const plain = said(x), full = F().words(x, gated());
+                box.append(h("div.sb-ro-row", { "data-tooltip": plain === full ? null : full }, plain));
             });
             return box;
         }
@@ -649,11 +674,11 @@ window.ScimapSubsetSheet = (function () {
             const mine = keptOf(n.id);
             const own = Array.isArray(n.markers);
             let text;
-            if (!mine) text = "All " + offered.length + " markers";
-            else if (!own) text = mine.length + " markers, as " + (parent ? parent.name : "its parent") + " keeps";
+            if (!mine) text = offered.length ? "All " + offered.length + " " + feature() + "s" : "All " + feature() + "s";
+            else if (!own) text = mine.length + " " + feature() + "s, as " + (parent ? parent.name : "its parent") + " keeps";
             else text = mine.length + " of " + offered.length + ": " + mine.slice(0, 6).join(", ") + (mine.length > 6 ? ", …" : "");
             return h("div.sb-markers", null,
-                section("Markers", "adata.var", () => editNode(n.id, "markers")),
+                section(feature() === "gene" ? "Genes" : "Markers", "adata.var", () => editNode(n.id, "markers")),
                 h("div.sb-markers-row", { onclick: (e) => { if (!e.target.closest("button")) editNode(n.id, "markers"); } },
                     h("span.sb-markers-text", null, text),
                     own ? h("button.sb-link", { type: "button", onclick: () => guard(n.id, () => change(() => { delete find(n.id).markers; })) }, "Keep all") : null));
@@ -688,8 +713,8 @@ window.ScimapSubsetSheet = (function () {
                 if (S.browser) S.browser.close();
                 const fields = fieldsFor(id);
                 const browser = S.browser = window.ScimapSubsetBrowser.open(body, {
-                    title: (find(id) || n).name, parentName: parent ? parent.name : "All cells", fields, gated: gated(), tab: tabName, add,
-                    filter: { group, onChange: (g) => { const expr = F().toExpr(g); change(() => { find(id).expr = expr; }); } },
+                    title: (find(id) || n).name, parentName: parent ? parent.name : "All cells", fields, gated: gated(), feature: feature(), tab: tabName, add: add || !n.expr,
+                    filter: { group, onChange: (g) => { const expr = F().toExpr(g); change(() => { const x = find(id), was = x.expr; x.expr = expr; renameByFilter(x, was); }); } },
                     markers: { selected: keptOf(id) || fields.markers,
                         onChange: (list) => change(() => { const x = find(id); if (!list) delete x.markers; else x.markers = list; }) },
                     labeled: labeledElsewhere(id),
@@ -777,17 +802,21 @@ window.ScimapSubsetSheet = (function () {
                 h("button.sb-icon", { type: "button", "aria-label": "More", onclick: (e) => nodeMenu(e.currentTarget, n.id) }, icon("dots", "xs")));
         }
 
+        /** The cells of what a new subset starts from while none is chosen: the data in use, or All cells. */
+        const startCount = () => { const base = startParent(); return base ? (S.counts.nodes[base] || {}).kept : S.counts.total; };
+
+        /** Nothing chosen: what a new subset starts from (startParent), its cells, and the subsets under it. */
         function paintRootCard() {
-            const total = S.counts.total;
+            const base = startParent(), name = base ? find(base).name : "All cells";
             const images = (ws.view.working || {}).images || [];
-            const top = childrenOf(ROOT);
+            const top = childrenOf(base || ROOT);
             card.append(
-                h("div.sb-card-head", null, h("div.sb-card-title", null, "All cells")),
-                h("p.sb-root-count", null, h("b.sb-root-n", null, fmt(total)), " cells", images.length > 1 ? " in " + images.length + " images" : ""),
-                h("p.sb-note", null, "A subset keeps the cells of the one above it that meet its filter: on any column, a marker's expression, a gate or a shape on the map. "
+                h("div.sb-card-head", null, h("div.sb-card-title", null, name)),
+                h("p.sb-root-count", null, h("b.sb-root-n", null, fmt(startCount())), " cells", !base && images.length > 1 ? " in " + images.length + " images" : ""),
+                h("p.sb-note", null, "A subset keeps the cells of the one above it that meet its filter: on any column, a " + feature() + "'s expression, a gate or a shape on the map. "
                     + "It is a definition until you use it for analysis; then it is built once."),
-                h("button.sb-btn.is-primary.sb-add-first", { type: "button", onclick: () => addChild(startParent()) }, icon("plus", "xs"),
-                    h("span", null, startParent() ? "Add a subset of " + find(startParent()).name : "Add a subset")));
+                h("button.sb-btn.is-primary.sb-add-first", { type: "button", onclick: () => addChild(base) }, icon("plus", "xs"),
+                    h("span", null, "Add a subset of " + name)));
             if (top.length) {
                 card.append(h("div.sb-section-label", null, "Subsets"));
                 const list = h("div.sb-quick");
@@ -805,7 +834,7 @@ window.ScimapSubsetSheet = (function () {
             if (!S.sel) {
                 // All cells: its own count and those of the subsets listed, as they are counted.
                 const total = card.querySelector(".sb-root-n");
-                if (total) total.textContent = fmt(S.counts.total);
+                if (total) total.textContent = fmt(startCount());
                 card.querySelectorAll(".sb-quick-row").forEach((row) => {
                     row.querySelector(".sb-quick-count").textContent = fmt((S.counts.nodes[row.dataset.id] || {}).kept);
                 });
@@ -824,9 +853,11 @@ window.ScimapSubsetSheet = (function () {
             if (c.error) { resultNode.append(h("p.sb-error", null, c.error)); return; }
             const parent = n && n.parent ? find(n.parent) : null;
             put(resultNode,
-                h("div.sb-result-big", null, h("b", null, fmt(c.kept)), h("span", null, " cells")),
-                h("div.sb-result-sub", null, pct(c.share) + " of " + (parent ? parent.name : "All cells")
-                    + (parent && S.counts.total ? " · " + pct((c.kept || 0) / S.counts.total) + " of all cells" : "")));
+                typeof c.kept === "number" ? null : h("p.sb-counting", null, "Counting the cells…"),
+                typeof c.kept !== "number" ? null : h("div.sb-result-big", null, h("b", null, fmt(c.kept)), h("span", null, " cells")),
+                c.kept === 0 ? h("div.sb-result-sub", null, "No cell meets this filter. Change a condition or take one out.") : null,
+                typeof c.kept !== "number" || c.kept === 0 ? null : h("div.sb-result-sub", null, pct(c.share) + " of " + (parent ? parent.name : "All cells")
+                    + (parent && S.counts.total && typeof c.kept === "number" ? " · " + pct(c.kept / S.counts.total) + " of all cells" : "")));
         }
 
         function paintHead() {
@@ -839,23 +870,27 @@ window.ScimapSubsetSheet = (function () {
         // -- actions ---------------------------------------------------------------------------------
 
         function select(id) {
-            if (id === ROOT) id = null;
-            if (S.sel === id) return;
+            // All cells clicked on is a choice: the next subset goes under it. With nothing chosen it goes under the data in use.
+            const root = id === ROOT, was = S.onRoot;
+            if (root) id = null;
+            S.onRoot = root;
+            if (S.sel === id) { if (id === null && was !== root) { draw(); paintCard(); evaluateSoon(); } return; }
             cancelReopen();
             S.sel = id;
             try { localStorage.setItem(LAST_NODE + nbId, id || ""); } catch (_) { /* private mode */ }
             draw();
             paintCard();
             evaluateSoon();
-            // Selecting opens it for editing in the panel; a subset steps work on asks first.
+            // Selecting opens it for editing in the panel; one that steps work on is only shown (Edit asks first).
             if (S.browser) S.browser.close();
             remember(null);
-            if (id && !(find(id) || {}).system) editNode(id, "cells");
+            if (id && !(find(id) || {}).system && !locked(id)) editNode(id, "cells");
         }
 
         /** Where a new subset goes when none is chosen: under the data in use, which holds what the steps so far
          *  made (its cell types); else under Measured cells when Prepare left cells out. */
         function startParent() {
+            if (S.onRoot) return null;
             const v = S.nodes.find((x) => inUse(x.id)) || S.nodes.find((x) => x.system);
             return v ? v.id : null;
         }
@@ -873,11 +908,28 @@ window.ScimapSubsetSheet = (function () {
             for (let i = S.nodes.length + 1; ; i += 1) { const name = "Subset " + i; if (!taken.has(name)) return name; }
         }
 
-        function addChild(parent) {
-            const node = { id: newId(), parent: parent || null, name: nameFor(parent), expr: null, cell: null };
+        /** The name a filter gives: "Tumor" for ROI is Tumor, else its words where they are short. Null: none. */
+        function nameOf(expr, id) {
+            const e = expr && Array.isArray(expr.all) && expr.all.length === 1 ? expr.all[0] : expr;
+            if (!e || typeof e !== "object") return null;
+            const one = e.obs && Array.isArray(e.in) ? (e.in.length <= 2 ? e.in.join(" + ") : e.in.join(", ").length <= 32 ? e.in.join(", ") : e.in[0] + " + " + (e.in.length - 1) + " more") : null;
+            const name = one || F().words(expr, gated()).replace(/ \(log\)/g, "");   // the scale markers are read on
+            return name && name.length <= 32 && !S.nodes.some((n) => n.id !== id && n.name === name) ? name : null;
+        }
+
+        /** A subset nobody named follows its filter: "Subset 3" said nothing in the step list and the data picker. */
+        function renameByFilter(n, before) {
+            if (!/^Subset \d+$/.test(n.name) && n.name !== nameOf(before, n.id)) return;
+            n.name = nameOf(n.expr, n.id) || (/^Subset \d+$/.test(n.name) ? n.name : nameFor(n.parent));
+        }
+
+        /** `start`: `{column, value}`, the condition it opens with (an ROI's "Keep the cells of one ROI"). */
+        function addChild(parent, start) {
+            const node = { id: newId(), parent: parent || null, name: start && start.value && !S.nodes.some((n) => n.name === start.value) ? start.value : nameFor(parent),
+                expr: start && start.value ? { obs: start.column, in: [start.value] } : null, cell: null };
             if (parent) S.collapsed.delete(parent);
             change(() => { S.nodes.push(node); S.sel = node.id; });
-            openPanel(node.id, "cells", true);
+            openPanel(node.id, "cells", !node.expr);
         }
 
         function duplicate(id) {
@@ -991,6 +1043,13 @@ window.ScimapSubsetSheet = (function () {
                 return;
             }
             await flush();
+            // A subset of no cells would only make a step that fails.
+            const none = () => (S.counts.nodes[id] || {}).kept === 0;
+            if (none()) await evaluate();
+            if (none()) {
+                if (!opts.stay) ws.toast("No cell meets the filter of " + n.name + ": change it first.");
+                return;
+            }
             const before = ws.dataCurrent || (ws.view.notebook || {}).data_current || "main";
             try {
                 const body = await postUse(id);
@@ -1002,8 +1061,11 @@ window.ScimapSubsetSheet = (function () {
                 S.nodes.forEach((x) => { const f = (body.view.subsets.nodes || []).find((y) => y.id === x.id); if (f) x.cell = f.cell || null; });
                 if (!S.closed) { draw(); paintCard(); }
                 if (!opts.stay) api.close();
+                // Back on the page at the step that makes it, with what to do with it beside: it was under the chat box.
+                if (!opts.stay && body.cell && ws.follow) requestAnimationFrame(() => ws.follow.goTo(body.cell));
                 const moving = target && target !== before ? followers(id, before) : [];
                 const building = Boolean(body.job_id) || !(body.view.data || []).some((d) => d.id === target);
+                if (opts.save) { saveWhenMade(n.name, target, body.cell); return; }
                 ws.toast(n.name + " is now used for analysis" + (building ? "; it is being made." : "."),
                     moving.length ? { label: "Move " + moving.length + " step" + (moving.length === 1 ? "" : "s") + " to it",
                         run: async () => {
@@ -1022,10 +1084,29 @@ window.ScimapSubsetSheet = (function () {
         function saveNode(id) {
             const f = facts(id);
             if (f.status === "lazy" || f.status === "failed") {
-                use(id).then(() => ws.toast("Save it once it is built: it is then listed in Save data."));
+                use(id, { save: true });
                 return;
             }
             ws.saveDataDialog();
+        }
+
+        /** "Save…" on a subset not made yet: made first, then Save data opens with it ticked. Not over another
+         *  window, nor once its step failed or was stopped. */
+        function saveWhenMade(name, target, cellId) {
+            ws.toast("Making " + name + " first; Save data then opens.");
+            const started = Date.now();
+            const look = () => {
+                const view = ws.view || {};
+                if ((view.data || []).some((d) => d.id === target && !d.missing)) {
+                    if (!document.querySelector(".sm-scrim")) ws.saveDataDialog();
+                    return;
+                }
+                const cell = ((view.notebook || {}).cells || []).find((c) => c.id === cellId);
+                const status = cell && cell.run && cell.run.status;
+                if (!cell || ["failed", "cancelled", "interrupted"].includes(status) || Date.now() - started > 1800000) return;
+                setTimeout(look, 400);
+            };
+            setTimeout(look, 400);
         }
 
         // -- the map -------------------------------------------------------------------------------
@@ -1100,7 +1181,7 @@ window.ScimapSubsetSheet = (function () {
             else if ((e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.target.closest(".sb-card")) {
                 e.preventDefault();
                 const here = S.sel || ROOT;
-                if (e.key === "ArrowUp") select(n ? n.parent || null : null);
+                if (e.key === "ArrowUp") select(n ? n.parent || ROOT : ROOT);
                 else if (e.key === "ArrowDown") { const k = childrenOf(here)[0]; if (k) select(k.id); }
                 else {
                     const sibs = childrenOf(n ? n.parent || ROOT : null);
@@ -1134,9 +1215,13 @@ window.ScimapSubsetSheet = (function () {
         requestAnimationFrame(() => { fit(false); evaluate(); });
         // Opened onto a subset steps work on (from its step card): it asks before editing.
         // Opened on a subset (its step card, a reload): its panel opens too, on the part it was on.
+        // From the top bar the tree alone shows; after a reload the panel is back only where it was open.
         // Only if the user has not opened, chosen or closed anything first (cancelReopen).
-        if (S.sel && !(find(S.sel) || {}).system) {
-            reopen = setTimeout(() => { reopen = 0; if (!S.closed && S.sel) editNode(S.sel, o.panel || "cells"); }, 500);
+        if (o.add) {
+            const its = ((ws.view.subsets || {}).nodes || []).find((n) => o.add.data !== "main" && (n.data_id === o.add.data || "d_" + n.cell === o.add.data));
+            addChild(its ? its.id : null, o.add);
+        } else if (S.sel && !(find(S.sel) || {}).system) {
+            reopen = setTimeout(() => { reopen = 0; if (!S.closed && S.sel && (o.again ? o.panel && !locked(S.sel) : o.node)) editNode(S.sel, o.panel || "cells"); }, 500);
         }
         remember(null);
         return api;

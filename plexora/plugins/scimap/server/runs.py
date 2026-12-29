@@ -22,6 +22,7 @@ the person can open it.
 from __future__ import annotations
 
 import logging
+import statistics
 import threading
 import time
 import uuid
@@ -380,8 +381,8 @@ def _loop(notebook_id, run_id) -> None:
 
 def move_cost(moves) -> float:
     """What a move has cost: the median of the moves given that spent anything, 0 when none did."""
-    paid = sorted(float(m.get("credits") or 0) for m in moves or [] if (m.get("credits") or 0) > 0)
-    return paid[len(paid) // 2] if paid else 0.0
+    paid = [float(m.get("credits") or 0) for m in moves or [] if (m.get("credits") or 0) > 0]
+    return statistics.median(paid) if paid else 0.0
 
 
 def _still(run) -> bool:

@@ -379,7 +379,7 @@
         handle.className = "sm-r-grip";
         handle.setAttribute("role", "button");
         handle.setAttribute("tabindex", "0");
-        handle.setAttribute("aria-label", "Move. Double-click to centre again");
+        handle.setAttribute("aria-label", "Move. Double-click to center again");
         handle.title = "Drag to move · double-click to centre";
         handle.addEventListener("pointerdown", (e) => {
             if (e.button !== 0) return;

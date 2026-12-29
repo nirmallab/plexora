@@ -366,7 +366,7 @@ def _trends(spec, path, c, unit) -> dict:
         for i, m in enumerate(markers) for j, g in enumerate(cells) if carry.get(m) == g and (m, g) in found]
     fig = _finish(raw, spec)
     parts = [f"Median over {_count((test or {}).get('n') or len(held), word)}"]
-    if cut is not None:
+    if cut is not None and passing:
         parts.append(f"Gray: adjusted p ≥ {cut:g} across {plural(2, word)}")
     if raw["layout"]["shapes"]:
         parts.append("Outlined: the cells that carry most of it")

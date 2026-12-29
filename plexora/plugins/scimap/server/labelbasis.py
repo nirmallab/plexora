@@ -73,13 +73,107 @@ def rare_line(groups) -> str | None:
     return "Rare calls: " + ", ".join(f"{g['id']} {_cells(g['count'])}" for g in rare) + "."
 
 
-def check_these(found, groups=None, n_images=1) -> list[dict]:
+#: The steps that count cells of a type per image: there a type its gate kept from being called reads 0.
+COUNTS = ("composition", "compare", "mixed", "association", "survival", "loo", "response")
+
+_absent: dict = {}
+
+
+def absent(path, label, image) -> dict:
+    """`{type: {images, markers, of}}`: the images where no cell has the type, nor its "(likely)", and a marker it is
+    called by was read as unmeasured there. Its 0 says nothing about the tissue (2026-12-29: Macrophage 0% in 12 of 20
+    images, on stacked bars and in a test between groups). `of`: the images in all. {} without a report."""
+    import os
+
+    import h5py
+    import numpy as np
+    from anndata.io import read_elem
+
+    if not (path and label and image):
+        return {}
+    try:
+        key = (str(path), label, image, os.stat(path).st_mtime_ns)
+    except OSError:
+        return {}
+    if key in _absent:
+        return _absent[key]
+    rows = [r for r in (read(path, label) or {}).get("unmeasured") or () if r.get("types")]
+    out = {}
+    if rows:
+        import pandas as pd
+
+        with h5py.File(path, "r") as f:
+            kinds, images = (pd.Categorical(read_elem(f["obs"][c])) for c in (label, image))
+        names = [str(v) for v in images.categories]
+        held = np.zeros((len(kinds.categories), len(names)), dtype=np.int64)
+        ok = (kinds.codes >= 0) & (images.codes >= 0)
+        np.add.at(held, (kinds.codes[ok], images.codes[ok]), 1)
+        rests = {name: held[:, i].sum() for i, name in enumerate(names)}
+        for kind in dict.fromkeys(t for r in rows for t in r["types"]):
+            mine = [i for i, c in enumerate(kinds.categories) if str(c).split(" (")[0] == kind]
+            count = held[mine].sum(axis=0) if mine else np.zeros(len(names))
+            none = [n for i, n in enumerate(names) if count[i] == 0 and rests[n]]
+            marks = [r for r in rows if kind in r["types"]]
+            where = [n for n in none if any(not r.get("images") or n in map(str, r["images"]) for r in marks)]
+            if where:
+                out[kind] = {"images": where, "of": sum(1 for n in names if rests[n]),
+                             "markers": [(r.get("channels") or [r["marker"]])[0] for r in marks
+                                         if not r.get("images") or set(where) & set(map(str, r["images"]))]}
+    if len(_absent) > 32:
+        _absent.clear()
+    _absent[key] = out
+    return out
+
+
+def _absent_line(kind, row, why=True) -> dict:
+    """"Macrophage was not called in 12 of 20 images: its CD163 and CD68 gates look like background there. Its 0 there
+    means not measured." The images on hover, the first gate linked."""
+    marks = row["markers"]
+    gates = f"its {_join(marks)} {'gate looks' if len(marks) == 1 else 'gates look'} like background"
+    where = f" in {len(row['images'])} of {row['of']} images" if row["of"] > 1 else ""
+    there = " there" if where else ""
+    return {"kind": "computed", "marker": marks[0], "detail": ", ".join(row["images"]) if where else "",
+            "text": f"{kind} was not called{where}: {gates}{there}. A 0{there} means not measured."}
+
+
+def absent_note(body, tool_id, path, work, column) -> None:
+    """On a step that counts the cell types per image: the types whose 0 is no count, said once. In place."""
+    if tool_id not in COUNTS or not column:
+        return
+    try:
+        found = absent(path, column, (work or {}).get("image_column") or "imageid")
+    except Exception:  # noqa: BLE001 -- a note never costs a result
+        return
+    if not found:
+        return
+    said = _join([f"{kind} ({len(row['images'])} of {row['of']} images)" if row["of"] > 1 else kind for kind, row in found.items()])
+    one = len(found) == 1
+    body["check_these"] = [*(body.get("check_these") or []), {
+        "kind": "computed", "text": f"Not measured, though counted as 0: {said}. {'Its gate looks' if one else 'Their gates look'} "
+                                    "like background there. Move the gates, or leave those images out for "
+                                    f"{'this type' if one else 'these types'}.",
+        "marker": next(iter(found.values()))["markers"][0],
+        "detail": "; ".join(f"{kind}: {', '.join(row['images'])}" for kind, row in found.items())}]
+
+
+def check_these(found, groups=None, n_images=1, absent=None) -> list[dict]:
     """The Check these list under Cell types from gates, each `{text, kind: "computed"}` with its number;
     `marker` on a line whose gate to open. [] when the report is clean and no type is rare."""
     out = []
     found = found or {}
     n = int(found.get("cells") or 0)
-    for row in found.get("unmeasured") or ():
+    # The types with no cell where their gate failed, a line each; then the other gates that failed, in one line.
+    out += [_absent_line(kind, row) for kind, row in (absent or {}).items()]
+    told = {m for row in (absent or {}).values() for m in row["markers"]}
+    rest = [r for r in found.get("unmeasured") or () if (r.get("channels") or [r["marker"]])[0] not in told]
+    if absent is not None and rest:
+        marks = [(r.get("channels") or [r["marker"]])[0] for r in rest]
+        many = [f"{m} ({len(r['images'])} of {n_images} images)" if n_images > 1 and r.get("images") else m
+                for m, r in zip(marks, rest)]
+        out.append({"kind": "computed", "marker": marks[0], "text":
+                    f"{'Gate' if len(rest) == 1 else 'Gates'} that {'looks' if len(rest) == 1 else 'look'} like background, "
+                    f"so not used there: {_join(many)}."})
+    for row in (found.get("unmeasured") or ()) if absent is None else ():
         where = (f" in {_join(row['images'])}" if row.get("images") and n_images > 1
                  and len(row["images"]) < n_images else "")
         text = (f"{_join(row['types'])} can't be called: {row['marker']} was read as unmeasured{where}"

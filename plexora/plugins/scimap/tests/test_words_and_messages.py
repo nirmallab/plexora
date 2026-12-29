@@ -205,10 +205,11 @@ def test_principles_21_run_all_refuses_every_unconfirmed_compare_at_enqueue(monk
     submitted = []
     monkeypatch.setattr(notebooks, "run_cell", lambda *a, **k: submitted.append(a) or {"job_id": "x"})
     answer = notebooks.run_all(made["id"])
-    # Both refused, each on its step, and nothing queued (not only the first).
-    assert [q["cell_id"] for q in answer] == ["c_b", "c_c"]
-    assert all(q["error"]["code"] == "invalid_input" and q["error"]["detail"]["reason"] == "confirm" for q in answer)
-    assert submitted == [] and not runner.active(made["id"])
+    # Both refused, each on its step (not only the first); the step nothing holds up runs.
+    refused = [q for q in answer if q.get("error")]
+    assert [q["cell_id"] for q in refused] == ["c_b", "c_c"]
+    assert all(q["error"]["code"] == "invalid_input" and q["error"]["detail"]["reason"] == "confirm" for q in refused)
+    assert [a[1] for a in submitted] == ["c_a"] and not runner.active(made["id"])
     # The page marks each refused step and lists them under the title.
     workspace = _js("scimapWorkspace.js")
     run_all = workspace[workspace.index("async runAll("):workspace.index("async cancel(")]

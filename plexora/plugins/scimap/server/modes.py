@@ -376,9 +376,17 @@ def _for_mode(tool, mode):
 
 def _worded(tool, mode, defaults):
     text = TEXT.get(tool["id"]) or {}
-    if not text and not defaults:
+    # "Marker expression" among a field's choices (Compare groups' What) is the tool's name on this data.
+    marked = [f for f in tool.get("fields") or () if any(list(c)[1:2] == ["Marker expression"] for c in f.get("choices") or ()
+                                                         if isinstance(c, (list, tuple)))]
+    if not text and not defaults and not marked:
         return tool
     tool = copy.deepcopy(tool)
+    for field in tool.get("fields") or () if marked else ():
+        if isinstance(field.get("choices"), (list, tuple)):
+            field["choices"] = [[c[0], lexicon.fill("{Feature} expression", mode), *c[2:]]
+                                if isinstance(c, (list, tuple)) and list(c)[1:2] == ["Marker expression"] else c
+                                for c in field["choices"]]
     for key in ("name", "summary"):
         if key in text:
             tool[key] = lexicon.fill(text[key], mode)

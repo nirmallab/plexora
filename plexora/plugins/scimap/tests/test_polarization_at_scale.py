@@ -47,7 +47,7 @@ def test_no_pass_too_few_and_no_test_are_said_apart():
     none = {("A", "B", "all"): (0.09, 0.4)}
     assert "none of 1 tested pairs passes" in _lead(none, _across(none))["headline"]["rest"]
     inside = {("A", "B", "all"): (0.09, 0.4), ("E", "F", "Tumor"): (0.05, 0.01)}
-    assert "1 within one cell type does" in _lead(inside, _across(inside))["headline"]["rest"]
+    assert "1 pair within one cell type passes" in _lead(inside, _across(inside))["headline"]["rest"]
     few = _lead(none, _across(none, n=3, reach=False))
     assert "cannot reach p < 0.05" in few["headline"]["rest"] and few["contract"]["p_read"] is False
     without = _lead(none, None)
@@ -112,8 +112,7 @@ def test_by_image_has_the_images_as_columns_group_by_group(monkeypatch):
     assert views.defaults(one, c)["polar_significant"] is False and views.defaults(one, _ctx(4))["polar_significant"]
     kw = view.kw(c, o)
     assert (kw["rows"], kw["columns"], kw["groupBy"], kw["marker"]) == ("toward", "image", "MMR", "A")
-    assert view.title(c, o) == "A pointing toward the neighbors carrying each marker, in each image, by MMR " \
-                               "(red toward, blue away)"
+    assert view.title(c, o) == "A pointing toward the neighbors carrying each marker, in each image, by MMR"
     monkeypatch.setattr(install, "has_param", lambda key, name: name != "groupBy")
     assert "groupBy" not in view.kw(c, o)  # an older SCIMAP Pro is called as before
 
@@ -260,7 +259,7 @@ def test_the_patients_behind_a_pair_are_counted_and_too_few_is_said():
     done = {**few, "feature": "A toward B", "test": "mannwhitney", "nGroup": 4, "nReference": 9, "effect": 0.02,
             "ci_low": -0.1, "ci_high": 0.1, "pval": 0.5, "pval_adj": 0.5, "effect_group": "dMMR"}
     both = headlines.compare([done, few], params, noun="pairs", pairs=POLAR)
-    assert "4 vs 9 patients" in both["headline"]["rest"] and "It does not pass" in both["headline"]["rest"]
+    assert "4 vs 9 patients" in both["headline"]["rest"] and "no difference shown" in both["headline"]["strong"]
     assert both["notes"][0]["text"].startswith("1 more was measured in fewer than 3 patients")
 
 
@@ -313,8 +312,8 @@ def test_a_heatmaps_heads_and_bar_title_are_whole():
         return out["layout"]["margin"]["t"], out["data"][0]["colorbar"]["title"]["text"], out["layout"]["legend"]["x"]
 
     long = "Toward (mean score), mean of 42 images"
-    assert drawn(16, long, ("Left (n=12)", "Right (n=13)")) == (24, long, 1.2)
-    assert drawn(6, long) == (6, "Toward (mean score)<br>mean of 42 images", pytest.approx(1.235))  # the key clears it
+    assert drawn(16, long, ("Left (n=12)", "Right (n=13)")) == (24, long, 0)  # the key is above the plot
+    assert drawn(6, long)[1:] == ("Toward (mean score)<br>mean of 42 images", 0)
 
 
 def test_by_distance_marks_where_toward_turns_to_away():
@@ -329,7 +328,7 @@ def test_a_spatial_pairs_samples_count_the_ones_drawn():
     from plexora.plugins.scimap.server import figures
 
     fig = {"data": [{"type": "box", "y": [0.1, None, 0.3]}, {"type": "box", "y": [0.2, float("nan")]}]}
-    note = "33 patients · One value per patient with the pair measured"
+    note = "33 patients · One value per patient where the pair was measured"
     assert figures._measured_note(note, fig) == note.replace("33 patients", "3 of 33 patients", 1)
     assert figures._measured_note("3 patients · One", fig) == "3 patients · One"  # everyone has a value
     assert figures._measured_note("", fig) == "" and figures._measured_note(note, {}) == note

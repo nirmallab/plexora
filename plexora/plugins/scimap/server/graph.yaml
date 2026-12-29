@@ -107,7 +107,12 @@ tools:
       - {role: regions}
     gives:
       - {slot: data, role: data, external: a new data object (file)}
-    next: []
+    next:
+      # `one_kind`: the subset keeps one cell type (true), so its mix and its pairs say nothing, or several (false).
+      - {tool: composition, one_kind: false, why: What this part is made of.}
+      - {tool: expression, one_kind: true, why: What these cells express.}
+      - {tool: cluster, why: Find the groups among these cells alone.}
+      - {tool: interaction, one_kind: false, why: Which cell types sit next to each other here.}
     alternatives: []
     not_for: []
 
@@ -203,7 +208,7 @@ tools:
       - {tool: pca, why: Reduce the logged counts before clustering.}
     alternatives: []
     not_for:
-      - {when: {rna: false}, reason: Intensities are not counts, instead: pca}
+      - {when: {rna: false}, reason: Intensities are not counts}
 
   pca:
     ask: Run PCA, then cluster the cells

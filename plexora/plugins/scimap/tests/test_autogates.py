@@ -101,8 +101,10 @@ def test_a_price_above_what_the_message_may_spend_goes_to_the_values(world, monk
     assert autogates.route(world.id, ["SMA"], credits_left=None)["method"] == "images"
 
 
-def test_gates_an_earlier_analysis_fitted_are_looked_at_on_the_images(world, monkeypatch):  # noqa: F811
-    """Fitted by another step or notebook, nobody looked at them: they are not simply "already set"."""
+def test_gates_that_are_there_are_used_however_they_were_set(world, monkeypatch):  # noqa: F811
+    """Fitted by another step or notebook: used as they are, and said to be fitted, with what checking them on the
+    images would cost. Only the person's word sets them again, and that is asked about in every mode (owner,
+    2026-12-28: the AI had replaced gates the person had already built cell types on, unasked)."""
     autogates.gate(world.id, ["CD8"], by=BY)
     assert autogates.route(world.id, ["CD8"])["method"] is None    # this notebook's own Gate step settled it
     world.clear()
@@ -114,10 +116,41 @@ def test_gates_an_earlier_analysis_fitted_are_looked_at_on_the_images(world, mon
     world.clear()
     autogates._ROUTES.clear()  # noqa: SLF001
     runs = _paid(monkeypatch)
-    assert autogates.request(world.id, {"markers": ["CD8"]}) == {"markers": ["CD8"], "credits": 12}
-    assert autogates.route(world.id, ["CD8"], "values")["method"] is None    # they said no: used as they are
+    assert autogates.request(world.id, {"markers": ["CD8"]}) is None
+    held = _stored(world, "CD8")
     said = autogates.gate(world.id, ["CD8"], by=BY)
-    assert len(runs) == 1 and said["status"] == "done" and "why_not_images" not in said
+    assert not runs and said["set_on"] == "already set" and _stored(world, "CD8") == held
+    assert said["check_on_images"] == {"markers": ["CD8"], "credits": 12} and "why_not_images" not in said
+    assert "check_on_images" not in autogates.gate(world.id, ["CD8"], by=BY)    # said once
+    asked = {"markers": ["CD8"], "again": True}
+    assert autogates.request(world.id, asked) == {"markers": ["CD8"], "credits": 12, "replaces": ["CD8"]}
+    said = autogates.gate(world.id, ["CD8"], by=BY, again=True)
+    assert len(runs) == 1 and said["status"] == "done" and "check_on_images" not in said
+
+
+def _stored(world, marker):  # noqa: F811
+    from plexora.plugins.scimap.server import gates
+
+    document, work = autogates._data(world.id)  # noqa: SLF001
+    return {p: float(gates._gates_of(p)["active"][marker][0])  # noqa: SLF001
+            for p in gates.sources(document, work)["projects"].values()}
+
+
+def test_replacing_gates_is_asked_about_in_every_mode(world, monkeypatch):  # noqa: F811
+    autogates.gate(world.id, ["CD8"], by=BY)
+    autogates._ROUTES.clear()  # noqa: SLF001
+    _paid(monkeypatch)
+    conversation = world.ask("what is in here?")
+    world.settled(conversation)
+    backend = assistant.service(world.id)._backend_of(conversation)
+    asked = {"markers": ["CD8"], "again": True}
+    from spatialagents.policy import ASKS
+
+    assert backend.permission("scimap_gate", asked) in ASKS["auto"]
+    said = backend.asking("scimap_gate", asked)
+    assert "up to 12 credits" in said and "Replaces the automatic gates of CD8" in said and "keep them" in said
+    assert backend.declined("scimap_gate", asked) == {"markers": ["CD8"], "method": "values"}    # nothing is fitted again
+    assert backend.permission("scimap_gate", {"markers": ["CD8"]}) == "reversible_write"
 
 
 # -- what the person is asked ----------------------------------------------------------------

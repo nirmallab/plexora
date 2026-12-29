@@ -206,7 +206,8 @@ window.ScimapApi = (function () {
         duplicate: (id) => request("POST", nb(id) + "/duplicate", {}),
         plan: (id, folder) => request("GET", nb(id) + "/plan" + (folder ? "?folder=" + encodeURIComponent(folder) : "")),
         // `unverified`: "Re-run the notebook" also runs what an older Plexora made.
-        runAll: (id, unverified) => request("POST", nb(id) + "/run_all", unverified ? { unverified: true } : {}),
+        runAll: (id, unverified, outdated) => request("POST", nb(id) + "/run_all", Object.assign({}, unverified ? { unverified: true } : null,
+            outdated ? { outdated: true } : null)),
         run: (id, cid, body) => request("POST", cell(id, cid) + "/run", body || {}),
         cancel: (id, cid) => request("POST", cell(id, cid) + "/cancel", {}),
         result: (id, cid, refresh) => request("GET", cell(id, cid) + "/result" + (refresh ? "?refresh=1" : "")),

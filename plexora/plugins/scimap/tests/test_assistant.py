@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 
 import pytest
 
@@ -440,7 +441,8 @@ def test_a_hypothesis_without_its_question_says_what_to_do(world):
 def test_it_works_on_its_own_and_is_told_to_answer_briefly(world):
     system = json.dumps(assistant.prefix(""))
     assert "HOW TO ANSWER" in system and "At most 80 words" in system
-    assert "never end an answer with a question" in system
+    # A settled question leads on to another trend, offered; one still open comes first (owner, 2026-12-28).
+    assert "First judge whether their question is settled" in system and "point out one other thing worth following" in system
     # SCIMAP Pro's guide is a template for a written report: only its rules on what a result supports are taken.
     assert "Statistical unit" in system and "Interpretation boundaries" in system and "five" not in \
         assistant._limits_of_claims().lower()[:200]
@@ -448,6 +450,20 @@ def test_it_works_on_its_own_and_is_told_to_answer_briefly(world):
     world.settled(conversation)
     sent = json.dumps(assistant.service(world.id).store.load_messages(conversation))
     assert "Answer in plain words, at most 80" in sent
+
+
+def test_what_goes_with_every_call_stays_short(world):
+    """The instructions are paid for with every call (owner, 2026-12-29: "make the instructions more compact")."""
+    from spatialagents.tools import one_line
+
+    said = assistant.prefix("")
+    assert sum(len(b["text"]) for b in said) < 21_000
+    # A line of the catalog is shown whole: cut at a full stop or a semicolon, half of what a tool does would be lost.
+    assert all(one_line(words) == words for words in assistant.IN_SHORT.values())
+    from plexora.agent import registry
+
+    known = {registry.get(name).tool_name for name in assistant.OWN}
+    assert known <= set(assistant.IN_SHORT)
 
 
 def test_too_few_samples_describes_the_groups_instead_of_stopping(world, monkeypatch):
@@ -543,3 +559,16 @@ def test_the_page_gets_the_suggestion_apart_from_the_answer(world):
         demo_assistant.SCRIPTS.pop(0)
     answer = next(e for e in said["events"] if e["event"] == "text")
     assert answer["text"] == "Nothing yet." and answer["next"] == "Name the cell types"
+
+
+def test_credits_are_said_in_the_box_with_the_way_to_get_them(monkeypatch):
+    """No credits: said as the notebook opens, in the place of the words, with nothing to type in. Few left: said
+    beside the buttons. Get credits stands there either way (owner, 2026-12-28)."""
+    for name in ("low", "out", "never"):
+        assert credits._say(name)["action"]["label"] == "Get credits"
+    assert credits._say("never")["short"] == "No AI credits" and credits._say("ok")["short"] is None
+    page = (Path(credits.__file__).parents[1] / "static" / "scimapAssistant.js").read_text(encoding="utf-8")
+    assert "this.input.hidden = locked;" in page and 'new Set(["no_access", "unavailable"])' in page
+    assert 'const NAME = "BioCognia Intelligence";' in page and "this.brand.hidden = !this.usable();" in page
+    # The name opens how to use it, with or without credits.
+    assert "onclick: () => this.howTo()" in page

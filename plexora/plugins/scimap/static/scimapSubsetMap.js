@@ -184,8 +184,9 @@ window.ScimapSubsetMap = (function () {
                 const { meta, arrays } = found;
                 n = meta.n;
                 gl.setPoints(arrays.xy, meta.extent, meta.y_down);
-                paintMask();
+                const kept = paintMask();
                 syncImage();
+                goHome(kept);
             } catch (err) {
                 status.textContent = err.message;
             }
@@ -364,13 +365,23 @@ window.ScimapSubsetMap = (function () {
             paintCells();
             status.textContent = !here ? "" : mask === null ? `${here.toLocaleString()} cells${image ? " on " + image : ""}`
                 : `${kept.toLocaleString()} of ${here.toLocaleString()} cells${image ? " on " + image : ""}`;
+            return kept;
+        }
+
+        /** The image on screen has none of the subset's cells: the one with the most is shown, unless one was picked. */
+        let home = null;
+        function goHome(kept) {
+            const to = home;
+            if (kept === undefined) return;   // the cells are still being read
+            home = null;
+            if (mask && kept === 0 && to && to !== image && !drawing && !shape && images.includes(to)) setImage(to);
         }
 
         function pickImage(anchor) {
             // The shared pick list (search from two images on, capped rows): a menu of buttons ran a screen tall
             // with a thousand images and no way to find one.
             window.ScimapUi.pickList(anchor, { title: "Image", noun: "images", items: images, value: image,
-                onChange: (name) => { if (name !== image) setImage(name); } });
+                onChange: (name) => { home = null; if (name !== image) setImage(name); } });
         }
 
         function setImage(name) {
@@ -476,7 +487,13 @@ window.ScimapSubsetMap = (function () {
 
         return {
             el: panel,
-            setMask(bytes, count) { mask = bytes || null; total = count || 0; paintMask(); },
+            /** `fullest`: the image with the most of these cells, shown when the one on screen has none of them. */
+            setMask(bytes, count, fullest) {
+                mask = bytes || null;
+                total = count || 0;
+                home = fullest || null;
+                goHome(paintMask());
+            },
             /** Draw one shape for the sheet: `onShape(polygon, image)`. */
             draw(onShape) { startDrawing(onShape); },
             clearShape() { shape = null; paintInk(); },

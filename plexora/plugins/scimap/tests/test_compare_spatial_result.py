@@ -96,12 +96,14 @@ def test_a_pair_is_named_in_words_everywhere_and_the_surest_leads(world, tissue)
     p = [dict(zip([c["key"] for c in body["table"]["columns"]], r))["p"] for r in body["table"]["rows"]]
     assert p == sorted(p)
     strong = body["headline"]["strong"]
-    assert "::" not in json.dumps(body, default=str) and " to " in strong and "shifted" not in strong
-    assert "x the distance, against chance in trt vs ctrl" in strong
+    assert "::" not in json.dumps(body, default=str)
+    # Nothing passes: that is the claim in bold, and the largest pair stands after it.
+    assert strong == "No difference between the groups passes" and "shifted" not in body["headline"]["rest"]
+    assert "x the distance, against chance in trt vs ctrl" in body["headline"]["rest"]
     from plexora.plugins.scimap.server import reading
 
     notes = " ".join(f.get("text") or "" for f in reading.in_result("compare", "forest", body))
-    assert "x the distance, against chance in trt vs ctrl" in notes and "shifted by" not in notes
+    assert "None of 16 passes" in notes and "shifted" not in notes
     work = world[1]
     c = views.context("compare", eff, work)
     forest = views.spec("compare", views.find("compare", "forest", c), c, {})

@@ -447,11 +447,33 @@ def reader_copy(path, numeric=()) -> tuple[str, list]:
     return tmp, notes
 
 
-def drop_dna_default(projects) -> bool:
+def drop_dna_default(projects, own=None) -> bool:
     """Whether Preprocess leaves out DNA, AF and background when nobody chose: yes when any project is a
-    flat table (its reader's own default), no for an AnnData or SpatialData table, which is read as it
-    is unless the person leaves markers out (a re-Prepare of an existing .h5ad notebook changes nothing)."""
-    return any(ctx.table_of(name).get("type") in ctx.TABULAR for name in projects or ())
+    flat table (its reader's own default) or a table measured from the image, whose every channel is in it; no for
+    any other AnnData or SpatialData table, which is read as it is unless the person leaves markers out. `own`: the
+    notebook's working file, so a re-Prepare of an .h5ad notebook leaves out what it left out before."""
+    tables = [ctx.table_of(name) for name in projects or ()]
+    if any(t.get("type") in ctx.TABULAR for t in tables):
+        return True
+    path = (own or {}).get("path")
+    if path and Path(path).exists():
+        made = next((c for c in (read_record(path) or {}).get("calls") or [] if c.get("function") == "io.init"), {})
+        return bool(non_marker_channels(made.get("markers_left_out") or ()))
+    return any(measured_here(t.get("src")) for t in tables)
+
+
+def measured_here(path) -> bool:
+    """Whether a table was measured from an image and its mask by SCIMAP Pro (`im.quantify`, Segment & Quantify):
+    every channel of the image is among its markers, the nuclear stain and the backgrounds included."""
+    if not str(path or "").endswith(".h5ad"):
+        return False
+    try:
+        import h5py
+
+        with h5py.File(path, "r") as root:
+            return "quantification" in root.get("uns", {})
+    except OSError:
+        return False
 
 
 def markers_left_out(names, options) -> list:
@@ -1102,6 +1124,20 @@ def discard_partial() -> bool:
     return True
 
 
+def _text_with_blanks(adata) -> None:
+    """Text columns with empty cells as categories, in place: a column of notes or IDs with one blank cannot be
+    written to .h5ad as plain text, and stopped the whole table from being prepared."""
+    import pandas as pd
+
+    for name in list(adata.obs.columns):
+        column = adata.obs[name]
+        if isinstance(column.dtype, pd.CategoricalDtype) or pd.api.types.is_numeric_dtype(column) \
+                or not column.isna().any():
+            continue
+        if pd.api.types.is_string_dtype(column) or column.dtype == object:
+            adata.obs[name] = pd.Categorical(column.map(str, na_action="ignore").astype(object))
+
+
 def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=None, settle=None,
             previous=None, pieces_draft=None) -> dict:
     """Make the working file. Runs on the runner thread (it imports SCIMAP Pro
@@ -1200,6 +1236,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
                     table_options["markers"] = [back.get(m, m) for m in chosen]
             adata, cell_col, call = _read_project(sm, info, sample=each or sample, say=say,
                                                   options=table_options)
+            _text_with_blanks(adata)
             renamed.update(rename_markers(adata, info, table_options))
             # Markers the person left out from the data card (`leave_out`), named as the working file has them.
             out = [m for m in (options or {}).get("leave_out") or () if m in set(map(str, adata.var_names))]

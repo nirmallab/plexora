@@ -179,7 +179,8 @@ def _rows_of(project):
 
 #: How a gate was set (gating's provenance `method`), in the words the Cell types step shows.
 SET_BY = {"manual": "set by hand", "gmm": "automatic", "ai_accepted": "automatic, checked by AI",
-          "ai_refined": "refined by AI", "ai_conditional": "refined by AI", "agent_set": "set by an agent",
+          "ai_refined": "refined by AI", "ai_conditional": "refined by AI", "ai_panel": "set by AI",
+          "needs_review": "set by AI, to be reviewed", "agent_set": "set by an agent",
           "transfer_aligned": "copied from another image", "group_aligned": "copied from another image",
           "imported": "imported", "rolled_back": "restored", "failed_marker": "failed stain",
           "no_positive_population": "no positive cells"}
@@ -420,6 +421,17 @@ def thresholds(document, markers=None) -> dict:
             continue
         out[project] = {str(m): [float(lo), float(hi)] for m, (lo, hi) in active.items()
                         if wanted is None or m in wanted}
+    return out
+
+
+def logged(document) -> dict:
+    """`{project: whether its gates are on log1p}`, kept beside `thresholds`: a number says nothing without its scale."""
+    out = {}
+    for project in _projects(document):
+        try:
+            out[project] = bool(_gates_of(project)["logged"])
+        except Exception:  # noqa: BLE001 -- a project that cannot be read has no thresholds either
+            continue
     return out
 
 

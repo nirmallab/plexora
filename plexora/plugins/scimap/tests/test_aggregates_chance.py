@@ -270,7 +270,7 @@ def test_groups_of_patients_are_compared(ran, tissue, result, by, groups):
             continue
         drawn = figures.draw("compare", made, tissue, _work(tissue), view, {})
         assert not drawn.get("error") and "::" not in _shown(drawn), view
-        assert "with the pair measured" not in _shown(drawn), view
+        assert "where the pair was measured" not in _shown(drawn), view
     if by == "arm" and result in ("patches", "patches_chance"):
         keys = [c["key"] for c in body["table"]["columns"]]
         rows = [dict(zip(keys, r)) for r in body["table"]["rows"]]

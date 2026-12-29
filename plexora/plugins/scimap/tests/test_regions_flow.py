@@ -156,6 +156,27 @@ def test_regions_follow_the_viewer_and_make_a_subset(client):
 
     # Saved among the user's files, then moved: found or asked for on open.
     folder = view["notebook"]["results_dir"]
+    import os
+
+    def save(data_id, path, **more):
+        return client.post(f"/plugins/scimap/api/notebooks/{nb}/objects/save",
+                           json={"items": [{"data_id": data_id, "path": path, **more}]})
+
+    # Never over a file the notebook works on; over another only when the person says so; a name alone goes in the
+    # results folder; a place that cannot be written is said in words.
+    working_file = next(d for d in view["data"] if d["id"] == "main")["path"]
+    refused = save(f"d_{subset}", working_file, overwrite=True).get_json()
+    assert "which this notebook works on" in refused["message"]
+    with open(os.path.join(folder, "copy.h5ad"), "w", encoding="utf-8") as f:
+        f.write("somebody's own")
+    refused = save("main", "copy").get_json()
+    assert refused["detail"]["reason"] == "exists" and refused["message"] == "copy.h5ad is already in that folder."
+    _ok(save("main", "copy", overwrite=True))
+    assert os.path.getsize(os.path.join(folder, "copy.h5ad")) > 1000
+    assert "could not be written" in save("main", "/dev/null/x.h5ad").get_json()["message"]
+
+    _files_are_read(client, nb)
+
     saved = _ok(client.post(f"/plugins/scimap/api/notebooks/{nb}/objects/save",
                             json={"items": [{"data_id": f"d_{subset}", "path": folder + "/tumour.h5ad"}]}))["view"]
     entry = next(d for d in saved["data"] if d["id"] == f"d_{subset}")
@@ -172,3 +193,42 @@ def test_regions_follow_the_viewer_and_make_a_subset(client):
     script = client.get(f"/plugins/scimap/api/notebooks/{nb}/export?format=py").get_data(as_text=True)
     assert "adata_tumour = sm.tl.subset(adata, where={\"ROI\": [\"Tumor\"]}" in script
     assert "sm.hl.syncFromViewer(adata" in script
+
+
+def _files_are_read(client, nb):
+    """ROI files as QuPath and OMERO write them, read over the route the sheet drops them on."""
+    import io
+
+    base = f"/plugins/scimap/api/notebooks/{nb}/regions/import"
+
+    def parse(name, text):
+        return client.post(f"{base}/parse", data={"file": (io.BytesIO(text.encode()), name)},
+                           content_type="multipart/form-data")
+
+    # OMERO names the image as it knows it: the cells are counted on the image chosen all the same, and a region with
+    # no class is a category of its own name ("OMERO" had held every one).
+    table = ("image_id,image_name,Id,Name,type,all_points\n"
+             "501,tonsil.ome.tif,1,Edge,Polygon,\"0,0 500,0 500,1000 0,1000\"\n"
+             "501,tonsil.ome.tif,2,Follicle,Rectangle,\"600,100 900,100 900,400 600,400\"\n"
+             "501,tonsil.ome.tif,3,A note,Label,\"10,10\"\n")
+    file = _ok(parse("rois.csv", table))["file"]
+    assert [(r["name"], r["category"]) for r in file["regions"]] == [("Edge", "Edge"), ("Follicle", "Follicle")]
+    assert file["match"] == "tonsil" and file["parts"] == []
+    seen = _ok(client.post(f"{base}/preview", json={"file": file["file"], "image": "tonsil", "scale": 1, "offset": [0, 0]}))
+    x, y = client.frame["X_centroid"], client.frame["Y_centroid"]
+    cells = seen["preview"]["cells"]
+    assert cells[file["regions"][0]["id"]] == int((x < 500).sum())
+    assert cells[file["regions"][1]["id"]] == int(((x > 600) & (x < 900) & (y > 100) & (y < 400)).sum())
+
+    # A file over two images is two parts, each with its own regions.
+    file = _ok(parse("all.csv", table.replace("501,tonsil.ome.tif,2", "502,other.ome.tif,2")))["file"]
+    assert [(p["image"], p["match"], len(p["ids"])) for p in file["parts"]] == [("tonsil.ome.tif", "tonsil", 1),
+                                                                                ("other.ome.tif", None if len(file["images"]) > 1 else "tonsil", 1)]
+
+    # A file that is no ROI file says so, in words, and is not kept.
+    for name, text, said in (("cells.csv", "CellID,CD3\n1,2\n", "holds no ROI outlines"),
+                             ("cut.geojson", "{ not", "is not a GeoJSON file"),
+                             ("none.geojson", '{"type": "FeatureCollection", "features": []}', "holds no ROIs")):
+        answer = parse(name, text)
+        assert answer.status_code == 400 and said in answer.get_json()["message"], answer.get_json()
+        assert "namingColumn" not in answer.get_json()["message"]

@@ -1071,7 +1071,7 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
             read = body.get("spatial") or {}
             said_as = resultpairs.effect(e, read, read.get("unit") or "px",
                                          None if (opts or {}).get("length_unit") == "px" else read.get("um_per_px"))
-            text = f"{_cap(name(r['type']))}: {said_as or f'shifted by {e:+.3g}'}{where}."
+            text = f"{_cap(name(r['type']))}: {said_as or headlines.lower_higher(e)}{where}."
             tip = "Median difference between the groups (Hodges-Lehmann shift)."
         facts.append(_fact(text, tip=tip, group=str(r["type"])))
     alpha = _finite(contract.get("alpha")) or 0.05
@@ -1089,7 +1089,8 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
         p = _fact(f"{contract['passing']} of {n_tests} pass an adjusted p below {alpha:g}.",
                   tip="p adjusted for testing every row (Benjamini-Hochberg).")
     else:
-        p = _fact(f"None of {n_tests} passes an adjusted p below {alpha:g}; that does not show they are alike.")
+        p = _fact((f"None of {n_tests} passes" if n_tests > 1 else "It does not pass")
+                  + f" an adjusted p below {alpha:g}; that does not show they are alike.")
     unit = None
     if per and len(per) == len(groups):
         # The replicate counted ("Each donor counted once"), as the unit line says it, not always the image.
@@ -1132,6 +1133,7 @@ def _association(tool_id, view_id, body, opts, entry, mode):
                                                 "auc_high": r.get("hi"), "higherIn": higher},
                                                contract.get("responder"))
             more = contract.get("more")
+            higher = (contract.get("group_words") or {}).get(higher, higher)
             text = f"{_cap(name(r['feature']))}{f': {more}' if more else ' is higher'} in {higher}" \
                 + (f", separation {sep:.2f}" if more else f": separation {sep:.2f}")
             if lo is not None and hi is not None:
@@ -1828,7 +1830,7 @@ def _regions_across(view_id, body, opts, entry, mode):
     from plexora.plugins.scimap.server import headlines
 
     contract = body.get("contract") or {}
-    across, beside = contract.get("across") or {}, contract.get("reference") or "the rest of the image"
+    across, beside = contract.get("across") or {}, contract.get("reference") or "the whole image"
     rows, name = body.get("regions") or [], _labels_namer("composition", body)
     region = (opts or {}).get("region") or (contract.get("lead") or [None])[0]
     if view_id in ("contrast", "patients") and any(r["region"] == region for r in rows):
@@ -2115,8 +2117,8 @@ def _polarization(tool_id, view_id, body, opts, entry, mode):
                      + (f" over {headlines.count(seen, 'image')}" if seen else "") + f"{tail}).",
                      tip="Signed-rank of the mean score against 0, corrected over every pair tested.")
         if view_id in ("tissue", "overlay"):
-            unit = _fact("Arrow color is the cosine to the neighbors carrying the other, the number the test averages "
-                         "per cell; one cell is not a test.")
+            unit = _fact("Arrow color is how squarely a cell faces the neighbors carrying the other. The test averages "
+                         "that times the cell's strength.")
         elif view_id == "rose":
             unit = _fact("0° is straight at those neighbors. The rose draws every scored cell and tests nothing.")
         else:
@@ -2149,8 +2151,8 @@ def _polarization(tool_id, view_id, body, opts, entry, mode):
         unit = _fact("Each image is tested on its own, over spatial blocks of it, against a small minimum effect" +
                      ("; across images the heatmap shows the mean and no p-value." if many else "."))
     if view_id in ("tissue", "overlay"):
-        unit = _fact("Arrow color is the cosine to the neighbors carrying the other, the number the test averages "
-                     "per cell; one cell is not a test.")
+        unit = _fact("Arrow color is how squarely a cell faces the neighbors carrying the other. The test averages "
+                     "that times the cell's strength.")
     could = _could(f"{marker} may gather on the side facing {toward(hi['toward'])}, as at a synapse; spill from a "
                    "bright neighbor or a stain gradient can also make arrows point one way.") \
         if hi is not None and hi["effect"] > 0 else None
@@ -2631,6 +2633,11 @@ def _fold_change(tool_id, view_id, body, opts, entry, mode):
     return _fit(facts, [caveat], could)
 
 
+def _custom_plot(tool_id, view_id, body, opts, entry, mode):
+    """A plot drawn by the step's code: it can be anything, so nothing is read from it here."""
+    return []
+
+
 def _function(tool_id, view_id, body, opts, entry, mode):
     """A function step (functionstep.py): the first row of a table ranked by p, by its own columns, and whether
     anything was tested between samples. No reading is written for a function, so none is made up."""
@@ -2658,7 +2665,7 @@ _FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression
              "polarization": _polarization,
              "aggregates": _aggregates, "hotspots": _hotspots, "gradients": _gradients, "boundary": _boundary,
              "mixed_model": _mixed_model, "fold_change": _fold_change, "batch": _batch,
-             "function": _function}
+             "function": _function, "custom_plot": _custom_plot}
 _TOOLS = {"region_expression": _regions}
 
 

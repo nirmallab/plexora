@@ -44,9 +44,9 @@ def separation(c, groups, more="higher") -> dict:
     named = dict(zip(c.pair_keys, c.features)) if c.pairs else {}
     tests = c.tests or {}
     rows = {named.get(n, n): next(iter(by.items()), (None, None)) for n, by in (tests.get("rows") or {}).items()}
-    left = tests.get("baseline") or "the other"
+    left, words = tests.get("baseline") or "the other", tests.get("words") or {}
     right = next((g for g, _ in rows.values() if g), None) or next((g for g in groups if g != left), "the outcome")
-    return {"kind": "separation", "left": left, "right": right, "more": more, "tests": {n: p for n, (_, p) in rows.items()}}
+    return {"kind": "separation", "left": words.get(left, left), "right": words.get(right, right), "more": more, "tests": {n: p for n, (_, p) in rows.items()}}
 
 
 def per_words(kwargs, what) -> str:

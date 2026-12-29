@@ -3,7 +3,7 @@
 - Cell composition gains Split by: the image by default (today's step, exactly), or another column (ROIs,
   neighborhoods, aggregates, clusters, other labels, sample columns) whose values stand where the images stand.
 - Split by ROIs, neighborhoods or aggregates, it also runs SCIMAP Pro's sp.roiEnrichment (Cell types by ROI's
-  call): each value against the rest of its image, image by image, in the headline and a view of its own.
+  call): each value against its whole image, image by image, in the headline and a view of its own.
 - Marker expression grouped by ROIs, neighborhoods or aggregates may compare two of its values with
   sp.roiPseudobulkDE (Expression between ROIs' call), each sample counted once, with its refusals.
 - Cell types by ROI and Expression between ROIs leave the page's tool list but still open and run.
@@ -134,7 +134,7 @@ def test_split_by_rois_gives_shares_per_roi_and_runs_roi_enrichment(roles, zoned
                              "exclude": ["Outside", "No regions"], "minCells": 10, "label": "roiEnrichment"}
     assert eff["inputs"] == {"source": "ct", "split": "ROI", "replicate": "imageid"}
     assert eff["display"]["split_noun"] == "ROI"
-    assert tools.chips("composition", eff, work) == ["By ct", "Per ROI", "Against the rest of each image",
+    assert tools.chips("composition", eff, work) == ["By ct", "Per ROI", "Against the whole image",
                                                      "Each imageid once"]
     _run(zoned, eff)
     body = results.summarize("composition", eff, zoned, work)
@@ -144,7 +144,7 @@ def test_split_by_rois_gives_shares_per_roi_and_runs_roi_enrichment(roles, zoned
     assert shares["Tumour"][1] > 60 > shares["Stroma"][1]  # T cells fill the tumours
     # The headline leads with the largest difference across the images; three cannot show one.
     head = body["headline"]
-    assert "the share in " in head["strong"] and head["strong"].endswith("vs the rest of the image")
+    assert "the share in " in head["strong"] and head["strong"].endswith("vs the whole image")
     assert "With 3 images the smallest possible p is 0.25, so none can pass." in head["rest"]
     assert body["enrichment"]["table"]["rows"] and body["contract"]["enrichment"]["p_read"] is False
     # The views: a bar per ROI, each image apart; the enrichment beside it, tested where SCIMAP Pro draws that.

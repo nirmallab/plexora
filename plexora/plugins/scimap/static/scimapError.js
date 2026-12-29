@@ -22,7 +22,7 @@ window.ScimapError = (function () {
         non_finite_values: "The values hold missing or infinite numbers",
         validation_blocked: "Prepare found a problem this step cannot work around",
         not_enough_memory: "Not enough memory",
-        license_required: "Needs a SCIMAP Pro licence",
+        license_required: "Needs a SCIMAP Pro license",
         conflict: "Someone else changed it first",
         busy: "The data is busy",
         file_unavailable: "The file cannot be opened",
@@ -39,7 +39,7 @@ window.ScimapError = (function () {
         const code = e.code || body.error || "internal_error";
         const message = e.message || body.message || "";
         const title = e.title || body.title || TITLES[code] || (e.status ? TITLES.internal_error : "");
-        return { code, title, message: message === title ? "" : message, detail: e.detail || body.detail || {},
+        return { code, title, message: message === title ? "" : message, detail: e.detail || body.detail || {}, cell: e.cell || null,
             action: e.action || body.action || null };
     }
 
@@ -73,12 +73,18 @@ window.ScimapError = (function () {
             Promise.resolve(ws.flush && ws.flush()).then(() => ws.run(prep.id));
             return true;
         }
+        // The refused step again with the setting the refusal names ("Compare without pMMR, no recurrence").
+        if (kind === "step_params" && err && err.cell && ws.setParams && ws.run) {
+            ws.setParams(err.cell, action.params || {}, true);
+            Promise.resolve(ws.flush && ws.flush()).then(() => ws.run(err.cell));
+            return true;
+        }
         return false;
     }
 
     function known(action) {
         return Boolean(action && ["data_settings", "workflow", "licence", "license", "prepare", "setup", "viewer",
-            "tool", "step", "stage", "link_image", "url", "prepare_params", "add_step"].includes(action.kind));
+            "tool", "step", "stage", "link_image", "url", "prepare_params", "step_params", "add_step"].includes(action.kind));
     }
 
     /**

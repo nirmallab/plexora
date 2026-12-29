@@ -421,6 +421,15 @@ def _edge_params(edge, after) -> dict | None:
     return out if all(v not in (None, "") for v in out.values()) else None
 
 
+def one_kind(ctx, cell) -> bool:
+    """Whether a Subset step keeps the cells of one cell type or cluster."""
+    made = next((d for d in ctx.document.get("data") or [] if isinstance(d, dict) and d.get("cell_id") == cell["id"]), {})
+    where = made.get("where") if isinstance(made.get("where"), dict) else {}
+    pairs = [(where.get("obs"), where.get("in"))] if "obs" in where else list(where.items())
+    return any(ctx.roles.get(column) in ("labels", "clusters") and isinstance(kept, (list, tuple)) and len(kept) == 1
+               for column, kept in pairs)
+
+
 def recommend(ctx, after=None, derived=None, states=None, said=None) -> list:
     """What to do next, ranked: `[{kind, tool, cell?, why}]`.
 
@@ -443,6 +452,8 @@ def recommend(ctx, after=None, derived=None, states=None, said=None) -> list:
     if after is not None:
         for edge in tool(after["tool"])["next"]:
             if not holds(edge.get("when"), ctx, edge["tool"])[0]:
+                continue
+            if edge.get("one_kind") is not None and edge["one_kind"] != one_kind(ctx, after):
                 continue
             if states.get(edge["tool"], {}).get("state") == "available" and edge["tool"] not in seen:
                 seen.add(edge["tool"])

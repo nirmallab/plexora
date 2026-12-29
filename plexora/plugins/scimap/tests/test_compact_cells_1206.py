@@ -97,7 +97,7 @@ process.stdout.write(JSON.stringify({
 def test_the_footer_holds_the_step_what_follows_skip_and_the_primary():
     got = _node(_CELLS, str(STATIC / "scimapCells.js"))
     assert got["classes"] == "div.sm-run-row.sm-stepbar.is-guided"
-    assert got["step"] == "Step 3 of 10" and got["next"] == "Next: Cluster annotation"
+    assert got["step"] == "Guide 3 of 10" and got["next"] == "Next: Cluster annotation"
     assert got["track"] == "25.0%"
     assert got["skip"] == "Skip step" and got["skipped"] == 1
     # The primary is last, bottom-right, and the page finds it by `data-run`.
@@ -135,7 +135,7 @@ def test_every_state_draws_the_shared_footer():
 
 def test_reset_defaults_is_a_text_action_on_the_more_settings_line():
     cells = _js("scimapCells.js")
-    form = cells[cells.index("function form(cell, ctx, opts)"):cells.index("function confirmStrip")]
+    form = cells[cells.index("function form(cell, ctx, opts)"):cells.index("function scopeNote")]
     assert '"Reset defaults"' in form and 'op: "reset_params"' in form
     assert 'h("div.sm-folds", null, moreSlot, adv, reset)' in form
     assert '"Reset to defaults"' not in cells

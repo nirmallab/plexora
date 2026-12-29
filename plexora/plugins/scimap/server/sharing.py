@@ -62,6 +62,30 @@ def clone(src, dst) -> str:
     return how
 
 
+#: How long a new id waits for a page's read of the file to end (seconds).
+STAMP_WAIT = 15.0
+
+
+def _stamped(_workspace, path, wid) -> bool:
+    """Write the id, in the file's turn. HDF5 refuses a write beside an open read, and a subset rebuilt while
+    its plots were on screen kept its parent's id for that reason: the parent's record then took the subset's
+    content, and every step on the parent read as changed (2026-12-29)."""
+    from plexora.plugins.scimap.server import working
+
+    until = time.time() + STAMP_WAIT
+    lock = working._file_lock(path)  # noqa: SLF001
+    held = lock.acquire(timeout=STAMP_WAIT)
+    try:
+        while not _workspace._stamp_identity(path, "", wid):  # noqa: SLF001
+            if time.time() > until or not path.is_file() or not os.access(path, os.W_OK):
+                return False
+            time.sleep(0.1)
+        return True
+    finally:
+        if held:
+            lock.release()
+
+
 def fresh_identity(path) -> str | None:
     """Give the file at `path` a new spatialbridge workspace id, before its
     first `ensure()`. Every copy of a working file needs one: the id is stored
@@ -74,7 +98,7 @@ def fresh_identity(path) -> str | None:
         return None
     wid = "ws-" + uuid.uuid4().hex
     path = Path(path).resolve()
-    if not _workspace._stamp_identity(path, "", wid):  # noqa: SLF001
+    if not _stamped(_workspace, path, wid):
         return None
     # The bridge's content index still names the original for this content
     # (a copy has the same cells and features), and a first ensure() of an id
@@ -142,21 +166,38 @@ def split_copy(path) -> str | None:
 
     for user in users(here):
         try:
-            store.mutate(user["id"], lambda d: rebind(d, old, new))
+            store.mutate(user["id"], lambda d: rebind(d, old, new, on=here))
         except Exception:  # noqa: BLE001 -- that notebook's states say "run again"
             pass
     return new
 
 
-def rebind(document, old, new) -> int:
+def _works_on(document, path) -> set:
+    """The ids of the steps whose data is the file at `path`."""
+    here = os.path.realpath(str(path))
+    files = {str(d["id"]): os.path.realpath(str(d["path"])) for d in document.get("data") or []
+             if isinstance(d, dict) and d.get("id") and d.get("path")}
+    main = (document.get("working") or {}).get("path")
+    if main:
+        files.setdefault("main", os.path.realpath(str(main)))
+    return {c["id"] for c in document.get("cells") or [] if files.get(str(c.get("data_id") or "main")) == here}
+
+
+def rebind(document, old, new, on=None) -> int:
     """Move the notebook's recorded reads and writes from workspace `old` to
     `new` (its copy): the file's content is the same, so the states stay as
-    they were (ADVQA-R4-06). Returns how many runs moved."""
+    they were (ADVQA-R4-06). `on`: only the steps on the file at that path --
+    a subset that carried its parent's id is in the same notebook as the
+    parent, whose steps keep theirs (2026-12-29: every step on the parent
+    read "changed by baseline"). Returns how many runs moved."""
     if not old or not new or old == new:
         return 0
     moved = 0
     prefix = f"{old}|"
+    only = _works_on(document, on) if on else None
     for cell in document.get("cells") or []:
+        if only is not None and cell["id"] not in only:
+            continue
         run = cell.get("run") or {}
         for one in (run, run.get("previous") or {}):
             lin = one.get("lineage") if isinstance(one, dict) else None

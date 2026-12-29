@@ -370,7 +370,7 @@ def view(notebook_id) -> dict:
                     "union": len(common) + len(extra),
                     "channels": working.non_marker_channels(common, _prepare_params(document).get("strip")),
                     # Whether DNA, AF and background are left out when nobody chose (working.drop_dna_default).
-                    "drop_default": working.drop_dna_default(context["projects"])},
+                    "drop_default": working.drop_dna_default(context["projects"], document.get("working"))},
         "samples": table,
         "images": images,
         "match": samples.matched(table, images),
@@ -383,7 +383,20 @@ def view(notebook_id) -> dict:
         "cells": sum(r.get("cells") or 0 for r in rows),
         "cap": _cap(),
         "stamp": api.records_stamp(),
+        # Whether this Plexora can make the cell table a project lacks (Segment & Quantify).
+        "segments": _segments(),
     }
+
+
+def _segments() -> bool:
+    """Whether Segment & Quantify is here to make a cell table from an image."""
+    from flask import current_app, has_app_context
+
+    from plexora.server import plugins
+
+    if not has_app_context():
+        return False
+    return any(p.name == "segquant" and plugins.unlocked(p) for p in plugins.installed(current_app))
 
 
 def _where(projects, total) -> dict:

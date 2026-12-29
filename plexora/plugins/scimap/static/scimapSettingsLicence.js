@@ -35,7 +35,7 @@
         starter: ["Not licensed", "", "free"],
     };
 
-    const NOTES_UNLICENSED = "A separate product with its own licence, which Single-cell analysis needs. "
+    const NOTES_UNLICENSED = "A separate product with its own license, which Single-cell analysis needs. "
         + "Connecting this device above also adds a SCIMAP Pro seat your account holds.";
 
     // Static markup only: nothing from the server is written into it as HTML.
@@ -65,7 +65,7 @@
                 <span class="fas fa-key" aria-hidden="true"></span>
                 <input type="text" class="license-input license-input-key" data-part="key"
                        placeholder="BIOC-XXXX-XXXX-XXXX-XXXX" autocomplete="off"
-                       spellcheck="false" aria-label="SCIMAP Pro licence key">
+                       spellcheck="false" aria-label="SCIMAP Pro license key">
             </div>
             <button type="button" class="btn btn-primary license-go" data-part="activate">Activate</button>
             <label class="license-quiet-button license-product-file">
@@ -133,8 +133,8 @@
         this.part("trial").addEventListener("click", () => window.PlexoraPro?.tell?.("checkout"));
         this.part("check").addEventListener("click", () => this.act(ROUTES.check, {}));
         this.part("remove").addEventListener("click", () => {
-            const go = window.confirm("Remove the SCIMAP Pro licence from this computer? "
-                + "Your seat is kept; the licence can be added again. Plexora's own licence is not affected.");
+            const go = window.confirm("Remove the SCIMAP Pro license from this computer? "
+                + "Your seat is kept; the license can be added again. Plexora's own license is not affected.");
             if (go) this.act(ROUTES.remove, {});
         });
         this.part("file").addEventListener("change", (event) => this.upload(event.target));

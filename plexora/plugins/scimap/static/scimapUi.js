@@ -313,7 +313,10 @@ window.ScimapUi = (function () {
             list.textContent = "";
             // The matches once per paint, and at most PICK_LIMIT rows drawn: 5,000 markers drew 25,000 nodes per
             // keystroke. Select all / Clear results still act on every match (visible()).
-            const matches = visible();
+            const found = visible(), q = input.value.trim().toLowerCase();
+            // One found by its name comes before one found by its description.
+            const named = (it) => String(it.label || "").toLowerCase().includes(q);
+            const matches = q ? found.filter(named).concat(found.filter((it) => !named(it))) : found;
             const shown = matches.length > PICK_LIMIT ? matches.slice(0, PICK_LIMIT) : matches;
             rows = shown.map((it, i) => {
                 const row = h("div.sm-ui-opt", { role: "option", title: String(it.label) },
@@ -1244,6 +1247,11 @@ window.ScimapUi = (function () {
         const rows = (record.top || []).slice(0, 3);
         const markers = (record.markers || []).slice(0, HOVER_MARKERS);
         const body = [];
+        // A neighborhood's name is the cell types that define it: no candidates and no markers.
+        if (record.made) {
+            return h("div.sm-name-pop-body", null, h("p.sm-name-note", null, "Mostly " + record.made.join(", ")),
+                h("p.sm-name-foot", null, names.INFERRED));
+        }
         rows.forEach(([name, c], i) => {
             body.push(h("tr" + (i === 0 ? ".is-first" : ""), null, h("td", null, name), h("td.is-num", null, conf(c))));
             if (i === 0 && markers.length) {

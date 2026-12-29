@@ -161,7 +161,7 @@ def test_cells_per_mm2_are_compared_without_a_step_of_their_own(world, tissue):
     for call in [*eff["before"], eff]:
         adapter.execute(tissue, call["key"], dict(call["kwargs"]), label=call.get("label"))
     body = results.summarize("compare", eff, tissue, work)
-    assert {r[0] for r in body["table"]["rows"]} == {"All cells", "Stroma", "T cell", "Tumor"}
+    assert {r[0] for r in body["table"]["rows"]} == {"Stroma", "T cell", "Tumor"}
     said = json.dumps(body, default=str)
     assert "more per mm² in trt vs ctrl" in body["headline"]["strong"] and "cell types" in body["headline"]["rest"]
     assert "::" not in said and "ct per mm²" in tools.chips("compare", eff, work)

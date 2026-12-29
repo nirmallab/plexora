@@ -116,8 +116,8 @@ def test_compare_names_every_label_with_its_column():
     made = headlines.compare(rows, {"groups": ["a", "b"], "reference": "a", "nPerGroup": [6, 6]},
                              column=CLUSTERS, noun="clusters")
     said = headlines.text(made["headline"])
-    assert said.startswith("Cluster 5: 0.62x the share in b vs a")
-    assert "then cluster 3 0.71x, cluster 4 1.4x" in said
+    assert said.startswith("No difference between the groups passes: of 3 clusters")
+    assert "The largest: Cluster 5, 0.62x the share in b vs a" in said
 
 
 def test_region_enrichment_names_the_label():
@@ -345,12 +345,13 @@ def test_numbered_compare_groups_are_said_with_their_column():
              "effect_group": "1.0"}]
     made = headlines.compare(rows, params, column=CLUSTERS, noun="clusters")
     said = headlines.text(made["headline"])
-    assert said.startswith("Cluster 5: 0.62x the share in dead = 1 vs dead = 0") and "1.0" not in said
+    assert said.startswith("Cluster 5: no difference shown between the groups")
+    assert "0.62x the share in dead = 1 vs dead = 0" in said and "1.0" not in said
     assert made["contract"]["groups"] == ["0.0", "1.0"]  # the stored values stay as they are
     body = {"label_column": CLUSTERS, "unit": {"unit": "image"}, "contract": {**made["contract"], "per_group": [7, 5]},
             "table": {"columns": [{"key": "type"}, {"key": "effect"}], "rows": [["5", math.log2(0.62)]]}}
     texts = _texts(reading.in_result("compare", "forest", body, mode="imaging"))
-    assert "Cluster 5: 0.62x the share in dead = 1 vs dead = 0." in texts
+    assert "It does not pass an adjusted p below 0.05; that does not show they are alike." in texts
     assert "Each image counted once: 7 with dead = 0, 5 with dead = 1." in texts
 
 

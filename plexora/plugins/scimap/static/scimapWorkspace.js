@@ -281,6 +281,9 @@ window.ScimapWorkspace = (function () {
             if (Load) Load.phase("view", "Drawing the steps…");
             this.dataCurrent = (this.view.notebook.data_pending || {}).id || this.view.notebook.data_current || "main";
             this.serverCurrent = this.dataCurrent;
+            // The data picked in the top bar holds over a reload of this tab, until the server moves on.
+            const kept = this.pickedData();
+            if (kept) this.dataCurrent = kept;
             this.setupOpen = this.wantsSetup();
             this.renderShell();
             // The setup draws once its data has come (renderSetup reports the
@@ -379,6 +382,7 @@ window.ScimapWorkspace = (function () {
             if (this.inspector) this.inspector.destroy();
             if (this.assistant) this.assistant.destroy();
             if (this.follow) this.follow.destroy();
+            if (this.cue) this.cue.destroy();
             // A sheet open as the page goes is closed as a sheet (its own close hooks run: the builder keeps its
             // tree and forgets an unanswered choice), not left behind for the next visit.
             if (window.ScimapSheet && window.ScimapSheet.current) {
@@ -652,6 +656,17 @@ window.ScimapWorkspace = (function () {
             return out;
         }
 
+        /** The data picked in the top bar in this tab: said again on a reload, dropped once other data became current. */
+        pickedData(id) {
+            const key = "plexora.scimap.data." + this.notebookId;
+            try {
+                if (id) { window.sessionStorage.setItem(key, JSON.stringify({ id, server: this.serverCurrent })); return id; }
+                const kept = JSON.parse(window.sessionStorage.getItem(key) || "null");
+                return kept && kept.server === this.serverCurrent
+                    && (this.view.data || []).some((d) => d.id === kept.id && !d.missing) ? kept.id : null;
+            } catch (e) { return null; }
+        }
+
         /** The data picker: switches the selected step's data, or the data new steps start on. */
         pickData(anchor) {
             const data = (this.view.data || []).filter((d) => !d.missing);
@@ -672,7 +687,9 @@ window.ScimapWorkspace = (function () {
                     else {
                         // A selected Subset step's own data no longer speaks for the top bar: the pick does.
                         if (subset) this.dataPickedOver = subset.id;
+                        this.pickedData(id);
                         this.paintHeader();
+                        if (this.inspector) { this.inspector.ctx = this.ctx(); this.inspector.paint(); }
                     }
                 },
             });
@@ -694,7 +711,8 @@ window.ScimapWorkspace = (function () {
 
         /** Subsets (scimapSubsetSheet.js): the tree of subsets on the sheet. With a SCIMAP Pro that cannot
          *  count a tree (before 0.1.35), the Subset step's own form, as before. `node` selects one. */
-        openSubsets(origin, node) {
+        /** `add`: `{data, column, value}`, a subset to start of that data. */
+        openSubsets(origin, node, add) {
             const Sheet = window.ScimapSubsetSheet;
             // The top bar's button closes the sheet it opened (owner 2026-12-04).
             if (Sheet && Sheet.current && origin && !node) { Sheet.current.close(); return; }
@@ -704,7 +722,8 @@ window.ScimapWorkspace = (function () {
                 this.openHelper("subset");
                 return;
             }
-            Sheet.open(this, { origin, node });
+            if (add && Sheet.current) Sheet.current.close();
+            Sheet.open(this, { origin, node, add });
         }
 
         /** Edit data settings: the page's one dialog (scimapChecks.js
@@ -909,6 +928,7 @@ window.ScimapWorkspace = (function () {
                 this.follow = new window.ScimapFollow.Follow(this);
                 this.follow.attach(this.main, this.column);
             }
+            if (window.ScimapCue && !this.cue) this.cue = new window.ScimapCue.Cue(this);
             this.bodyNode = h("div.sm-body", null, this.sidebar, this.main);
             this.root.append(this.bodyNode);
             this.paintSidebar();
@@ -968,6 +988,8 @@ window.ScimapWorkspace = (function () {
 
         closeSetup(options) {
             const o = options || {};
+            const wanted = this.wantedTool;
+            this.wantedTool = null;
             if (this.setupView) this.setupView.unmount();
             this.setupOpen = false;
             this.stopTicker("setup");
@@ -984,6 +1006,7 @@ window.ScimapWorkspace = (function () {
                     this.op({ op: "set_collapsed", id: prepare.id, collapsed: true });
                 }
             }
+            if (wanted && (this.view.availability[wanted] || {}).enabled) this.pickTool(wanted);
             // The question the setup held back (askMode), now that it is closed.
             if (this.askMode()) window.ScimapWorkflow.chooser(this);
         }
@@ -1270,7 +1293,13 @@ window.ScimapWorkspace = (function () {
             list.innerHTML = "";
             const q = this.search.trim().toLowerCase();
             const avail = this.view.availability;
-            const matches = (t) => !q || t.name.toLowerCase().includes(q) || (t.summary || "").toLowerCase().includes(q);
+            // Every word typed, whatever its ending ("Neighborhoods" finds Neighborhood detection); by name or
+            // summary first, else by the words a tool is also known by ("niche").
+            const typed = q.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => (w.length > 5 ? w.replace(/(ations?|ings?|ies|ion|ed|es|s|e)$/, "") : w));
+            const within = (text) => typed.every((w) => text.includes(w));
+            const said = (t) => (t.name + " " + (t.summary || "")).toLowerCase();
+            const direct = !q || this.catalog.some((cat) => cat.tools.some((t) => said(t).includes(q) || within(said(t))));
+            const matches = (t) => !q || said(t).includes(q) || within(said(t)) || (!direct && within(said(t) + " " + (t.find || "")));
             const folded = [];
             const listed = new Set();
             this.catalog.forEach((cat) => {
@@ -1342,9 +1371,11 @@ window.ScimapWorkspace = (function () {
         }
 
         /** A blocked row's way forward (server notebooks._offer_fixes). */
-        applyFix(fix) {
+        applyFix(fix, toolId) {
             if (!fix || !fix.action) return;
-            if (fix.action === "samples") { this.openSetup("samples"); return; }
+            // The tool asked for comes back once the samples have their groups (closeSetup).
+            if (fix.action === "samples") { this.openSetup("samples").then(() => { this.wantedTool = toolId || null; }); return; }
+            this.sayFirst(fix, toolId);
             if (fix.action === "go" && fix.cell) {
                 this.select(fix.cell);
                 this.focusCell(fix.cell, true);
@@ -1352,6 +1383,17 @@ window.ScimapWorkspace = (function () {
             }
             // "Add anyway" adds Compare groups as a description (owner D14): its params say so.
             if (fix.action === "add" && fix.tool) this.addTool(fix.tool, fix.params || {});
+        }
+
+        /** A click on a blocked tool opened another step: which, and why ("Cell–cell interaction needs cell labels. Run
+         *  Clustering first."). */
+        sayFirst(fix, toolId) {
+            const wanted = this.tools[toolId];
+            const why = /^Requires /.test((this.view.availability[toolId] || {}).reason || "")
+                && this.view.availability[toolId].reason.replace(/^Requires /, "needs ").replace(/\.$/, "");
+            const cell = fix.cell && this.view.notebook.cells.find((c) => c.id === fix.cell);
+            const first = this.tools[cell ? cell.tool : fix.tool];
+            if (wanted && why && first && first.id !== toolId) this.toast(wanted.name + " " + why + ". Run " + first.name + " first.");
         }
 
         /** C8: a refusal that stays where it happened until dismissed or fixed (role alert). */
@@ -1392,7 +1434,7 @@ window.ScimapWorkspace = (function () {
                 // The named way forward; never a second Prepare (UX-10). With
                 // none, the reason stays on the row (C8), not in a toast.
                 if (a.fix && a.fix.action) {
-                    this.applyFix(a.fix);
+                    this.applyFix(a.fix, toolId);
                 } else if (a.reason || (a.not_for && a.not_for.reason)) {
                     this.rowNotices = Object.assign({}, this.rowNotices, { [toolId]: { code: "precondition_missing",
                         title: this.tools[toolId] ? this.tools[toolId].name + " cannot run yet" : "", message: a.reason || a.not_for.reason } });
@@ -1531,6 +1573,7 @@ window.ScimapWorkspace = (function () {
                     if (!node && this.painted) fresh.classList.add("is-new");
                     // The assistant's step came back with its result: what is new in it fades in.
                     if (node && talk && talk.running && cell.state === "done" && node.classList.contains("is-running-now")) fresh.classList.add("is-back");
+                    if (node && node.classList.contains("is-running-now") && cell.state === "done" && this.follow && !(talk && talk.running)) this.follow.ranHere(cell.id);
                     fresh.classList.toggle("is-running-now", cell.state === "running" || cell.state === "queued");
                     // A fold, an unfold, Settings or History opening: the step
                     // slides from its old height to its new one.
@@ -1580,7 +1623,12 @@ window.ScimapWorkspace = (function () {
         paintFinal(anchor) {
             const Flow = window.ScimapWorkflow;
             const w = this.view.workflow || {};
-            const key = JSON.stringify(w.final || null);
+            const key = JSON.stringify(w.final ? [w.final, w.found] : null);
+            // Under the last step it sums up; a step added since stands below it, at the end of the page.
+            const told = new Set((w.stages || []).filter((s) => s.status === "done").map((s) => (s.cells || [])[0]));
+            const last = this.view.notebook.cells.filter((c) => told.has(c.id)).pop();
+            const node = last && this.cellNodes.get(last.id);
+            if (node && node.isConnected) anchor = node.smAfter && node.smAfter.isConnected ? node.smAfter : node;
             if (this.finalNode && this.finalKey === key) {
                 if (anchor.nextSibling !== this.finalNode) anchor.after(this.finalNode);
                 return;
@@ -1633,7 +1681,7 @@ window.ScimapWorkspace = (function () {
                 h("div.sm-suggest", null, (this.view.start || []).map((s) => card(s.id, s.icon, s.title, s.text))),
                 window.ScimapGuide ? window.ScimapGuide.offerRow(this) : null,
                 w && w.exists ? h("div.sm-after", { style: { padding: 0 } }, icon("check", "sm"),
-                    "Data is ready: " + n(w.n_cells) + " cells and " + (w.markers || []).length + " markers in " + w.file + ".") : null);
+                    "Data is ready: " + n(w.n_cells) + " cells and " + (w.markers || []).length + ((w.markers || []).length === 1 ? " marker in " : " markers in ") + w.file + ".") : null);
             if (this.emptyNode) this.emptyNode.replaceWith(empty);
             else anchor.after(empty);
             this.emptyNode = empty;
@@ -1769,7 +1817,10 @@ window.ScimapWorkspace = (function () {
                 closeInspector: () => this.closeInspector(),
                 reflow: () => this.reflow(),
                 selectedId: () => this.selectedId,
-                goStep: (id) => {
+                // Gone to by name (Found so far, Needs attention, a source): it opens, a folded row shows nothing.
+                goStep: async (id) => {
+                    const cell = this.view.notebook.cells.find((c) => c.id === id);
+                    if (cell && cell.collapsed) await this.op({ op: "set_collapsed", id, collapsed: false });
                     if (this.follow) { this.follow.goTo(id); return; }
                     this.select(id);
                     this.focusCell(id, true);
@@ -1782,6 +1833,7 @@ window.ScimapWorkspace = (function () {
                 // The sidebar's summary: the top bar's data picker, letting go of a pin, its Next.
                 dataEntry: () => this.dataEntry(),
                 pickData: (anchor) => this.pickData(anchor),
+                dataType: () => (this.view && this.view.data_type) || {},
                 dataTip: () => (this.dataPickerStep() ? "The data the selected step works on" : "The data new steps start on"),
                 unpin: () => this.follow && this.follow.unpin(),
                 // Hypotheses the data settled, for Found so far (scimapQuestions.js).
@@ -1993,6 +2045,8 @@ window.ScimapWorkspace = (function () {
             const source = node && node.closest ? node.closest("[data-cell]") : null;
             if (source) this.colorSource = source.dataset.cell;
             const key = column + "\u0000" + category;
+            const known = this.pickedColors || (this.pickedColors = {});
+            (known[column] || (known[column] = {}))[category] = String(color).toLowerCase();
             this.colorTimers = this.colorTimers || new Map();
             clearTimeout(this.colorTimers.get(key));
             // The picker's Custom field sends every step of a drag: keep the last.
@@ -2003,6 +2057,36 @@ window.ScimapWorkspace = (function () {
                     this.colorRedraw = setTimeout(() => this.redrawForColors(), 600);
                 }).catch((err) => this.toast("The colour was not kept: " + err.message));
             }, 350));
+        }
+
+        /** What the assistant (or another window) changed in how results look: a step's plots, a UMAP's coloring,
+         *  the colors of groups. The runs are the same, so nothing else would tell the page. */
+        takeLooks() {
+            const cells = (this.view.notebook && this.view.notebook.cells) || [];
+            if (!this.umapColors) this.umapColors = new Map();
+            cells.forEach((c) => {
+                if (window.ScimapViews) window.ScimapViews.adopt(c);
+                if (c.tool !== "umap") return;
+                const color = (c.params && c.params.color) || "", was = this.umapColors.get(c.id);
+                this.umapColors.set(c.id, color);
+                if (was === undefined || was === color) return;
+                const run = Cells().shownRun(c);
+                if (run) this.results.delete(c.id + ":" + run.run_id + ":" + this.editKey(c.id));
+                const local = this.local(c.id);
+                local.version = (local.version || 0) + 1;
+            });
+            const picked = this.view.picked || {};
+            if (!this.pickedColors) { this.pickedColors = JSON.parse(JSON.stringify(picked)); return; }
+            if (this.colorTimers && this.colorTimers.size) return;
+            let moved = false;
+            Object.entries(picked).forEach(([column, groups]) => Object.entries(groups || {}).forEach(([category, color]) => {
+                const known = this.pickedColors[column] || (this.pickedColors[column] = {});
+                if (known[category] === color) return;
+                known[category] = color;
+                moved = true;
+                window.dispatchEvent(new CustomEvent("scimap:colors", { detail: { column, category, color } }));
+            }));
+            if (moved) setTimeout(() => { if (!this.destroyed) this.redrawForColors(); }, 0);
         }
 
         redrawForColors() {
@@ -2025,6 +2109,7 @@ window.ScimapWorkspace = (function () {
             const cell = this.view.notebook.cells.find((c) => c.id === cellId);
             if (!cell) return;
             cell.params = Object.assign({}, cell.params, { color: column });
+            if (this.umapColors) this.umapColors.set(cellId, column || "");
             const local = this.local(cellId);
             local.selection = null;
             await this.op({ op: "set_display", id: cellId, display: { color: column } }, { quiet: true });
@@ -2108,6 +2193,7 @@ window.ScimapWorkspace = (function () {
                 return;
             }
             if (!this.sidebar) return;
+            this.takeLooks();
             this.paintSidebar();
             this.paintColumn();
             this.paintOverview();
@@ -2234,6 +2320,34 @@ window.ScimapWorkspace = (function () {
                 const after = node ? node.getBoundingClientRect().top : before;
                 if (after !== before) scroller.scrollTop += after - before;
             }
+            if (op.id && !op.collapsed) this.bringUp(op.id);
+        }
+
+        /** A step unfolded low on the page opened under the chat box: once it has drawn, bring it up to where it reads. */
+        bringUp(id) {
+            setTimeout(() => {
+                const node = this.cellNodes.get(id);
+                const main = this.follow && this.follow.main;
+                if (!node || !main) return;
+                const m = main.getBoundingClientRect(), r = node.getBoundingClientRect();
+                if (r.bottom > m.bottom - 170 && r.top > m.top + m.height * 0.45) this.follow.goTo(id);
+            }, 320);
+        }
+
+        /** A choice that adds settings pushed Run under the chat box: the step moves up, its head kept in view. */
+        keepRun(id) {
+            clearTimeout(this.keeping);
+            this.keeping = setTimeout(() => {
+                const node = this.cellNodes.get(id), main = this.follow && this.follow.main;
+                const cell = this.view.notebook.cells.find((c) => c.id === id);
+                const foot = node && node.querySelector(".sm-stepbar");
+                if (!foot || !main || !cell || cell.run) return;
+                const m = main.getBoundingClientRect(), chat = document.querySelector(".sm-as-dock:not([hidden])");
+                const floor = chat ? chat.getBoundingClientRect().top : m.bottom - 170;
+                const under = foot.getBoundingClientRect().bottom + 12 - floor;
+                const room = node.getBoundingClientRect().top - m.top - 12;
+                if (under > 0 && room > 0) main.scrollBy({ top: Math.min(under, room), behavior: "smooth" });
+            }, 450);
         }
 
         // `auto`: a form's own save (defaults it filled in), not the person's
@@ -2244,8 +2358,16 @@ window.ScimapWorkspace = (function () {
             if (auto && !this.pending.has(cellId)) this.pendingAuto.add(cellId);
             else if (!auto) this.pendingAuto.delete(cellId);
             this.pending.set(cellId, merged);
+            if (!auto) this.keepRun(cellId);
             const cell = this.view.notebook.cells.find((c) => c.id === cellId);
             if (cell) Object.assign(cell.params, params);
+            // A setting changed: the refusal of the last Run was about the old ones.
+            const local = !auto && this.local(cellId);
+            if (local && local.notice && local.notice.code === "invalid_input") {
+                local.notice = null;
+                const at = this.cellNodes.get(cellId);
+                if (at) at.querySelectorAll(".sm-notice").forEach((x) => x.remove());
+            }
             this.setSaving("saving");
             clearTimeout(this.flushTimer);
             this.flushTimer = setTimeout(() => this.flush(), immediate ? 0 : 600);
@@ -2383,6 +2505,15 @@ window.ScimapWorkspace = (function () {
         // step (2026-12-16: a slow answer and three clicks made two UMAP steps).
         // Every row naming the tool says it is being added until the answer.
         addTool(toolId, params, after, opts) {
+            const Sheet = window.ScimapSubsetSheet;
+            if (toolId === "subset" && !Object.keys(params || {}).length && !(opts && opts.views) && Sheet && Sheet.available(this)) {
+                // A subset is made on its own sheet: an empty step with one button to it was a stop on the way.
+                const from = after && this.view.notebook.cells.find((c) => c.id === after);
+                const run = (from && from.tool === "regions" && from.run && from.run.effective) || {};
+                const value = ((run.regions || {}).categories || [])[0];
+                this.openSubsets(null, null, { data: (from && from.data_id) || this.dataCurrent || "main", column: run.label, value });
+                return Promise.resolve(null);
+            }
             const key = JSON.stringify([toolId, params || {}, after || null, (opts && opts.views) || null]);
             this.adding = this.adding || new Map();
             if (this.adding.has(key)) return this.adding.get(key);
@@ -2417,10 +2548,20 @@ window.ScimapWorkspace = (function () {
                 // Typing not yet saved counts as use: send it first.
                 if (this.pending.size) await this.flush();
                 prior = this.unusedPick();
-                if (prior && prior.tool === toolId && !after && !Object.keys(params || {}).length && !op.views) {
-                    // The same tool again: the step already there is the one.
+                const inUse = this.dataCurrent || this.view.notebook.data_current || "main";
+                if (!after && !Object.keys(params || {}).length && !op.views &&
+                    !(prior && prior.tool === toolId && (prior.data_id || "main") === inUse)) {
+                    // One added before and never run or set (a page opened again forgets the pick) is that step too.
+                    prior = this.view.notebook.cells.find((c) => c.tool === toolId && c.state === "idle" && !c.run &&
+                        !Object.keys(c.params || {}).length && (c.data_id || "main") === inUse) || prior;
+                }
+                if (prior && prior.tool === toolId && (prior.data_id || "main") === inUse && !after &&
+                    !Object.keys(params || {}).length && !op.views) {
+                    // The same tool again, on the data in use: the step already there is the one. On other
+                    // data it is replaced, or the pick would quietly go back to the data before.
+                    if (prior.collapsed) await this.op({ op: "set_collapsed", id: prior.id, collapsed: false });
                     this.select(prior.id);
-                    this.focusCell(prior.id, true);
+                    requestAnimationFrame(() => this.stage(prior.id));
                     return prior.id;
                 }
                 if (prior) op.replace_staged = prior.id;
@@ -2428,6 +2569,9 @@ window.ScimapWorkspace = (function () {
             // The data the top bar's picker names, unless it is the server's own choice already.
             const known = (this.view.data || []).some((d) => d.id === this.dataCurrent);
             if (known && this.dataCurrent !== (this.view.notebook.data_current || "main")) op.data_id = this.dataCurrent;
+            // What follows a subset works on its cells, whichever data is in use now.
+            const made = after && this.view.notebook.cells.find((c) => c.id === after && c.tool === "subset") ? "d_" + after : null;
+            if (made && (this.view.data || []).some((d) => d.id === made)) op.data_id = made;
             const answer = await this.op(op);
             const id = answer && answer.created && answer.created[0];
             if (!id) return;
@@ -2481,8 +2625,14 @@ window.ScimapWorkspace = (function () {
             const node = this.cellNodes.get(cellId);
             const scroller = this.column && this.column.closest(".sm-main");
             if (!node || !scroller) return;
-            const top = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 16;
-            scroller.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+            const place = (behavior) => {
+                const at = this.cellNodes.get(cellId) || node;
+                const top = at.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 16;
+                if (Math.abs(top - scroller.scrollTop) > 2) scroller.scrollTo({ top: Math.max(0, top), behavior });
+            };
+            place("smooth");
+            // The steps above fold away meanwhile, so where it stands is looked at again.
+            if (this.follow && this.follow.holdAt) this.follow.holdAt(cellId, node, () => place("auto"));
             // The last step cannot reach the reading line, so the sidebar is told, not left to follow the scroll.
             if (this.follow) this.follow.lookAt(cellId);
             node.classList.add("is-flash");
@@ -2523,9 +2673,14 @@ window.ScimapWorkspace = (function () {
                 return;
             }
             if (this.stale) await this.ready;
+            // Compare groups' pre-filled choices stand in its form: running with them says yes to them (RC-5).
+            const ask = (this.view.notebook.cells.find((c) => c.id === cellId) || {}).confirm;
+            if (ask) await this.op({ op: "set_params", id: cellId, params: { by: ask.by, replicate: ask.replicate, confirmed: true } });
             const local = this.local(cellId);
             local.editing = false;
             local.notice = null;
+            // The step run is the one looked at: its result comes up when it is done (follow.ranHere).
+            if (this.follow && this.follow.lookAt && this.selectedId === cellId) this.follow.lookAt(cellId);
             try {
                 const answer = await API.run(this.notebookId, cellId, Object.assign({ revision: this.revision() }, body || {}));
                 this.apply(answer.view);
@@ -2566,10 +2721,10 @@ window.ScimapWorkspace = (function () {
             if (cell && cell.tool === "prepare") this.setupView.refused(err);
         }
 
-        async runAll(unverified) {
+        async runAll(unverified, outdated) {
             await this.flush();
             try {
-                const answer = await API.runAll(this.notebookId, unverified);
+                const answer = await API.runAll(this.notebookId, unverified, outdated);
                 // C8 (PRINCIPLES-21): every refused step says so on itself,
                 // and the list of them stays under the title.
                 const refused = (answer.queued || []).filter((q) => q.error && q.cell_id);
@@ -3029,7 +3184,7 @@ window.ScimapWorkspace = (function () {
         chooseMarkers(anchor, all, chosen, done, onClose) {
             this.closeOwnFloating();
             window.ScimapUi.pickList(anchor, {
-                title: "Markers", noun: "markers", multiple: true, items: all, value: chosen,
+                title: "Markers", noun: "markers", multiple: true, items: all, value: chosen, allowEmpty: !chosen.length,
                 onChange: (values) => done(all.filter((m) => values.includes(m))),
                 onClose,
             });
@@ -3131,10 +3286,12 @@ window.ScimapWorkspace = (function () {
             if (this.selectedId === cellId) {
                 const next = this.view.notebook.cells[Math.min(index, this.view.notebook.cells.length - 1)];
                 this.select(next ? next.id : null);
+                // The sidebar with it: a list one step shorter otherwise left it on whichever step came to lie there.
+                if (next && this.follow) this.follow.goTo(next.id);
             }
             if (this.stagedId === cellId) this.stagedId = null;
             const name = window.ScimapFunction.toolOf(cell, this.tools).name || "Step";
-            this.toast(name + " deleted.", { label: "Undo", run: () => this.undoDelete(cellId) });
+            this.toast(name + " deleted.", { label: "Undo", ms: 9000, run: () => this.undoDelete(cellId) });
         }
 
         async undoDelete(cellId) {
@@ -3144,6 +3301,7 @@ window.ScimapWorkspace = (function () {
             const answer = await this.op({ op: "restore_deleted", id: last.id });
             if (answer) {
                 this.select(last.id);
+                if (this.follow) this.follow.goTo(last.id);
                 this.toast(last.name + " restored.");
             }
         }
@@ -3304,20 +3462,31 @@ window.ScimapWorkspace = (function () {
             const data = this.view.data || [];
             const folder = nb.results_dir || "";
             const picks = new Map();
+            const taken = new Set();
             data.forEach((d) => {
                 const file = (d.path || "").split(/[\\/]/).pop() || (d.id + ".h5ad");
+                // The step's id in an unsaved subset's file name is the notebook's own; two of one name keep it. The
+                // working file is copied under a name of its own.
+                const short = d.kind === "main" ? file.replace(/\.h5ad$/, "_copy.h5ad") : file.replace(/-c_[0-9a-f]{8}(?=\.h5ad$)/, "");
+                const named = taken.has(short) ? file : short;
+                taken.add(named);
                 picks.set(d.id, { on: d.kind === "subset" && !d.saved && !d.missing,
-                                  path: d.saved && d.path ? d.path : (folder ? folder.replace(/[\\/]$/, "") + "/" + file : file) });
+                                  path: d.kind !== "main" && d.saved && d.path ? d.path
+                                      : (folder ? folder.replace(/[\\/]$/, "") + "/" + named : named) });
             });
             let format = null;
             const rows = data.map((d) => {
                 const pick = picks.get(d.id);
                 const where = h("input.sm-input.is-mono.sm-save-where", { type: "text", value: pick.path, spellcheck: "false",
-                    "aria-label": "Where to save " + d.name, disabled: !pick.on || null,
-                    oninput: (e) => { pick.path = e.target.value; } });
+                    "aria-label": "Where to save " + d.name, hidden: !pick.on || null,
+                    oninput: (e) => { pick.path = e.target.value; pick.replace = false; settle(); } });
+                // A long path shows its end, the file's name, until it is typed in.
+                const tail = () => { where.scrollLeft = where.scrollWidth; };
+                where.addEventListener("blur", tail);
+                setTimeout(tail, 60);
                 const box = h("input.sm-check", { type: "checkbox", checked: pick.on || null, disabled: d.missing || null,
                     "aria-label": "Save " + d.name,
-                    onchange: (e) => { pick.on = e.target.checked; where.disabled = !pick.on; } });
+                    onchange: (e) => { pick.on = e.target.checked; where.hidden = !pick.on; if (pick.on) tail(); ready(); } });
                 const state = d.missing ? "File missing" : d.kind === "main" ? "Saved · the working file"
                     : d.saved ? "Saved" : "Not saved";
                 return h("div.sm-save-row", null, box,
@@ -3329,17 +3498,24 @@ window.ScimapWorkspace = (function () {
             const formats = [[null, "Not now", "", "Only the data."],
                 ["ipynb", "Jupyter notebook", ".ipynb", "Rerun it in Jupyter with SCIMAP Pro."],
                 ["py", "Python script", ".py", "Run it anywhere, a cluster included."],
-                ["html", "Report", ".html", "Plots' numbers, tables and settings to read."],
+                ["html", "Report", ".html", "The results in words, plots, tables and settings, to read or share."],
                 ["scimap", "Plexora notebook", ".scimap", "Reopen it in Plexora, here or elsewhere."]];
             const grid = h("div.sm-formats", { role: "radiogroup", "aria-label": "The notebook" });
             const paint = () => {
                 grid.innerHTML = "";
                 formats.forEach(([id, name, ext, text]) => grid.append(h("button.sm-format", { type: "button", role: "radio",
-                    "aria-checked": String(format === id), onclick: () => { format = id; paint(); } },
+                    "aria-checked": String(format === id), onclick: () => { format = id; paint(); ready(); } },
                 h("strong", null, name + (ext ? " " : ""), ext ? h("code", null, ext) : null), h("span", null, text))));
             };
             paint();
-            const message = h("p", { style: { color: "var(--sm-fail-ink)", fontSize: "12px" }, hidden: true });
+            const message = h("p", { role: "alert", style: { color: "var(--sm-fail-ink)", fontSize: "12px" }, hidden: true });
+            const save = button("Save", { kind: "primary", icon: "save", onclick: () => run() });
+            const word = (text) => { save.lastChild.textContent = text; };
+            const settle = () => { message.hidden = true; word("Save"); };
+            // Nothing ticked and no file chosen: nothing to save.
+            const ready = () => { save.disabled = !format && ![...picks.values()].some((p) => p.on); };
+            ready();
+            let run = null;
             this.dialog((close) => [
                 h("div.sm-dialog-head", null,
                     h("div", null, h("h1", null, "Save data"),
@@ -3352,9 +3528,13 @@ window.ScimapWorkspace = (function () {
                 h("div.sm-dialog-foot", null,
                     h("span.sm-foot-note", null, "A saved subset is read from where you save it from then on."),
                     button("Cancel", { onclick: close }),
-                    button("Save", { kind: "primary", icon: "save", onclick: async () => {
+                    ((run = async () => {
+                        if (save.disabled) return;
                         const items = data.filter((d) => picks.get(d.id).on && picks.get(d.id).path.trim())
-                            .map((d) => ({ data_id: d.id, path: picks.get(d.id).path.trim() }));
+                            .map((d) => ({ data_id: d.id, path: picks.get(d.id).path.trim(), overwrite: Boolean(picks.get(d.id).replace) }));
+                        settle();
+                        save.disabled = true;
+                        if (items.length) word("Saving…");
                         try {
                             if (items.length) {
                                 const answer = await API.saveObjects(nb.id, items);
@@ -3362,7 +3542,11 @@ window.ScimapWorkspace = (function () {
                                 this.paintColumn();
                             }
                         } catch (err) {
-                            message.textContent = err.message;
+                            save.disabled = false;
+                            const there = err.detail && err.detail.reason === "exists" && picks.get(err.detail.data_id);
+                            if (there) there.replace = true;
+                            word(there ? "Replace" : "Save");
+                            message.textContent = err.message + (there ? " Choose another name, or replace it." : "");
                             message.hidden = false;
                             return;
                         }
@@ -3375,8 +3559,8 @@ window.ScimapWorkspace = (function () {
                             a.click();
                             a.remove();
                         }
-                        if (items.length) this.toast("Saved " + items.length + (items.length === 1 ? " data object." : " data objects."));
-                    } })),
+                        if (items.length) this.toast(items.length === 1 ? "Saved " + items[0].path.split(/[\\/]/).pop() : "Saved " + items.length + " files");
+                    }), save)),
             ], { width: 640 });
         }
 
@@ -3400,6 +3584,7 @@ window.ScimapWorkspace = (function () {
                 missing.forEach((m) => {
                     const path = h("input.sm-input.is-mono", { type: "text", value: m.path, spellcheck: "false",
                         "aria-label": "Where " + m.name + " is now" });
+                    setTimeout(() => { path.scrollLeft = path.scrollWidth; }, 60); // the file's name, not the folders before it
                     const why = h("p", { style: { color: "var(--sm-fail-ink)", fontSize: "12px" }, hidden: true });
                     const done = () => { missing = missing.filter((x) => x.id !== m.id); paint(close); };
                     const fail = (err) => { why.textContent = err.message; why.hidden = false; };
@@ -3443,7 +3628,7 @@ window.ScimapWorkspace = (function () {
             API.estimate(nb.id).then((a) => { sizes = a.sizes; paintChoices(); }).catch(() => null);
             const formats = [["ipynb", "Jupyter notebook", ".ipynb", "Rerun it in Jupyter with SCIMAP Pro."],
                 ["py", "Python script", ".py", "Run it anywhere, a cluster included."],
-                ["html", "Report", ".html", "Plots' numbers, tables and settings to read. Not a workflow."],
+                ["html", "Report", ".html", "The results in words, plots, tables and settings, to read or share."],
                 ["scimap", "Plexora notebook", ".scimap", "Reopen it in Plexora, here or on another computer."]];
             const grid = h("div.sm-formats", { role: "radiogroup", "aria-label": "Format" });
             const choices = h("div");
@@ -3493,6 +3678,7 @@ window.ScimapWorkspace = (function () {
                         document.body.appendChild(a);
                         a.click();
                         a.remove();
+                        if (format === "html") this.toast("Drawing the plots for the report. It downloads when they are done.");
                     } })),
             ], { width: 600 });
         }

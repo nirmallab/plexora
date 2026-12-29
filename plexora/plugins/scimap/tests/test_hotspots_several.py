@@ -335,7 +335,7 @@ def test_two_groups_each_patient_counted_once(ran, two, tissue, result, tool, sa
     for view in ("forest", "samples"):
         drawn = figures.draw("compare", made, tissue, _work(tissue), view, {})
         assert "::" not in json.dumps({k: v for k, v in drawn.items() if k != "call"}, default=str), view
-        paired = "with the pair measured" in json.dumps(drawn, default=str)
+        paired = "where the pair was measured" in json.dumps(drawn, default=str)
         assert paired == (result == "hot3_overlap"), view  # a share names no pair
 
 
@@ -393,10 +393,8 @@ def test_too_few_patients_with_a_value_is_said_and_never_p_one(ran, tissue):
     path = tissue.replace("t.h5ad", "few.h5ad")
     data.write_h5ad(path)
     eff = {**ran[0], "label": "hotfew"}
-    made, body = _compare((eff, _work(path)), path, "hotfew_overlap", "arm", reference="no")
-    keys = [c["key"] for c in body["table"]["columns"]]
-    assert all(r[keys.index("p")] is None for r in body["table"]["rows"]), body["table"]
-    assert "p <" not in body["headline"]["strong"]
+    with pytest.raises(adapter.RunError, match=r"7 patients: no \(6\) and yes \(1\)\. No test was run"):
+        _compare((eff, _work(path)), path, "hotfew_overlap", "arm", reference="no")
 
 
 # -- markers, and at scale ----------------------------------------------------------------------------------

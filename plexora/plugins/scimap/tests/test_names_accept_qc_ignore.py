@@ -174,7 +174,7 @@ load(process.argv[1]); load(process.argv[2]);
 const W = window.ScimapWorkspace.Workspace;
 const ws = Object.create(W.prototype);
 const viewWith = (names) => ({ notebook: { revision: 3, cells: [{ id: "n", tool: "name_groups", params: { source: "leiden", names } }] } });
-Object.assign(ws, { pending: new Map(), signatures: new Map(), view: viewWith({}), destroyed: false,
+Object.assign(ws, { pending: new Map(), locals: new Map(), cellNodes: new Map(), signatures: new Map(), view: viewWith({}), destroyed: false,
     setSaving() {}, refreshDefaultLabel() {}, followDataCurrent() {}, refusal() {} });
 const names = () => JSON.stringify(ws.view.notebook.cells[0].params.names);
 const answers = [];

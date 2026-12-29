@@ -1089,7 +1089,8 @@ def interaction(path, label, source, work, floor=None):
                         images, floor)
     made = headlines.interaction(pairs, n_images=len(images), symmetric=symmetric, hand=_hand(work),
                                  across=across, kinds=kinds, floor=floor,
-                                 column=str(params.get("phenotype") or source or "") or None)
+                                 column=str(params.get("phenotype") or source or "") or None,
+                                 pieces=params.get("imageId") not in (None, (work or {}).get("image_column") or "imageid"))
     perms = params.get("nPerms", params.get("permutation", "?"))
     return {**made, "categories": cats, "images": images, "matrices": per, "statistic": "log_ratio",
             "aggregate": INTERACTION_AGGREGATE,
@@ -2204,8 +2205,8 @@ def quality_summary(path, label, work, eff=None):
 
 
 #: The effect column's heading for each of SCIMAP Pro's effect measures.
-EFFECT_LABELS = {"log2ShareRatio": "Share ratio (log2)", "hodgesLehmann": "Shift",
-                 "hodgesLehmannPaired": "Paired shift", "meanPairedDifference": "Mean paired difference"}
+EFFECT_LABELS = {"log2ShareRatio": "Share ratio (log2)", "hodgesLehmann": "Difference",
+                 "hodgesLehmannPaired": "Paired difference", "meanPairedDifference": "Mean paired difference"}
 
 
 def _result_pairs(eff, work) -> dict:
@@ -2266,7 +2267,10 @@ def outcome_tests(path, label) -> dict | None:
     if not records or "pval_adj" not in records[0]:
         return None
     group = str(params.get("responder") or "")
+    from plexora.plugins.scimap.server import headlines
+
     return {"baseline": str(params.get("nonResponder") or ""), "omnibus": False, "pairs": {},
+            "words": headlines.outcome_words(params),
             "rows": {r["feature"]: {group: _finite_num(r.get("pval_adj"))} for r in records}}
 
 
@@ -2303,6 +2307,10 @@ def left_out(path, label) -> dict | None:
         return None
     if "directionStable" not in frame.columns or not len(frame):
         return None
+    if "effectFull" in frame.columns:
+        frame = frame[np.isfinite(frame["effectFull"].astype(float))]  # a type with no ratio has no direction to change
+        if not len(frame):
+            return None
     pass_ = frame["pvalAdjFull"].astype(float) < 0.05
     if pass_.any():
         frame = frame[pass_]
@@ -2398,6 +2406,8 @@ def compare_summary(path, label, work, eff=None):
                                                         or r.get("effect_reference")), a)) if len(groups) > 2 else None
     kind = str(params.get("effectMeasure") or (records[0].get("effectType") if records else "") or "")
     shares = "share_difference" in frame.columns
+    told = 2 if kind == "log2ShareRatio" else 4
+    percent = what == "proportion"  # the means as the plots and the differences beside them say them
     floors = any(headlines.floored(r) for r in records)
     # Every pair of groups, tested beside the one test of them all: which ones differ, in a column of its own.
     tested = compare_pairs(path, label) if params.get("pairwise") and not hand else {}
@@ -2409,11 +2419,13 @@ def compare_summary(path, label, work, eff=None):
         rows.append([row["feature"]] + ([arm(row)] if arm else [])
                     + ([headlines.pairs_differ(tested.get(row["feature"]), said)] if tested else [])
                     + ([str(row.get("stratum") or "")] if strata else [])
-                    + [_num(row.get("effect"), 4), _num(row.get("ci_low"), 4), _num(row.get("ci_high"), 4)]
+                    + [_num(row.get("effect"), told), _num(row.get("ci_low"), told), _num(row.get("ci_high"), told)]
                     + ([_num(row.get("share_difference"), 2)] if shares else [])
-                    + [_num(row.get(m), 4) for m in means]
+                    # Beside the difference, in view: past the means and counts they were off the table's edge.
+                    + ([] if hand else [_num(row.get("pval_adj"), 4), _num(row.get("pval"), 4)])
+                    + [_num(100 * v if percent and (v := _finite_num(row.get(m))) is not None else row.get(m),
+                            2 if percent else 4) for m in means]
                     + [_num(row.get(m), 0) for m in counts]
-                    + ([] if hand else [_num(row.get("pval"), 4), _num(row.get("pval_adj"), 4)])
                     + [str(row.get("test") or "")]
                     + ([_follows(row)] if follows else [])
                     + ([_no_fold(row, groups, params, sample)] if floors else []))
@@ -2426,9 +2438,10 @@ def compare_summary(path, label, work, eff=None):
             return f"n {reference or 'reference'}"
         if column == "nGroup":
             return "n group"
-        return "n " + str(column)[2:]
+        return "n " + said.get(str(column)[2:], str(column)[2:])
     first = {"result": resultpairs.noun(pairs, many=False, markers=headlines._words(work).get("features") or "markers"),  # noqa: SLF001
-             "expression": "Marker", "score": "Measure"}.get(
+             "expression": headlines._capital(headlines.one_of(headlines._words(work).get("features") or "markers")),  # noqa: SLF001
+             "score": "Measure"}.get(
         what, headlines._capital(headlines.one_of(values)))  # noqa: SLF001
     columns = ([{"key": "type", "label": first}]
                + ([{"key": "group", "label": "Group"}] if arm else [])
@@ -2438,13 +2451,15 @@ def compare_summary(path, label, work, eff=None):
                 {"key": "lo", "label": f"{round(100 * level)}% low", "num": True},
                 {"key": "hi", "label": f"{round(100 * level)}% high", "num": True}]
                + ([{"key": "points", "label": "Difference (points)", "num": True}] if shares else [])
-               + [{"key": m, "label": "Mean " + str(m)[5:], "num": True} for m in means]
+               + ([] if hand else [{"key": "padj", "label": "Adjusted p", "num": True},
+                                   {"key": "p", "label": "p", "num": True}])
+               + [{"key": m, "label": ("Mean % " if percent else "Mean ") + said.get(str(m)[5:], str(m)[5:]), "num": True}
+                  for m in means]
                + [{"key": m, "label": n_label(m), "num": True} for m in counts]
-               + ([] if hand else [{"key": "p", "label": "p", "num": True},
-                                   {"key": "padj", "label": "Adjusted p", "num": True}])
                + [{"key": "test", "label": "Test"}]
                + ([{"key": "follows", "label": "Follows"}] if follows else [])
                + ([{"key": "note", "label": "Note"}] if floors else []))
+    columns, rows = _said_only(columns, rows)
     per = params.get("nPerGroup")
     return {**made, "groups": groups, **({"spatial": pairs} if pairs else {}),
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": n},
@@ -2541,23 +2556,29 @@ def association_summary(path, label, work, eff):
     made = headlines.association(records, params, column=column, what=what, pairs=pairs, hand=hand,
                                  sample_word=sample)
     responder, other = str(params.get("responder") or "responding"), str(params.get("nonResponder") or "other")
+    said = headlines.outcome_words(params)
+    share = what == "composition"  # medians in percent, as the plot beside them
     order = sorted(records, key=lambda r: (_num(r.get("pval_adj"), 6) if _num(r.get("pval_adj"), 6) is not None
                                            else 1.0, -abs((_num(r.get("auc"), 6) or 0.5) - 0.5)))
-    rows = [[r["feature"], str(r.get("higherIn") or ""), _num(r.get("auc"), 3), _num(r.get("auc_low"), 3),
-             _num(r.get("auc_high"), 3), _num(r.get("medianResponder"), 4), _num(r.get("medianNonResponder"), 4),
-             _num(r.get("nResponder"), 0), _num(r.get("nNonResponder"), 0)]
-            + ([] if hand else [_num(r.get("pval"), 4), _num(r.get("pval_adj"), 4)]) + [str(r.get("test") or "")]
+
+    def median(v):
+        return _num(100 * v, 2) if share and (v := _finite_num(v)) is not None else _num(v, 4)
+    rows = [[r["feature"], str(r.get("higherIn") or ""), _num(r.get("auc"), 2), _num(r.get("auc_low"), 2),
+             _num(r.get("auc_high"), 2)]
+            + ([] if hand else [_num(r.get("pval_adj"), 4), _num(r.get("pval"), 4)])
+            + [median(r.get("medianResponder")), median(r.get("medianNonResponder")),
+               _num(r.get("nResponder"), 0), _num(r.get("nNonResponder"), 0), str(r.get("test") or "")]
             for r in order]
     columns = ([{"key": "feature", "label": _tested_word(what, pairs)},
                 {"key": "higher", "label": "Higher in"},
-                {"key": "auc", "label": f"Chance {responder} is higher (0.5 = chance)", "num": True},
-                {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True},
-                {"key": "med_r", "label": f"Median {responder}", "num": True},
-                {"key": "med_o", "label": f"Median {other}", "num": True},
-                {"key": "n_r", "label": f"n {responder}", "num": True},
-                {"key": "n_o", "label": f"n {other}", "num": True}]
-               + ([] if hand else [{"key": "p", "label": "p", "num": True},
-                                   {"key": "padj", "label": "Adjusted p", "num": True}])
+                {"key": "auc", "label": f"Chance {said.get(responder, responder)} is higher (0.5 = chance)", "num": True},
+                {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True}]
+               + ([] if hand else [{"key": "padj", "label": "Adjusted p", "num": True},
+                                   {"key": "p", "label": "p", "num": True}])
+               + [{"key": "med_r", "label": f"Median{' %' if share else ''} {said.get(responder, responder)}", "num": True},
+                {"key": "med_o", "label": f"Median{' %' if share else ''} {said.get(other, other)}", "num": True},
+                {"key": "n_r", "label": f"n {said.get(responder, responder)}", "num": True},
+                {"key": "n_o", "label": f"n {said.get(other, other)}", "num": True}]
                + [{"key": "test", "label": "Test"}])
     n_r = params.get("nResponder")
     per = [int(n_r), int(params["nSamples"]) - int(n_r)] if n_r is not None and params.get("nSamples") is not None \
@@ -2565,6 +2586,14 @@ def association_summary(path, label, work, eff):
     return {**made, "groups": [responder, other],
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
             "per_group": per, "table": {"columns": columns, "rows": rows}}
+
+
+def _said_only(columns, rows) -> tuple:
+    """A table without its columns of the interval when no row has one: three samples a group give none."""
+    empty = {i for i, col in enumerate(columns) if col["key"] in ("lo", "hi")
+             and all(row[i] is None for row in rows)}
+    return ([c for i, c in enumerate(columns) if i not in empty],
+            [[v for i, v in enumerate(row) if i not in empty] for row in rows]) if rows and empty else (columns, rows)
 
 
 def survival_summary(path, label, work, eff):
@@ -2607,8 +2636,8 @@ def survival_summary(path, label, work, eff):
     order = sorted(records, key=lambda r: _num(r.get("pval"), 8) if _num(r.get("pval"), 8) is not None else 2.0)
     rows = [[r["feature"], sig(r.get("hazardRatio")), sig(r.get("ci_low")), sig(r.get("ci_high"))]
             + ([tenth(r.get("hazardRatio")), tenth(r.get("ci_low")), tenth(r.get("ci_high"))] if derive else [])
+            + ([] if hand else [_num(r.get("pval_adj"), 4), _num(r.get("pval"), 4)])
             + ([spread(r)] if sds else []) + [_num(r.get("nSamples"), 0), _num(r.get("nEvents"), 0)]
-            + ([] if hand else [_num(r.get("pval"), 4), _num(r.get("pval_adj"), 4)])
             + [str(r.get("note") or "") if str(r.get("note") or "") != "nan" else ""]
             for r in order]
     per = "per SD" if sds else f"per {step}" if step else ("per whole share" if what == "composition" else "per unit")
@@ -2618,10 +2647,10 @@ def survival_summary(path, label, work, eff):
                + ([] if not derive else [{"key": "hr10", "label": "Per 10 points of share", "num": True},
                                       {"key": "lo10", "label": "95% low", "num": True},
                                       {"key": "hi10", "label": "95% high", "num": True}])
+               + ([] if hand else [{"key": "padj", "label": "Adjusted p", "num": True},
+                                   {"key": "p", "label": "p", "num": True}])
                + ([{"key": "sd", "label": "SD (points of share)" if share else "SD", "num": True}] if sds else [])
                + [{"key": "n", "label": "n", "num": True}, {"key": "events", "label": "Events", "num": True}]
-               + ([] if hand else [{"key": "p", "label": "p", "num": True},
-                                   {"key": "padj", "label": "Adjusted p", "num": True}])
                + [{"key": "note", "label": "Note"}])
     return {**made, "events": params.get("nEvents"),
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
@@ -3429,14 +3458,18 @@ def interaction_top(path, label, *, least=10):
         return None
     a = frame["phenotype"].astype(str)
     b = frame["neighbour_phenotype"].astype(str)
-    keep = (a != b) & ~a.str.lower().isin(_NOT_A_TYPE) & ~b.str.lower().isin(_NOT_A_TYPE)
+    kinds = {name: re.sub(r" \(likely\)$", "", name) for name in {*a.unique(), *b.unique()}}
+    keep = (a.map(kinds) != b.map(kinds)) & ~a.str.lower().isin(_NOT_A_TYPE) & ~b.str.lower().isin(_NOT_A_TYPE)
     if "observed" in frame.columns:
         keep &= frame["observed"].astype(float) >= least
     ratio = frame["logRatio"].astype(float)
     keep &= np.isfinite(ratio.to_numpy())
     if not keep.any():
         return None
-    median = ratio[keep].groupby([a[keep], b[keep]], sort=False).median()
+    grouped = ratio[keep].groupby([a[keep], b[keep]], sort=False)
+    median, images = grouped.median(), grouped.size()
+    # A pair met in one image of twenty is not the step's finding: at least half of the most any pair has.
+    median = median[images * 2 >= images.max()]
     best = median.idxmax()
     return (str(best[0]), str(best[1])) if median[best] > 0 else None
 
@@ -3828,9 +3861,9 @@ def mixed_model_summary(path, label, work, eff):
     test_words = {"randomIntercept": "Fitted", "varianceComponents": "Fitted",
                   "insufficient": "Too few patients", "failed": "No fit"}
     rows = [[r["feature"], str(r.get("group") or ""), scaled(r.get("effect"), digits), scaled(r.get("ci_low"), digits),
-             scaled(r.get("ci_high"), digits), _num(r.get("nGroups"), 0), _num(r.get("nObs"), 0),
-             _spread(r.get("groupVariance"))]
+             scaled(r.get("ci_high"), digits)]
             + ([] if hand else [_num(r.get("pval"), 4), _num(r.get("pval_adj"), 4)])
+            + [_num(r.get("nGroups"), 0), _num(r.get("nObs"), 0), _spread(r.get("groupVariance"))]
             + [test_words.get(str(r.get("test")), str(r.get("test") or ""))
                + ("; did not settle" if str(r.get("test")) in headlines.MIXED_FITTED
                   and str(r.get("converged")).lower() in ("false", "0") else "")]
@@ -3840,13 +3873,13 @@ def mixed_model_summary(path, label, work, eff):
     columns = ([{"key": "type", "label": "Cell type" if composition else _tested_word("result", pairs)},
                 {"key": "group", "label": f"Against {params.get('reference') or 'the reference'}"},
                 {"key": "effect", "label": "Difference (points)" if composition else "Difference", "num": True},
-                {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True},
-                {"key": "patients", "label": f"n {patient}s", "num": True},
-                {"key": "images", "label": f"n {sample}s", "num": True},
-                {"key": "between", "label": f"{patient[:1].upper()}{patient[1:]} spread (SD)", "num": True}]
+                {"key": "lo", "label": "95% low", "num": True}, {"key": "hi", "label": "95% high", "num": True}]
                + ([] if hand else [{"key": "p", "label": "p", "num": True},
                                    {"key": "padj", "label": "Adjusted p", "num": True}])
-               + [{"key": "test", "label": "Fit"}])
+               + [{"key": "patients", "label": f"n {patient}s", "num": True},
+                {"key": "images", "label": f"n {sample}s", "num": True},
+                {"key": "between", "label": f"{patient[:1].upper()}{patient[1:]} spread (SD)", "num": True},
+                  {"key": "test", "label": "Fit"}])
     return {**made, "groups": list(groups), "per_group": list(groups.values()) or None,
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
             "table": {"columns": columns, "rows": rows}}
@@ -3934,6 +3967,15 @@ def fold_change_summary(path, label, work, eff):
                {"key": "share", "label": "% here", "num": True},
                {"key": "ref", "label": "% in the reference", "num": True},
                {"key": "note", "label": "Note"}]
+    ref = [str(v) for v in params.get("fromGroup") or k.get("fromGroup") or ()]
+    samples = list(dict.fromkeys(r["sample"] for r in records))
+    if len(samples) == 1 and len(ref) == 1:
+        # One against one: the two are named over their own shares, not on every row.
+        said = headlines.fold_words(by, samples, ref) if by != image else {}
+        columns[4]["label"], columns[5]["label"] = (f"% in {said.get(v, v)}" for v in (samples[0], ref[0]))
+        columns, rows = columns[1:], [r[1:] for r in rows]
+    if not any(r[-1] for r in rows):
+        columns, rows = columns[:-1], [r[:-1] for r in rows]
     images, cells = _images_read(path, by, [*(params.get("fromGroup") or k.get("fromGroup") or ()),
                                             *(r["sample"] for r in records)], image)
     return {**made, "samples": sorted({r["sample"] for r in records}),
@@ -4369,7 +4411,7 @@ def regions_across(path, label, split, noun, column, sample_word) -> dict | None
         + [{"key": "type", "label": "Cell type"}] \
         + ([{"key": "there", "label": f"{what}, " + ("there" if several else rows[0]["region"]), "num": True},
             {"key": "beside", "label": f"{what}, {reference}", "num": True}] if sides else []) \
-        + [{"key": "times", "label": f"Times {reference}" if reference else "Times the rest of the image", "num": True},
+        + [{"key": "times", "label": f"Times {reference}" if reference else "Times the whole image", "num": True},
            {"key": "higher", "label": f"{who} with more", "num": True},
            {"key": "lower", "label": f"{who} with fewer", "num": True},
            {"key": "p", "label": "p", "num": True}, {"key": "padj", "label": "Adjusted p", "num": True}]
@@ -4625,7 +4667,8 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
             names = cluster_names(path, label) if asked else []
             if names:
                 body["names"] = names
-                body["names_note"] = {"kind": "interpretation", "text": headlines.NAMES_INFERRED}
+                if any((n or {}).get("name") not in (None, "", "Unknown") for n in names):
+                    body["names_note"] = {"kind": "interpretation", "text": headlines.NAMES_INFERRED}
             body["headline"] = headlines.with_cluster_checks(body.get("headline"), body["warnings"], None)
             # The slide effect check on these clusters (pp.detectBatchEffect with groupBy), when the run made it.
             check = next((c for c in eff.get("after") or () if c.get("role") == "slide" and c.get("label")), None)
@@ -4648,7 +4691,11 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
             from plexora.plugins.scimap.server import labelbasis
 
             found = labelbasis.read(path, label) if phenostep.is_graph(eff) else None
-            lines = labelbasis.check_these(found, body.get("groups"), n_images)
+            try:
+                gone = labelbasis.absent(path, label, (work or {}).get("image_column") or "imageid") if found else None
+            except Exception:  # noqa: BLE001 -- the older lines still say it
+                gone = None
+            lines = labelbasis.check_these(found, body.get("groups"), n_images, gone)
             if lines:
                 body["check_these"] = lines
             fitted = gmm_gate_notes(path, eff)
@@ -4783,6 +4830,7 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     if tool_id in labelbasis.SPATIAL:
         # WP36: on a leave-out Subset made earlier, both cell counts on the headline (the share is Cell types' own).
         labelbasis.annotate(body, tool_id, eff, path, work)
+    labelbasis.absent_note(body, tool_id, path, work, (eff.get("inputs") or {}).get("labels") or source)
     body.pop("_by_image", None)
     # The column whose values the result's sentences name, so "In your result" says "cluster 7" and never a bare
     # "7" (reading._namer): the cell labels, else the step's source.

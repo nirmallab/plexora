@@ -86,6 +86,13 @@ def test_a_tree_is_counted_used_and_outdated_by_its_parent(client):
     assert meta["nodes"]["empty"]["kept"] == meta["nodes"]["left"]["kept"]
     mask = np.unpackbits(arrays["mask"], bitorder="little", count=total).astype(bool)
     assert int(mask.sum()) == meta["nodes"]["cd8"]["kept"]
+    # The map opens on the image that holds the most of these cells.
+    from plexora.plugins.scimap.server import results
+
+    on = results.obs_column(path, "imageid").astype(str)[mask]
+    names, counts = np.unique(on, return_counts=True)
+    several = len(set(results.obs_column(path, "imageid").astype(str))) > 1
+    assert (counts[list(names).index(meta["fullest"])] == counts.max()) if several else meta["fullest"] is None
     marker, images = meta["describe"]
     assert sum(marker["kept"]) == meta["nodes"]["hi"]["kept"] and len(marker["edges"]) == 13
     assert images["kind"] == "category" and sum(v["kept"] for v in images["values"]) == total

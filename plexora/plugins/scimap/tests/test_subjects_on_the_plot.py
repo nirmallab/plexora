@@ -90,7 +90,7 @@ def test_a_polarization_picker_says_the_pair_drawn():
     assert drawn == {"polar_toward": {"value": "CD8", "only": ["CD8"]}, "polar_group": {"value": "all", "only": ["all", "M"]}}
     assert views.polar_drawn(rose, c, {"polar_marker": "PD1", "polar_group": "T"})["polar_group"]["value"] == "all"
     assert views.polar_drawn(matrix, c, {"polar_group": "M"}) == {"polar_group": {"value": "M", "only": ["all", "T", "M"]}}
-    assert matrix.kw(c, {"polar_group": "M"})["group"] == "M" and " in M " in matrix.title(c, {"polar_group": "M"})
+    assert matrix.kw(c, {"polar_group": "M"})["group"] == "M" and matrix.title(c, {"polar_group": "M"}).endswith(" in M")
     assert matrix.kw(c, {"polar_group": "B"})["group"] is None
     js = (STATIC / "scimapViews.js").read_text(encoding="utf-8")
     assert "subjects(s, p, entry.chosen)" in js and "own && own.only" in js

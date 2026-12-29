@@ -180,12 +180,41 @@ def assign(series, stored=None) -> dict[str, str]:
     out = _assign(series, stored)
     if stored is not None and len(stored) == len(out):
         return out
+    out = _by_type(out) or out
     fixed = _semantic(out)
     if fixed:
         return fixed
     if KEEP in out and len(out) > 1:
         out[KEEP] = KEEP_COLOR
     return out
+
+
+#: A cell that got no type: a quiet grey, never a colour among the types.
+NO_TYPE, NO_TYPE_COLOR = ("Unknown", "Unassigned"), "#BCC2CC"
+#: How the marker graph marks a call one of whose parent markers reads negative: the type's own colour, lighter.
+LIKELY = " (likely)"
+
+
+def _by_type(names) -> dict | None:
+    """The colours of a column of cell types that holds "Unknown" or "<type> (likely)" (2026-12-29: 19 unrelated
+    colours, Unknown the loudest): one colour a type, its "(likely)" cells a lighter shade of it, no type grey. None
+    for any other column."""
+    likely = {n: n[: -len(LIKELY)] for n in names if n.endswith(LIKELY)}
+    if not likely and not any(n in NO_TYPE for n in names):
+        return None
+    types = sorted({likely.get(n, n) for n in names if n not in NO_TYPE})
+    if not types:
+        return None
+    import pandas as pd
+
+    own = _assign(pd.Series(types))
+    return {n: NO_TYPE_COLOR if n in NO_TYPE else _lighter(own[likely[n]]) if n in likely else own[n] for n in names}
+
+
+def _lighter(colour, share=0.5) -> str:
+    """`colour` mixed with white."""
+    parts = [int(colour.lstrip("#")[i: i + 2], 16) for i in (0, 2, 4)]
+    return "#" + "".join(f"{round(v + (255 - v) * share):02x}" for v in parts)
 
 
 def _assign(series, stored=None) -> dict[str, str]:
@@ -336,8 +365,10 @@ def picked_digest(notebook_id) -> str | None:
 
 #: Cell aggregates' name for a cell in no patch (SCIMAP Pro's word: its place is too mixed).
 NO_PATCH, NO_PATCH_SAID = "non-significant", "In no patch"
-#: Proximity score's names for a cell of the zone that is of no chosen type, and for one outside it.
-ZONE_REST = {"other type": "#7C8798", "outside": "#D5DAE1"}
+#: Proximity score's names for a cell of the zone that is of no chosen type, and for one outside it. The first is part
+#: of the zone, so it is a color: gray, it read as outside, and the map as gray almost all over.
+ZONE_REST = {"other type": "#E6B85C", "outside": "#D5DAE1"}
+ZONE_SAID = {"other type": "Other types in the zone", "outside": "Outside the zone"}
 
 
 def kin(cats, columns, held) -> dict | None:

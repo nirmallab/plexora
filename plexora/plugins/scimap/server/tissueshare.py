@@ -143,13 +143,22 @@ def _read(path, stamp, label, tool_id) -> tuple:
              **{k: int(r[k]) for k in ("images", "read_in", "above")},
              **{k: float(r[k]) if r[k] == r[k] else None for k in ("tested", "share", "expected", "beyond", "certain")}}
             for r in said.to_dict("records")]
-    rows.sort(key=lambda r: (r["beyond"] is None, -(r["beyond"] or 0), -(r["share"] or 0)))
-    first = next((r for r in rows if r["a"] != r["b"] and r["read_in"]), None)
+    # Read in under half of the images the best read pair is: a rare type's one image led every plot (2026-12-29).
+    most = max((r["read_in"] for r in rows), default=0)
+    rows.sort(key=lambda r: (r["beyond"] is None, 2 * r["read_in"] < most, -(r["beyond"] or 0), -(r["share"] or 0)))
+    first = next((r for r in rows if _apart(r) and r["read_in"]), None)
     best = None
     if first:
         mine = ((table["a"] == first["a"]) & (table["b"] == first["b"]) & read).to_numpy()
         best = str(images[mine][table["beyond"].to_numpy()[mine].argmax()])
     return rows, results.natural(sorted(set(images))), best
+
+
+def _apart(row) -> bool:
+    """Not a type with itself, nor with its own "(likely)" calls, nor with the cells that got no type."""
+    from plexora.plugins.scimap.server.headlines import two_types
+
+    return two_types(row["a"], row["b"])
 
 
 def _held(path, label, tool_id) -> tuple:
@@ -185,8 +194,30 @@ def order(path, label, tool_id) -> dict:
     """What the views offer and open on: `pairs`, those some image could be read for, the furthest above chance first
     and a type with itself after the rest; the `images` looked in; the one where the first is most above chance."""
     rows, images, best = _held(path, label, tool_id)
-    return {"pairs": [r["key"] for r in sorted((r for r in rows if r["read_in"]), key=lambda r: r["a"] == r["b"])],
+    return {"pairs": [r["key"] for r in sorted((r for r in rows if r["read_in"]),
+                                               key=lambda r: (not _apart(r), r["a"] == r["b"]))],
             "images": images, "best": best}
+
+
+@functools.lru_cache(maxsize=256)
+def _best(path, stamp, label, tool_id, key) -> str | None:
+    from plexora.plugins.scimap.server import results
+
+    step = STEPS[tool_id]
+    frame = results._uns_frame(path, f"{label}{step['part']}")  # noqa: SLF001
+    a, _, b = str(key).partition(resultpairs.SEPARATOR)
+    mine = frame[(frame["phenotype"].astype(str) == a) & (frame[step["second"]].astype(str) == b) & frame["beyond"].notna()]
+    return str(mine["image"].iloc[int(mine["beyond"].astype(float).to_numpy().argmax())]) if len(mine) else None
+
+
+def best_image(path, label, tool_id, key) -> str | None:
+    """The image where one pair (or type at a place) is furthest above chance: what its map opens on."""
+    import os
+
+    try:
+        return _best(str(path), os.stat(path).st_mtime_ns, label, tool_id, str(key))
+    except (KeyError, OSError):
+        return None
 
 
 def turned(key) -> str:
@@ -207,9 +238,14 @@ def named(key, tool_id, focus=None, column=None) -> str:
     return f"{cells_of(one)} with each other" if one == two else f"{one} and {two}"
 
 
-def said(row, held, tool_id, *, focus=None, column=None, sample="image") -> str:
+#: Under this share of the tissue tested, the short sentence says so too.
+MOSTLY = 0.9
+
+
+def said(row, held, tool_id, *, focus=None, column=None, sample="image", brief=False) -> str:
     """One row as a sentence, the share that could be tested always with it: "CD8 T cell and Macrophage meet in 6% of
-    the tissue, beyond chance; 82% could be tested"."""
+    the tissue, beyond chance; 82% could be tested". `brief`, under a step's headline: the FDR share is left to the
+    plot, and the share tested is said only where much of the tissue was not."""
     of, name = held["of"], named(row["key"], tool_id, focus, column)
     name = name[:1].upper() + name[1:]
     many = " in the median " + sample if row["images"] > 1 else ""
@@ -218,8 +254,14 @@ def said(row, held, tool_id, *, focus=None, column=None, sample="image") -> str:
             f"{name}: no stretch held enough cells to test."
     does = "meet in" if tool_id == "interaction" else "gather along"
     could = f"{percent(row['tested'])} could be tested"
+    if brief:
+        both = "both" if tool_id == "interaction" else "them"
+        could = f"only {percent(row['tested'])} of it held enough of {both} to test"
+    whole = brief and row["tested"] >= MOSTLY
     if row["beyond"] <= 0:
-        return f"{name} {does} no more of the {of} than by chance{many}; {could}."
+        return f"{name} {does} no more of the {of} than by chance{many}{'' if whole else '; ' + could}."
+    if brief:
+        return f"{name} {does} {percent(row['beyond'])} of the {of}, beyond chance{many}{'' if whole else '; ' + could}."
     sure = "" if row.get("certain") is None else f" ({percent(row['certain'])} at 5% FDR)"
     return f"{name} {does} {percent(row['beyond'])} of the {of}, beyond chance{many}{sure}; {could}."
 
@@ -246,8 +288,8 @@ def note(held, tool_id, lead=None, *, focus=None, column=None, sample="image") -
         return None
     keys = {frozenset(lead)} if lead and tool_id == "interaction" else {tuple(lead)} if lead else set()
     pick = next((r for r in rows if (frozenset((r["a"], r["b"])) if tool_id == "interaction" else (r["a"], r["b"])) in keys),
-                None) or next((r for r in rows if r["a"] != r["b"]), rows[0])
-    return said(pick, held, tool_id, focus=focus, column=column, sample=sample)
+                None) or next((r for r in rows if _apart(r)), rows[0])
+    return said(pick, held, tool_id, focus=focus, column=column, sample=sample, brief=True)
 
 
 def facts(body, tool_id, view_id, opts, *, sample="image", column=None) -> tuple:
@@ -258,7 +300,7 @@ def facts(body, tool_id, view_id, opts, *, sample="image", column=None) -> tuple
     asked = str((opts or {}).get("area_pair") or "")
     pick = next((r for r in rows if r["key"] in (asked, turned(asked))), None)
     if pick is None or view_id == "areas":
-        pick = next((r for r in rows if r["a"] != r["b"]), rows[0] if rows else None)
+        pick = next((r for r in rows if _apart(r)), rows[0] if rows else None)
     if pick is None:
         return [f"No {'square' if tool_id == 'interaction' else 'stretch'} held enough cells to test."], [], None
     out = [said(pick, held, tool_id, focus=focus, column=column, sample=sample)]

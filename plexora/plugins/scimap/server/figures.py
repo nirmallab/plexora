@@ -19,10 +19,10 @@ import re
 import tempfile
 from pathlib import Path
 
-from plexora.plugins.scimap.server import comparefigs, foldfigs, outcomefigs, resultpairs, views
+from plexora.plugins.scimap.server import comparefigs, foldfigs, outcomefigs, registry, resultpairs, views
 
 #: Bump when what a figure looks like changes, so cached figures redraw.
-FIGURE_VERSION = 133  # 133: a polarization plot says the pair it drew (chosen), and its heatmap reads a cell type any marker was tested in; 132: the group names beside Still followed are never cut off, and a polarization result with no tested pair says so; 131: Only cells near each other leaves the squares, and a distance matrix has the colors of Distance against chance; 130: where two cell types meet is the page's own tissue map (places.bin); Within distance takes bins of your own; 124: lengths in µm where the pixel size is known, or in pixels (Distances in); the map of where two types meet lies on the cells with a scale bar; 123: the map of where two types meet has axes and a value per square; 122: a percent axis keeps the decimals its ticks need; 121: Cell-cell interaction and Boundaries draw the share of the tissue or the edge, against chance and on the tissue; 120: Within distance leads to Compare groups; 119: Spatial distance has Within distance; 118: long image names are drawn as the parts that tell them apart, a matrix of a few pairs fills its width; 117: Normalize draws Counts per cell and Genes, PCA & neighbors How many (countfigs); 116: Batch correction By cell type and By batch (batchfigs); 113: Mixed model's Images joins the images of a patient, its differences in percent; Fold change of one sample is bars; 109: Cells per mm² as bars, a marker by image (samplefigs), bars in an order; 107: one region against another (pl.roiContrast); 106: small multiples with long names stand further apart, a patch column reads "In no patch"; Cell aggregates' patches: Samples, Against chance, By image, Patch sizes, Other settings; 104: Find markers: Across samples, In and outside; 103: Spatially variable genes over many images: Ranking, Cell type or not, By image, and the map's Cell types; 101: Proximity score's zone against chance: Samples, Against chance, By radius; 99: Distance gradients drawn from its own tables (gradientfigs): Heatmap, Against distance over patients or groups, Samples, Cells by distance, By image; 98: Hotspots of several: Shared hotspots, Samples and By image, every one's hotspots on one map; 97: Boundaries around one region: At the edge, By distance (µm), By image, the places from inside out; 96: a share's difference is read in percent (hotspots, edges, the shared zone); 95: Compare groups' samples of a spatial pair count the ones with a value ("13 of 33 patients"); polarization By cell type's key clear of the bar's two-line title; 94: Compare groups' By group of distances is red where closer, as the step's own views; Spatial distance split by a column shows every group, one row keeps a color bar that reads; a pair of long names on an axis keeps both of them; Spatial distance over many images: By image shows the pairs furthest from chance, the images group by group, and Against chance grays the pairs that fail the test across them; 93: Spatial distance over many images: By image shows the pairs furthest from chance, the images group by group, and Against chance grays the pairs that fail the test across them; 92: the names over grouped columns are whole, and a color bar's long title takes two lines beside a few rows; By distance of a polarization pair marks where toward turns to away; 91: Neighborhood detection has By image (the share of each image per neighborhood, group by group), and What each holds in number order; 90: a polarization pair in Compare groups names its cells ("PD-1 toward PD-L1 in CD8 T cell"), its axis says which way; 89: Cell polarization over many images: By image has the images as columns, group by group, and titles say gray where squares are gray; 86: "gray"; a By group of many rows names its groups over the squares; Leave one out says when the rows shown all keep their direction; 85: Cell-cell interaction over many images and types: By image shows the pairs furthest from chance with the images group by group; Across radii shows the leading pairs by name, in µm, with the step's own radius marked; "neighbors"; 83: the Separation plot in outcomefigs: counted from chance both ways, which outcome each side is higher in, its adjusted p, the strongest first; 82: Survival's plots in outcomefigs: ratios per SD with their adjusted p, curves by sample group, censored ticks, how many are still followed; 81: Compare groups' volcano dots as large as its forest's when they are few; 80: a test across samples says what it counted once ("patient"); 79: Compare groups gains Pairs of groups and Leave one out, three groups their pairs' brackets, Association's Samples drawn as Compare's with its adjusted p, survival bands without corner dots; 78: Compare groups and Mixed model write each adjusted p on the plot (brackets, a column, in the squares); 77: Compare groups with three or more groups opens on By group, its forest rows name their group; 76: Compare groups and Mixed model in larger dots, medians, directions on the axis (comparefigs); 75: a heatmap of more than 40 rows grows with them; 74: a square heatmap sits against its row names, its colour bar beside it (smSquare), a long bar title on two lines; 73: the grey with no gap; 72: the grey a touch wider than its square (no colour fringe); 71: the grey and its key one legend group (the eye beside the key lifts it); 70: the averaged polarization heatmap names its test across images with Significant only off too (its p on the hover); 69: the grey drawn over the colour, out of the hover (a greyed square still gives its score and p); 68: Cell polarization's heatmaps grey the squares Significant only leaves out (one image: its own test; averaged: the step's test across images), empty where never tested; 67: Cell polarization's map offers only the pairs the step tested (towards_ok, groups_ok); 66: a heatmap the page sorts has its customdata and text in the sorted order (plotly reads them by place: the hover named another square's numbers); 65: the hatch lines placed by category name (the page sorts the rows); 64: SCIMAP Pro hatches a marked heatmap square across (lines, not one symbol); 63: the polarization heatmap averaged over images hatches a square fewer images tested, "images tested: 1 of 4" on hover (SCIMAP Pro pl.spatialPolarization); 62: Cell polarization views open on a pair tested in the most images; 61: the untested cell types leave the plot for the step's notes; 60: that note first; 59: the same, read from the rows written (c.polar_tested); 58: Cell polarization's heatmaps name the cell types never tested (no column); 57: Cell polarization tests every marker pair (sp.spatialPolarization 2026-12-14): marker x toward matrix, groups, regions, images, the contact views gone; 56: Cell polarization Stage 5 -- At the contact, Each other, Around the cell (polarviews.py), the heatmap toward where they touch; 55: an interaction pair map opens on the pair the step found most enriched (views: interaction); 54: a distance pair map opens with Nearest links on; 53: a pair map opens with Density on and each cell a dot (views: interaction, distance); 52: the page drops SCIMAP Pro's mark, a bar chart as tall as its legend; every category labelled (up to 80), long labels cut, a cluster matrix names its rows only, a square heatmap's key above it; 51: a violin of several markers draws every marker, one row each (SCIMAP Pro's menu showed one); 50: an Image overlay beside a step's tissue map (views._overlay); 49: the network's legend aligned under its title; 48: the network keeps its height on the page (meta.smFixedHeight); 47: the interaction network as tall as its node count needs (not SCIMAP Pro's page height); 46: distance -- a pair under 20 cells of its target kind in an image left out of the matrix (hatched when no image is left), the distribution and against chance (SCIMAP Pro minCells); 45: Similarity compares images or kinds, by composition or marker profile (titles, hover, notes); 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
+FIGURE_VERSION = 187  # 138: Compare groups names yes and no with their column, Leave one out marks what changes direction; 134: the gates on Two markers and Histograms, one marker at a time; 133: a polarization plot says the pair it drew (chosen), and its heatmap reads a cell type any marker was tested in; 132: the group names beside Still followed are never cut off, and a polarization result with no tested pair says so; 131: Only cells near each other leaves the squares, and a distance matrix has the colors of Distance against chance; 130: where two cell types meet is the page's own tissue map (places.bin); Within distance takes bins of your own; 124: lengths in µm where the pixel size is known, or in pixels (Distances in); the map of where two types meet lies on the cells with a scale bar; 123: the map of where two types meet has axes and a value per square; 122: a percent axis keeps the decimals its ticks need; 121: Cell-cell interaction and Boundaries draw the share of the tissue or the edge, against chance and on the tissue; 120: Within distance leads to Compare groups; 119: Spatial distance has Within distance; 118: long image names are drawn as the parts that tell them apart, a matrix of a few pairs fills its width; 117: Normalize draws Counts per cell and Genes, PCA & neighbors How many (countfigs); 116: Batch correction By cell type and By batch (batchfigs); 113: Mixed model's Images joins the images of a patient, its differences in percent; Fold change of one sample is bars; 109: Cells per mm² as bars, a marker by image (samplefigs), bars in an order; 107: one region against another (pl.roiContrast); 106: small multiples with long names stand further apart, a patch column reads "In no patch"; Cell aggregates' patches: Samples, Against chance, By image, Patch sizes, Other settings; 104: Find markers: Across samples, In and outside; 103: Spatially variable genes over many images: Ranking, Cell type or not, By image, and the map's Cell types; 101: Proximity score's zone against chance: Samples, Against chance, By radius; 99: Distance gradients drawn from its own tables (gradientfigs): Heatmap, Against distance over patients or groups, Samples, Cells by distance, By image; 98: Hotspots of several: Shared hotspots, Samples and By image, every one's hotspots on one map; 97: Boundaries around one region: At the edge, By distance (µm), By image, the places from inside out; 96: a share's difference is read in percent (hotspots, edges, the shared zone); 95: Compare groups' samples of a spatial pair count the ones with a value ("13 of 33 patients"); polarization By cell type's key clear of the bar's two-line title; 94: Compare groups' By group of distances is red where closer, as the step's own views; Spatial distance split by a column shows every group, one row keeps a color bar that reads; a pair of long names on an axis keeps both of them; Spatial distance over many images: By image shows the pairs furthest from chance, the images group by group, and Against chance grays the pairs that fail the test across them; 93: Spatial distance over many images: By image shows the pairs furthest from chance, the images group by group, and Against chance grays the pairs that fail the test across them; 92: the names over grouped columns are whole, and a color bar's long title takes two lines beside a few rows; By distance of a polarization pair marks where toward turns to away; 91: Neighborhood detection has By image (the share of each image per neighborhood, group by group), and What each holds in number order; 90: a polarization pair in Compare groups names its cells ("PD-1 toward PD-L1 in CD8 T cell"), its axis says which way; 89: Cell polarization over many images: By image has the images as columns, group by group, and titles say gray where squares are gray; 86: "gray"; a By group of many rows names its groups over the squares; Leave one out says when the rows shown all keep their direction; 85: Cell-cell interaction over many images and types: By image shows the pairs furthest from chance with the images group by group; Across radii shows the leading pairs by name, in µm, with the step's own radius marked; "neighbors"; 83: the Separation plot in outcomefigs: counted from chance both ways, which outcome each side is higher in, its adjusted p, the strongest first; 82: Survival's plots in outcomefigs: ratios per SD with their adjusted p, curves by sample group, censored ticks, how many are still followed; 81: Compare groups' volcano dots as large as its forest's when they are few; 80: a test across samples says what it counted once ("patient"); 79: Compare groups gains Pairs of groups and Leave one out, three groups their pairs' brackets, Association's Samples drawn as Compare's with its adjusted p, survival bands without corner dots; 78: Compare groups and Mixed model write each adjusted p on the plot (brackets, a column, in the squares); 77: Compare groups with three or more groups opens on By group, its forest rows name their group; 76: Compare groups and Mixed model in larger dots, medians, directions on the axis (comparefigs); 75: a heatmap of more than 40 rows grows with them; 74: a square heatmap sits against its row names, its colour bar beside it (smSquare), a long bar title on two lines; 73: the grey with no gap; 72: the grey a touch wider than its square (no colour fringe); 71: the grey and its key one legend group (the eye beside the key lifts it); 70: the averaged polarization heatmap names its test across images with Significant only off too (its p on the hover); 69: the grey drawn over the colour, out of the hover (a greyed square still gives its score and p); 68: Cell polarization's heatmaps grey the squares Significant only leaves out (one image: its own test; averaged: the step's test across images), empty where never tested; 67: Cell polarization's map offers only the pairs the step tested (towards_ok, groups_ok); 66: a heatmap the page sorts has its customdata and text in the sorted order (plotly reads them by place: the hover named another square's numbers); 65: the hatch lines placed by category name (the page sorts the rows); 64: SCIMAP Pro hatches a marked heatmap square across (lines, not one symbol); 63: the polarization heatmap averaged over images hatches a square fewer images tested, "images tested: 1 of 4" on hover (SCIMAP Pro pl.spatialPolarization); 62: Cell polarization views open on a pair tested in the most images; 61: the untested cell types leave the plot for the step's notes; 60: that note first; 59: the same, read from the rows written (c.polar_tested); 58: Cell polarization's heatmaps name the cell types never tested (no column); 57: Cell polarization tests every marker pair (sp.spatialPolarization 2026-12-14): marker x toward matrix, groups, regions, images, the contact views gone; 56: Cell polarization Stage 5 -- At the contact, Each other, Around the cell (polarviews.py), the heatmap toward where they touch; 55: an interaction pair map opens on the pair the step found most enriched (views: interaction); 54: a distance pair map opens with Nearest links on; 53: a pair map opens with Density on and each cell a dot (views: interaction, distance); 52: the page drops SCIMAP Pro's mark, a bar chart as tall as its legend; every category labelled (up to 80), long labels cut, a cluster matrix names its rows only, a square heatmap's key above it; 51: a violin of several markers draws every marker, one row each (SCIMAP Pro's menu showed one); 50: an Image overlay beside a step's tissue map (views._overlay); 49: the network's legend aligned under its title; 48: the network keeps its height on the page (meta.smFixedHeight); 47: the interaction network as tall as its node count needs (not SCIMAP Pro's page height); 46: distance -- a pair under 20 cells of its target kind in an image left out of the matrix (hatched when no image is left), the distribution and against chance (SCIMAP Pro minCells); 45: Similarity compares images or kinds, by composition or marker profile (titles, hover, notes); 44: "In your result" re-read (heatmap tip names the layer read, compare groups, self pairs, SVG no clear pattern); 43: result-text audit -- titles say a colour column in words ("colored by clusters", "by image") and a label with its column ("Hotspots of cluster 4"), "In your result" re-read; 42:distance on a log scale -- the matrix's colour bar and hover in real units, the gradient profile's log axis; 41: a clusters axis says each cluster's suggested name, muted (tl.nameClusters), the download too; 40: an axis or legend titled by a column key says it in words ("Clusters"), view titles too; 39: interaction -- a notice over the plot when Significant only leaves no pair; 38: interaction -- Significant only, each cell's adjusted p and n on hover; 37: Statistics -- compare, association and survival say "one value per sample", their axes left as drawn; 36: the steps slider, never the size one; 35: a figure's slider steps kept as `states`, drawn as the page's own control; 34: "In your result" cached with each view, what it shows (WP19); 33: one colour per category from the notebook map, readable palettes, heatmap group squares (WP35); 32: composition grouped by the condition, "P01 · reactive" (WP33); 31-30: neighborhoods against the tissue, SVG map on its top gene (WP32); 29-28: distance against chance, viridis + unit, region bars (WP31); 27: interaction half matrix, natural rows with (n=), median wording (WP25)
 
 #: `pl.rankFeatures`' styles that draw one group's markers whole: not a panel of bars per group.
 ONE_GROUP = ("samples", "share")
@@ -43,10 +43,51 @@ EDGE = "#e4e7ee"
 SPREAD_POINTS = 2500
 
 
-def _advanced(eff, spec):
-    """The step's Advanced lines for this plotting function, as written."""
+#: What a view is: its result, its kind and its cells. Another of these is another view, never an extra argument.
+_THE_VIEW = frozenset({"kind", "label", "imageId", "layer", "xCoordinate", "yCoordinate", "phenotype", "domains"})
+
+
+def extra_of(tool_id, view, text) -> dict:
+    """A panel's own arguments (`opts["extra"]`, `name = value` lines) for its plotting function, checked against
+    what the function takes; ValueError with the reason."""
+    from plexora.plugins.scimap.server import advanced
+
+    if not str(text or "").strip():
+        return {}
+    if not view.fn or view.fn in views.SCATTER_FNS or view.kind in ("lines", "polar", "rows", "table", "related"):
+        raise ValueError(f"The page draws {view.name} itself: it takes no other arguments. Its settings and the "
+                         "colors can be changed.")
+    found = advanced.check(tool_id, f"pl.{view.fn}", text)
+    if not found["ok"]:
+        raise ValueError(found["errors"][0]["message"])
+    if found["notes"]:
+        # Handed on to a plotting library that says nothing when it does not know it: it would look done.
+        takes = [a["name"] for a in arguments(f"pl.{view.fn}")]
+        raise ValueError(f"{found['notes'][0]['name']} is not an argument of pl.{view.fn}. It takes: {', '.join(takes)}.")
+    held = [name for name in found["params"] if name in _THE_VIEW]
+    if held:
+        raise ValueError(f"{held[0]} is what this plot is of: open another plot instead.")
+    return found["params"]
+
+
+def arguments(key) -> list:
+    """What a plotting function takes that a panel can be given: `[{name, what, default}]`."""
+    from plexora.plugins.scimap.server import advanced, catalog, functionstep
+
+    record = (catalog.load().get("functions") or {}).get(key) or {}
+    return [{"name": p["name"], "what": functionstep._sentence(p.get("description")),  # noqa: SLF001
+             **({"default": p["default"]} if p.get("default") not in (None, "None") else {})}
+            for p in record.get("params") or [] if str(p.get("name") or "").isidentifier()
+            and p["name"] not in advanced.NOTEBOOK and p["name"] not in _THE_VIEW and not p.get("plumbing")
+            and p["name"] not in ("data", "adata") and p.get("group") not in ("output", "performance")]
+
+
+def _advanced(eff, spec, tool_id=None, view=None, opts=None):
+    """The step's Advanced lines for this plotting function, as written, then the panel's own."""
     extra = (eff.get("advanced") or {}).get(f"pl.{spec['fn']}") or {}
     spec["kwargs"].update(extra)
+    if (opts or {}).get("extra") and view is not None:
+        spec["kwargs"].update(extra_of(tool_id, view, opts["extra"]))
     return spec
 
 
@@ -67,7 +108,10 @@ def plan(tool_id, eff, work, display=None, cell=None) -> list[dict]:
             continue
         spec = views.spec(tool_id, view, c, panel["opts"])
         spec.update(name=panel["id"], view=view.id, opts=panel["opts"])
-        out.append(_advanced(eff, spec))
+        try:
+            out.append(_advanced(eff, spec, tool_id, view, panel["opts"]))
+        except ValueError:  # an argument another SCIMAP Pro took: the plot is drawn without it
+            out.append(_advanced(eff, spec))
     return out
 
 
@@ -106,7 +150,22 @@ def _call(spec, data, **switches):
         # A Similarity of kinds, or by marker profile: the columns of SCIMAP Pro's own table, correlated.
         data = similarity_table(spec["kwargs"]["_table"], data)
         kw["layer"] = None  # the table's own values (`.X`), never a layer it does not have
+    if spec["fn"] == "densityPlot2D" and not kw.get("gates") and not switches.get("interactive"):
+        kw.update(hline=None, vline=None)  # the download has no line either: `gate_lines`
     return fn(data, show=False, verbose=False, **kw, **switches)
+
+
+def gate_lines(raw, note, spec) -> str:
+    """The lines of a marker's distribution are its gates. Without gates SCIMAP Pro draws one to drag from (the
+    middle of the values), which nobody set: taken off, with its words. The note, saying what the lines are."""
+    note = re.sub(r"; drag (the|a) line to move (the|its) gate", "", note)
+    lines = (raw.get("layout") or {}).get("shapes") or []
+    if not spec["kwargs"].get("gates"):
+        if raw.get("layout"):
+            raw["layout"]["shapes"] = []
+        return note
+    several = len(lines) > (2 if spec["fn"] == "densityPlot2D" else 1)
+    return note + ("; red line: the gate" + (" (the middle one of the images)" if several else "") if lines else "")
 
 
 def similarity_table(table, data):
@@ -288,8 +347,9 @@ def density_table(path, work, c) -> dict:
     order = {img: i for i, img in enumerate(body.get("images") or [])}
     images = sorted(found.get("images") or [], key=lambda i: order.get(i, len(order)))
     index = {img: i for i, img in enumerate(found.get("images") or [])}
-    kinds = found.get("kinds") or []
-    rows = [[labels.get(img, img), found["area_mm2"][index[img]], *found["per_mm2"][index[img]]] for img in images]
+    kinds = results.natural(found.get("kinds") or [])
+    at = {k: i for i, k in enumerate(found.get("kinds") or [])}
+    rows = [[labels.get(img, img), found["area_mm2"][index[img]], *[found["per_mm2"][index[img]][at[k]] for k in kinds]] for img in images]
     columns = [{"key": "image", "label": "Image"}, {"key": "area", "label": "Tissue mm²", "num": True},
                *[{"key": k, "label": f"{k} /mm²", "num": True} for k in kinds]]
     return {"columns": columns, "rows": rows}
@@ -315,7 +375,7 @@ def gate_table(spec, data, c) -> dict:
         for group in natural(list(shares.index)):
             rows.append([image or "", group, *[None if m not in shares.columns or shares.at[group, m] != shares.at[group, m]
                                                else round(100.0 * float(shares.at[group, m]), 1) for m in markers]])
-    columns = [{"key": "image", "label": "Image"}, {"key": "group", "label": c.group or "Group"},
+    columns = [{"key": "image", "label": "Image"}, {"key": "group", "label": _column_words(c.group) if c.group else "Group"},
                *[{"key": m, "label": f"% {m}+", "num": True} for m in markers]]
     return {"columns": columns, "rows": rows}
 
@@ -391,7 +451,8 @@ def _picked_spread(spec, data) -> dict:
     if not picked:
         return spec
     kwargs = {**spec["kwargs"], "keys": picked}
-    return {**spec, "kwargs": kwargs, "title": "Spread of " + ", ".join(picked) + " by group",
+    return {**spec, "kwargs": kwargs, "title": "Spread of " + ", ".join(picked)
+            + (" by " + str(spec.get("title") or "").rpartition(" by ")[2] if " by " in str(spec.get("title") or "") else " by group"),
             "resolved": {**r, "markers": picked, "pick": None, "picked": True}}
 
 
@@ -452,10 +513,16 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
     """
     c = views.context(tool_id, eff, work, display)
     view = views.find(tool_id, view_id, c)
+    own = registry.added(tool_id)
+    if view is not None and own is not None and own.draw is not None:
+        return own.draw(eff, view)  # a picture the run made and kept (Custom plot)
     if view is None:
         return {"view": view_id, "title": "", "kind": "plot",
                 "error": "This step does not offer that view."}
-    spec = _advanced(eff, views.spec(tool_id, view, c, opts))
+    try:
+        spec = _advanced(eff, views.spec(tool_id, view, c, opts), tool_id, view, opts)
+    except ValueError as exc:
+        return {"view": view.id, "title": view.name, "kind": view.kind, "error": str(exc)}
     c = views.shown_in(c, opts)
     entry = {"view": view.id, "title": spec["title"], "fn": view.fn, "kind": view.kind, "call": call_text(spec)}
     if tool_id == "polarization" and view.fn == "spatialPolarization":
@@ -525,6 +592,11 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
                 return {**entry, "unavailable": "No pair had enough scored cells to test."}
             made = _call(spec, source, interactive=True, returnFig=True, **({"returnData": True} if counted else {}))
             figure = made[0] if isinstance(made, tuple) else made
+            if _network_empty(spec, figure):
+                spec["kwargs"]["minEffect"] = 0.0
+                entry["call"] = call_text(spec)
+                figure = _call(spec, source, interactive=True, returnFig=True)
+                figure = _open_fewer(figure[0] if isinstance(figure, tuple) else figure)
             if counted:
                 entry["table"] = within_table(made[-1], c)
                 offered = within_compared(spec, c, work)
@@ -532,6 +604,8 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
                     entry["offer"] = offered
             raw = json.loads(figure.to_json())
             note = _subtitle(raw)
+            if view.fn in ("distPlot", "densityPlot2D"):
+                note = gate_lines(raw, note, spec)
             if view.fn in PAIR_MATRICES and data is None:
                 # Before restyle, which drops the figure's own menu (its "every pair" values are read here).
                 pair_hover(raw, spec, c, path)
@@ -544,6 +618,8 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
                 similarity_hover(fig, c, similar)
                 entry["similar"] = similar
             _image_axes(fig, c)
+            note = _feature_words(fig, note, c)
+            _drawn_interval(fig)
             if view.fn == "spatialProximityScore" and view.id == "scores":
                 _shares_first(fig)
             if view.id == "kinds":
@@ -553,10 +629,12 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
             note = _pairs_note(spec, c, _spec_note(spec, note))
             note = note if spec.get("radii") else _pooling_note(view, c, spec, opts, note, entry["title"])
             note = _significance_note(spec, c, note)
+            if view.fn == "volcano" and (spec["kwargs"] or {}).get("kind") == "bars":
+                note = _ratio_bars(fig, note, c)
             if view.id == "samples" and getattr(c, "what", None) == "result":
                 note = _measured_note(note, fig)
             entry.update(note=note, figure=fig, shows=shows(spec))
-            notice = significance_notice(spec, c, path if data is None else None)
+            notice = significance_notice(spec, c, path if data is None else None, view)
             if notice:
                 entry["notice"] = notice
             r = spec.get("resolved") or {}
@@ -649,8 +727,7 @@ def related_entry(spec, data, c) -> dict:
     body = related.payload(data, column, list(c.markers), layer=layer, log=log, logged=logged, image=c.image,
                            shown=kw.get("shown"), tree_from=kw.get("tree_from") or "default", counts=counts,
                            pick=kw.get("pick"))
-    if c.tool == "neighborhoods":
-        body["words"] = related.WORDS["neighborhoods"]
+    body["words"] = related.words("neighborhoods" if c.tool == "neighborhoods" else "clusters", c.mode)
     body["reads"] = views.reads_text(c, layer or "X", log)
     layer_arg = "" if layer in (None, "X") else f", layer={layer!r}"
     call = (f"means = sm.pl.dotplot(adata, markers=markers, groupBy={column!r}{layer_arg}, log={log!r}, "
@@ -683,6 +760,111 @@ def shows(spec) -> dict:
     if kw.get("imageId") and images:
         out["images"] = [str(i) for i in (images if isinstance(images, (list, tuple)) else [images])]
     return out
+
+
+def _ratio_bars(fig, note, c):
+    """`pl.volcano(kind="bars")` of each ROI's cell types: every bar says its ratio (SCIMAP Pro writes "above 0" on
+    it), the hover says it in words, and the note counts the images that hold the ROI, not the notebook's."""
+    from plexora.plugins.scimap.server.headlines import plural, times
+
+    most, places = 0, []
+    for trace in fig.get("data") or []:
+        said = trace.get("hovertemplate")
+        if trace.get("type") != "bar" or not isinstance(said, str) or "reads: " not in said:
+            continue
+        fields = dict(re.findall(r"(\w+): ([^<]*)", said))
+        rows = trace.get("customdata") or []
+        values = [float(v) for v in _decode(trace.get("x"))]
+
+        def field(i, name):
+            held = fields.get(name, "")
+            at = re.fullmatch(r"%\{customdata\[(\d+)\]\}", held)
+            return str(rows[i][int(at.group(1))]) if at else held
+
+        place, hover = str(trace.get("name") or "the ROI"), []
+        places.append(place)
+        for i, value in enumerate(values):
+            floored = field(i, "floored") == "True"
+            images = int(float(field(i, "rows") or 1))
+            most = max(most, images)
+            hover.append(f"<b>{trace['y'][i]}</b> in {place}<br>{times(value)} what the whole image holds"
+                         f"<br>{field(i, 'expected')} cells expected"
+                         + (f"<br>Median of {images} images" if images > 1 else "")
+                         + ("<br>Too few expected to read" if floored else ""))
+        trace.update(text=[times(v) for v in values], customdata=hover, hovertemplate="%{customdata}<extra></extra>")
+    if not most:
+        return note
+    return (f"{len(places)} {plural(len(places), c.per_noun or 'ROI')} · "
+            + (f"The median of the {most} images that hold it" if most > 1 else "One image holds it"
+               if len(places) == 1 else "One image each"))
+
+
+def _network_empty(spec, figure) -> bool:
+    """Whether the interaction network came back without a link: no pair above chance, and none as little as half as
+    often as chance, which is where SCIMAP Pro starts. The pairs kept apart by less are then the answer."""
+    kwargs = spec.get("kwargs") or {}
+    return spec.get("fn") == "spatialCooccurrence" and kwargs.get("kind") == "network" \
+        and kwargs.get("minEffect") is None and not any(getattr(t, "name", None) == "pair" for t in figure.data)
+
+
+def _open_fewer(figure):
+    """That network opened on its pairs kept apart, without the empty step for pairs together more than chance."""
+    step = next((s for slider in figure.layout.sliders or () for s in slider.steps
+                 if str(s.label).startswith("Fewer")), None)
+    if step is None:
+        return figure
+    for i, shown in zip(step.args[1], step.args[0]["visible"]):
+        figure.data[i].visible = shown
+    figure.layout.sliders = ()
+    return figure
+
+
+def _drawn_interval(fig) -> None:
+    """An axis says "(95% CI)" only when an interval is drawn: three samples a group have none."""
+    import numpy as np
+
+    held = [trace["error_x"].get("array") for trace in fig.get("data") or [] if isinstance(trace.get("error_x"), dict)]
+    if not held or any(np.isfinite(np.asarray(_decode(a), dtype="float64")).any() for a in held if a is not None):
+        return
+    for name, axis in (fig.get("layout") or {}).items():
+        title = axis.get("title") if re.fullmatch(r"xaxis\d*", name) and isinstance(axis, dict) else None
+        if isinstance(title, dict) and title.get("text"):
+            title["text"] = str(title["text"]).replace(" (95% CI)", "")
+
+
+def _feature_words(fig, note, c):
+    """SCIMAP Pro says "marker" for every feature: on counted data its axis title and note say gene. Returns the
+    note."""
+    from plexora.plugins.scimap.server import lexicon
+
+    words = lexicon.words(c.mode)
+    if c.pieces:
+        note = _piece_words(fig, note, c)
+    if words.get("feature") in (None, "marker"):
+        return note
+    for name, axis in (fig.get("layout") or {}).items():
+        title = axis.get("title") if re.fullmatch(r"[xy]axis\d*", name) and isinstance(axis, dict) else None
+        if isinstance(title, dict) and str(title.get("text") or "") in ("Marker", "Markers"):
+            title["text"] = words["Features"] if title["text"] == "Markers" else words["Feature"]
+    return re.sub(r"\bmarker(s?)\b", lambda m: words["features"] if m.group(1) else words["feature"], note) \
+        if isinstance(note, str) else note
+
+
+def _piece_words(fig, note, c):
+    """A step that ran on each piece of tissue is drawn by SCIMAP Pro as so many images: 13 pieces are not 13
+    images, nor 8 of them the replicates of a group. Returns the note."""
+    def said(text):
+        text = re.sub(r"\b(\d+) images\b", lambda m: m[0] if int(m[1]) <= len(c.images) else f"{m[1]} pieces of tissue",
+                      text)
+        return re.sub(r" \(n=(\d+)\)$", lambda m: f" ({m[1]} piece{'' if m[1] == '1' else 's'})", text)
+
+    for trace in fig.get("data") or []:
+        if isinstance(trace.get("name"), str):
+            trace["name"] = said(trace["name"])
+    for mark in (fig.get("layout") or {}).get("annotations") or []:
+        if isinstance(mark.get("text"), str):
+            mark["text"] = said(mark["text"])
+    return said(note) if isinstance(note, str) else note
 
 
 def _image_axes(fig, c) -> None:
@@ -753,7 +935,7 @@ def image_names(names) -> dict:
 
 #: Views that draw each image on its own (a bar, a panel or a row per image).
 PER_IMAGE = frozenset({"byimage", "perimage", "pies", "similarity", "stacked", "counts", "where", "sizes"})
-_SAYS_HOW = re.compile(r"pooled|mean of|each image|per image|one image|image by image|averaged|median over images", re.I)
+_SAYS_HOW = re.compile(r"pooled|mean of|each image|per image|by image|one image|image by image|averaged|median over images", re.I)
 
 
 def _measured_note(note, fig) -> str:
@@ -788,8 +970,8 @@ def _pooling_note(view, c, spec, opts, note, title) -> str:
         pairs = getattr(c, "pairs", None)
         where = (", each counted once" if c.what != "result"
                  or resultpairs.is_share(pairs) and not resultpairs.is_paired(pairs)
-                 else " with it measured" if resultpairs.value(pairs) and not resultpairs.is_paired(pairs)
-                 else " with the pair measured")
+                 else " where it was measured" if resultpairs.value(pairs) and not resultpairs.is_paired(pairs)
+                 else " where the pair was measured")
         return (note + " · " if note else "") + f"One value per {c.counted}{where}"
     if getattr(c, "tool", None) == "mixed_model":
         # Every image kept, nested in its patient: the test rests on the patients.
@@ -817,7 +999,7 @@ def _pooling_note(view, c, spec, opts, note, title) -> str:
         how = (f"every cell of the {n} images pooled" if o.get("averaged") == "cell"
                else f"the mean of the {n} images' medians")
     elif view.id == "areas_chance":
-        how = "each dot one image; on the line, the share is what chance gives"
+        how = f"each dot one {'piece of tissue' if c.pieces else 'image'}; on the line, the share is what chance gives"
     elif view.id == "areas":
         return note or ""  # its note says what a dot is and what the large one is
     elif view.fn == "spatialCooccurrence":
@@ -828,7 +1010,8 @@ def _pooling_note(view, c, spec, opts, note, title) -> str:
 
         word = INTERACTION_AGGREGATE if value == "logRatio" else "mean"
         what = "log ratios" if value == "logRatio" else "scores"
-        how = f"the {word} of the {n} images' {what}, each image counted once"
+        how = (f"the {word} of the {what} of each piece of tissue" if getattr(c, "pieces", False)
+               else f"the {word} of the {n} images' {what}, each image counted once")
     elif view.fn == "spatialDistance" and (spec.get("kwargs") or {}).get("value") == "chance":
         how = f"the median of the {n} images' log2 ratios, each image counted once"
     elif view.fn == "volcano":
@@ -1035,17 +1218,20 @@ def _significance_note(spec, c, note) -> str:
     return (note + " · " if note else "") + said
 
 
-def significance_notice(spec, c, path=None) -> str | None:
+def significance_notice(spec, c, path=None, view=None) -> str | None:
     """Said over the plot when Significant only leaves no pair: the cut is below the smallest p this many
     replicates can give, or no pair the plot draws reaches it. None while some pair passes."""
     kw = spec.get("kwargs") or {}
     sig = getattr(c, "significance", None)
-    if spec.get("fn") not in PAIR_MATRICES or not kw.get("significance") or not sig or kw.get("kind") in AREA_KINDS:
+    if spec.get("fn") not in PAIR_MATRICES or not sig or kw.get("kind") in AREA_KINDS:
         return None
     from plexora.plugins.scimap.server.headlines import plural
 
     n, unit = int(sig.get("n") or 0), str(sig.get("unit") or "image")
     units = f"{n} {plural(n, unit)}"
+    if not kw.get("significance"):
+        return f"No pair reaches p < {views.P_CUT:g} across {units}: read the colors as a lead, not a finding." \
+            if sig.get("none_pass") and view is not None and "significant" in view.controls else None
     cut = float(kw.get("pVal") or views.P_CUT)
     floor = sig.get("min_p")
     if floor is not None and floor >= cut:
@@ -1379,6 +1565,9 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
     panel `name` of the step's kept views."""
     if fmt not in FORMATS:
         raise ValueError(f"Unknown format {fmt!r}.")
+    own = registry.added(tool_id)
+    if own is not None and own.export is not None:
+        return own.export(eff, fmt)
     c = views.context(tool_id, eff, work, display)
     if view:
         found = views.find(tool_id, view, c)
@@ -1391,7 +1580,7 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
                 # The page draws it; only a SCIMAP Pro with pl.rankFeatures(style="dots") can write the file.
                 raise ValueError("This SCIMAP Pro draws Top markers as bars only. Download the Top markers view, "
                                  "or update SCIMAP Pro for dots and the heatmap.")
-        spec = _advanced(eff, views.spec(tool_id, found, c, opts))
+        spec = _advanced(eff, views.spec(tool_id, found, c, opts), tool_id, found, opts)
     else:
         spec = next((s for s in plan(tool_id, eff, work, display, cell) if s["name"] == name), None)
         if spec is None:
@@ -1466,6 +1655,7 @@ def hide_groups(figure, hidden) -> bool:
     was (a stacked share keeps its height: as on the page, a hidden group is
     not drawn, not taken out of the totals). Returns whether anything changed."""
     wanted = {str(v) for v in hidden}
+    wanted |= {held for held, said in NO_ROI_WORDS.items() if said in wanted}
     changed = False
 
     def off(artist):
@@ -1754,10 +1944,11 @@ def download_words(figure, spec) -> bool:
                     relabel(axis, which, {kw.get("xAxis")}, kw["_axis"])
             for which in ("x", "y"):
                 label = axis.get_xlabel() if which == "x" else axis.get_ylabel()
+                relabel(axis, which, {"Count"}, "Cells")
                 if label in ("Share of bar", "Share of category"):
                     (axis.xaxis if which == "x" else axis.yaxis).set_major_formatter(
                         PercentFormatter(xmax=1.0, decimals=0, symbol=""))
-                    relabel(axis, which, {label}, (SHARE_SAID if kw.get("_axis") and label == "Share of bar" else label) + " (%)")
+                    relabel(axis, which, {label}, ({"Share of bar": SHARE_SAID if kw.get("_axis") else "Share of its cells"}.get(label, label)) + " (%)")
     elif fn == "violin":
         # The page's words: the values read (log1p when the layer holds them, as the page says), the group column
         # in words under the bottom panel only, the panels one above another as on the page.
@@ -1765,8 +1956,12 @@ def download_words(figure, spec) -> bool:
         group = kw.get("groupBy")
         logged = bool(kw.get("log")) or kw.get("layer") in ("log", LOG_LAYER) or \
             (kw.get("layer") in (None, "X") and bool(spec.get("x_logged")))
-        unit = "log1p value" if logged else "value"
-        drawn = [a for a in axes if a.get_ylabel() in ("value", "log1p value")]
+        unit = _score_words(spec["score"]) if spec.get("score") else "log1p value" if logged else "value"
+        drawn = [a for a in axes if a.get_ylabel() in ("value", "log1p value", spec.get("score"))]
+        for axis in axes:
+            if spec.get("score") and axis.get_title() == spec["score"] != unit:
+                axis.set_title(unit)
+                changed = True
         bottom = max(drawn, key=lambda a: -a.get_position().y0) if drawn else None
         for axis in drawn:
             if axis.get_ylabel() != unit:
@@ -1775,6 +1970,13 @@ def download_words(figure, spec) -> bool:
             said = str(_column_words(str(group))) if group and axis is bottom else ""
             if axis.get_xlabel() != said:
                 axis.set_xlabel(said)
+                changed = True
+    for axis in axes:
+        # Whatever is still titled by a step's column key ("leiden_r0p6") says it in the page's words.
+        for get, put in ((axis.get_xlabel, axis.set_xlabel), (axis.get_ylabel, axis.set_ylabel),
+                         (axis.get_title, axis.set_title)):
+            if get() and _column_words(get()) != get():
+                put(_column_words(get()))
                 changed = True
     return changed
 
@@ -1913,7 +2115,20 @@ def _map_figsize(work, image=None):
 def _subtitle(fig) -> str:
     title = (fig.get("layout") or {}).get("title") or {}
     sub = title.get("subtitle") or {}
-    return _american(str(sub.get("text") or ""))
+    return _plain_sub(_american(str(sub.get("text") or "")))
+
+
+def _plain_sub(text) -> str:
+    """A subtitle without what the plot shows: SCIMAP Pro counts the bars and the legend ("10 bars, 17 categories,
+    4,050 cells; hiding a category renormalizes the rest"), and gives a matrix its size ("10 x 10, Pearson")."""
+    text = re.sub(r"^[\d,]+ bars?, [\d,]+ categor(?:y|ies), ", "", text)
+    text = re.sub(r"; hiding (?:a category|one) renormali[sz]es the rest", "", text)
+    # "10 rows (neighborhoods_r12um_n10) x 12 columns (celltypes); against every cell pooled": the axes say which.
+    text = re.sub(r"^\d+ rows? \([^)]*\)(?: x \d+ columns? \([^)]*\)[;,]? ?| in )", "", text)
+    text = re.sub(r"^\d+ x \d+, Pearson\b", "Pearson correlation", text)
+    text = re.sub(r"^[\d,]+ features? with an effect and a p-value", "", text)
+    text = re.sub(r"\brois\b", "ROIs", text)
+    return text[:1].upper() + text[1:]
 
 
 def _column_words(text):
@@ -1927,7 +2142,17 @@ def _column_words(text):
     return said[:1].upper() + said[1:]
 
 
+def _score_words(text):
+    """A per-cell score's column in words: "markerScore" is "Marker score"."""
+    said = str(_column_words(text))
+    if re.fullmatch(r"[a-z]+(?:[A-Z][a-z]+)+", said):
+        said = re.sub(r"[A-Z]", lambda m: " " + m.group().lower(), said)
+        said = said[:1].upper() + said[1:]
+    return said
+
+
 #: The most categories an axis labels one by one.
+TILT_MOST = 28  # names on one axis that still read tilted
 TICKS_ALL = 80
 #: The longest plain tick label drawn whole.
 TICK_CHARS = 28
@@ -1955,6 +2180,13 @@ def _sample_axes(data, layout, spec) -> None:
     names at all past `TICKS_ALL` bars (each is on the hover; the axis says how many there are)."""
     word = (spec.get("kwargs") or {}).get("_axis")
     if not word:
+        for name in [k for k in layout if k.startswith(("xaxis", "yaxis"))]:
+            title = layout[name].get("title")
+            layout[name]["ticklabeloverflow"] = "allow"  # the 100 on top, as below
+            if isinstance(title, dict) and str(title.get("text") or "").startswith("Share of bar"):
+                layout[name]["title"] = {**title, "text": title["text"].replace("Share of bar", "Share of its cells")}
+            elif isinstance(title, dict) and title.get("text") == "Count":
+                layout[name]["title"] = {**title, "text": "Cells"}
         return
     column = str((spec.get("kwargs") or {}).get("xAxis"))
     bars = max((len(t.get("hovertext") or ()) for t in data if t.get("type") == "bar"), default=0)
@@ -1968,19 +2200,106 @@ def _sample_axes(data, layout, spec) -> None:
                 axis["showticklabels"] = False
         elif str(title.get("text") or "").startswith("Share of bar"):
             axis["title"] = {**title, "text": title["text"].replace("Share of bar", SHARE_SAID)}
+        elif title.get("text") == "Count":
+            axis["title"] = {**title, "text": "Cells"}
         # Plotly drops a label that would pass the plot's edge: the first name, and the 100 on top.
         axis["ticklabeloverflow"] = "allow"
     layout["margin"] = {**layout["margin"], "t": max(12, float(layout["margin"].get("t") or 0))}
 
 
+#: The most images a group's bar is split into.
+IMAGES_STACKED = 12
+#: The one color of bars that need no legend.
+ONE_BAR = "#6E8FB5"
+
+
+def _one_bar_a_group(data, spec) -> None:
+    """Sizes over many images: one bar a group, its cells added up. Twenty images stacked in twenty colors said
+    nothing (2026-12-29); how a group is spread over them is Composition's question."""
+    held = (spec.get("resolved") or {}).get("stacked_images")
+    if not held or held <= IMAGES_STACKED:
+        return
+    bars = [t for t in data if t.get("type") == "bar"]
+    flat = bool(bars) and bars[0].get("orientation") == "h"
+    names, counts = ("y", "x") if flat else ("x", "y")
+    if not bars or not all(isinstance(t.get(names), (list, tuple)) and isinstance(t.get(counts), (list, tuple)) for t in bars):
+        return
+    total = {}
+    for trace in bars:
+        for name, n in zip(trace[names], trace[counts]):
+            total[name] = total.get(name, 0) + (n or 0)
+    data[:] = [t for t in data if t.get("type") != "bar"]
+    data.append({"type": "bar", "orientation": "h" if flat else "v", names: list(total), counts: list(total.values()),
+                 "marker": {"color": ONE_BAR}, "showlegend": False,
+                 "hovertemplate": ("%{y}: %{x:,} cells" if flat else "%{x}: %{y:,} cells") + "<extra></extra>"})
+
+
+#: The most bars that stand side by side in half the step's width with their names readable.
+HALF_BARS = 9
+
+
+def _none_passes(data):
+    """A heatmap a significance cut grayed out whole showed nothing at all: the gray starts lifted, and its key says
+    that none passes. The eye beside the key puts it back."""
+    grey = [t for t in data if t.get("legendgroup") == "greyed"]
+    drawn = [t for t in data if t.get("type") == "heatmap" and t.get("legendgroup") != "greyed"]
+    over = [t for t in grey if t.get("type") == "heatmap"]
+    if len(drawn) != 1 or len(over) != 1:
+        return
+
+    def held(trace):
+        z = _decode(trace.get("z"))
+        return {(i, j) for i, row in enumerate(z if z is not None else []) for j, v in enumerate(row)
+                if v is not None and v == v}
+
+    if not held(drawn[0]) or held(drawn[0]) - held(over[0]):
+        return
+    for trace in grey:
+        trace["visible"] = "legendonly"
+        name = str(trace.get("name") or "")
+        if name.startswith(GREYED_KEY):
+            trace["name"] = GREYED_KEY + ": none" + name[len(GREYED_KEY):].replace("≥", "<").replace("&#8805;", "<")
+
+
+#: What the cells in no ROI are called on a plot; the data column keeps SCIMAP Pro's own values.
+NO_ROI_WORDS = {"Outside": "Outside ROIs", "No regions": "No ROIs"}
+
+
+def _no_roi_words(data, layout):
+    names = {str(t.get("name")) for t in data}
+    ticks = {str(v) for k, ax in layout.items() if k[1:5] == "axis" and isinstance(ax, dict) for v in ax.get("ticktext") or ()}
+    if not any(str(n).split(" · ")[0] == "No regions" for n in names | ticks):
+        return
+
+    def said(v):
+        # "No regions · CRC_08": a bar per ROI and image.
+        head, dot, rest = str(v).partition(" · ")
+        return NO_ROI_WORDS[head] + dot + rest if head in NO_ROI_WORDS else v
+    for trace in data:
+        if trace.get("name") in NO_ROI_WORDS:
+            trace["name"] = NO_ROI_WORDS[trace["name"]]
+    for key, ax in layout.items():
+        if key[1:5] == "axis" and isinstance(ax, dict) and ax.get("ticktext"):
+            ax["ticktext"] = [said(v) for v in ax["ticktext"]]
+
+
 def _axis(axis, categorical):
     axis = dict(axis or {})
+    if not categorical and axis.get("tickmode") == "array" and axis.get("tickangle") in (0, None) \
+            and any(re.search(r"[A-Za-z]{2}", str(t)) for t in axis.get("ticktext") or ()):
+        # Names on a numeric axis (stacked bars stand at 0, 1, 2) collide as a category axis' do.
+        axis["tickangle"], axis["autotickangles"] = "auto", [0, -45, -90]
+    if not categorical and axis.get("tickmode") == "array" and axis.get("ticktext"):
+        # plotly hides a tilted name that starts left of a numeric axis: the first bar stood without its own.
+        axis.setdefault("ticklabeloverflow", "allow")
     if categorical:
         axis["type"] = "category"
         # Upright labels collide in a half-width panel; plotly tilts them
         # only when they do not fit.
         if axis.get("tickangle") in (0, None):
             axis["tickangle"] = "auto"
+            # Tilted one way on every plot, up to the right: plotly's own 30 degrees leaned the names the other way.
+            axis["autotickangles"] = [0, -45, -90]
         # Every category labelled: plotly drops every other label of a short panel's rows ("0, 2, 4") unless
         # the ticks are listed. Past TICKS_ALL the labels would only overprint, and plotly's thinning stays.
         order = axis.get("categoryarray")
@@ -1990,6 +2309,11 @@ def _axis(axis, categorical):
         # name took the plot's width.
         if axis.get("tickmode") == "array" and axis.get("ticktext"):
             axis["ticktext"] = [_short_tick(t) for t in axis["ticktext"]]
+    # Tilted names of many images ran into each other: past TILT_MOST they stand upright.
+    if axis.get("tickmode") == "array" and len(axis.get("ticktext") or ()) > TILT_MOST \
+            and axis.get("tickangle") in ("auto", -45, 45) and any(len(str(t)) > 2 for t in axis["ticktext"]):
+        axis["tickangle"] = -90
+        axis.pop("autotickangles", None)
     given = axis.get("title")
     title = dict(given) if isinstance(given, dict) else ({"text": given} if given else {})
     if title.get("text"):
@@ -2451,6 +2775,20 @@ def _pairs_note(spec, c, note) -> str:
     return note
 
 
+def _spread_ticks(bar) -> None:
+    """The last two labels of a color bar kept apart: "1,000" was printed over the "1,076" the bar ends at."""
+    at, said = bar.get("tickvals"), bar.get("ticktext")
+    if not isinstance(at, (list, tuple)) or not isinstance(said, (list, tuple)) or len(at) != len(said) or len(at) < 3:
+        return
+    try:
+        span = float(at[-1]) - float(at[0])
+        close = span > 0 and float(at[-1]) - float(at[-2]) < 0.06 * span
+    except (TypeError, ValueError):
+        return
+    if close:
+        bar.update(tickvals=[*at[:-2], at[-1]], ticktext=[*said[:-2], said[-1]])
+
+
 def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
     """SCIMAP Pro's figure in the page's type and colours, sized by the page.
 
@@ -2517,6 +2855,13 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
         and len([t for t in data if t.get("type") == "bar"]) > 1
     if multiples:
         _small_multiples(data, layout, spec)
+        if region_bars:
+            # One panel an ROI, each with its own names: the row's width, and the axis says the number only.
+            layout["meta"] = {**(layout.get("meta") if isinstance(layout.get("meta"), dict) else {}), "smWide": True}
+            for name in [k for k in layout if k.startswith("xaxis")]:
+                title = layout[name].get("title")
+                text = str(title.get("text") if isinstance(title, dict) else title or "")
+                layout[name] = {**layout[name], "title": {"text": text.partition(" (")[0]}}
     elif ranked:
         for name in [k for k in layout if k.startswith("xaxis")]:
             layout[name] = {**layout[name], "title": {"text": _rank_title(spec)}}
@@ -2532,6 +2877,7 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
 
     if spec.get("fn") == "barplot":
         _sample_axes(data, layout, spec)
+        _one_bar_a_group(data, spec)
     if spec.get("fn") in PAIR_MATRICES:
         _interaction_words(data, layout, spec)
     elif spec.get("fn") == "domainEnrichment":
@@ -2542,6 +2888,12 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
         _zone_axis(data, layout, spec)
     if spec.get("patch_axis"):
         _patch_axis(data, layout, spec)
+    _none_passes(data)
+    _no_roi_words(data, layout)
+    if any(t.get("type") == "bar" and t.get("orientation") != "h" for t in data) and "xaxis2" not in layout:
+        across = {str(v) for t in data for v in (_decode(t.get("x")) if t.get("x") is not None else ())}
+        if len(across) > HALF_BARS:
+            layout["meta"] = {**(layout.get("meta") if isinstance(layout.get("meta"), dict) else {}), "smWide": True}
     layout["font"] = {"family": FONT, "size": 11, "color": INK}
     layout["paper_bgcolor"] = "#ffffff"
     layout["plot_bgcolor"] = "#ffffff"
@@ -2554,10 +2906,9 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
         given = legend["title"] if isinstance(legend["title"], dict) else {"text": legend["title"]}
         legend["title"] = {**given, "text": _column_words(given.get("text")),
                            "font": {"family": FONT, "size": 11, "color": MUTED}}
-    if "heatmap" in kinds and float(legend.get("x") or 0) > 1 \
-            and ((layout.get("yaxis") or {}).get("scaleanchor") or spec.get("fn") == "roiContrast"):
-        # A square matrix's key ("not measured", "p >= 0.05") goes above it: placed out to the right, past the
-        # colour bar, its long words pushed the margin until the square drew a few pixels wide.
+    if "heatmap" in kinds and float(legend.get("x") or 0) > 1:
+        # A heatmap's key ("not measured", "p >= 0.05") goes above it: placed out to the right, past the colour
+        # bar, its long words pushed the margin until the cells drew in a quarter of the plot.
         legend.update(orientation="h", x=0, xanchor="left", y=1.0, yanchor="bottom")
     layout["legend"] = legend
     # SCIMAP Pro's "made with scimap" mark sits at a fixed spot under the plot, where tilted category labels
@@ -2581,11 +2932,15 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
                 for name in ("xaxis", "yaxis"):
                     layout[name] = {k: v for k, v in (layout.get(name) or {}).items()
                                     if k not in ("scaleanchor", "scaleratio", "constrain", "constraintoward")}
-            if rows <= FLAT_ROWS and rows < columns and spec.get("fn") in PAIR_MATRICES:
+            if rows <= FLAT_ROWS and rows < columns and spec.get("fn") in (*PAIR_MATRICES, "heatmap"):
                 layout["height"] += _flat_bar(data, layout)
     if any(note.get("name") == "column group" for note in layout["annotations"]):
         # Room for each group's name over its columns: the tight margin cut the words in half.
-        layout["margin"] = {**layout["margin"], "t": max(24, float(layout["margin"].get("t") or 0))}
+        keyed = legend.get("yanchor") == "bottom" and legend.get("yref") != "container" and any(
+            t.get("showlegend") for t in data)
+        layout["margin"] = {**layout["margin"], "t": max(46 if keyed else 24, float(layout["margin"].get("t") or 0))}
+        if keyed:  # the gray's key on a line above the names, not on them
+            layout["legend"] = {**legend, "yref": "container", "y": 1, "yanchor": "top"}
     if "heatmap" in kinds and (layout.get("yaxis") or {}).get("scaleanchor") == "x":
         # A square matrix (cell-cell interaction's pairs, a similarity) keeps square cells in a row wider than
         # it needs: plotly stretched the x range across the width, leaving a band of nothing between the row
@@ -2622,6 +2977,7 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
         if isinstance(bar, dict):
             bar.update({"thickness": 10, "outlinewidth": 0, "len": bar["len"] if bar.get("orientation") == "h" else 0.86,
                         "tickfont": {"family": FONT, "size": 10, "color": MUTED}})
+            _spread_ticks(bar)
             if isinstance(bar.get("title"), dict):
                 bar["title"] = {**bar["title"], "font": {"family": FONT, "size": 11, "color": MUTED}}
                 text = str(bar["title"].get("text") or "")
@@ -2673,6 +3029,9 @@ def restyle(fig: dict, spec: dict, opts=None) -> tuple[dict, str]:
         _patch_sizes(data, layout)
     if spec.get("fn") == "violin":
         _violin_rows(data, layout, spec)
+        length = re.match(r"Distance \([^)]*\)", str(spec.get("title") or ""))
+        for name in [k for k in layout if length and k.startswith("yaxis")]:  # a distance, not a stain's "value"
+            layout[name] = {**layout[name], "title": {"text": length.group(0)}}
     if spec.get("fn") == "heatmap":
         _heatmap_words(data, layout, spec)
     if spec.get("fn") == "dotplot":
@@ -2824,14 +3183,21 @@ def _flat_bar(data, layout) -> int:
     for bar in bars:
         title = bar.get("title")
         text = str((title.get("text") if isinstance(title, dict) else title) or "").replace("<br>", " ")
-        bar.update(orientation="h", x=1, xanchor="right", y=1, yanchor="bottom", lenmode="pixels",
-                   len=max(260, min(400, 6 * len(text))),  # the title centers on the bar and is cut past it
-                   ypad=8 + heads, xpad=0,
-                   title={**(title if isinstance(title, dict) else {}), "text": text, "side": "top"})
+        # Held to the figure's top, with the room made for it below: plotly's own margin counted its padding
+        # twice, which left a band of nothing and put the axis title on a short matrix's squares.
+        bar.update(orientation="h", x=1, xanchor="right", yref="container", yanchor="top", lenmode="pixels",
+                   y=1 - 18 / max(100.0, float(layout["height"]) + 40 + heads),  # its title stands over it
+                   len=max(260, min(400, 6 * len(text))), ypad=0, xpad=0, title={"text": ""})
+        # The title is a note of its own over the bar: plotly set the bar's own title on its colors (2026-12-29).
+        layout.setdefault("annotations", []).append(
+            {"name": "bar title", "text": text, "xref": "paper", "x": 1, "xanchor": "right", "yref": "paper", "y": 1,
+             "yanchor": "bottom", "yshift": 40 + heads, "showarrow": False,
+             "font": {"family": FONT, "size": 11, "color": MUTED}})
     if bars:
         layout["legend"] = {**(layout.get("legend") or {}), "orientation": "h", "x": 0, "xanchor": "left",
-                            "y": 1.0 + heads / max(60.0, float(layout["height"]) - 96), "yanchor": "bottom"}
-    return 62 + heads if bars else 0
+                            "yref": "container", "y": 1, "yanchor": "top"}
+        layout["margin"] = {**(layout.get("margin") or {}), "t": 56 + heads}
+    return 40 + heads if bars else 0
 
 
 def _gapped(trace) -> bool:
@@ -3044,6 +3410,15 @@ def _natural_axes(data, layout, spec):
         # Bars in an order of their own (Order by): the key as they are stacked.
         if fn == "barplot" and kw.get("_sort") and kw.get("orderYAxis"):
             order.sort(key=lambda name: kw["orderYAxis"].index(name) if name in kw["orderYAxis"] else len(order))
+        elif fn == "barplot" and layout.get("barmode") in ("stack", "relative"):
+            stacked = list(dict.fromkeys(t["name"] for t in named))
+            if stacked == sorted(stacked):
+                # As text ("1, 10, 11, 2"): stacked in the order a person counts, the rest of the data in place.
+                into = iter(sorted(named, key=lambda t: order.index(t["name"])))
+                at = {id(t) for t in named}
+                data[:] = [next(into) if id(t) in at else t for t in data]
+            else:
+                order = stacked  # the key reads as the bars are stacked
         for rank, name in enumerate(order):
             for t in named:
                 if t["name"] == name:
@@ -3081,13 +3456,15 @@ def _heatmap_words(data, layout, spec):
         cb = trace.get("colorbar")
         if isinstance(cb, dict):
             title = cb.get("title")
-            cb["title"] = {**(title if isinstance(title, dict) else {}), "text": bar}
+            # The break `_flat_bar` ends a title over its bar with is kept.
+            end = "<br>" if isinstance(title, dict) and str(title.get("text") or "").endswith("<br>") else ""
+            cb["title"] = {**(title if isinstance(title, dict) else {}), "text": bar + end}
         hover = trace.get("hovertemplate")
         if isinstance(hover, str):
-            trace["hovertemplate"] = (hover.replace("Categories:", f"{group}:")
+            trace["hovertemplate"] = (hover.replace("Categories:", f"{_column_words(group)}:")
                                       .replace("Markers:", f"{feature.capitalize()}:")
                                       .replace("value:", f"{value}:"))
-    for name, text in (("yaxis", group), ("xaxis", said["features"])):
+    for name, text in (("yaxis", _column_words(group)), ("xaxis", said["features"])):
         ax = layout.get(name)
         if isinstance(ax, dict):
             ax["title"] = {**(ax.get("title") if isinstance(ax.get("title"), dict) else {}), "text": text}
@@ -3119,12 +3496,15 @@ def _named_ticks(data, layout, names):
         return
     from plexora.plugins.scimap.server.results import natural
 
-    for letter in ("x", "y"):
+    # Each panel of small multiples has its own order, so its own names; a panel that hides its labels keeps none.
+    more = [key[0] + key[5:] for key in layout if re.fullmatch(r"yaxis\d+", key)
+            and isinstance(layout[key], dict) and layout[key].get("showticklabels") is not False]
+    for letter in ("x", "y", *more):
         values = []
         for trace in data:
-            if str(trace.get(letter + "axis") or letter) != letter or not _strings(trace.get(letter)):
+            if str(trace.get(letter[0] + "axis") or letter[0]) != letter or not _strings(trace.get(letter[0])):
                 continue
-            for v in _categories(trace.get(letter)):
+            for v in _categories(trace.get(letter[0])):
                 if str(v) not in values:
                     values.append(str(v))
         if not values or not all(_cluster_key(v, names) for v in values):
@@ -3133,7 +3513,7 @@ def _named_ticks(data, layout, names):
             # A matrix of clusters against clusters names its rows only: the same names down the columns,
             # tilted, took the plot's width (Spatial distance's 15 x 15 drew as a stamp in a corner).
             continue
-        axis = layout.setdefault(letter + "axis", {})
+        axis = layout.setdefault(letter[0] + "axis" + letter[1:], {})
         if axis.get("tickmode") == "array" and axis.get("ticktext"):
             ticks = [str(v) for v in axis.get("tickvals") or ()]
             text = [str(t) for t in axis["ticktext"]]
@@ -3155,7 +3535,7 @@ def _named_both(data, names) -> bool:
 
 def _named_tick(value, text, names):
     key = _cluster_key(value, names)
-    if not key or not names.get(key):
+    if not key or names.get(key) in (None, "", "Unknown"):  # no suggestion: the id alone
         return text
     if key != str(value):
         # "0 (n=4,308)" -> "0 (Immune) n=4,308": the name beside the id, the count after it.
@@ -3177,7 +3557,7 @@ def _cluster_key(value, names):
 def named_label(text, names):
     """A download's label of a cluster id with its suggested name, or None when it is not one."""
     key = str(text or "").strip()
-    return f"{key} ({names[key]})" if names and names.get(key) else None
+    return f"{key} ({names[key]})" if names and names.get(key) not in (None, "", "Unknown") else None
 
 
 def _small_multiples(data, layout, spec):
@@ -3197,15 +3577,18 @@ def _small_multiples(data, layout, spec):
     data[:] = bars + [t for t in data if t.get("type") != "bar"]
     n = len(bars)
     # Long names (cell types) need room left of every panel in a half-width plot: two columns, set further apart.
-    longest = max((min(18, len(str(v))) for t in bars for v in (_decode(t.get("y")) if t.get("y") is not None else ())),
-                  default=0)
+    names = spec.get("names") or {}
+    longest = max((min(26, len(re.sub(r"<[^>]*>", "", _named_tick(v, str(v), names))))
+                   if names else min(18, len(str(v)))
+                   for t in bars for v in (_decode(t.get("y")) if t.get("y") is not None else ())), default=0)
     cols = min(2 if longest > 9 else 3, n)
     rows = math.ceil(n / cols)
     per = max(_length(t.get("y")) for t in bars) or 5
     # Each row: its bars, its x ticks below and the next panel's title above.
     row_px = per * 17 + 70
     height = rows * row_px + 24
-    gap_x, gap_y = max(0.16, longest * 0.017) if longest > 9 else 0.16, 50.0 / height
+    # A signed effect's panels have the whole row (smWide): a name takes half the share of it.
+    gap_x, gap_y = max(0.16, longest * (0.0095 if effect else 0.017)) if longest > 9 else 0.16, 50.0 / height
     width = (1 - gap_x * (cols - 1)) / cols
     tall = (1 - gap_y * (rows - 1)) / rows
     colors = ((spec.get("resolved") or {}).get("colors")) or {}
@@ -3225,7 +3608,7 @@ def _small_multiples(data, layout, spec):
         if colors.get(str(trace.get("name"))):
             trace["marker"] = {**(trace.get("marker") or {}), "color": colors[str(trace.get("name"))]}
         layout["xaxis" + suffix] = {"domain": [x0, x0 + width], "anchor": "y" + suffix, "showgrid": True,
-                                    "zeroline": effect, "zerolinecolor": INK, "nticks": 3}
+                                    "zeroline": effect, "zerolinecolor": INK, "nticks": 5 if effect else 3}
         if by == "auroc":
             # AUROC from no difference (0.5) to complete separation (1): every panel on one scale.
             layout["xaxis" + suffix]["range"] = [0.5, 1.0]
@@ -3254,6 +3637,13 @@ def _violin_rows(data, layout, spec) -> None:
     page drops, so only the first marker ever showed under a title naming three. Every marker is drawn,
     one row each, on the same group axis and one legend (a legend click hides a group in every row)."""
     keys = [str(k) for k in ((spec.get("kwargs") or {}).get("keys") or [])]
+    title = (layout.get("yaxis") or {}).get("title")
+    if isinstance(title, dict) and title.get("text") == "value" and len(keys) == 1:
+        layout["yaxis"]["title"] = title = {**title, "text": _score_words(keys[0])}
+    if isinstance(title, dict) and "log1p" in str((spec.get("resolved") or {}).get("reads") or "") \
+            and str(title.get("text") or "").endswith("value") and "log1p" not in str(title["text"]):
+        # The log layer read as it stands: SCIMAP Pro says "value", the line above the plot says log1p.
+        layout["yaxis"]["title"] = {**title, "text": str(title["text"])[:-5] + "log1p value"}
     spread = [t for t in data if t.get("type") in ("violin", "box")]
     if len(keys) < 2 or not spread or len(spread) % len(keys):
         return

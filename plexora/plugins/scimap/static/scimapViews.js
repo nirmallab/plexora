@@ -94,7 +94,7 @@ window.ScimapViews = (function () {
         if (!s || s.runId !== run.run_id) {
             const panels = ((figs && figs.figures) || []).map((f) => ({ id: f.name, view: f.view, opts: Object.assign({}, f.opts || {}),
                 back: f.back || null }));
-            s = { runId: run.run_id, panels };
+            s = { runId: run.run_id, panels, kept: JSON.stringify(cell.views || null) };
             steps.set(cell.id, s);
         }
         ((figs && figs.figures) || []).forEach((f) => {
@@ -110,6 +110,9 @@ window.ScimapViews = (function () {
             }
         });
         Object.assign(s, { cell, run, ctx, hooks: hooks || {}, catalogue });
+        // The step the sidebar shows has its plots now: they are listed there at once, not at the next scroll.
+        const follow = ctx && ctx.ws && ctx.ws.follow;
+        if (follow && s.panels.length && !(selected && selected.cellId === cell.id)) setTimeout(() => follow.catchUp(), 0);
         return s;
     }
 
@@ -184,7 +187,7 @@ window.ScimapViews = (function () {
 
     function multiText(c, value) {
         const all = c.choices.length;
-        if (!value || !value.length || value.length === all) return "All " + all;
+        if (!value || !value.length || value.length === all) return all === 1 ? "All" : "All " + all;
         if (value.length <= 2) return value.join(", ");
         return value.length + " of " + all;
     }
@@ -195,8 +198,30 @@ window.ScimapViews = (function () {
         clearTimeout(saving.get(s.cell.id));
         saving.set(s.cell.id, setTimeout(() => {
             saving.delete(s.cell.id);
-            s.ctx.op({ op: "set_views", id: s.cell.id, views: s.panels.map((p) => Object.assign({ id: p.id, view: p.view, opts: p.opts }, p.back ? { back: p.back } : {})) }, { quiet: true });
+            s.sending = (s.sending || 0) + 1;
+            Promise.resolve(s.ctx.op({ op: "set_views", id: s.cell.id, views: s.panels.map((p) => Object.assign({ id: p.id, view: p.view, opts: p.opts }, p.back ? { back: p.back } : {})) }, { quiet: true }))
+                .then((answer) => {
+                    const held = answer && ((answer.view && answer.view.notebook.cells) || []).find((c) => c.id === s.cell.id);
+                    if (held) s.kept = JSON.stringify(held.views || null);
+                }).catch(() => { /* the page says a save failed */ }).finally(() => { s.sending -= 1; });
         }, 450));
+    }
+
+    /** The step's plots as the notebook holds them now: the assistant or another window set them, and the page takes
+     *  them on. What the person is changing here meanwhile stays. */
+    function adopt(cell) {
+        const s = steps.get(cell.id);
+        if (!s || saving.has(cell.id) || s.sending) return;
+        const held = JSON.stringify(cell.views || null);
+        if (held === s.kept) return;
+        s.kept = held;
+        if (!cell.views || !cell.views.length) return;
+        const said = (list) => JSON.stringify(list.map((p) => [p.id, p.view, Object.keys(p.opts || {}).sort().map((k) => [k, p.opts[k]])]));
+        if (said(cell.views) === said(s.panels)) return;
+        s.panels = cell.views.map((p) => ({ id: p.id, view: p.view, opts: Object.assign({}, p.opts || {}), back: p.back || null }));
+        if (selected && selected.cellId === cell.id && !panelOf(s, selected.panelId)) selected = null;
+        paintGrid(cell.id);
+        notify();
     }
 
     function update(cellId, panelId, patch) {
@@ -221,6 +246,9 @@ window.ScimapViews = (function () {
     /** The person picks another view of a result (its switcher, the 1-4 keys). */
     function setView(cellId, panelId, viewId) {
         window.PlexoraTelemetry?.use("notebook.result.view");
+        // Already drawn beside it: that plot is picked, never drawn twice.
+        const s = step(cellId), other = s && s.panels.find((x) => x.id !== panelId && x.view === viewId);
+        if (other) { select(cellId, other.id); return; }
         update(cellId, panelId, { view: viewId });
     }
 
@@ -655,7 +683,7 @@ window.ScimapViews = (function () {
                 const v = valueOf(s, p, k), some = Array.isArray(v) && v.length && v.length < c.choices.length;
                 chip.append(side(k, c, some && v.length === 1 ? v[0] : null, some ? (v.length > 2 ? v.length + " " : v.join(", "))
                     + (v.length > 2 ? manyOf(k, c) : "") : (view.unset || {})[k] || (k === "from" || k === "to" ? "Every cell type"
-                    : "All " + c.choices.length + " " + manyOf(k, c)), (anchor) => multiPicker(anchor, s, p, k)));
+                    : c.choices.length === 1 ? "All" : "All " + c.choices.length + " " + manyOf(k, c)), (anchor) => multiPicker(anchor, s, p, k)));
             } else {
                 const own = (chosen || {})[k], v = own ? own.value : effective(s, p, k);
                 chip.append(side(k, c, v, choiceLabel(c, v), (anchor) => onePicker(anchor, s, p, k, null, own && own.only, own && own.value)));
@@ -760,8 +788,10 @@ window.ScimapViews = (function () {
     /** A `{columns, rows}` table, numbers right-aligned, an empty cell as a dash. A `hidden` column is in the
      *  CSV alone. */
     function rowsTable(table) {
-        const fmt = (v, c) => v === null || v === undefined ? "—" : typeof v === "number"
-            ? v.toLocaleString(undefined, { maximumFractionDigits: 1, ...(c && c.digits ? { minimumFractionDigits: c.digits, maximumFractionDigits: c.digits } : {}) })
+        const fmt = (v, c) => said(v, c).replace(/^-(0(\.0+)?)$/, "$1");   // a rounded -0.004 is 0
+        const said = (v, c) => v === null || v === undefined ? "—" : typeof v === "number"
+            ? v && Math.abs(v) < 1 && !(c && c.digits) ? v.toLocaleString(undefined, { maximumSignificantDigits: 2 })   // 0.04 mm² is not 0
+            : v.toLocaleString(undefined, { maximumFractionDigits: 1, ...(c && c.digits ? { minimumFractionDigits: c.digits, maximumFractionDigits: c.digits } : {}) })
             : String(v);
         const shown = (row) => row.filter((_, i) => !(table.columns[i] && table.columns[i].hidden));
         const columns = shown(table.columns);
@@ -829,7 +859,7 @@ window.ScimapViews = (function () {
             host.textContent = "";
             host.style.minHeight = "";
             caption(reg, view.name === "Table" ? "The numbers" : view.name, "");
-            host.append(h("div.sm-view-table", null, s.hooks.table ? s.hooks.table() : h("p.sm-figure-error", null, "No table for this step.")));
+            host.append(h("div.sm-view-table", null, s.hooks.table ? s.hooks.table() : h("p.sm-figure-error", null, (s.cell || {}).tool === "custom_plot" ? "No table yet. End the code with numbers = your table and it shows here." : "No table for this step.")));
             return;
         }
         if (view.kind === "markers") {
@@ -847,7 +877,7 @@ window.ScimapViews = (function () {
             // Related clusters (scimapRelated.js): the server sends the cluster means and the tree; the cut, the
             // groups and the merges are drawn and kept here.
             if (!host.firstChild) host.append(h("p.sm-figure-wait", null, "Reading…"));
-            fetchEntry(s, p).then((entry) => {
+            waiting(host, fetchEntry(s, p)).then((entry) => {
                 if (token !== reg.token) return;
                 host.textContent = "";
                 host.style.minHeight = "";
@@ -875,7 +905,7 @@ window.ScimapViews = (function () {
         if (view.kind === "rows") {
             // WP30 (BIOLOGIST-09): numbers the server reads from SCIMAP Pro, one row per image and group.
             if (!host.firstChild) host.append(h("p.sm-figure-wait", null, "Reading…"));
-            fetchEntry(s, p).then((entry) => {
+            waiting(host, fetchEntry(s, p)).then((entry) => {
                 if (token !== reg.token) return;
                 host.textContent = "";
                 host.style.minHeight = "";
@@ -904,7 +934,7 @@ window.ScimapViews = (function () {
             }
             // Every other scatter (tissue maps, PCA) is the same WebGL scatter
             // over every cell, from the view spec the download draws (C5, A9b).
-            fetchEntry(s, p).then((entry) => {
+            waiting(host, fetchEntry(s, p)).then((entry) => {
                 if (token !== reg.token) return;
                 if (!entry || entry.error || !entry.scatter) {
                     host.textContent = "";
@@ -921,7 +951,7 @@ window.ScimapViews = (function () {
             return;
         }
         if (!host.firstChild) host.append(h("p.sm-figure-wait", null, "Drawing…"));
-        fetchEntry(s, p).then((entry) => {
+        waiting(host, fetchEntry(s, p)).then((entry) => {
             if (token !== reg.token) return;
             render(s, p, reg, entry);
         }).catch((err) => {
@@ -930,6 +960,20 @@ window.ScimapViews = (function () {
             host.style.minHeight = "";
             host.append(h("p.sm-figure-error", null, err.message));
         });
+    }
+
+    /** The plot on show gives way while the one asked for is drawn: the last view stood there under the new one's
+     *  title and controls, and read as it. */
+    function waiting(host, made) {
+        const late = setTimeout(() => { host.smWaits = (host.smWaits || 0) + 1; host.classList.add("is-waiting"); }, 250);
+        const off = () => {
+            clearTimeout(late);
+            if (!host.smWaits) return;
+            host.smWaits -= 1;
+            if (!host.smWaits) host.classList.remove("is-waiting");
+        };
+        made.then(off, off);
+        return made;
     }
 
     // One scatter per panel, kept across repaints; a new spec (another image,
@@ -1088,7 +1132,7 @@ window.ScimapViews = (function () {
             return;
         }
         if (entry.image) {
-            caption(reg, entry.title, "a picture drawn by SCIMAP Pro");
+            caption(reg, entry.title, entry.fn ? "a picture drawn by SCIMAP Pro" : "drawn by this step's code");
             host.textContent = "";
             host.append(h("img.sm-view-img", { src: entry.image, alt: entry.title }));
             done();
@@ -1120,6 +1164,9 @@ window.ScimapViews = (function () {
                 div.on("plotly_afterplot", () => greyEye(div));
             }
             greyEye(div);
+            // Too many bars to name in half the row: the two plots go one under the other.
+            const wide = Boolean(((div.layout && div.layout.meta) || {}).smWide);
+            reg.block.classList.toggle("is-crowded", wide);
             level(s);
             done();
         }).catch((err) => {
@@ -1843,6 +1890,6 @@ window.ScimapViews = (function () {
     return {
         grid, step, viewOf, control, NOTHING, effective, valueOf, choiceLabel, multiText, setView, show, setOpt, setOpts, keep, reset, add, remove,
         select, setPicking, watch, current, nth, forget, firstPanel, csv, call, download, multiPicker, onePicker, pairSides, sidePicker,
-        selected: () => selected, WIDE, scatterOf, entryOf, drawnKey, focus, entryFor,
+        selected: () => selected, WIDE, scatterOf, entryOf, drawnKey, adopt, focus, entryFor,
     };
 })();

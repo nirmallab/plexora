@@ -92,7 +92,8 @@ window.ScimapPlaces = (function () {
          *  drawn. `null` before the squares are read. */
         colors(n, alpha) {
             const d = this.d, e = this.e, meta = e.colorMeta, codes = e.colorValues;
-            if (!d || d.flag.length !== n || !meta || meta.kind !== "category" || !codes) return null;
+            // Another view of the same step was opened while its squares were still held.
+            if (!d || !this.spec || d.flag.length !== n || !meta || meta.kind !== "category" || !codes) return null;
             const own = meta.colors.map(rgb), pale = own.map((c) => c.map((v) => Math.round(v + (255 - v) * PALE))), hidden = e.hiddenSet(), only = Boolean(this.spec.only);
             const out = new Uint8Array(4 * n);
             const faint = Math.round(alpha * (only ? 0.3 : 0.5));
@@ -160,7 +161,7 @@ window.ScimapPlaces = (function () {
                 for (let i = 0; i < d.state.length && at < 0; i += 1) {
                     if (x >= d.x[i] && x < d.x[i] + d.m.side && y >= d.y[i] && y < d.y[i] + d.m.side) at = i;
                 }
-                if (at >= 0 && this.spec.only && !this.shown(at)) at = -1;
+                if (at >= 0 && this.spec && this.spec.only && !this.shown(at)) at = -1;
             }
             if (at !== this.hot) {
                 this.hot = at;

@@ -37,13 +37,15 @@ window.ScimapInspector = (function () {
     const MIN_W = 304;
     const MAX_W = 520;
     const WIDTH = 340;
+    //: Steps needing attention listed before Show more.
+    const DUE_MAX = 5;
     // C1: the step-state words are scimapKit.js's one table.
     const stateWord = (cell) => window.ScimapKit.stateWord(cell.state, cell);
 
     /** A done step in view with no plot drawn: a tool whose result has views (`tool.plots`, server
      *  tools.describe) draws them when the step is open; only a tool without any has "no plots". */
     function doneNote(tool, cell) {
-        if (!tool || !tool.plots) return "This step has no plots.";
+        if (!tool || !tool.plots) return null;  // what comes next is shown in their place
         return cell.collapsed ? "Its plots show here when the step is open." : "Its plots show here once they are drawn.";
     }
 
@@ -255,10 +257,8 @@ window.ScimapInspector = (function () {
                 : [this.dataSummary(sum.data), this.attentionSection(sum.attention),
                     this.foundSection(sum.found), this.nextSection(sum.next)]).filter(Boolean);
             this.body = h("div.sm-insp-body.is-notebook", null, sections);
-            // Save data is the top bar's (one place only); the Guide lives here.
+            // Save data is the top bar's and Run all the title's (one place each); the Guide lives here.
             const foot = h("div.sm-insp-foot", null,
-                nb.cells.length ? h("button.sm-insp-reset", { type: "button", "data-tooltip": "Run every step in order",
-                    onclick: () => this.ctx.runAll() }, icon("playAll", "sm"), h("span", null, "Run all")) : null,
                 h("span.sm-spacer"),
                 this.ctx.guideButton ? this.ctx.guideButton(false) : null);
             this.frame([h("span.sm-insp-eyebrow", null, "Notebook"), h("strong", null, nb.title || "Notebook")], this.body, foot);
@@ -282,12 +282,14 @@ window.ScimapInspector = (function () {
                 onclick: (e) => this.ctx.pickData && this.ctx.pickData(e.currentTarget) },
             icon(entry && entry.kind !== "main" ? "filter" : "database", "sm"), h("span.sm-insp-datapick-name", null, name),
             icon("chevD", "xs"));
+            const type = this.ctx.dataType ? this.ctx.dataType() : {};
+            const feature = /^st-/.test(String(type.mode || "")) || type.raw_counts ? "gene" : "marker";
             const stat = (value, word, exact) => h("div.sm-insp-stat", { "data-tooltip": exact || null },
                 h("strong", null, value), h("span", null, word));
             const stats = h("div.sm-insp-stats", null,
                 stat(F.count(d.cells || 0), "cells", d.cells >= 10000 ? F.exact(d.cells) + " cells" : null),
                 stat(String(d.images), d.images === 1 ? "image" : "images"),
-                stat(String(d.markers), d.markers === 1 ? "marker" : "markers"));
+                stat(String(d.markers), feature + (d.markers === 1 ? "" : "s")));
             return this.sumSection("data", "Data", [pick, stats]);
         }
 
@@ -303,9 +305,15 @@ window.ScimapInspector = (function () {
         attentionSection(items) {
             if (!items.length) return null;
             const go = (id) => (this.ctx.goStep ? this.ctx.goStep(id) : null);
-            return this.sumSection("attention", "Needs attention", h("div.sm-insp-rows", null, items.map((it) =>
+            const stale = items.filter((it) => it.why === "Out of date").length;
+            const shown = this.allDue || items.length <= DUE_MAX + 1 ? items : items.slice(0, DUE_MAX);
+            const update = stale > 1 && this.ctx.ws ? h("button.sm-btn-link", { type: "button",
+                "data-tooltip": "Runs the steps that are out of date, in order",
+                onclick: () => this.ctx.ws.runAll(false, true) }, "Update all " + stale) : null;
+            return this.sumSection("attention", "Needs attention", h("div.sm-insp-rows", null, shown.map((it) =>
                 this.stepRow(it, h("span.sm-insp-row-why", null, h("span.sm-insp-row-dot", { "aria-hidden": "true" }), it.why),
-                    () => go(it.id)))));
+                    () => go(it.id))), shown.length < items.length ? h("button.sm-btn-link.sm-insp-more", { type: "button",
+                onclick: () => { this.allDue = true; this.paint(); } }, "Show " + (items.length - shown.length) + " more") : null), update);
         }
 
         foundSection(items) {
@@ -361,6 +369,8 @@ window.ScimapInspector = (function () {
             const state = kit.stateOf(cell.state, cell);
             const word = kit.STATES[state].action;
             if (!word || cell.tool === "gate") return null;
+            // An open step has its own Run, the one main button in view.
+            if (!cell.collapsed && (state === "idle" || state === "cancelled")) return null;
             const busy = state === "running" || state === "queued";
             // Something still to choose (Proximity score's cell types): gone to, never run into a refusal.
             const inStep = state === "needs_fixing" || (!busy && window.ScimapCells.needs(cell,
@@ -382,6 +392,8 @@ window.ScimapInspector = (function () {
             const rows = window.ScimapFollow.settings(tool, (cell.function ? (cell.params || {}).arguments : cell.params) || {},
                 (this.ctx.working ? this.ctx.working() : this.ctx.work) || {}, cell)
                 .map(([k, v]) => this.row(k, h("span.sm-insp-fact", { "data-tooltip": v.length > 26 ? v : null }, v)));
+            // An open step that has not run shows its settings itself, right beside: not twice.
+            const beside = !cell.collapsed && !cell.run;
             // The Gate step never "runs": its gates are drawn in the step, so it has no state word or note here.
             const gate = cell.tool === "gate";
             return h("div.sm-insp-stepcard", null,
@@ -389,10 +401,11 @@ window.ScimapInspector = (function () {
                     h("span.sm-insp-step-state.is-" + window.ScimapFollow.railState(cell), { "aria-hidden": "true" }),
                     h("span", null, stateWord(cell))),
                 tool.summary ? h("p", null, tool.summary) : null,
-                rows.length ? h("div.sm-insp-settings", null, rows) : null,
-                gate ? null : h("p.sm-insp-stepcard-note", null, running ? "Its views show here when it finishes."
-                    : cell.state === "done" ? doneNote(tool, cell)
-                        : "Its views show here once it has run."));
+                rows.length && !beside ? h("div.sm-insp-settings", null, rows) : null,
+                gate || (cell.state === "done" && !doneNote(tool, cell)) ? null
+                    : h("p.sm-insp-stepcard-note", null, running ? "Its views show here when it finishes."
+                        : cell.state === "done" ? doneNote(tool, cell)
+                            : "Its views show here once it has run."));
         }
 
         /** A done step whose plots are not drawn: folded, its plots show here once it is open (a UMAP folded by
@@ -449,7 +462,15 @@ window.ScimapInspector = (function () {
                 const tip = tipText(v, i) + (v.kind === "image" ? "  ·  a picture" : v.kind === "compute" ? "  ·  computes when opened" : "");
                 this.cards.append(h("button.sm-insp-card", { type: "button", role: "radio", "data-view": v.id,
                     "data-tooltip": tip, "aria-label": v.name,
-                    onclick: () => { const now = V().current(); if (now && v.id !== now.p.view) V().setView(s.cell.id, p.id, v.id); } },
+                    onclick: () => {
+                        const now = V().current();
+                        if (now && v.id !== now.p.view) {
+                            V().setView(s.cell.id, p.id, v.id);
+                            if (this.ctx.ws && this.ctx.ws.bringUp) this.ctx.ws.bringUp(s.cell.id);   // a plot chosen low on the page drew under the chat box
+                        }
+                        // A folded step shows no plot: picking one opens the step at it.
+                        if (s.cell.collapsed && this.ctx.goStep) this.ctx.goStep(s.cell.id);
+                    } },
                 U().preview(v), h("span.sm-insp-card-name", null, SHORT[v.id] || v.name),
                 kind, h("span.sm-insp-card-check", { "aria-hidden": "true" }, icon("check", "xs"))));
             });
@@ -516,9 +537,29 @@ window.ScimapInspector = (function () {
             return [
                 this.section("data", "Data", data, (now) => text(now, dataKeys)),
                 this.section("display", "Display", display, (now) => text(now, displayKeys)),
+                this.extraSection(cur),
                 this.exportSection(cur),
                 this.readSection(cur),
             ];
+        }
+
+        // What the assistant set on this plot beyond its controls (`opts.extra`: `name = value` lines for its SCIMAP
+        // Pro function): shown, and taken off one by one. Nothing set, no section.
+        extraSection(cur) {
+            const lines = (now) => String((now && now.p.opts.extra) || "").split("\n").filter((l) => l.trim());
+            const had = lines(cur).join("\n");
+            this.updaters.push((now) => { if (now && now.p.id === cur.p.id && lines(now).join("\n") !== had) this.paintSections(now); });
+            if (!had) return null;
+            return this.section("extra", "Also set", lines(cur).map((line) => {
+                const at = line.indexOf("=");
+                const name = line.slice(0, at).trim();
+                return h("div.sm-insp-extra", null, h("code", null, name), h("span", { "data-tooltip": line.slice(at + 1).trim() }, line.slice(at + 1).trim()),
+                    h("button.sm-insp-icon", { type: "button", "aria-label": "Take off " + name, "data-tooltip": "Take off",
+                        onclick: () => {
+                            const now = V().current() || cur;
+                            V().setOpt(now.s.cell.id, now.p.id, "extra", lines(now).filter((l) => l !== line).join("\n") || null);
+                        } }, icon("x", "xs")));
+            }), String(lines(cur).length));
         }
 
         // How to read this (C7): the chosen view's reading help, in the
@@ -579,7 +620,7 @@ window.ScimapInspector = (function () {
 
         fieldText(c, value) {
             const all = c.choices.length;
-            if (!value || !value.length || value.length === all) return { text: "All " + all + " " + (c.noun || ""), n: 0 };
+            if (!value || !value.length || value.length === all) return { text: all === 1 ? "All" : "All " + all + " " + (c.noun || ""), n: 0 };
             return { text: value.join(", "), n: value.length };
         }
 

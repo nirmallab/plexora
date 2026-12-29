@@ -603,8 +603,8 @@
     cursor: pointer;
     display: flex;
     gap: 7px;
-    height: 22px;
-    padding: 0 5px;
+    min-height: 22px;
+    padding: 1px 5px;
     transition: opacity 120ms var(--e-ease), background 120ms var(--e-ease);
 }
 
@@ -670,13 +670,17 @@
     box-shadow: inset 0 0 0 1.5px var(--e-ink-3);
 }
 
+/* A long name takes a second line before it is cut. */
 .sm-emb-legend-name {
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    display: -webkit-box;
     flex: 1;
     font-weight: 600;
+    line-height: 1.25;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 
 .sm-emb-legend-n,

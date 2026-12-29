@@ -87,6 +87,7 @@ def test_it_stops_at_the_budget_and_goes_on_when_given_more(fresh):
 
 
 def test_a_move_that_would_likely_overrun_the_budget_is_not_started(fresh):
+    assert runs.move_cost([{"credits": 4}, {"credits": 11}]) == 7.5     # two moves: the middle, not the dearer one
     assert runs.move_cost([]) == 0 and runs.move_cost([{"credits": 0}, {"credits": 6}, {"credits": 2}, {"credits": 4}]) == 4
     q, _ = _asked(fresh.id, text=QUESTION, said="B cells and CD4 T cells are neighbors more often in responders",
                   tool="interaction", row=["B cell", "CD4 T cell"], expect="higher")

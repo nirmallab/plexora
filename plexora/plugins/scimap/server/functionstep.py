@@ -23,7 +23,7 @@ import functools
 import json
 import re
 
-from plexora.plugins.scimap.server import registry
+from plexora.plugins.scimap.server import lexicon, registry
 
 TOOL = "function"
 
@@ -563,7 +563,10 @@ def _column_table(path, name, work):
         by = pd.Series(results.obs_column(path, image)).astype(str) if image else pd.Series(["all"] * len(values))
         made = values.astype(float).replace([np.inf, -np.inf], np.nan).groupby(by.values).describe()
         made = made[["count", "mean", "25%", "50%", "75%"]].rename(columns={"50%": "median"}).rename_axis("image")
-        return _as_table(made, name), {"mean": float(np.nanmean(values.astype(float)))}
+        spread = float(np.nanmax(values.astype(float)) - np.nanmin(values.astype(float)))
+        numbers = made.columns.drop("count")
+        made[numbers] = made[numbers].round(2 if spread >= 0.2 else 4)  # two decimals on screen
+        return _as_table(made, name), {"mean": float(np.nanmean(values.astype(float))), "medians": made["median"].to_dict()}
     counts = values.astype(object).where(values.notna(), "not set").astype(str).value_counts()
     made = pd.DataFrame({"value": counts.index, "cells": counts.values,
                          "percent": 100.0 * counts.values / max(1, int(counts.sum()))})
@@ -574,7 +577,7 @@ def summarize(eff, path, work) -> dict:
     """The step's result: its main table, the other tables it wrote, and one line saying what is there. Nothing
     is read into the numbers: a function without a card has no reading written for it, and says so."""
     key = eff.get("key")
-    tables, facts = [], {}
+    tables, facts, lead_facts = [], {}, None
     for slot, name in _outputs(eff):
         try:
             if slot == "obs":
@@ -584,12 +587,13 @@ def summarize(eff, path, work) -> dict:
         except (KeyError, ValueError, TypeError):
             continue
         if table:
+            lead_facts = facts if lead_facts is None else lead_facts
             tables.append(table)
     body = {"function": key, "function_name": title(key), "tables": tables[1:6]}
     if tables:
         lead = tables[0]
         body["table"] = lead
-        body["headline"] = _headline(lead, key, eff)
+        body["headline"] = _headline(lead, key, eff, lead_facts)
     else:
         body["headline"] = {"strong": f"{title(key)} ran", "rest": ". Its result is stored with the cells.", "plain": True}
     tested = _tests(key)
@@ -599,7 +603,7 @@ def summarize(eff, path, work) -> dict:
     return body
 
 
-def _headline(table, key, eff) -> dict:
+def _headline(table, key, eff, facts=None) -> dict:
     keys = [c["key"] for c in table["columns"]]
     rank = next((k for k in ("pval_adj", "p_adj") if k in keys), None)
     total = f"{table['total']:,}"
@@ -613,6 +617,13 @@ def _headline(table, key, eff) -> dict:
         top = table["rows"][0]
         return {"strong": f"{total} group{'s' if table['total'] != 1 else ''}",
                 "rest": f" in {eff.get('label')}. The largest is {top[0]}, {top[2]:.0f}% of cells."}
+    medians = {k: v for k, v in ((facts or {}).get("medians") or {}).items() if v == v}
+    if medians:
+        low, high = min(medians, key=medians.get), max(medians, key=medians.get)
+        if low == high:
+            return {"strong": f"{title(key)}: median {medians[high]:g}", "rest": "."}
+        return {"strong": f"{title(key)} is highest in {high}",
+                "rest": f" (median {medians[high]:g}) and lowest in {low} ({medians[low]:g})."}
     return {"strong": f"{total} row{'s' if table['total'] != 1 else ''}", "rest": f" from {title(key)}.",
             "plain": True}  # a count of rows is no finding (workflow._headline_line)
 
@@ -645,7 +656,7 @@ def _plots(record) -> list:
     named = record.get("plotWith") or []
     named = [named] if isinstance(named, str) else list(named)
     wanted = {str(n).split(".", 1)[-1] for n in named}
-    return [{"view": v.id, "name": v.name} for v in views.CATALOGUE.get(TOOL, ()) if v.id == "table" or v.fn in wanted]
+    return [{"view": v.id, "name": lexicon.fill(v.name)} for v in views.CATALOGUE.get(TOOL, ()) if v.id == "table" or v.fn in wanted]
 
 
 def _views() -> tuple:
@@ -706,6 +717,6 @@ def install() -> None:
                   {"name": "label", "label": "Result name", "kind": "label", "default": None}]},
         graph={"calls": [], "gives": [{"slot": "uns:{label}", "role": "table",
                                          "external": "each function names its own outputs (_outputs)"}], "next": [], "not_for": []},
-        views=_views(), opens=("table",),
+        views=_views(), opens=("volcano", "scale", "signals", "graph", "ranked", "design", "spread", "table"),
         plan=plan, summarize=summarize, chips=chips, describe=describe,
         reads=("images", "coords", "pieces", "markers", "policy")))

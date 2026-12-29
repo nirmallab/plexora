@@ -65,7 +65,9 @@ def test_the_polarization_headline_leads_with_a_pair_most_images_tested():
     assert made["headline"]["strong"].startswith("GL7 points away from")
     assert "over 4 images; adjusted p below 0.05 in 2 of them" in made["headline"]["rest"]
     alone = headlines.polarization(rows[:1], images=4, toward_column="celltypes")
-    assert "in 1 of 4 images; adjusted p not below 0.05)" in alone["headline"]["rest"]
+    # A pair that passes in no image is never the bold line; it is named after, as the largest.
+    assert alone["headline"]["strong"] == "No marker points toward or away from another beyond chance"
+    assert "Largest: Ly6G points toward ly6g-cells (mean score +0.035 in 1 of 4 images)" in alone["headline"]["rest"]
 
 
 def test_a_sorted_heatmap_hovers_each_square_with_its_own_numbers():

@@ -1,0 +1,42 @@
+id: custom_plot
+tool: custom_plot
+title: A plot of your own
+summary: A figure no other step draws, from a few lines of Python kept with the step.
+done_when: {cell: {tool: custom_plot, is: result}}
+intro:
+  what: >-
+    Draws a figure from this notebook's {units}, markers and results with Python code. The code, the plot and
+    its numbers are kept like any other step's.
+  why: >-
+    Some questions need a plot that no step in the tool list draws.
+  how: >-
+    Write the code, or ask the assistant for the plot in words, and press Draw.
+steps:
+  - id: add
+    title: Add the step
+    target: {anchor: tool, tool: custom_plot}
+    text:
+      why: >-
+        Use it when no step's own plot or settings show what you need.
+      how: Open **Advanced analysis** at the end of the tool list, then press **Custom plot** to add the step.
+    complete: {when: {cell: {tool: custom_plot, is: present}}, on: click}
+    bind: {cell: {tool: custom_plot, pick: new}}
+    advance: auto
+  - id: fields
+    title: The code
+    target: {anchor: cell.field, cell: "@add", field: code}
+    text:
+      how: |-
+        - **Title**: what the plot shows, in a few words.
+        - **Code**: `cells` holds a row per cell, with the columns and markers you name. The code cannot open
+          files or reach the internet.
+    advance: manual
+  - id: run
+    title: Draw it
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Draw**.
+      done: The plot is stored with the step. It describes; it tests nothing.
+      outdated: The data it read changed since this ran. Draw it again for the current plot.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto

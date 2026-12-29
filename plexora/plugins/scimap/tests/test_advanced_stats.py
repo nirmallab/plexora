@@ -105,7 +105,7 @@ def _run(path, eff):
 
 def test_the_two_steps_close_advanced():
     cats = {c["id"]: c for c in tools.describe()}
-    assert [t["id"] for t in cats["advanced"]["tools"]][-3:] == ["mixed_model", "fold_change", "function"]
+    assert [t["id"] for t in cats["advanced"]["tools"]][-4:] == ["mixed_model", "fold_change", "function", "custom_plot"]
     assert tools.TOOLS["mixed_model"]["call"] == "tl.mixedModel"
     assert tools.TOOLS["fold_change"]["call"] == "tl.foldChange"
     assert "each patient's kept together" in tools.TOOLS["mixed_model"]["summary"]
@@ -181,7 +181,7 @@ def test_mixed_model_refuses_too_few_patients_and_a_patient_in_both_groups(monke
         tools.effective("mixed_model", {"by": "condition", "source": "ct", "patient": "patient"}, _work(rows=few),
                         {"cells": []}, "c1")
     assert said.value.code == "too_few_samples"
-    assert said.value.message == "Testing needs 3 patients per group; condition has ctrl 4, trt 2. No test was run."
+    assert said.value.message == "Testing needs 3 patients per group; condition has ctrl (4) and trt (2). No test was run."
     both = {**ROWS, "P2_1": {**ROWS["P2_1"], "condition": "trt"}}
     monkeypatch.setattr(tools, "_sample_rows", lambda document: both)
     with pytest.raises(ValueError, match="P2 has images in ctrl and trt of condition: a patient seen in both groups "
@@ -251,8 +251,11 @@ def test_fold_change_arguments_and_refusals(world):
     assert eff["kwargs"]["imageId"] == "condition" and "toGroup" not in eff["kwargs"]
     assert eff["kwargs"]["normalize"] is False and eff["display"]["pooled"]
     assert {"To every other", "Cells pooled by condition", "Raw counts"} <= set(tools.chips("fold_change", eff, work))
-    with pytest.raises(ValueError, match="Choose the reference in From: one or more values of imageid, such as P0_0."):
-        tools.effective("fold_change", {"source": "ct"}, work, doc, "c1")
+    # Nothing chosen: the groups Compare groups would propose, from the first in order; a To taken is not From too.
+    eff = tools.effective("fold_change", {"source": "ct"}, work, doc, "c1")
+    assert (eff["kwargs"]["imageId"], eff["kwargs"]["fromGroup"]) == ("condition", ["ctrl"])
+    eff = tools.effective("fold_change", {"source": "ct", "by": "condition", "to": ["ctrl"]}, work, doc, "c1")
+    assert (eff["kwargs"]["fromGroup"], eff["kwargs"]["toGroup"]) == (["trt"], ["ctrl"])
     with pytest.raises(ValueError, match="condition has no placebo: choose from ctrl, trt."):
         tools.effective("fold_change", {"source": "ct", "by": "condition", "from": ["placebo"]}, work, doc, "c1")
     with pytest.raises(ValueError, match="P0_0 is in both From and To"):
@@ -297,6 +300,12 @@ def test_fold_change_runs_with_a_heatmap_a_table_and_a_description(world, cohort
     assert "a ratio, not a test" in drawn["note"]
     facts = reading.in_result("fold_change", "heatmap", body, mode="imaging")
     assert facts and not reading.jargon_in(facts)
+
+
+def test_a_fold_change_names_yes_and_no_with_their_column():
+    rows = [{"sample": "yes", "feature": "T", "ratio": 2.0, "share": 0.4, "reference": 0.2}]
+    made = headlines.fold_change(rows, {"fromGroup": ["no"], "imageId": "Recurred", "normalize": True}, pooled=True)
+    assert made["headline"]["strong"] == "T: 2x the share in Recurred = yes vs Recurred = no"
 
 
 # -- registered everywhere ---------------------------------------------------------------------------------
@@ -394,7 +403,7 @@ def test_one_sample_against_its_reference_is_bars_with_the_ratio_and_both_shares
     drawn = figures.draw("fold_change", eff, cohort, work, "heatmap")
     (bar,) = [t for t in drawn["figure"]["data"] if t["type"] == "bar"]
     body = results.summarize("fold_change", eff, cohort, work)
-    ratios = {r[1]: r[2] for r in body["table"]["rows"]}
+    ratios = {r[0]: r[1] for r in body["table"]["rows"]}
     drawn_as = [row[0] for row in bar["customdata"]]
     assert drawn_as == sorted(ratios, key=lambda k: -ratios[k])
     assert bar["x"] == pytest.approx([np.log2(ratios[k]) for k in drawn_as], abs=0.01)

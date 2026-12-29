@@ -40,7 +40,7 @@ window.ScimapPieces = (function () {
     function mapOf(nbId, image, stamp) {
         const src = API.piecesUrl(nbId, image, 360, stamp);
         if (!maps.has(src)) {
-            const img = h("img.sm-qr-pieces-map", { src, alt: "Cells of " + image + ", coloured by piece of tissue",
+            const img = h("img.sm-qr-pieces-map", { src, alt: "Cells of " + image + ", colored by piece of tissue",
                 loading: "lazy", decoding: "async" });
             // A map that failed (the server restarting, say) is not kept: one retry, then a line in its place, and
             // the next drawing of the panel asks again. A broken image has no width here, so it showed nothing.

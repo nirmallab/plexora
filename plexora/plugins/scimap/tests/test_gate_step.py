@@ -486,6 +486,7 @@ def test_done_folds_the_gate_step_in_guided_analysis(monkeypatch, mode, only, fo
     way on (owner, 2026-12-11). Applying one marker to view it keeps the step open; Custom is untouched."""
     document = {"workflow": {"mode": mode},
                 "cells": [{"id": "c_g", "tool": "gate", "collapsed": False, "params": {"drafts": {}}}]}
+    monkeypatch.setattr(notebooks.store, "load", lambda _id: document)
     monkeypatch.setattr(notebooks.store, "put_run", lambda *a: None)
     monkeypatch.setattr(notebooks.store, "mutate", lambda _id, change: change(document) or document)
     monkeypatch.setattr(notebooks, "record_names", lambda *a: None)

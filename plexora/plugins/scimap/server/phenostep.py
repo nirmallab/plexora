@@ -38,8 +38,10 @@ def is_graph(effective) -> bool:
 
 
 def auto(p) -> bool:
-    """The Cell Type Builder's Automatic route: SCIMAP Pro's automatic mode as it is, with no workflow."""
-    return (p or {}).get("route") == "auto"
+    """The Cell Type Builder's Automatic route: SCIMAP Pro's automatic mode as it is, with no workflow. The route of
+    a step nobody customized too: Run on a step just opened is Automatic, never "Add at least one cell type"."""
+    p = p or {}
+    return p.get("route") == "auto" or (p.get("route") is None and strict(p) and not p.get("rules"))
 
 
 # A rule as the Cell Type Builder writes it (`(CD68+ or CD163+), CD3e-; CD45±`, `CD45-?`): pieces between commas,

@@ -31,7 +31,7 @@ import ast
 import difflib
 import re
 
-from plexora.plugins.scimap.server import catalog
+from plexora.plugins.scimap.server import catalog, lexicon
 
 DOCS = "https://pro.scimap.xyz/api/{ns}/{fn}/"
 
@@ -139,8 +139,8 @@ def functions(tool_id, params=None) -> list:
     # pl.violin applies when the plot is switched to its violins.
     seen = {}
     for view in views.offered(tool_id):
-        if view.fn and view.name not in seen.get(f"pl.{view.fn}", ()):
-            seen.setdefault(f"pl.{view.fn}", []).append(view.name)
+        if view.fn and lexicon.fill(view.name) not in seen.get(f"pl.{view.fn}", ()):
+            seen.setdefault(f"pl.{view.fn}", []).append(lexicon.fill(view.name))
     for key, names in seen.items():
         out.append({"key": key, "role": "Draws the " + ", ".join(names).lower() + (" view" if len(names) == 1 else " views"),
                     "docs": docs_url(key)})

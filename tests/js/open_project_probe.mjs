@@ -158,6 +158,7 @@ function build({ projects, datasets, answers = {}, folder = null, typing = false
         document: {
             getElementById: (id) => elements.get(id) || null,
             querySelector: () => null,
+            querySelectorAll: () => [],
             listeners: new Map(),
             addEventListener(type, fn) {
                 if (!this.listeners.has(type)) this.listeners.set(type, []);

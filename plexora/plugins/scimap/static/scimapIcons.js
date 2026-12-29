@@ -168,15 +168,24 @@ window.ScimapIcons = (function () {
     // SCIMAP Pro's logo (scimappro's website brand mark), served beside the
     // plugin's scripts.
     function mark() {
+        return logo("scimapLogo.png", "sm-brand-mark", 20, 26);
+    }
+
+    // BioCognia's mark, in grey: what BioCognia Intelligence says or made.
+    function intelligence() {
+        return logo("biocogniaMark.png", "sm-bi-mark", 9, 12);
+    }
+
+    function logo(file, className, width, height) {
         const root = document.getElementById("sm_workspace");
         const img = document.createElement("img");
-        img.className = "sm-brand-mark";
-        img.src = ((root && root.dataset.base) || "/plugins/scimap") + "/static/scimapLogo.png";
+        img.className = className;
+        img.src = ((root && root.dataset.base) || "/plugins/scimap") + "/static/" + file;
         img.alt = "";
-        img.width = 20;
-        img.height = 26;
+        img.width = width;
+        img.height = height;
         return img;
     }
 
-    return { svg, el, mark, names: Object.keys(PATHS) };
+    return { svg, el, mark, intelligence, names: Object.keys(PATHS) };
 })();

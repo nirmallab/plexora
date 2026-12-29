@@ -335,7 +335,7 @@ def test_the_log_legend_reads_in_real_units():
     lefts = [float(t["left"].rstrip("%")) for t in log["ticks"]]
     expect = [(np.log1p(v) - np.log1p(5)) / (np.log1p(500) - np.log1p(5)) * 100 for v in (10, 30, 100)]
     assert np.allclose(lefts, expect, atol=0.1)
-    assert log["ends"] == ["5.0", "500.0"] and log["tip"].endswith(", log scale")
+    assert log["ends"] == ["5", "500"] and log["tip"].endswith(", log scale")
     assert got["linear"]["ticks"] == [] and not got["linear"]["tip"].endswith("log scale")
 
 

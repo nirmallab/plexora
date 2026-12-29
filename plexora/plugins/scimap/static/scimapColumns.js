@@ -34,9 +34,9 @@ window.ScimapColumns = (function () {
         { key: "cell_id", label: "Cell ID", short: "ID", empty: "Number the cells 1…n",
           help: "Names each cell, such as CellID. It is how a cell in the analysis is found again on the image. A table without one has its cells numbered 1 to n in the order of its rows." },
         { key: "x", label: "X position", short: "X", empty: NO_POSITION, pair: "y",
-          help: "The cell's horizontal centre in image pixels, such as X_centroid." },
+          help: "The cell's horizontal center in image pixels, such as X_centroid." },
         { key: "y", label: "Y position", short: "Y", empty: NO_POSITION, pair: "x",
-          help: "The cell's vertical centre in image pixels, such as Y_centroid." },
+          help: "The cell's vertical center in image pixels, such as Y_centroid." },
         { key: "image_id", label: "Image ID", short: "Image", empty: "One image",
           help: "Which image (sample, ROI or core) each row comes from, when one table holds several. Leave it as One image otherwise." },
         // No Cell type role: no step reads it. A column of labels from another

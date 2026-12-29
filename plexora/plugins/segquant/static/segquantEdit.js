@@ -1181,7 +1181,7 @@
                 return [ui.rule(), ui.notice("", "Reverted: this run's files were deleted and the project no longer uses them.")];
             }
             return [ui.rule(), h("div", { class: "sq-meta-row sq-revert-row" },
-                h("span", { class: "sq-note", text: "Delete this run's masks and table, and take them off the project." }),
+                h("span", { class: "sq-note", text: job.kind === "measure" ? "Delete this run's table, and take it off the project." : "Delete this run's masks and table, and take them off the project." }),
                 h("button", { type: "button", class: "sq-action sq-revert-action", onclick: () => this.openRevert() },
                     icon("rotate-left"), h("span", { text: "Revert" })))];
         }

@@ -8,9 +8,13 @@ Both ways are Plexora's own, and both end in the viewer's gate store and one Gat
 
 `route` says which way a request would go and why, before anything runs, so the person can be asked with the price
 in hand. What the images cannot settle (no channel, no credits, a question left open) is fitted to the values, so
-every marker asked for ends with a gate. A gate a person set, or one set on the images, is used as it is. One that an
-earlier analysis only fitted to the values is looked at on the images where they can be, and used as it is where they
-cannot; the step then keeps the reason (`cell["not_on_images"]`), for its card and for the answer.
+every marker asked for ends with a gate.
+
+A gate that is there is used as it is, however it was set (owner, 2026-12-28): gates are shared by every notebook on
+the data, and a person may have built on one that was only fitted. What such a gate has going against it is said with
+the result: that it can be checked on the images and for how many credits (`check_on_images`), or why it cannot
+(`cell["not_on_images"]`, for the step's card and for the answer). Only `again`, which the person asks for, sets the
+fitted ones again; on the images that is asked about in every mode, with its price.
 """
 
 from __future__ import annotations
@@ -79,8 +83,8 @@ def channels(work, markers) -> list:
 
 
 def _set_by(document, listed, have) -> dict:
-    """`gatestep.set_by`, with a mixture's gate that a session in the viewer checked on the staining and kept said as
-    the session's ("ai"): its record names the session."""
+    """`gatestep.set_by`, with a gate that a session in the viewer left (a mixture's it checked on the staining and
+    kept, a stain it found failed) said as the session's ("ai"): its record names the session."""
     from plexora import api
     from plexora.plugins.gating.server import provenance
     from plexora.plugins.scimap.server import gatestep
@@ -92,7 +96,26 @@ def _set_by(document, listed, have) -> dict:
                 for name in names:
                     if (how.get(marker) or {}).get(name) == "auto":
                         how[marker][name] = "ai"
+                    elif row.get("method") in ("failed_marker", "no_positive_population") and name in (have.get(marker) or {}):
+                        how.setdefault(marker, {})[name] = "ai"
     return how
+
+
+def _to_review(listed, markers) -> dict:
+    """`{marker: [image]}`: the gates a look at the images set without being sure, which a person should check."""
+    from plexora import api
+    from plexora.plugins.gating.server import provenance
+    from plexora.plugins.scimap.server import gatestep
+
+    out: dict = {}
+    for project, names in gatestep.viewer_groups(listed).items():
+        rows = provenance.read(api.project_data(project).name)
+        for marker in markers:
+            row = rows.get(marker) or {}
+            if row.get("status") not in provenance.PROTECTED and (
+                    row.get("method") == "needs_review" or row.get("confidence") == "manual_review"):
+                out.setdefault(marker, []).extend(names)
+    return out
 
 
 def _fitted(document, work, markers, held) -> dict:
@@ -129,21 +152,29 @@ def _open(document, work, markers, again) -> dict:
 
 
 def route(notebook_id, markers, method=None, *, again=False, credits_left=None, session=None) -> dict:
-    """`{method: "images"|"values"|None, markers, open, why, credits, by_value, runs}`: how a request would be
-    carried out. `method` None: every gate is there. `why`: what keeps it from the images. `by_value`: markers the
-    images cannot show, fitted to the values beside it."""
+    """`{method: "images"|"values"|None, markers, open, why, credits, by_value, runs, replaces}`: how a request would
+    be carried out. `method` None: every gate is there. `why`: what keeps it from the images. `by_value`: markers the
+    images cannot show, fitted to the values beside it. `replaces`: markers whose fitted gates it would set again."""
     document, work = _data(notebook_id)
     markers = channels(work, markers)
     need = _open(document, work, markers, again)
     out = {"markers": markers, "open": need, "method": VALUES if need else None, "by_value": []}
-    if method == VALUES:
+    if method == VALUES or not need:
         return out
+    said = _priced(notebook_id, document, work, need, session)
+    if not said.get("why") and credits_left is not None and said["credits"] > credits_left:
+        said = {"why": f"gating on the images may take {said['credits']} credits, more than this message may use"}
+    if said.get("why"):
+        return {**out, **said}
+    kept = _open(document, work, markers, False) if again else need
+    return {**out, **said, "method": IMAGES, "replaces": [m for m in need if set(need[m]) - set(kept.get(m) or ())
+                                                          and m not in said["by_value"]]}
+
+
+def _priced(notebook_id, document, work, want, session=None) -> dict:
+    """`_on_images` for the gates of `want` (`{marker: [image]}`), asked again only after a while."""
     from plexora.plugins.scimap.server import gates
 
-    # An earlier analysis may have left gates nobody looked at: they are looked at now, where the images allow it.
-    want = need if again or _gated_here(document, markers) else _open(document, work, markers, True)
-    if not want:
-        return out
     of = gates.sources(document, work)["projects"]
     # Each project with the markers open in it: a marker gated there already is not gated again.
     per: dict = {}
@@ -160,10 +191,26 @@ def route(notebook_id, markers, method=None, *, again=False, credits_left=None, 
         with _LOCK:
             _ROUTES.clear()
             _ROUTES[key] = held
-    said = held[1]
-    if not said.get("why") and credits_left is not None and said["credits"] > credits_left:
-        said = {"why": f"gating on the images may take {said['credits']} credits, more than this message may use"}
-    return {**out, **said} if said.get("why") else {**out, **said, "open": want, "method": IMAGES}
+    return held[1]
+
+
+def _unchecked(notebook_id, markers, session) -> dict:
+    """What to say of the gates that are there and were only fitted to the values: `{check_on_images: {markers,
+    credits}}` where the images could settle them, `{why}` where they cannot, `{}` when there are none."""
+    from plexora.plugins.scimap.server import gates
+
+    try:
+        document, work = _data(notebook_id)
+        fitted = _fitted(document, work, markers, gates.sources(document, work)["gated"])
+        if not fitted:
+            return {}
+        said = _priced(notebook_id, document, work, fitted, session)
+    except Exception:  # noqa: BLE001 -- a word beside the gates; they stand without it
+        log.debug("the fitted gates could not be priced", exc_info=True)
+        return {}
+    if said.get("why"):
+        return {"why": said["why"]}
+    return {"check_on_images": {"markers": [m for m in fitted if m not in said["by_value"]], "credits": said["credits"]}}
 
 
 def _cell_ids(projects) -> dict:
@@ -243,7 +290,8 @@ def _dataset_of(projects) -> str | None:
 
 
 def request(notebook_id, arguments, *, credits_left=None) -> dict | None:
-    """`{markers, credits}` when a call would gate on the images, which spends credits; None when it would not."""
+    """`{markers, credits}` when a call would gate on the images, which spends credits; None when it would not.
+    `replaces`: the markers whose gates it would set in place of the ones that are there."""
     try:
         said = route(notebook_id, arguments.get("markers"), arguments.get("method"),
                      again=bool(arguments.get("again")), credits_left=credits_left)
@@ -252,7 +300,8 @@ def request(notebook_id, arguments, *, credits_left=None) -> dict | None:
         return None
     if said["method"] != IMAGES:
         return None
-    return {"markers": [m for m in said["open"] if m not in said["by_value"]], "credits": said["credits"]}
+    return {"markers": [m for m in said["open"] if m not in said["by_value"]], "credits": said["credits"],
+            **({"replaces": said["replaces"]} if said["replaces"] else {})}
 
 
 # -- setting them -------------------------------------------------------------------------------
@@ -261,7 +310,7 @@ def request(notebook_id, arguments, *, credits_left=None) -> dict | None:
 def gate(notebook_id, markers, method=None, *, again=False, after=None, by=None, on_step=None, on_look=None, call=None,
          credits_left=None, clean=True) -> dict:
     """Every marker of `markers` gated in every image, as one Gate step. Returns what was set, how, and how many
-    cells are positive (`{cell_id, step, set_on, why_not_images, gates, both, credits}`).
+    cells are positive (`{cell_id, step, set_on, why_not_images, check_on_images, gates, both, credits}`).
     `on_look(cell_id, stage, projects)` hears the images being gated in the viewer start and end, so the page can
     show it live."""
     from plexora import api
@@ -275,13 +324,19 @@ def gate(notebook_id, markers, method=None, *, again=False, after=None, by=None,
         after = first["after"]
         way = route(notebook_id, markers, method, again=again, credits_left=credits_left, session=session)
     names = way["markers"]
+    # Gates that were there and only fitted: used, and said once in a notebook. Not after a no to the images.
+    told = again or method == VALUES or way.get("why") or _gated_here(_data(notebook_id)[0], names)
+    fitted = {} if told else _unchecked(notebook_id, names, session)
+    offer = {k: v for k, v in fitted.items() if k == "check_on_images"}
     cell_id, state = _step(notebook_id, after, by)
     if way["method"] is None and state in ("done", "theirs") and _counted(notebook_id, cell_id, names):
         if on_step:
             on_step(cell_id, "reused")
-        _keep_why(notebook_id, cell_id, way.get("why"))
+        if fitted:
+            _keep_why(notebook_id, cell_id, fitted.get("why"))
         return {"cell_id": cell_id, "status": "done", "reused": True, "set_on": "already set",
-                **({"why_not_images": way["why"]} if way.get("why") else {}), **_said(notebook_id, cell_id, names)}
+                **({"why_not_images": fitted["why"]} if fitted.get("why") else {}), **offer,
+                **_said(notebook_id, cell_id, names)}
     if state == "theirs":
         cell_id = _add(notebook_id, after, by)
     if on_step:
@@ -293,14 +348,14 @@ def gate(notebook_id, markers, method=None, *, again=False, after=None, by=None,
         return agentsteps._run(notebook_id, cell_id, confirm=True,  # noqa: SLF001
                                by=(by or {}).get("kind") or "agent")
 
-    spent, why = 0.0, way.get("why")
+    spent, why = 0.0, way.get("why") or fitted.get("why")
     try:
         document, work = _data(notebook_id)
         for project, column in _cell_ids(dict.fromkeys(gates.sources(document, work)["projects"].values())).items():
             api.update_project(project, roles={"cell_id": column})
         if way["method"] == IMAGES:
             looked = _look(call, session, way, (lambda *a: on_look(cell_id, *a)) if on_look else None)
-            spent, why = looked["credits"], looked["why"]
+            spent, why = looked["credits"], looked["why"] or why
         document, work = _data(notebook_id)
         left = _open(document, work, names, again and way["method"] == VALUES)
         ran = run(_fits(notebook_id, cell_id, left))
@@ -322,6 +377,7 @@ def gate(notebook_id, markers, method=None, *, again=False, after=None, by=None,
         return out
     if why:
         out["why_not_images"] = why
+    out.update(offer)
     out.update(_said(notebook_id, cell_id, names))
     looked_at = any(ON_IMAGE in str(g.get("gate")) for g in out["gates"])
     fitted = any(FITTED in str(g.get("gate")) for g in out["gates"])
@@ -554,6 +610,11 @@ def _said(notebook_id, cell_id, markers) -> dict:
         out["doubt"] = {"gates": doubts[:6], "meaning": "The tissue differs, or the staining or the gate failed. " + (
             "Naming the cells sets clusters against the types where this could matter: read its `in_doubt`." if many else
             "This panel is too small for clusters to settle it: say it in the answer when it could change it.")}
+    unsure = _to_review(listed, markers)
+    if unsure:
+        out["to_review"] = {"gates": unsure, "of": len(listed) * len(markers),
+                            "meaning": "The staining did not settle these gates. The answer says how many a person "
+                                       "should check in the viewer."}
     if pair:
         out["both"] = f"{markers[0]} and {markers[1]}: {_share(pair, 'bothPositiveFraction')} are above both gates"
     return out

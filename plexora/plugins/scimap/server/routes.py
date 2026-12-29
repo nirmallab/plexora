@@ -373,7 +373,8 @@ def run_all(notebook_id):
     # `unverified`: "Re-run the notebook", which also runs the results an
     # older Plexora made (ARCHITECTURE-R5-06).
     body = request.get_json(silent=True) or {}
-    return _ok(queued=notebooks.run_all(notebook_id, unverified=bool(body.get("unverified"))),
+    return _ok(queued=notebooks.run_all(notebook_id, unverified=bool(body.get("unverified")),
+                                      outdated=bool(body.get("outdated"))),
                view=notebooks.view(notebook_id))
 
 

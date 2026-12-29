@@ -27,22 +27,23 @@ TYPICAL_CREDITS = 25
 DAYS = 30
 PORTAL = "/portal/ai"
 
-#: name -> (can a message be sent, the line shown in the message box's place, the action's words)
+#: name -> (can a message be sent, the line shown in the message box, the action's words)
 STATES = {
     "ok": (True, None, None),
-    "low": (True, "Credits are running low.", "Add credits"),
-    "out": (False, "The assistant is out of credits. The notebook and earlier conversations stay as they are.",
-            "Add credits"),
-    "never": (False, "The assistant uses AI credits, and this account has none yet. Everything else in the notebook "
-                     "works without them.", "Get credits"),
+    "low": (True, "AI credits are running low.", "Get credits"),
+    "out": (False, "No AI credits remaining. Add credits to continue conversational analysis.", "Get credits"),
+    "never": (False, "No AI credits yet. Add credits to start conversational analysis.", "Get credits"),
     "cap": (False, "This month's AI limit for you or for this product is reached. An owner of the account can raise "
                    "it.", "See the limit"),
     "off": (False, "AI is turned off for this account. An owner can turn it on.", "Open the account"),
-    "no_access": (False, "The assistant comes with a SCIMAP Pro or Plexora license that includes AI.",
+    "no_access": (False, "BioCognia Intelligence comes with a SCIMAP Pro or Plexora license that includes AI.",
                   "See what it needs"),
     "offline": (True, "The credit balance could not be read. Messages need a connection.", None),
     "unavailable": (False, None, None),
 }
+
+#: What the folded box says in a state no message can be sent in.
+SHORT = {"out": "Out of AI credits", "never": "No AI credits", "cap": "AI limit reached", "off": "AI is turned off"}
 
 #: A gateway refusal's code as a state. Anything else is `offline`.
 CODES = {"insufficient_credits": "out", "payment_required": "out", "usage_limit_reached": "cap",
@@ -220,6 +221,6 @@ def _say(name, account=None) -> dict:
     url = (account or {}).get("action_url") or (account or {}).get("top_up_url") or ACCOUNT_URL + PORTAL
     if name == "no_access":
         url = licence.PURCHASE_URL
-    return {"state": name, "can_send": can, "message": message,
+    return {"state": name, "can_send": can, "message": message, "short": SHORT.get(name),
             "action": {"label": words, "url": url} if words else None,
             "manage": {"label": "Manage credits", "url": url} if name in ("ok", "low") else None}

@@ -330,11 +330,15 @@ def more(shown, have_ideas=()) -> list:
     for cell in reversed(cells):
         for edge in (shown.get("next_by_cell") or {}).get(cell["id"]) or ():
             tool = edge.get("tool")
-            if tool in have or tool not in can or not edge.get("ask"):
+            params = edge.get("params") or {}
+            # One that comes with settings is covered only by a step that has them.
+            taken = any(c["tool"] == tool and all((c.get("params") or {}).get(k) == v for k, v in params.items())
+                        for c in cells) if params else tool in have
+            if taken or any(o["tool"] == tool for o in out) or tool not in can or not edge.get("ask"):
                 continue
             have.add(tool)
             out.append({"tool": tool, "ask": edge["ask"], "why": edge.get("why") or "",
-                        "params": edge.get("params") or {}, "after": cell["id"]})
+                        "params": params, "after": cell["id"]})
     return out[:4]
 
 

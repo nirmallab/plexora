@@ -35,7 +35,7 @@
 
 .sm-as-dock.is-folded:not(.is-moving) { pointer-events: none; }
 .sm-as-dock.is-in { animation: sm-as-in 320ms ease-out; }
-.sm-as-dock[hidden], .sm-as-body[hidden], .sm-as-rest[hidden], .sm-as-chip[hidden], .sm-as-notice[hidden], .sm-as-status[hidden], .sm-as-ring[hidden], .sm-as-mode[hidden], .sm-as-foot[hidden] { display: none; }
+.sm-as-dock[hidden], .sm-as-body[hidden], .sm-as-rest[hidden], .sm-as-chip[hidden], .sm-as-notice[hidden], .sm-as-status[hidden], .sm-as-ring[hidden], .sm-as-mode[hidden], .sm-as-foot[hidden], .sm-as-money[hidden], .sm-as-top[hidden], .sm-as-brand[hidden], .sm-as-send[hidden], .sm-as-box textarea[hidden] { display: none; }
 
 .sm-as-inner {
     margin: 0 auto;
@@ -293,6 +293,7 @@
 .sm-as-ring.is-low { color: var(--sm-warn-dot); }
 .sm-as-ring.is-out .sm-as-ring-track { stroke: #e2a39d; }
 
+/* What to make of its answers, always under the box. */
 .sm-as-foot {
     color: var(--text-muted);
     font-size: 11px;
@@ -300,6 +301,49 @@
     margin: 7px 0 0;
     text-align: center;
 }
+
+/* The name, among the buttons beside the credits: gray, there to read and not to look at. */
+.sm-as-brand {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-radius: 7px;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    flex: none;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    gap: 5px;
+    height: 26px;
+    padding: 0 7px;
+    white-space: nowrap;
+}
+
+.sm-as-brand:hover { background: var(--surface-2); color: var(--text-secondary); }
+.sm-as-brand:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+
+/* How to use it: the example's question, its steps and its answer. */
+.sm-as-how { border: 1px solid var(--border-subtle); border-radius: 10px; color: var(--sm-ink); font-size: 13px; line-height: 19px; margin-top: 8px; padding: 8px 12px; }
+.sm-as-how.is-asked { background: #e4e9f1; border-color: transparent; }
+.sm-as-how.is-steps { border: 0; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; }
+.sm-as-how-step { align-items: center; border: 1px solid var(--border-subtle); border-radius: 10px; display: inline-flex; gap: 7px; padding: 7px 12px; }
+.sm-as-how-step > span:first-child { color: var(--text-muted); font-size: 12px; }
+.sm-as-how .sm-as-cite { cursor: default; }
+
+/* BioCognia's mark beside what BioCognia Intelligence says or made. */
+.sm-bi-mark { filter: grayscale(1); flex: none; height: 12px; opacity: 0.6; width: 9px; }
+
+/* No credits: said where the words would go. The way to get them stands with the buttons, as it does when few are left. */
+.sm-as-money { color: var(--text-secondary); font-size: 14px; line-height: 21px; padding-right: 34px; }
+.sm-as-top { align-items: center; display: inline-flex; gap: 9px; min-width: 0; }
+.sm-as-top > a { flex: none; }
+.sm-as-row { container: sm-as-row / inline-size; }
+@container sm-as-row (max-width: 700px) { .sm-as-low { display: none; } }
+@container sm-as-row (max-width: 560px) { .sm-as-brand > span { display: none; } }
+.sm-as-low { color: var(--text-secondary); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-as-box.is-locked { cursor: default; }
 
 /* What it is doing, tucked behind the box's top edge. */
 .sm-as-status {
@@ -480,7 +524,7 @@ a.sm-as-cite.is-source:hover { background: #eef2f7; }
     background: none;
     border: 0;
     border-radius: 6px;
-    color: var(--accent-channel-strong);
+    color: var(--text-secondary);
     cursor: pointer;
     display: inline-flex;
     flex: none;

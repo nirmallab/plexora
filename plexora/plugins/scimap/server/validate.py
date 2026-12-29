@@ -290,8 +290,9 @@ def leave_out(notebook_id, document, made, say=None) -> dict | None:
     say("Keeping the measured cells as data of their own")
     adapter.execute(path, "tl.subset", {"where": where, "label": "measured_cells", "outputDir": target,
                                         "layers": True}, derives=True)
-    from plexora.plugins.scimap.server import working
+    from plexora.plugins.scimap.server import sharing, working
 
+    sharing.fresh_identity(target)  # it carries the id of the file it was made from
     info = working.describe(target, image_column=made.get("image_column"))
     kept = int(info.get("n_cells") or 0)
     total = int(made.get("n_cells") or 0)

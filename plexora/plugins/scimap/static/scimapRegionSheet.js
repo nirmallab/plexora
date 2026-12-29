@@ -248,6 +248,7 @@ window.ScimapRegionSheet = (function () {
     }
     // What the map is coloured by, per notebook: a reload or a reopened sheet colours it the same way again.
     const COLOR_KEY = "plexora:scimap-regions:color:";
+    const AS_ROIS = "__rois__"; // "ROIs" picked: kept, or the cell types would come back
     function readColor(nbId) {
         try { return window.localStorage.getItem(COLOR_KEY + nbId) || ""; } catch (err) { return ""; }
     }
@@ -373,7 +374,8 @@ window.ScimapRegionSheet = (function () {
             h("div.sm-rg-topside.is-end", null, modeSeg.linkNode, modeSeg.node, toolSlot));
         const keyNode = h("div.sm-emb-legend", { hidden: true });
         const keyCol = h("div.sm-emb.is-light.sm-rg-keycol", { hidden: true }, h("div.sm-emb-legcol", null, keyNode));
-        const barSize = h("div.sm-rg-dock.is-right");
+        // Point size and Opacity: off the map until asked for, from the button under the zooms.
+        const barSize = h("div.sm-rg-dock.is-right", { hidden: true });
         const status = h("div.sm-rg-status", { role: "status" });
         const mapWait = h("div.sm-rg-wait", null, h("span.sm-spin"), "Reading the cells…");
         // The view's own buttons on the map, as on every map (scimapEmbed.js buildZoom): zoom, fit, and the share --
@@ -384,6 +386,10 @@ window.ScimapRegionSheet = (function () {
             zb("plus", "Zoom in", () => { if (gl) { const r = stage.getBoundingClientRect(); cam().zoomAt(r.width / 2, r.height / 2, 1.5); } }),
             zb("minus", "Zoom out", () => { if (gl) { const r = stage.getBoundingClientRect(); cam().zoomAt(r.width / 2, r.height / 2, 1 / 1.5); } }),
             zb("fit", "Fit  0", () => gl && cam().fit(true)),
+            zb("sliders", "Point size and opacity", (e) => {
+                barSize.hidden = !barSize.hidden;
+                e.currentTarget.setAttribute("aria-expanded", String(!barSize.hidden));
+            }),
             zb("external", "Open in the image viewer, to draw there with its tools", () => shareToViewer()));
         ["pointerdown", "wheel", "dblclick"].forEach((t) => zooms.addEventListener(t, (e) => e.stopPropagation()));
         // Dots, Outlines or Filled over an image with a mask, then the Image and the Cells on or off: the layer bar
@@ -505,6 +511,7 @@ window.ScimapRegionSheet = (function () {
                 return;
             }
             if (seq !== imageSeq || !gl) return;
+            const wand = S.tool === "magic";
             closeImage();
             if (!frame || frame.none) {
                 // No picture after all (a file moved, cells that do not line up): the map, and the choice says why.
@@ -537,6 +544,8 @@ window.ScimapRegionSheet = (function () {
             if (ui) ui.set(frame, channels);
             recolor();
             if (drawBar) renderDrawBar();
+            // Magic select stays in hand from image to image.
+            if (wand && S.tool === "select") setTool("magic");
         }
 
         function closeImage() {
@@ -765,7 +774,9 @@ window.ScimapRegionSheet = (function () {
             } catch (err) { S.info = null; }
             if (current !== api) return;
             const kept = readColor(nbId);
-            if (kept && !S.colorBy && S.info) setColorBy(kept, { quiet: true });
+            // Never chosen here: the cell types, so there is something to draw around.
+            const by = kept === AS_ROIS ? "" : kept || (S.info && S.info.types) || "";
+            if (by && !S.colorBy && S.info) setColorBy(by, { quiet: true });
             else paintDock();
             // Which images have a picture is known now: the Image choice follows.
             modeSeg.setPicture(pictureNow());
@@ -952,6 +963,13 @@ window.ScimapRegionSheet = (function () {
         /** The columns in use, the main one first. */
         function columnsUsed() {
             return [...new Set([mainColumn(), ...plainCategories().map(columnOf)])];
+        }
+        /** The category a new ROI starts in: the last one used, else the last of this image, else the first. */
+        function nextCategory() {
+            const all = plainCategories();
+            if (all.includes(W.lastCategory)) return W.lastCategory;
+            const near = here().filter((r) => !r.qc && all.includes(r.category)).pop();
+            return near ? near.category : all[0] || "";
         }
         function plainCategories() {
             return [...new Set([...(S.setup.categories || []).filter((c) => !c.qc).map((c) => c.label),
@@ -1164,14 +1182,18 @@ window.ScimapRegionSheet = (function () {
             category = String(category || "").trim();
             if (!category || category === r.category) return;
             colorOf(category);
+            // A name that was only its category and a number ("Tumor 2") follows it: one in Stroma read "Tumor 2".
+            const own = String(r.name || "");
+            const name = own.startsWith(r.category + " ") && /^\d+$/.test(own.slice(r.category.length + 1)) ? freeName(category) : r.name;
+            S.folds = (S.folds || new Map()).set(foldKey(r.image, category), true);
             if (r.kind === "draft" || r.kind === "file") {
                 const map = r.kind === "draft" ? W.drafts : W.staged;
                 const was = r.category;
-                act("change category", () => { map.get(r.key).category = category; map.get(r.key).color = colorOf(category); },
-                    () => { map.get(r.key).category = was; map.get(r.key).color = colorOf(was); });
+                act("change category", () => { Object.assign(map.get(r.key), { category, name, color: colorOf(category) }); },
+                    () => { Object.assign(map.get(r.key), { category: was, name: r.name, color: colorOf(was) }); });
             } else {
                 const was = W.edits.get(r.key);
-                act("change category", () => { W.edits.set(r.key, Object.assign({}, was, { category })); },
+                act("change category", () => { W.edits.set(r.key, Object.assign({}, was, { category }, name !== r.name ? { name } : null)); },
                     () => { if (was) W.edits.set(r.key, was); else W.edits.delete(r.key); });
             }
         }
@@ -1643,7 +1665,7 @@ window.ScimapRegionSheet = (function () {
                 h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the ROIs", onclick: () => { S.view = "list"; paintSide(); } },
                     icon("chevL")),
                 h("div", null, h("h2", null, "Import from external tools"),
-                    h("p", null, "QuPath and OMERO are currently supported")));
+                    h("p", null, "QuPath (.geojson) or OMERO (.csv)")));
             side.append(head);
             const supported = setup.supports && setup.supports.region_files;
             if (!supported) {
@@ -1658,7 +1680,7 @@ window.ScimapRegionSheet = (function () {
             ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("is-over"); }));
             ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("is-over"); }));
             drop.addEventListener("drop", (e) => [...(e.dataTransfer.files || [])].forEach(readFile));
-            const body = h("div.sm-rg-files");
+            const body = h("div.sm-rg-files" + (W.files.size ? "" : ".is-empty"));
             body.append(drop);
             W.files.forEach((f) => body.append(fileCard(f)));
             side.append(body);
@@ -1673,7 +1695,7 @@ window.ScimapRegionSheet = (function () {
 
         async function readFile(file) {
             const token = "reading:" + Math.random().toString(36).slice(2);
-            W.files.set(token, { token, name: file.name, reading: true, ticked: new Set(), regions: [] });
+            W.files.set(token, { token, key: token, name: file.name, reading: true, ticked: new Set(), regions: [] });
             paintSide();
             const form = new FormData();
             form.append("file", file, file.name);
@@ -1682,13 +1704,21 @@ window.ScimapRegionSheet = (function () {
                     { method: "POST", body: form });
                 const f = answer.file;
                 W.files.delete(token);
-                const entry = { token: f.file, name: f.name, tool: f.tool, regions: f.regions, skipped: f.skipped || {},
-                    image: f.match || (S.single ? (S.setup.images[0] || {}).name : null), scale: 1, offset: [0, 0],
-                    ticked: new Set(f.regions.map((r) => r.id)), preview: null };
-                W.files.set(entry.token, entry);
-                if (entry.image) preview(entry);
+                // A file over several images is a card an image: each is placed on its own.
+                const parts = (f.parts || []).length ? f.parts : [{ match: f.match }];
+                const entries = parts.map((part) => {
+                    const own = part.ids ? f.regions.filter((r) => part.ids.includes(r.id)) : f.regions;
+                    const entry = { token: f.file, key: f.file + (part.image ? "|" + part.image : ""), name: f.name, tool: f.tool,
+                        said: part.image || null, regions: own, skipped: part.image ? {} : f.skipped || {},
+                        image: part.match || (S.single ? (S.setup.images[0] || {}).name : null), scale: 1, offset: [0, 0],
+                        ticked: new Set(own.map((r) => r.id)), preview: null };
+                    W.files.set(entry.key, entry);
+                    return entry;
+                });
+                paintSide();
+                for (const entry of entries) if (entry.image) await preview(entry);
             } catch (err) {
-                W.files.set(token, { token, name: file.name, error: err.message, ticked: new Set(), regions: [] });
+                W.files.set(token, { token, key: token, name: file.name, error: err.message, ticked: new Set(), regions: [] });
             }
             paintSide();
         }
@@ -1703,6 +1733,7 @@ window.ScimapRegionSheet = (function () {
                     body: JSON.stringify({ file: f.token, image: f.image, scale: f.scale, offset: f.offset }) });
                 if (mine !== f.previewing) return;
                 f.preview = answer.preview;
+                f.preview.off = (answer.preview.off || []).filter((id) => f.regions.some((r) => r.id === id));
                 f.error = null;
             } catch (err) {
                 if (mine !== f.previewing) return;
@@ -1710,7 +1741,8 @@ window.ScimapRegionSheet = (function () {
                 f.error = err.message;
             }
             if (S.view === "import") paintSide();
-            const show = () => { paintInk(); zoomToFile(f); };
+            // Files read one after another: only the image on screen is zoomed to its own ROIs.
+            const show = () => { paintInk(); if (f.image === S.image) zoomToFile(f); };
             if (f.image !== S.image) showImage(f.image).then(show);
             else show();
         }
@@ -1731,12 +1763,12 @@ window.ScimapRegionSheet = (function () {
         function fileCard(f) {
             if (f.reading) return h("div.sm-rg-file.is-wait", null, h("span.sm-spin"), h("span", null, "Reading " + f.name + "…"));
             const remove = h("button.sm-icon-btn", { type: "button", "aria-label": "Remove " + f.name,
-                onclick: () => { W.files.delete(f.token); paintSide(); paintInk(); } }, icon("x"));
+                onclick: () => { W.files.delete(f.key); paintSide(); paintInk(); } }, icon("x"));
             if (f.error && !f.regions.length) {
                 return h("div.sm-rg-file.is-err", null, h("div.sm-rg-file-head", null, icon("warning", "sm"),
                     h("strong", null, f.name), remove), h("p", null, f.error));
             }
-            const skipped = Object.entries(f.skipped || {}).map(([k, v]) => v + " " + k).join(", ");
+            const skipped = Object.entries(f.skipped || {}).map(([k, v]) => v + " " + (k === "no area" ? "with no area (a line or a point)" : k)).join(", ");
             const images = S.setup.images.map((i) => ({ value: i.name, label: i.name }));
             const where = Kit().select({ label: "Image", items: images, value: f.image || "", empty: "Choose the image",
                 onChange: (v) => { f.image = v; f.preview = null; preview(f); paintSide(); } });
@@ -1753,27 +1785,32 @@ window.ScimapRegionSheet = (function () {
             const off = p ? p.off || [] : [];
             const warn = !f.image ? h("p.sm-rg-filewarn", null, icon("warning", "xs"), "Choose the image these ROIs were drawn on.")
                 : off.length ? h("p.sm-rg-filewarn", null, icon("warning", "xs"),
-                    off.length + " of " + f.regions.length + " fall mostly off this image. Check the image and the scale.")
+                    (f.regions.length === 1 ? "This ROI falls" : off.length + " of " + f.regions.length + " ROIs fall") + " mostly off this image. Check the image and the scale.")
                 : f.error ? h("p.sm-rg-filewarn", null, icon("warning", "xs"), f.error) : null;
+            // Rarely needed: open by itself once an ROI falls off the image, or a value was changed.
+            const moved = f.scale !== 1 || f.offset[0] !== 0 || f.offset[1] !== 0;
+            const adjust = f.image ? Kit().fold({ label: "Adjust position", open: f.adjust === undefined ? Boolean(off.length || moved) : f.adjust,
+                onToggle: (v) => { f.adjust = v; },
+                content: () => h("div.sm-rg-place", null,
+                    h("label", null, h("span", { "data-tooltip": "File pixels per image pixel: 0.5 when the file was drawn on a half-size image" }, "Scale"), scale),
+                    h("label", null, h("span", null, "Offset"), h("span.sm-rg-pair", null, ox, oy))) }).node : null;
             const list = h("div.sm-rg-filelist", null, f.regions.map((r) => {
                 const box = Kit().checkbox({ label: "Add " + (r.name || r.category), checked: f.ticked.has(r.id),
                     onChange: (v) => { if (v) f.ticked.add(r.id); else f.ticked.delete(r.id); paintSide(); paintInk(); } });
                 const cells = p && p.cells ? p.cells[r.id] : undefined;
                 return h("div.sm-rg-filerow" + (off.includes(r.id) ? ".is-off" : ""), null, box.node,
-                    h("span.sm-rg-swatch", { style: { background: colorOf(r.category || f.tool) } }),
+                    h("span.sm-rg-swatch", { style: { background: colorOf(r.category || r.name || "Imported") } }),
                     h("span.sm-rg-text", null, h("span.sm-rg-name", null, r.name || r.category || r.id),
-                        h("span.sm-rg-sub", null, r.name ? r.category : "")),
+                        h("span.sm-rg-sub", null, r.name && r.category !== r.name ? r.category : "")),
                     h("span.sm-rg-count" + (cells === undefined ? ".is-none" : ""), null, cells === undefined ? "–" : n(cells)));
             }));
             return h("div.sm-rg-file", null,
                 h("div.sm-rg-file-head", null, icon("file", "sm"), h("strong", { title: f.name }, f.name),
                     h("span.sm-rg-tag.is-file", null, SOURCES[f.tool] || f.tool), remove),
-                h("p.sm-rg-file-meta", null, plural(f.regions.length, "ROI") + (skipped ? " · skipped " + skipped : "")),
+                h("p.sm-rg-file-meta", null, (f.said ? f.said + " · " : "") + plural(f.regions.length, "ROI") + (skipped ? " · skipped " + skipped : "")),
                 h("div.sm-rg-place", null,
-                    h("label", null, h("span", null, "Image"), where.node),
-                    h("label", null, h("span", { "data-tooltip": "File pixels per image pixel: 0.5 when the file was drawn on a half-size image" }, "Scale"), scale),
-                    h("label", null, h("span", null, "Offset"), h("span.sm-rg-pair", null, ox, oy))),
-                warn, list);
+                    h("label", { "data-cue": f.image ? null : "image" }, h("span", null, "Image"), where.node)),
+                warn, adjust, list);
         }
 
         function stageFiles() {
@@ -1783,7 +1820,7 @@ window.ScimapRegionSheet = (function () {
                 const matrix = f.preview.matrix;
                 f.regions.filter((r) => f.ticked.has(r.id) && !(f.preview.off || []).includes(r.id)).forEach((r) => {
                     const key = "file:" + f.token + ":" + r.id;
-                    const category = r.category || (SOURCES[f.tool] || "Imported");
+                    const category = r.category || r.name || "Imported";
                     added.push({ key, id: key, fileId: r.id, token: f.token, scale: f.scale, offset: f.offset,
                         project: projectOf(f.image), image: f.image, name: r.name || "", category, origin: f.tool,
                         color: colorOf(category), geometry: G().transform(r.outline, matrix),
@@ -1898,7 +1935,13 @@ window.ScimapRegionSheet = (function () {
             const poly = S.drawing && S.drawing.kind === "polygon" ? S.drawing : null;
             if (poly && poly.path.length >= 3) { polyDone(poly.path.slice()); return; }
             if (S.magic && S.magic.geometry && !S.magic.roiKey) { magicName(S.magic); return; }
-            if (S.dropped && Date.now() - S.dropped.at < 700) { bringBack(); return; }
+            if (S.dropped && Date.now() - S.dropped.at < 700) {
+                // This click closed the new ROI's box. Named and sharing no cell, it is added and saved; else it is asked again.
+                const d = S.dropped;
+                if (!d.category || d.over || d.image !== S.image) { bringBack(); return; }
+                S.dropped = null;
+                addDraft(d.geometry, knownCategory(d.category), d.column);
+            }
             if (S.view === "import" && [...W.files.values()].some((f) => f.ticked.size)) {
                 ws.toast("Add the file's ROIs first, or remove the file.");
                 return;
@@ -1932,7 +1975,7 @@ window.ScimapRegionSheet = (function () {
                 if (current) current.close({ quiet: true });
                 ws.apply(answer.view);
                 if (ws.markRois) ws.markRois();
-                if (answer.cell) { ws.select(answer.cell); ws.focusCell(answer.cell, true); }
+                if (answer.cell) { if (ws.follow) ws.follow.goTo(answer.cell); else { ws.select(answer.cell); ws.focusCell(answer.cell, true); } }
                 const ran = answer.ran && answer.ran.error ? " " + answer.ran.error : answer.ran ? " Labeling the cells…" : "";
                 ws.toast((wrote ? "ROIs saved." : "Choices saved.") + ran,
                     wrote ? { label: "Undo", run: () => window.ScimapRegions.undoSave(ws) } : null);
@@ -2031,7 +2074,7 @@ window.ScimapRegionSheet = (function () {
             if (k < 1) for (let i = 3; i < colors.length; i += 4) colors[i] = Math.round(colors[i] * k);
             gl.setColors(colors);
             paintMaskCells(colors);
-            const focused = here.find((r) => r.key === S.focus);
+            const focused = picked();
             const flags = new Uint8Array(count);
             if (focused) {
                 const m = G().mask(c.xy, focused.geometry);
@@ -2086,7 +2129,7 @@ window.ScimapRegionSheet = (function () {
         async function setColorBy(column, opts) {
             S.colorBy = column || "";
             const quiet = Boolean(opts && opts.quiet);
-            if (!quiet) writeColor(nbId, S.colorBy);
+            if (!quiet) writeColor(nbId, S.colorBy || AS_ROIS);
             const mine = ++S.colorSeq;
             if (S.colorBy && !S.colorData.has(S.colorBy)) {
                 paintDock(true);
@@ -2118,7 +2161,7 @@ window.ScimapRegionSheet = (function () {
         let cmapStrip = null;
         let cmapBlock = null;
         // The picker cannot pick an empty value: colouring by the ROIs themselves has a name of its own.
-        const BY_ROI = "__rois__";
+        const BY_ROI = AS_ROIS;
         function paintDock(loading) {
             if (!S.setup) return;
             const c = (S.info && S.info.columns) || {};
@@ -2189,7 +2232,9 @@ window.ScimapRegionSheet = (function () {
         let keyFolded = false;
         // What the key counted last: the image on the map, and the ROI picked on it.
         let keyOf = null;
-        const picked = () => rows().find((r) => r.key === S.focus && r.image === S.image && r.geometry);
+        // With a drawing tool in hand the next ROI is being looked for: the one just added does not fade the rest.
+        const picked = () => S.tool !== "select" && S.tool !== "magic" ? null
+            : rows().find((r) => r.key === S.focus && r.image === S.image && r.geometry);
         const keyTag = () => [S.colorBy, S.image, S.coords.has(S.image), S.focus, (picked() || {}).cells].join("\0");
         /** The key's counts: the cells of the ROI picked, else of the image on the map (never those of images that are
          *  not shown), as {counts, total, name}; null when the map holds every cell the column has. */
@@ -2518,6 +2563,7 @@ window.ScimapRegionSheet = (function () {
             paintBars();
             paintStatus();
             paintInk();
+            if (S.focus) recolor();
         }
 
         // -- the drawing tools: the main viewer's own bar (core services/drawToolbar.js), at the top of the list ------
@@ -2740,8 +2786,7 @@ window.ScimapRegionSheet = (function () {
             magicBar.setTarget(name);
             // The category at the head of the strip: the changed ROI's for Extend and Subtract, else the one a new
             // outline is named into (namer's default).
-            const cat = (S.magicMode !== "new" && r && r.category) || (m && m.category) || W.lastCategory
-                || ((S.setup.categories || []).find((c) => !c.qc) || {}).label || "";
+            const cat = (S.magicMode !== "new" && r && r.category) || (m && m.category) || nextCategory();
             if (magicBar.setHead) magicBar.setHead(cat ? { words: cat, color: catTint(cat) } : {});
             // Add and Remove with nothing to change (the outline discarded, the ROI gone, nothing picked): back to New.
             if (!name && S.magicMode !== "new") setMagicMode("new");
@@ -3219,7 +3264,7 @@ window.ScimapRegionSheet = (function () {
             const d = S.dropped;
             S.dropped = null;
             if (!d) return;
-            if (d.image !== S.image) showImage(d.image).then(() => namer(d.geometry)); else namer(d.geometry);
+            if (d.image !== S.image) showImage(d.image).then(() => namer(d.geometry, d)); else namer(d.geometry, d);
         }
 
         /**
@@ -3231,9 +3276,9 @@ window.ScimapRegionSheet = (function () {
             // Magic select's outline: what was chosen is kept on it while clicks refine it, and Add takes its latest.
             const m = (opts && opts.magic) || null;
             const first = plainCategories();
-            let category = (m && m.category) || (first.includes(W.lastCategory) ? W.lastCategory : first[0]) || "";
+            let category = (m && m.category) || (opts && opts.category && knownCategory(opts.category)) || nextCategory();
             const startColumn = (c) => (first.includes(c) ? columnOf(c) : W.lastColumn && columnsUsed().includes(W.lastColumn) ? W.lastColumn : mainColumn());
-            let column = (m && m.column) || startColumn(category);
+            let column = (m && m.column) || (opts && opts.column) || startColumn(category);
             let typing = !category, typed = "", list = null, over = null, checking = false, seq = 0, addNext = false, settled = false, problem = null;
             const head = h("span.sm-rg-namer-count");
             const catRow = h("div.sm-rg-namer-pick"), colRow = h("div.sm-rg-namer-pick"), colNote = h("div");
@@ -3350,7 +3395,7 @@ window.ScimapRegionSheet = (function () {
                 const newCat = fresh("category", category), newCol = fresh("column", column), newList = fresh("list", list);
                 const xy = (S.coords.get(S.image) || {}).xy;
                 const count = xy ? G().countInside(xy, shape()) : null;
-                head.replaceChildren(...(count === null ? [] : [h("b", null, n(count)), count === 1 ? " cell" : " cells"]));
+                head.replaceChildren(...(count === null ? [] : count === 0 ? ["No cells inside"] : [h("b", null, n(count)), count === 1 ? " cell" : " cells"]));
                 catLink.hidden = typing && !first.length;
                 catLink.replaceChildren(...(typing ? ["Choose existing"] : [icon("plus", "xs"), "New category"]));
                 if (typing) {
@@ -3413,7 +3458,8 @@ window.ScimapRegionSheet = (function () {
                 W.outline = null;
                 const g = shape();
                 UI().close();
-                if (m) { S.magic = null; paintStatus(); }
+                // The next mark starts a new ROI, as this one did.
+                if (m) { S.magic = null; setMagicMode("new"); }
                 addDraft(g, category, column);
                 stage.focus({ preventScroll: true });
             }
@@ -3475,7 +3521,7 @@ window.ScimapRegionSheet = (function () {
                     settled = true;
                     W.outline = null;
                     noteWork();
-                    S.dropped = { geometry, image, at: Date.now() };
+                    S.dropped = { geometry, image, category: typing ? typed.trim() : category, column, over: Boolean(over), at: Date.now() };
                     ws.toast("The ROI was not added.", { label: "Bring it back", run: () => bringBack() });
                 }
             } });

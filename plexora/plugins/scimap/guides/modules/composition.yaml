@@ -41,7 +41,7 @@ steps:
       how: >-
         **Split by** counts per {sample}. Choose ROIs, neighborhoods, clusters or a sample column to count per
         value of it instead. ROIs, neighborhoods and aggregates also show which kinds each holds more or less of
-        than the rest of its {sample}.
+        than its whole {sample}.
     advance: manual
   - id: run
     title: Count them

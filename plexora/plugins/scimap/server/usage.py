@@ -451,7 +451,7 @@ def names_used(document, cell, effective) -> dict | None:
     source = (effective.get("inputs") or {}).get("source")
     data_id = notebooks.data_id_of(document, cell)
     records = (notebooks._cluster_names(document["id"], document, data_id).get(data_id) or {}).get(source)  # noqa: SLF001
-    if not records:
+    if not records or records[0].get("made"):  # a neighborhood's name is made of the person's own cell types
         return None
     given = {str(old): str(new) for new, olds in ((effective.get("kwargs") or {}).get("rename") or {}).items()
              for old in olds}

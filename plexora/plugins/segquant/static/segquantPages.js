@@ -706,7 +706,7 @@
     const MEASURE = [
         ["shape", "Shape", "Perimeter, circularity, solidity", "shapes"],
         ["compartments", "Cell compartments", "Each marker in the nucleus, cytoplasm and membrane; needs nuclei", "circle-nodes"],
-        ["polarity", "Polarity", "How far each marker sits off the cell's centre", "compass"],
+        ["polarization", "Polarity", "How far each marker sits off the cell's centre", "compass"],
     ];
 
     const switchRow = (iconName, name, help, checked, onChange, { disabled = false, title = null } = {}) =>
@@ -818,9 +818,11 @@
                     info("Mask and table formats; either can change in Settings › Segment & Quantify"))),
             h("div", { class: "sq-prow is-fixed" }, icon("microchip", "sq-prow-icon"),
                 h("span", { class: "sq-prow-name" }, h("span", { text: `This computer · ${device}` }), info("Tiles run in parallel")))));
-        if (st.batch?.finished) body.push(batchSummary(c, st.batch));
+        const went = st.batch?.finished ? st.batch : null;
+        if (went && ((went.counts || {}).failed || (went.counts || {}).interrupted)) body.unshift(batchSummary(c, went));
+        else if (went) body.push(batchSummary(c, went));
         else if (job?.state === "failed" || job?.state === "interrupted") {
-            body.push(notice("error", job.state === "interrupted" ? "The last run stopped before it finished. Run again to resume it." : `The last run failed: ${job.error || "no reason given"}`));
+            body.unshift(notice("error", job.state === "interrupted" ? "The last run stopped before it finished. Run again to resume it." : `The last run failed: ${job.error || "no reason given"}`));
         }
         const blocking = (st.project?.problems || []).find((p) => ["no-image", "node", "multi", "approx"].includes(p.kind));
         if (blocking) body.push(notice("error", blocking.text));
@@ -898,8 +900,10 @@
         const parts = [counts.done ? `${counts.done} done` : null, counts.failed ? `${counts.failed} failed` : null,
             counts.cancelled ? `${counts.cancelled} cancelled` : null, counts.interrupted ? `${counts.interrupted} stopped` : null,
             (batch.skipped || []).length ? `${batch.skipped.length} left out` : null].filter(Boolean);
+        // Why, once: images of one dataset mostly fail for the same reason, and a row's own is only on hover.
+        const why = (batch.runs || []).find((r) => r.state === "failed" && r.error)?.error;
         return h("div", { class: "sq-batch-done" },
-            notice(counts.failed || counts.interrupted ? "error" : "ok", `Last dataset run: ${parts.join(" · ")}.`),
+            notice(counts.failed || counts.interrupted ? "error" : "ok", `Last dataset run: ${parts.join(" · ")}.${why ? ` ${why}` : ""}`),
             batchRows(c, batch));
     }
 
@@ -1016,11 +1020,14 @@
             body.push(h("div", { class: "sq-subcap", text: whole ? "If an image's table is already there" : "If the table is already there" }));
             body.push(segmented([["keep", "Keep both", "copy"], ["replace", "Replace", "arrow-right-arrow-left"]], st.ifExists, (v) => c.set({ ifExists: v })));
         }
-        if (st.batch?.finished && st.batch.kind === "measure") body.push(batchSummary(c, st.batch));
+        const went = st.batch?.finished && st.batch.kind === "measure" ? st.batch : null;
+        // A run that failed is said first: at the end of the page it was under the fold, and nothing seemed to happen.
+        if (went && ((went.counts || {}).failed || (went.counts || {}).interrupted)) body.unshift(batchSummary(c, went));
+        else if (went) body.push(batchSummary(c, went));
         else if (job?.kind === "measure" && (job.state === "failed" || job.state === "interrupted")) {
-            body.push(notice("error", job.state === "interrupted" ? "The last measurement stopped before it finished." : `The last measurement failed: ${job.error || "no reason given"}`));
+            body.unshift(notice("error", job.state === "interrupted" ? "The last measurement stopped before it finished." : `The last measurement failed: ${job.error || "no reason given"}`));
         }
-        if (st.measureError) body.push(notice("error", st.measureError));
+        if (st.measureError) body.unshift(notice("error", st.measureError));
         const blocking = (st.project?.problems || []).find((p) => ["no-image", "node", "multi", "approx"].includes(p.kind));
         if (blocking) body.push(notice("error", blocking.text));
         const ready = whole ? measurable > 0 : st.maskPath && !st.maskProblem && !st.nucleiProblem && !st.checkingMask;
@@ -1073,7 +1080,7 @@
         const inProject = !reverted && (st.used === job.id || attached.state === "attached");
         if (inProject && measured) {
             const same = attached.previous?.mask && attached.previous.mask === f.inputCells;
-            body.push(notice("ok", same ? "The new table is this project's cell table now, with the same mask."
+            body.push(notice("ok", same ? "The new table is this project's cell table now."
                 : attached.replaced ? "This mask and its table replaced the project's own; the old files are still on disk."
                     : "This mask and its table are in this project now."));
         } else if (inProject) {

@@ -85,3 +85,30 @@ def test_the_setup_page_offers_markers_for_a_table_read_as_it_is():
     assert "list.append(...[this.markersRow(), across, this.renameRow(common), this.nuclearRow()].filter(Boolean));" in js
     # The DNA switch's unset state is the server's default for these tables.
     assert ".drop_default !== false : params.drop_dna !== false" in js
+
+
+def test_a_table_measured_from_the_image_leaves_dna_out_like_a_flat_one(tmp_path, monkeypatch):
+    import anndata as ad
+    import numpy as np
+    import pandas as pd
+
+    from plexora.plugins.scimap.server import context as ctx
+
+    def table(name, **uns):
+        path = tmp_path / name
+        made = ad.AnnData(np.ones((3, 2), "f4"), obs=pd.DataFrame(index=list("abc")),
+                          var=pd.DataFrame(index=["Hoechst", "CD3"]))
+        made.uns.update(uns)
+        made.write_h5ad(path)
+        return str(path)
+
+    tables = {"own": {"type": "anndata", "src": table("own.h5ad")},
+              "measured": {"type": "anndata", "src": table("measured.h5ad", quantification={"images": 1})}}
+    monkeypatch.setattr(ctx, "table_of", lambda name: tables[name])
+    assert working.drop_dna_default(["own"]) is False
+    assert working.drop_dna_default(["measured"]) is True
+    # Prepared before with everything kept: a re-Prepare keeps everything.
+    monkeypatch.setattr(working, "read_record", lambda path: {"calls": [{"function": "io.init"}]})
+    assert working.drop_dna_default(["measured"], {"path": tables["own"]["src"]}) is False
+    monkeypatch.setattr(working, "read_record", lambda path: {"calls": [{"function": "io.init", "markers_left_out": ["Hoechst"]}]})
+    assert working.drop_dna_default(["measured"], {"path": tables["own"]["src"]}) is True

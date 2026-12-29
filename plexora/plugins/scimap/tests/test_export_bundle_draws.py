@@ -38,6 +38,7 @@ def _celltypes_effective(monkeypatch, active, params=None):
     monkeypatch.setattr(gates, "_rows_of", lambda project: ([{"channel": "CD3"}, {"channel": "CD4"}], True, "r"))
     monkeypatch.setattr(api, "project_data", lambda project: project)
     monkeypatch.setattr(model, "active_gates", lambda ds: dict(active[ds]))
+    monkeypatch.setattr(gates, "logged", lambda document: {"a": True, "b": True})  # as _rows_of says above
     # Stored rows exist, so gates._gates_of reads the ranges.
     monkeypatch.setattr(model, "gate_rows", lambda ds: [{"channel": "stored"}])
     doc = {"context": {"projects": ["a", "b"]}, "cells": []}
@@ -94,6 +95,40 @@ def test_architecture_r5_09_the_automatic_route_keeps_every_gate_it_read(monkeyp
     assert eff["gate_thresholds"] == {"a": {"CD3": [0.5, 9.0], "CD4": [1.25, 8.0]}, "b": {"CD3": [0.75, 9.0]}}
     frame = _frame_of(export._call_lines({"tool": "celltypes"}, {"run_id": "r", "effective": eff}, {}))  # noqa: SLF001
     assert frame.loc["CD4", "a"] == 1.25 and np.isnan(frame.loc["CD4", "b"])
+
+
+def test_the_scripts_gates_are_on_the_scale_the_rescale_after_them_reads(monkeypatch):
+    """A project gated with the log switch off keeps raw intensities; written as they were beside
+    pp.rescale(log=True), the script named three cells in four differently from the notebook."""
+    eff = _celltypes_effective(monkeypatch, {"a": {"CD3": (0.5, 9.0)}, "b": {"CD3": (0.75, 9.0)}})
+    for step in eff["before"]:
+        step["kwargs"]["log"] = True
+    eff["gate_thresholds"] = {"a": {"CD3": [270.5, 9000.0]}, "b": {"CD3": [5.6, 9.0]}}
+    for kept in ({"a": False, "b": True}, None):  # said by the run; and one made before it was kept
+        eff["gate_logged"] = kept
+        frame = _frame_of(export._call_lines({"tool": "celltypes"}, {"run_id": "r", "effective": eff}, {}))  # noqa: SLF001
+        assert frame.loc["CD3", "a"] == pytest.approx(np.log1p(270.5))
+        if kept:
+            assert frame.loc["CD3", "b"] == 5.6
+
+
+def test_a_script_never_writes_gates_into_a_running_plexora():
+    """The gate step saves into the viewer's store; replayed elsewhere it stopped the script, and here it would
+    have overwritten the gates."""
+    eff = {"key": "tl.gateSummary", "kwargs": {"layer": "raw"}, "before": [
+        {"key": "hl.syncToViewer", "kwargs": {"what": "gates"}},
+        {"key": "hl.syncFromViewer", "kwargs": {"what": ["gates"]}}]}
+    lines = export._call_lines({"tool": "gate"}, {"run_id": "r", "effective": eff}, {})  # noqa: SLF001
+    assert not any("sm.hl" in x for x in lines if not x.startswith("#"))
+    assert any(x.startswith("adata.uns['gates'] = ") for x in lines) and lines[-1].startswith("sm.tl.gateSummary(")
+
+
+def test_a_script_uses_the_rois_in_the_file_when_plexora_is_not_open():
+    eff = {"key": "tl.regions", "kwargs": {}, "before": [
+        {"key": "hl.syncFromViewer", "kwargs": {"what": ["regions"], "regionsLabel": "ROI", "peer": "inprocess"}}]}
+    text = "\n".join(export._call_lines({"tool": "regions"}, {"run_id": "r", "effective": eff}, {}))  # noqa: SLF001
+    compile(text, "script", "exec")
+    assert "peer" not in text and "if 'ROI' not in adata.obs:\n        raise" in text
 
 
 # -- the .scimap bundle ----------------------------------------------------------------

@@ -596,7 +596,7 @@ window.ScimapSettings = (function () {
                     onPick: () => set("coords", { obsm: m.key, axes: [0, 1], unit: m.unit || unit }) }));
             });
             const unitSeg = window.ScimapUi.segmented({ label: "Unit of the positions", value: unit,
-                choices: [{ value: "px", label: "Pixels" }, { value: "um", label: "Micrometres" }],
+                choices: [{ value: "px", label: "Pixels" }, { value: "um", label: "Micrometers" }],
                 onChange: (v) => {
                     const base = pending || { x_column: coords.x_column, y_column: coords.y_column };
                     choose(base.obsm ? "obsm:" + base.obsm : base.x_column + "|" + base.y_column, Object.assign({}, base, { unit: v }));

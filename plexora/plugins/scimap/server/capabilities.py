@@ -479,34 +479,32 @@ def assistant_specs(Base, common):
 
     class AnalyzeInput(Base):
         notebook_id: str
-        question: str | None = Field(None, description="With the analysis that answers it: what the person wants to "
-                                                       "know, as one short question, or its id when it is there.")
+        question: str | None = Field(None, description="What the person wants to know, as one short question, or "
+                                                       "its id.")
         hypotheses: list[Expect] | None = Field(None, max_length=6, description="What the question supposes, written "
                                                                                 "down before the run that tests it.")
-        tool: str | None = Field(None, description="A tool id (scimap.tool.describe says what each takes). "
-                                                   '"function" runs any other SCIMAP Pro function: params '
+        tool: str | None = Field(None, description='A tool id. "function" runs any other SCIMAP Pro function: params '
                                                    '{"function": "ns.name", "arguments": {...}}.')
         params: dict[str, Any] = Field(default_factory=dict, description="Only what differs from the defaults.")
         views: list[str | dict[str, Any]] | None = Field(
             None, description="The plots to open, most telling first: an id, or {\"view\": id, \"settings\": {...}} to "
-                              "set it, such as {\"view\": \"byimage\", \"settings\": {\"image_group\": \"stage\", "
-                              "\"from\": [\"a type\"], \"to\": [\"another\"]}}. Left out: the tool's own.")
+                              "set it, such as {\"image_group\": \"stage\", \"from\": [\"a type\"], \"to\": [\"another\"]}. "
+                              "`arguments` beside settings: anything else the plot's SCIMAP Pro function takes, such as "
+                              "{\"cmap\": \"magma\", \"orderXAxis\": [\"B cell\", \"T cell\"]}. Left out: the tool's own.")
         between: Between | None = Field(None, description="Also compare the result between groups of samples: "
                                                           "a second step, testing across samples.")
         only: dict[str, list[str]] | None = Field(
             None, description='Run it on these cells only: a column and the values to keep, such as {"cell_type": '
-                              '["Macrophage"]}. For a marker on one cell type, or one lineage on its own.')
-        cell_id: str | None = Field(None, description="Change and rerun this step instead of adding one; its "
-                                                      "earlier result is kept as a version.")
+                              '["Macrophage"]}.')
+        cell_id: str | None = Field(None, description="Change and rerun this step instead of adding one.")
         after: str | None = Field(None, description="Put the new step after this cell_id. Left out: at the end.")
-        role: Literal["result", "check"] = Field("result", description='"check": supporting work (a rerun with '
-                                                 "another seed, a sanity check), folded away on the page.")
+        role: Literal["result", "check"] = Field("result", description='"check": supporting work, folded away on '
+                                                 "the page.")
         agreed: bool = Field(False, description="Only after the person agreed to what a needs_answer reply asked.")
         confirm: bool = Field(False, description="True: the person asked for this analysis, which writes its result "
                                                  "into the notebook's working file.")
         on_clash: Literal["overwrite", "keep_both"] | None = None
-        skip_quality: bool = Field(False, description="True only when the person said to leave the quality check out: "
-                                                      "it runs before the first step that says what the cells are.")
+        skip_quality: bool = Field(False, description="True only when the person said to leave the quality check out.")
 
     class GateInput(Base):
         notebook_id: str
@@ -515,8 +513,9 @@ def assistant_specs(Base, common):
         method: Literal["images", "values"] | None = Field(
             None, description="Left out: on the images where that can be done, else fitted to the values. values: "
                               "when the person asked for that.")
-        again: bool = Field(False, description="Also set again the gates that were fitted to the values. One a "
-                                               "person set is never changed.")
+        again: bool = Field(False, description="True only when the person asked to check or set again the gates "
+                                               "that were fitted automatically: it replaces them, in every notebook on "
+                                               "this data. One a person set is never changed.")
         skip_quality: bool = Field(False, description="True only when the person said to leave the quality check out: "
                                                       "it runs before the first step that says what the cells are.")
         after: str | None = Field(None, description="Put a new step after this cell_id. Left out: at the end.")
@@ -538,21 +537,38 @@ def assistant_specs(Base, common):
 
     class ChangeInput(Base):
         notebook_id: str
-        cell_id: str
-        action: Literal["remove", "restore", "move", "views", "stop"]
-        views: list[str | dict[str, Any]] | None = Field(None, description="For action views: the plots to show, by "
-                                                                           "id or {view, settings}.")
+        cell_id: str | None = Field(None, description="The step. Left out only for action title.")
+        action: Literal["show", "views", "colors", "version", "open", "close", "remove", "restore", "move", "keep",
+                        "stop", "title"] = Field(
+            description="show: bring the page to the step. views: the plots it shows and how they look. colors: its "
+                        "groups' colors. version: list its earlier results, or with `version` put one back. open and "
+                        "close: unfold and fold it. keep: accept a result marked outdated. title: rename the notebook.")
+        views: list[str | dict[str, Any]] | None = Field(
+            None, description="For action views: the plots to show, by id or {view, settings, arguments}. settings are "
+                              "the plot's own; arguments are anything else its SCIMAP Pro function takes (cmap, "
+                              "palette, orderRow, orderXAxis, figsize...).")
+        colors: dict[str, str] | None = Field(None, description='For action colors: {"Neutrophils": "#d62728"}, used '
+                                                                "on every plot of the notebook.")
+        column: str | None = Field(None, description="For action colors: the column the groups are in, when the step "
+                                                     "does not settle it.")
+        version: int | None = Field(None, ge=0)
         position: int | None = Field(None, ge=1, description="For action move: the step number it should have.")
+        title: str | None = None
 
     class LookInput(Base):
         notebook_id: str
         cell_id: str
         view: str = Field(description="A plot id listed under the step's `plots`.")
-        settings: dict[str, Any] = Field(default_factory=dict, description="The plot's own settings.")
+        settings: dict[str, Any] = Field(default_factory=dict, description="The plot's own settings. Left out: as the "
+                                                                           "step shows it.")
 
     class ReadInput(Base):
         notebook_id: str
         cell_id: str | None = Field(None, description="One step's result; left out, the whole notebook in outline.")
+        plot: str | None = Field(None, description="One of the step's plots by id: the numbers it draws, such as the "
+                                                   "share in each distance bin.")
+        settings: dict[str, Any] = Field(default_factory=dict, description="With plot: its settings. Left out: as the "
+                                                                           "step shows it.")
         table: str | None = Field(None, description="One of the step's other_tables.")
         offset: int = Field(0, ge=0)
         rows: int = Field(agentsteps.TABLE_ROWS, ge=1, le=200)
@@ -691,6 +707,14 @@ def assistant_specs(Base, common):
 
     def describe(call, inp):
         data = _data(inp)
+        if str(data.get("function") or "").startswith("pl."):
+            from plexora.plugins.scimap.server import figures
+
+            takes = figures.arguments(data["function"])
+            if not takes:
+                raise _error("invalid_input", f"SCIMAP Pro has no plot {data['function']!r}.")
+            return {"function": data["function"], "arguments": takes,
+                    "how": "Given to an open plot as `arguments` with scimap_change_step (action views)."}
         if data.get("function"):
             refused = functionstep.refusal(data["function"])
             if refused:
@@ -707,17 +731,26 @@ def assistant_specs(Base, common):
 
     def change(call, inp):
         data = _data(inp)
-        return agentsteps.change(data["notebook_id"], data["cell_id"], data["action"], views=data.get("views"),
-                                 position=data.get("position"))
+        who = getattr(getattr(call, "session", None), "conversation", None) or {}
+        return agentsteps.change(data["notebook_id"], data.get("cell_id"), data["action"],
+                                 on_show=who.get("on_show"), **{k: data.get(k) for k in (
+                                     "views", "position", "colors", "column", "version", "title")})
 
     def look(call, inp):
         data = _data(inp)
-        return agentsteps.picture(data["notebook_id"], data["cell_id"], data["view"], data.get("settings"))
+        return agentsteps.picture(data["notebook_id"], data["cell_id"], data["view"],
+                                  agentsteps.settings_of(data["notebook_id"], data["cell_id"], data["view"],
+                                                         data.get("settings")))
 
     def read(call, inp):
         data = _data(inp)
         if not data.get("cell_id"):
             return agentsteps.outline(data["notebook_id"])
+        if data.get("plot"):
+            opts = agentsteps.settings_of(data["notebook_id"], data["cell_id"], data["plot"], data.get("settings"))
+            return {"cell_id": data["cell_id"], **agentsteps.plot_numbers(
+                data["notebook_id"], data["cell_id"], data["plot"], opts, offset=data.get("offset") or 0,
+                rows=data["rows"] if data.get("rows", agentsteps.TABLE_ROWS) != agentsteps.TABLE_ROWS else agentsteps.PLOT_ROWS)}
         if data.get("table") or data.get("offset"):
             body = notebooks.summary(data["notebook_id"], data["cell_id"])
             rows, other = data.get("rows") or agentsteps.TABLE_ROWS, data.get("table")
@@ -756,15 +789,17 @@ def assistant_specs(Base, common):
          "purpose": "Find the analysis for a question: the notebook's tools and every other SCIMAP Pro function.",
          "permission": "read", "input_model": SearchInput, "handler": search},
         {**common, "name": "scimap.notebook.read", "tool_name": "scimap_read_notebook",
-         "purpose": "A notebook in outline (data, every step with what it found, what can run), or one step's "
-                    "result and tables.",
+         "purpose": "A notebook in outline (data, every step with what it found, what can run), one step's "
+                    "result and tables, or the numbers one of its plots draws.",
          "permission": "read", "egress": "aggregates", "cacheable": False, "input_model": ReadInput, "handler": read},
         {**common, "name": "scimap.step.look", "tool_name": "scimap_look_at_plot",
          "purpose": "See one of a step's plots as an image. Only when the numbers do not settle the question.",
          "permission": "read", "egress": "rendered_pixels", "visual_output": True, "input_model": LookInput,
          "handler": look},
         {**common, "name": "scimap.step.change", "tool_name": "scimap_change_step",
-         "purpose": "Remove, restore, move or stop a step, or choose the plots it shows.",
+         "purpose": "Work the page as the person does: go to a step, change which plots it shows and how they look "
+                    "(settings, order, color maps, colors of groups), put back an earlier version, fold, move, "
+                    "remove, restore or stop a step, rename the notebook. Nothing is computed again.",
          "permission": "reversible_write", "persistent": True, "input_model": ChangeInput, "handler": change},
         {**common, "name": "scimap.questions.read", "tool_name": "scimap_read_questions",
          "purpose": "The notebook's questions: each hypothesis, its declared test, what the data says about it now, "

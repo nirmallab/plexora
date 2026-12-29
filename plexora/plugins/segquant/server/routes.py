@@ -809,11 +809,16 @@ def _measure_dataset(info: dict, body: dict):
     return json_response(jobs.batch(batch_id))
 
 
+def _features(measure: dict) -> list:
+    """SCIMAP Pro's names of what to measure. "polarity" is what this page once sent, and no SCIMAP Pro ever took."""
+    return ["polarization" if f == "polarity" else f for f in measure.get("features") or ()] or ["morphology"]
+
+
 def _measure_spec(info: dict, body: dict, masks: dict, stem: str | None) -> dict:
     """A run that measures a given mask: the table alone, beside the image by default."""
     planned = project.outputs(info["project"], info["image"], body.get("folder"), stem=stem, table_only=True)
     measure = body.get("measure") or {}
-    features = [f for f in (measure.get("features") or ["morphology"])
+    features = [f for f in _features(measure)
                 if f != "compartments" or masks.get("nuclei")]
     return {
         "kind": "measure",
@@ -890,7 +895,7 @@ def _run_spec(info: dict, body: dict, stem: str | None = None) -> dict:
         # The image's own size; with none, the worker passes on SCIMAP Pro's
         # estimate, or nothing for a run in pixels.
         "quantPixelSize": info.get("pixelSize"),
-        "features": measure.get("features") or ["morphology"],
+        "features": _features(measure),
         "statistics": measure.get("statistics") or ["mean", "sum"],
         "percentiles": measure.get("percentiles") or None,
         "planned": planned,

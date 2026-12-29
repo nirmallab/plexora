@@ -223,8 +223,8 @@ def test_interpretation_08_a_heatmap_says_its_colour_is_a_z_score_and_names_the_
     fig, _ = figures.restyle({"data": [heat], "layout": layout}, spec)
     trace = fig["data"][0]
     assert trace["colorbar"]["title"]["text"] == "z-score of the group mean (each marker)"
-    assert fig["layout"]["yaxis"]["title"]["text"] == "kmeans"
-    assert "kmeans: %{y}" in trace["hovertemplate"] and "z-score:" in trace["hovertemplate"]
+    assert fig["layout"]["yaxis"]["title"]["text"] == "Clusters"
+    assert "Clusters: %{y}" in trace["hovertemplate"] and "z-score:" in trace["hovertemplate"]
     plain = _spec("cluster", "heatmap", c, {"standard": "none"})
     fig, _ = figures.restyle({"data": [dict(heat, colorbar={"title": {"text": "x"}})], "layout": {}}, plain)
     assert fig["data"][0]["colorbar"]["title"]["text"] == "Mean log1p intensities"

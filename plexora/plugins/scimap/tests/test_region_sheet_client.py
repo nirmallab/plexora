@@ -206,7 +206,7 @@ def test_a_subset_values_long_name_ends_in_an_ellipsis():
     bare text in a flex row, which cannot end in an ellipsis. It sits in its own span now, the whole name on hover,
     and the share bar and count are narrow so more of the name shows."""
     js = (STATIC / "scimapSubsetBrowser.js").read_text(encoding="utf-8")
-    assert 'h("span.sbb-rname", { title: v }, colors[v] ? h("i.sbb-swatch", { style: { background: colors[v] } }) : null, h("span.sbb-rtext", null, v))' in js
+    assert 'h("span.sbb-rname", { title: v }, colors[v] ? h("i.sbb-swatch", { style: { background: colors[v] } }) : null, h("span.sbb-rtext", null, word(v)))' in js
     css = (STATIC / "scimapSubsets.css").read_text(encoding="utf-8")
     assert ".sm-workspace .sbb-valrow .sbb-rtext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }" in css
     assert "grid-template-columns: 14px minmax(0, 1fr) 40px 48px !important;" in css

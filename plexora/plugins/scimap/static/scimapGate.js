@@ -1099,11 +1099,14 @@ window.ScimapGate = (function () {
         const viewer = button("Gate on the image", { icon: "image", class: "sm-gate-big", onclick: (e) => viewInViewer(view, e.currentTarget) });
         // Guided analysis points at it (scimapGuide.js, `gate.viewer`).
         viewer.setAttribute("data-guide", "gate.viewer");
+        // The footer's Apply, in view here once every marker has a gate: the footer is a screen or two below.
+        r.saveTop = button("Apply gates", { class: "sm-gate-big sm-btn-primary", icon: "check", onclick: () => done(view) });
+        r.saveTop.hidden = true;
         r.say = h("div.sm-gate-say", { role: "status" });
         r.why = whyNotImages(view);
         r.head = h("div.sm-gate-top", null,
             h("div.sm-gate-sum", null, r.headline, h("div.sm-gate-meter", { "aria-hidden": "true" }, r.barHand, r.barAi, r.barAuto), r.legend),
-            h("div.sm-gate-go", null, h("span.sm-gate-split", null, r.auto, r.autoMore), viewer), r.say, r.why);
+            h("div.sm-gate-go", null, h("span.sm-gate-split", null, r.auto, r.autoMore), viewer, r.saveTop), r.say, r.why);
         return r.head;
     }
 
@@ -2371,6 +2374,8 @@ window.ScimapGate = (function () {
         r.save.classList.toggle("sm-btn-primary", !t.fill || Boolean(back));
         r.save.setAttribute("data-tooltip", !g.setup.savable ? "Explore only: these values can't be applied"
             : k ? "Send the changed gates to the viewer and the next steps" : again ? "Count the applied gates on the data as it is now" : "Every change is applied");
+        r.saveTop.hidden = r.save.disabled || Boolean(t.fill) || !(k || back);
+        label(r.saveTop, r.save.textContent.trim());
         r.hintFoot.textContent = k ? many(k, "gate") + " changed" + (t.fill ? ". Cell types will auto gate what is not set." : "")
             : again ? "The data changed since these gates were applied" : set ? "Shared with the viewer and Cell types" : "No gates yet";
         r.undo.disabled = !g.undo.length || Boolean(g.run);

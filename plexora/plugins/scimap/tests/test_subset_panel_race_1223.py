@@ -77,9 +77,9 @@ function sheet(opts) {
     const find = (id) => S.nodes.find((n) => n.id === id) || null;
     const remembered = [], discarded = [];
     const scope = {
-        window, setTimeout, clearTimeout, S, find, loadFields, o: { panel: opts.panel },
-        F: () => ({ fromExpr: () => null, toExpr: () => null }), guard: (id, run) => run(), baseOf: () => "main",
-        fieldsFor: () => ({ markers: [] }), body: {}, gated: () => "gated", keptOf: () => null, change: (fn) => fn(),
+        window, setTimeout, clearTimeout, S, find, loadFields, o: { panel: opts.bar ? null : opts.panel || "cells", again: !opts.bar },
+        F: () => ({ fromExpr: () => null, toExpr: () => null }), guard: (id, run) => run(), locked: () => false, baseOf: () => "main",
+        fieldsFor: () => ({ markers: [] }), body: {}, gated: () => "gated", feature: () => "marker", keptOf: () => null, change: (fn) => fn(),
         nbId: "nb", previewCounts() {}, drawShape() {}, countLine: () => "",
         remember: (t) => remembered.push(t), use() {}, discard: (id) => { discarded.push(id); S.nodes = S.nodes.filter((n) => n.id !== id); },
         draw() {}, paintCard() {}, evaluateSoon() {}, labeledElsewhere: () => [], clearOfPanel() {}, backFromPanel() {}, localStorage: { setItem() {} }, LAST_NODE: "k:", ROOT: "__root__",
@@ -103,6 +103,10 @@ function sheet(opts) {
     let s = sheet({ sel: "a", panel: "markers" });
     await s.advance(499); out.idleBefore = s.state();
     await s.advance(1); out.idle = s.state();
+
+    // Opened from the top bar: the tree alone, no panel over it.
+    s = sheet({ sel: "a", bar: true });
+    await s.advance(1500); out.fromBar = s.state();
 
     // The user clicks Edit before the reopen: theirs is the panel, the reopen never fires.
     s = sheet({ sel: "a" });
@@ -166,6 +170,7 @@ def test_one_subset_panel_whatever_the_order_of_the_delayed_reopen_and_a_click()
     # The remembered panel still reopens when the user does nothing.
     assert got["idleBefore"]["panels"] == []
     assert got["idle"]["panels"] == ["Immune:markers"]
+    assert got["fromBar"]["panels"] == []
     # A later open wins, a rename reaches it.
     assert got["clickFirst"]["panels"] == ["Immune:markers"]
     # Only the later open opens: no panel flashes up to be replaced.

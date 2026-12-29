@@ -226,7 +226,7 @@ def _viewer_state(project) -> dict:
 #: How the page says a gate was set, from gating's provenance `method`: "auto" is a mixture's fit, which Auto
 #: gate may fit again; "ai" an AI run's or an agent's; every other one is the person's own ("hand").
 _SET_AS = {"gmm": "auto", "ai_accepted": "ai", "ai_refined": "ai", "ai_conditional": "ai", "agent_set": "ai",
-           "transfer_aligned": "ai", "group_aligned": "ai"}
+           "transfer_aligned": "ai", "group_aligned": "ai", "ai_panel": "ai", "needs_review": "ai"}
 
 
 def set_by(document, images, stored) -> dict:

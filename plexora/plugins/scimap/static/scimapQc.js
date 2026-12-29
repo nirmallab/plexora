@@ -119,10 +119,11 @@ window.ScimapQc = (function () {
             label = found ? "Review " + found + " result" + (found === 1 ? "" : "s") : "Review findings";
         }
         // Each check the run made, with what it found (from the review's ledger, kept when the run ended).
-        const checks = (status.checks || []).length ? checkRows(status.checks.map((c) => ({ title: c.title,
-            state: c.flagged ? "flagged" : "none",
-            said: !c.flagged ? "nothing found" : n(c.flagged) + (c.through ? " lost by cycle " + c.through : " cells")
-                + " · " + share(c.flagged, total) }))) : null;
+        // The ones that found nothing share one line.
+        const made = status.checks || [], hits = made.filter((c) => c.flagged), clear = made.filter((c) => !c.flagged);
+        const checks = hits.length ? checkRows(hits.map((c) => ({ title: c.title, state: "flagged",
+            said: n(c.flagged) + (c.through ? " lost by cycle " + c.through : " cells") + " · " + share(c.flagged, total) }))) : null;
+        const quiet = clear.length ? h("p.sm-qr-card-line", null, "Nothing found: " + clear.map((c) => c.title).join(", ")) : null;
         const go = button(label, { kind, icon: "shield", class: "sm-qr-card-go", onclick: (e) => open(ctx.ws, cell.id, { origin: e.currentTarget }) });
         go.setAttribute("data-guide", "quality.review");
         const local = ctx.local(cell.id);
@@ -140,12 +141,20 @@ window.ScimapQc = (function () {
             const drawn = plots();
             if (drawn) fold.append(drawn);
         }
-        return h("div.sm-qr-card", null, head, checks, h("div.sm-qr-card-row", null, line, h("span.sm-spacer"), go), fold);
+        return h("div.sm-qr-card", null, head, checks, quiet, h("div.sm-qr-card-row", null, line, h("span.sm-spacer"), go), fold);
     }
 
-    /** The step's checks as one list, the same before, during and after the run: `rows` of `{title, text, state,
-     *  said}`, state one of planned (a ring), waiting (a ring), current (the spinner), done (a tick), flagged (a dot:
-     *  it found cells) and none (a tick: it found nothing). `text` follows the name, muted; `said` sits at the right. */
+    /** The step's checks on one line, commas between, before and during the run: `rows` of `{title, text, state}`,
+     *  state one of planned, waiting (muted), current (bold) and done (a tick). `text` shows on hover. */
+    function checkLine(rows, label) {
+        return h("p.sm-qr-card-line", { "aria-label": label || "Checks" }, rows.map((r, i) => [i ? ", " : null,
+            h("span.is-" + (r.state || "planned"), { "aria-current": r.state === "current" ? "step" : null, "data-tooltip": r.text || null },
+                r.state === "done" ? icon("check", "xs") : null, r.title)]));
+    }
+
+    /** The checks that found something, one a line: `rows` of `{title, text, state, said}`, state one of planned (a
+     *  ring), waiting (a ring), current (the spinner), done (a tick), flagged (a dot: it found cells) and none (a
+     *  tick: it found nothing). `text` follows the name, muted; `said` sits at the right. */
     function checkRows(rows, label) {
         const mark = (state) => state === "current" ? h("span.sm-spin")
             : state === "flagged" ? h("span.sm-qr-card-check-dot")
@@ -630,5 +639,5 @@ window.ScimapQc = (function () {
         }
     }
 
-    return { open, restore, card, checkRows, share, needsReview, current: () => open_ };
+    return { open, restore, card, checkRows, checkLine, share, needsReview, current: () => open_ };
 })();

@@ -145,7 +145,19 @@
             if (state.folder) url.searchParams.set("dataset", state.folder);
             else url.searchParams.delete("dataset");
             window.history.replaceState(null, "", url);
+            pointTools(state.folder);
             render();
+        }
+
+        /** The Tools menu's rows open on the dataset the page stands in, never on "choose your data" again. */
+        function pointTools(id) {
+            document.querySelectorAll('[aria-labelledby="navbarToolsDropdown"] a.dropdown-item[href]').forEach((row) => {
+                const [path, query] = (row.getAttribute("href") || "").split("?");
+                const params = new URLSearchParams(query || "");
+                if (id) params.set("dataset", id);
+                else params.delete("dataset");
+                row.setAttribute("href", path + (String(params) ? "?" + params : ""));
+            });
         }
 
         // ------------------------------------------------------------------
@@ -1394,6 +1406,7 @@
         // Where we were, if this is a reload or a pasted link.
         state.folder = new URL(window.location.href).searchParams.get("dataset") || null;
         state.location = new URL(window.location.href).searchParams.get("location") || "";
+        pointTools(state.folder);
         updateViewButtons();
         void reload();
         importFromUrl();
@@ -1402,6 +1415,7 @@
         // down and re-registered on every navigation. Everything else here is
         // bound to an element that goes with the fragment; these are not.
         return () => {
+            pointTools(null);
             document.removeEventListener("keydown", onKeydown);
             document.removeEventListener("plexora:menu", onMenu);
             // Nor is the handle: once this page is gone, a caller must route

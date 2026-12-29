@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import re
 from pathlib import Path
 
 from plexora.plugins.scimap.server.adapter import RunError
@@ -150,8 +151,13 @@ def describe(path: Path, fmt: str) -> dict:
         else:
             _zarr(path, entry)
     except Exception as exc:  # noqa: BLE001 -- an unreadable table is reported, not raised
-        entry["error"] = (str(exc).splitlines()[0][:200] if str(exc) else
-                          f"{path.name} could not be read.")
+        said = str(exc)
+        if fmt in ("h5ad", "parquet") and re.search(r"truncated|signature not found|bad object header|magic bytes|"
+                                                    r"footer", said, re.I):
+            entry["error"] = f"{path.name} is damaged or only partly copied. Copy or download it again."
+        else:
+            entry["error"] = (str(exc).splitlines()[0][:200] if str(exc) else
+                              f"{path.name} could not be read.")
     return entry
 
 

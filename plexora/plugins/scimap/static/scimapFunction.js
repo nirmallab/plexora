@@ -47,6 +47,7 @@ window.ScimapFunction = (function () {
     function toolOf(cell, tools) {
         const tool = tools[cell.tool] || { name: cell.tool };
         const fn = cell.function;
+        if (cell.named) return Object.assign({}, tool, { name: cell.named });   // a Custom plot goes by its title
         return fn && fn.key ? Object.assign({}, tool, { name: fn.name, summary: fn.summary || tool.summary, fields: fn.fields || [] }) : tool;
     }
 

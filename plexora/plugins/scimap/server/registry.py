@@ -41,7 +41,7 @@ KIND_WORDS = {
     "layer": "an expression layer", "values": "a list of the column's values", "value": "one of the column's values",
     "category": "one of a column's values", "categories": "a list of a column's values",
     "channels": "a list of channels", "text": "text", "function": "a SCIMAP Pro function, ns.name",
-    "arguments": "the function's arguments, {name: value}",
+    "arguments": "the function's arguments, {name: value}", "code": "Python code, as text",
 }
 
 
@@ -58,7 +58,10 @@ class Registration:
     `plan(params, work, document, cell_id)`: the settings as a call, the shape
     `tools.effective` returns. `summarize(eff, path, work)`: the result's
     summary body. `chips(eff, work)`: the settings line. `reads`: the data
-    facets its answer depends on (facets.py)."""
+    facets its answer depends on (facets.py). A tool that makes no SCIMAP Pro call
+    and keeps files of its own with each version has three more (plotstep.py):
+    `run(notebook_id, eff, document, work, folder, job)`, and `draw(eff, view)` and
+    `export(eff, fmt)`, which show what it kept (`eff["files"]`)."""
 
     id: str
     form: dict
@@ -72,6 +75,9 @@ class Registration:
     summarize: Callable | None = None
     chips: Callable | None = None
     describe: Callable | None = None
+    run: Callable | None = None
+    draw: Callable | None = None
+    export: Callable | None = None
     reads: tuple = ()
     limits: dict = field(default_factory=dict)
 
@@ -139,8 +145,8 @@ def _parameter(f, defaults) -> dict:
         out["unit"] = 'px, or written with its unit: "10 µm"'
     if f.get("show_if"):
         out["only_when"] = f["show_if"]
-    if f.get("help"):
-        out["help"] = f["help"]
+    if f.get("how") or f.get("help"):
+        out["help"] = f.get("how") or f["help"]
     if f.get("display"):
         out["display_only"] = True
     return out
@@ -160,13 +166,15 @@ def _needs(record) -> list:
 
 
 def _views(tool_id) -> list:
-    from plexora.plugins.scimap.server import views
+    from plexora.plugins.scimap.server import lexicon, views
 
     family = views.FAMILY.get(tool_id)
     opens = views.DEFAULTS.get(family, ())
-    return [{"view": v.id, "name": v.name, "shows": v.hint.replace("{coord_unit}", "px"),
+    return [{"view": v.id, "name": lexicon.fill(v.name), "shows": lexicon.fill(v.hint.replace("{coord_unit}", "px")),
              **({"settings": list(v.controls)} if v.controls else {}),
              **({"opens": True} if v.id in opens else {}),
+             **({"function": f"pl.{v.fn}"} if v.fn and v.fn not in views.SCATTER_FNS
+                and v.kind not in ("lines", "polar", "rows", "table", "related") else {}),
              **({"cost": v.cost} if v.cost else {})}
             for v in {v.id: v for v in views.CATALOGUE.get(family, ())}.values() if v.id != "overlay"]
 
@@ -267,13 +275,16 @@ def index() -> str:
     settings, views and statistics of one come from `record`."""
     from plexora.plugins.scimap.server import tools
 
-    lines, group = [], None
+    lines, group, shown = [], None, {}
     for tool_id in offered():
         said = record(tool_id)
         if said.get("group") != group:
             group = said.get("group")
             lines.append(f"[{group or 'Data'}]")
         views = ", ".join(v["view"] for v in said.get("views") or ())
+        if len(views) > 40:  # a long list is written out once: the index goes with every call the assistant makes
+            first = shown.setdefault(views, tool_id)
+            views = views if first == tool_id else f"those of {first}"
         lines.append(f"{tool_id}: {said['purpose']}" + (f" Views: {views}." if views else "")
                      + (" Set by the person." if tool_id in BY_HAND else "")
                      + (f" Run it with {OWN_CALL[tool_id]}." if tool_id in OWN_CALL else ""))
@@ -348,6 +359,23 @@ def _shelf() -> tuple:
         for w in weights:
             seen[w] = seen.get(w, 0) + 1
     return tuple(entries), {w: math.log(1 + len(entries) / n) for w, n in seen.items()}
+
+
+#: Words a tool is looked for by that neither its name nor its function's synonyms hold.
+_ALSO = {"prepare": "import load data join", "quality": "qc filter", "cluster": "leiden phenograph unsupervised",
+         "umap": "tsne embedding dimensionality reduction", "markers": "differential expression deg top genes volcano",
+         "expression": "heatmap violin histogram intensity", "celltypes": "phenotype", "distance": "within microns"}
+
+
+def find_words(tool_id) -> str:
+    """What a tool is also found by in the notebook's list, beside its name and summary: its functions' synonyms and
+    the everyday words for it ("niche" for Neighborhood detection)."""
+    from plexora.plugins.scimap.server import tools
+
+    name = set(_words(f"{tool_id} {tools.TOOLS[tool_id]['name']}"))
+    said = [_ALSO.get(tool_id, "")] + ([] if tool_id == "pca" else
+                                       [heard.strip() for heard, meant in _EVERYDAY if set(_words(meant)) & name])
+    return " ".join(dict.fromkeys([*said, *(s for f in functions(tool_id)[:1] for s in f.get("synonyms") or [])])).lower()
 
 
 def search(query, limit=8) -> list:

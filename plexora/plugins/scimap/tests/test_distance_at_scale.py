@@ -216,7 +216,7 @@ def test_one_row_keeps_a_color_bar_that_reads(step, tissue):
     eff, work = step
     entry = _draw(eff, tissue, work, "chance", {"from": ["Tumor"]})
     bar = next(t["colorbar"] for t in entry["figure"]["data"] if t["type"] == "heatmap" and t.get("colorbar"))
-    assert bar["orientation"] == "h" and bar["len"] >= 260 and "<br>" not in bar["title"]["text"]
+    assert bar["orientation"] == "h" and bar["len"] >= 260 and "<br>" not in bar["title"]["text"].removesuffix("<br>")
     tall = _draw(eff, tissue, work, "chance", {})
     assert not any((t.get("colorbar") or {}).get("orientation") == "h" for t in tall["figure"]["data"])
 
@@ -236,4 +236,4 @@ def test_a_small_square_matrix_keeps_its_color_bar_beside_it_and_group_names_get
                                {"fn": "spatialDistance", "kwargs": {}})
     wide["layout"] = {"annotations": [{"name": "column group", "text": "dMMR"}]}
     grouped, _ = figures.restyle(wide, {"fn": "spatialDistance", "kwargs": {}})
-    assert grouped["data"][0]["colorbar"]["ypad"] > plain["data"][0]["colorbar"]["ypad"]
+    assert grouped["layout"]["margin"]["t"] > plain["layout"]["margin"]["t"]

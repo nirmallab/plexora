@@ -64,10 +64,12 @@ def test_biologist_03_computational_08_a_design_that_cannot_reach_p_describes_an
                                    ci_note="the design cannot bound this at 95%"),
                               _row("T cells", -0.2, 0.7)], params)
     said = headlines.text(made["headline"])
-    assert said.startswith("B cells: 2.1x the share in B vs A")
+    # Nothing could pass, so that leads; the largest difference is told as only that.
+    assert said.startswith("Too few patients to show a difference.")
+    assert "The largest: B cells, 2.1x the share in B vs A" in said
     assert "+21.7 points" in said and "the design cannot bound this at 95%" in said
     assert "With 3 patients per group the test cannot reach p < 0.05 (smallest possible p 0.1)" in said
-    assert "differ" not in said and "0 of" not in said
+    assert "0 of" not in said
     assert "does not show the groups are alike" in said
     assert made["contract"]["can_reach_alpha"] is False and made["contract"]["min_p"] == 0.1
 
@@ -81,7 +83,8 @@ def test_interpretation_12_compare_leads_with_the_effect_then_counts_what_passes
     assert said.startswith("T: 0.37x the share in B vs A") and "95% interval 0.27x to 0.49x" in said
     assert "1 of 2 cell types pass an adjusted p below 0.05." in said
     none = headlines.compare([_row("T", -0.1, 0.4)], params)
-    assert "that does not show they are alike" in headlines.text(none["headline"])
+    assert headlines.text(none["headline"]).startswith("T: no difference shown between the groups")
+    assert "That does not show they are alike" in headlines.text(none["headline"])
 
 
 def test_computational_r4_08_compare_ranks_a_tenfold_rare_change_above_a_large_small_one():
@@ -90,11 +93,12 @@ def test_computational_r4_08_compare_ranks_a_tenfold_rare_change_above_a_large_s
             _row("Treg", math.log2(2 / 0.2), 0.5, share_difference=1.8)]
     made = headlines.compare(rows, {"groups": ["A", "B"], "nPerGroup": [6, 6], "minP": 0.002,
                                     "canReachAlpha": True})
-    assert made["headline"]["strong"].startswith("Treg: 10x the share")
+    assert made["headline"]["strong"] == "No difference between the groups passes"
+    assert "The largest: Treg, 10x the share" in made["headline"]["rest"]
 
 
 def test_computational_r4_08_three_arms_name_the_arm_of_the_effect():
-    made = headlines.compare([_row("B", 1.0, 0.5, effect_group="C", effect_reference="A")],
+    made = headlines.compare([_row("B", 1.0, 0.005, effect_group="C", effect_reference="A")],
                              {"groups": ["A", "B", "C"], "nPerGroup": [4, 4, 4], "minP": 0.0001,
                               "canReachAlpha": True})
     assert made["headline"]["strong"] == "B: 2x the share in C vs A"
@@ -284,7 +288,7 @@ def test_biologist_03_computational_r4_03_compare_three_patients_per_arm_describ
     body = results.summarize("compare", {"label": "cmp", "inputs": {"source": "phenotype", "by": "condition"}},
                              path, work)
     said = headlines.text(body["headline"])
-    assert said.startswith("T: 0.33x the share in B vs A")
+    assert said.startswith("Too few patients to show a difference.") and "T, 0.33x the share in B vs A" in said
     assert "With 3 patients per group the test cannot reach p < 0.05 (smallest possible p 0.1)" in said
     assert body["unit"]["text"] == "6 patients (3 A, 3 B), each counted once."
     assert body["contract"]["can_reach_alpha"] is False and body["contract"]["unit"] == "patient"

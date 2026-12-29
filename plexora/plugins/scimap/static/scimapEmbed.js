@@ -178,7 +178,8 @@ window.ScimapEmbed = (function () {
                     + fmt(all) + " in all" : name },
             pick && code !== MISSING ? swatchPicker(legend, color, name, (hex) => o.onColor(code, hex))
                 : h("span.sm-emb-swatch", { style: { background: color } }), h("span.sm-emb-legend-name", null, name,
-                nameOf && code !== MISSING ? N.tag(nameOf(name), { focusable: false }) : null),
+                // A cluster no type fits keeps its id alone, as on the heatmap.
+                nameOf && code !== MISSING && !/^unknown$/i.test((nameOf(name) || {}).name || "") ? N.tag(nameOf(name), { focusable: false }) : null),
             h("span.sm-emb-legend-n", null, fmt(count)), h("span.sm-emb-legend-p", null, pct(count, sel ? sel.total : o.n || 0))));
         });
         if (codes.length > LEGEND_SEARCH) {
@@ -1466,6 +1467,7 @@ window.ScimapEmbed = (function () {
         async syncImage() {
             const seq = (this.imageSeq = (this.imageSeq || 0) + 1);
             this.paintImageChoice();
+            this.followQuiet();
             if (this.state.info && this.isSpatial() && this.scatter && this.scatter.overlay) this.sayNoPicture(this.picture());
             if (!this.wantsImage() || !this.state.info) { this.closeImage(false); return; }
             const image = this.state.image || "";
@@ -1490,6 +1492,7 @@ window.ScimapEmbed = (function () {
                 // line up): the map is shown, and the Image choice says why.
                 this.imageState.none = Object.assign({ image }, window.ScimapTissue.pictureOf(frame));
                 this.paintImageChoice();
+                this.followQuiet();
                 this.sayNoPicture(this.imageState.none);
                 if (this.imageMode) this.flash(this.imageState.none.none);
                 return;
@@ -1723,9 +1726,9 @@ window.ScimapEmbed = (function () {
                     const k = this.colorScale();
                     const [lo, hi] = this.colorRange((meta && meta.kind === "number" && meta.range) || p.meta.range || [0, 1]).map((v) => v * k);
                     const log = this.logScale();
-                    const digits = Math.abs(hi - lo) >= 10 ? 1 : 2;
+                    const digits = Math.abs(hi - lo) >= 100 ? 0 : Math.abs(hi - lo) >= 10 ? 1 : 2;
                     ramp("Distance (" + this.lengths().unit + ") · " + (log ? "log" : "linear") + " scale", this.rampStops(),
-                         lo.toFixed(digits), hi.toFixed(digits), scaleTicks(lo, hi, log));
+                         String(Number(lo.toFixed(digits))), String(Number(hi.toFixed(digits))), scaleTicks(lo, hi, log));
                     swatch(spec.to + " (measured to)", own(spec.to), PAIR_TO_ALPHA);
                 } else {
                     title((spec.from || "Every cell") + ": the nearest other type", "Spatial distance");
@@ -1783,8 +1786,8 @@ window.ScimapEmbed = (function () {
                 title(meta.column);
                 const [lo, hi] = this.colorRange(meta.range).map((v) => v * this.colorScale());
                 const log = this.logScale();
-                const digits = Math.abs(hi - lo) >= 10 ? 1 : 2;
-                ramp(log ? "log scale" : "linear scale", this.rampStops(), lo.toFixed(digits), hi.toFixed(digits),
+                const digits = Math.abs(hi - lo) >= 100 ? 0 : Math.abs(hi - lo) >= 10 ? 1 : 2;
+                ramp(log ? "log scale" : "linear scale", this.rampStops(), String(Number(lo.toFixed(digits))), String(Number(hi.toFixed(digits))),
                      log || this.hasPair() ? scaleTicks(lo, hi, log) : []);
             }
             // The density or hotspot key, as its glass key on the map says it.
@@ -2384,7 +2387,7 @@ window.ScimapEmbed = (function () {
             // Last in the column: under the legend and the scale's own switches.
             if (this.legendCol && node.parentNode === this.legendCol) this.legendCol.append(node);
             node.classList.remove("sm-emb-places");
-            if (this.places) { this.places.paintNote(node); return; }
+            if (this.places && this.placesSpec()) { this.places.paintNote(node); return; }
             const p = this.pair;
             node.textContent = "";
             node.hidden = !p;
@@ -2889,10 +2892,10 @@ window.ScimapEmbed = (function () {
                 if (contacts) {
                     lines.push(h("br"), "The arrows are white so the borders read.");
                 } else if (p.spec && p.spec.color === "toward") {
-                    lines.push(h("br"), "Color is each scored cell's cosine to those " + near + ", after the cleaning the test does; the test averages the score over spatial blocks.");
+                    lines.push(h("br"), "Color is how squarely each scored cell faces those " + near + ", −1 away to +1 toward. The mean score averages that times the cell's strength.");
                 } else {
                     lines.push(h("br"), "Color is how strongly each cell gathers " + m.marker + " to one side, weak to strong, whichever way it points."
-                        + " The test does not use it: it averages each scored cell's cosine to those " + near + " over spatial blocks (Color: Toward).");
+                        + " The mean score averages this strength times how squarely each scored cell faces those " + near + " (Color: Toward).");
                 }
                 if (contacts) {
                     lines.push(h("br"), num(m.n_arcs) + " stretches of shared border, each colored by " + m.marker
@@ -3491,9 +3494,21 @@ window.ScimapEmbed = (function () {
             if (this.card && !this.card.hidden && this.inspect.hit >= 0) this.showCard(this.inspect.hit, this.inspect.pinned);
         }
 
+        /** The groups that start off over the image are back on the plain map, and off again over the image. */
+        followQuiet() {
+            const over = this.showsImage();
+            if (over === this.quietOver) return;
+            this.quietOver = over;
+            if (this.gl && ((this.colorMeta || {}).quiet || []).length) { this.paintColors(); this.paintLegend(); }
+        }
+
         hiddenSet() {
-            const key = this.state.column || "";
-            if (!this.hidden.has(key)) this.hidden.set(key, new Set());
+            const column = this.state.column || "", meta = this.colorMeta;
+            // Over the image, the groups the map is not about (outside the zone, in no patch) start off: they are most
+            // of the cells, and their outlines covered the tissue. A click in the legend brings them back.
+            const quiet = this.showsImage() && meta && meta.column === column && meta.quiet || [];
+            const key = column + (quiet.length ? "|image" : "");
+            if (!this.hidden.has(key)) this.hidden.set(key, new Set(quiet.map((g) => meta.categories.indexOf(g)).filter((c) => c >= 0)));
             return this.hidden.get(key);
         }
 
@@ -3895,8 +3910,13 @@ window.ScimapEmbed = (function () {
             };
             this.plot.addEventListener("pointerup", up);
             this.plot.addEventListener("pointercancel", () => this.cancelLive());
+            // In a step the wheel scrolls the notebook until the map is clicked in (then it zooms, until the pointer
+            // leaves); a pinch, or Ctrl / Cmd, always zooms. In a large view there is nothing to scroll (2026-12-29).
+            this.plot.addEventListener("pointerdown", () => { this.engaged = true; });
+            this.plot.addEventListener("pointerleave", () => { this.engaged = false; });
             this.plot.addEventListener("wheel", (e) => {
                 if (!this.gl) return;
+                if (!this.engaged && !e.ctrlKey && !e.metaKey && this.plot.closest(".sm-cell")) return;
                 e.preventDefault();
                 const p = this.local(e);
                 this.camera().zoomAt(p[0], p[1], Math.exp(-e.deltaY * 0.0015));
@@ -4239,7 +4259,7 @@ window.ScimapEmbed = (function () {
             if (meta.kind !== "category") {
                 const k = this.colorScale(), log1 = (v) => Math.log1p(Math.max(0, v) / k);
                 const [lo, hi] = this.colorRange(meta.range).map((v) => v * k);
-                const digits = Math.abs(hi - lo) >= 10 ? 1 : 2;
+                const digits = Math.abs(hi - lo) >= 100 ? 0 : Math.abs(hi - lo) >= 10 ? 1 : 2;
                 const log = this.logScale();
                 const own = viewed && viewed.value === this.state.column ? this.scatter : null;
                 legend.setAttribute("data-tip", title + "|" + "|" + (meta.marker ? "marker, " : "")
@@ -4265,9 +4285,9 @@ window.ScimapEmbed = (function () {
                         ? h("span.sm-emb-scale-name.is-words", null, named.scale, h("span.sm-emb-scale-kind", null, log ? " · log scale" : " · linear scale"))
                         : own && this.legendSec ? h("span.sm-emb-scale-name.is-words", null, own.color_note || "")
                         : h("span.sm-emb-scale-name", null, title, meta.layer && meta.layer !== "X" ? h("span.sm-emb-scale-kind", null, " · " + meta.layer + " layer") : null),
-                    h("span.sm-emb-scale-end", null, lo.toFixed(digits)),
+                    h("span.sm-emb-scale-end", null, String(Number(lo.toFixed(digits)))),
                     ramp,
-                    h("span.sm-emb-scale-end", null, hi.toFixed(digits)),
+                    h("span.sm-emb-scale-end", null, String(Number(hi.toFixed(digits)))),
                     means ? h("span.sm-emb-scale-sel", null, h("strong", null, fmt(means.count) + " selected"),
                         " · mean " + fmtValue(means.selected * k) + " · " + (means.of || "all") + " " + fmtValue(means.all * k)) : null);
                 // A pair map's range is the person's to set, under the scale.

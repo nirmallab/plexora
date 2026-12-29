@@ -64,6 +64,8 @@ _NON_FINITE = re.compile(
 #: a radius below the cells' spacing), in the notebook's words (WP17).
 _NO_NEIGHBORS = re.compile(r"No two labelled cells are neighbou?rs within a radius of ([\d.]+)|"
                            r"No cell has a labelled neighbou?r within a radius of ([\d.]+)")
+#: SCIMAP Pro's refusal to keep nothing: it prints the filter as code.
+_NO_CELLS_KEPT = re.compile(r"^No cell meets .*; nothing to keep", re.S)
 _UNKNOWN_IMAGE = re.compile(r"names image\(s\)|not in obs\[|unknown image|no image named", re.I)
 _LOCKED = re.compile(r"resource temporarily unavailable|unable to lock file|file is already open|"
                      r"errno = 35|errno = 11", re.I)
@@ -174,6 +176,10 @@ def translate(exc: BaseException, *, log=True) -> RunError:
             "invalid_input",
             "No two cells are within this radius of each other, so there are no neighbors to count. "
             "Use a larger radius, or Nearest cells.", {"reason": "no_neighbors", "radius": float(radius)}))
+    if _NO_CELLS_KEPT.search(text):
+        return with_title(RunError(
+            "invalid_input", "No cell meets this filter. Change a condition or take one out.",
+            {"reason": "no_cells", "raised": text}))
     if isinstance(exc, (KeyError, ValueError, TypeError, IndexError)):
         return with_title(RunError("invalid_input", text, {}))
 
