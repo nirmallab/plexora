@@ -15,7 +15,8 @@ def _shown(tool, view_id, images=("a", "b"), **extra):
     return next(v for v in views.catalogue(tool, c)["views"] if v["id"] == view_id)
 
 
-def test_a_distance_chooses_its_types_and_images_on_the_plot():
+def test_a_distance_chooses_its_types_and_images_on_the_plot(monkeypatch):
+    monkeypatch.setattr(views, "_distance_has", lambda name: True)  # whichever SCIMAP Pro is installed
     near = _shown("distance", "nearby")
     assert near["subjects"] == ["pair_from", "pair_to", "images"]
     # Nothing is left for the sidebar but the unit it is read in.

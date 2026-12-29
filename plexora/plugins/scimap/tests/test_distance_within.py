@@ -78,6 +78,7 @@ def test_settings_reach_scimap_pro_and_are_kept(monkeypatch):
 
 def test_it_opens_on_whole_numbers(monkeypatch):
     """29 px of 0.325 µm is 9.43 µm: ten bins of 1 µm, never of 0.942508 (owner, 2026-12-28)."""
+    monkeypatch.setattr(views, "_distance_has", lambda name: True)
     c = views.context("distance", EFF, _work())
     for far, opens in ((9.42508, (10, 10)), (20, (20, 10)), (14, (14, 7)), (9, (9, 9)), (12, (12, 12)), (30, (30, 6)), (47.3, (50, 10)),
                        (100, (100, 10)), (3.2, (4, 4)), (1, (1, 10)), (None, (20, 10))):
