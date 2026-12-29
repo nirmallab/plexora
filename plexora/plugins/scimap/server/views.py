@@ -185,6 +185,8 @@ class Ctx:
     polar_groups: list = field(default_factory=list)
     #: Cell polarization: `{marker: {cells: [toward, ...]}}`, the pairs the step tested (results._polar_pairs).
     polar_pairs: dict = field(default_factory=dict)
+    #: Cell polarization tested, and no pair had cells enough: its plots of pairs have nothing to draw.
+    polar_none: bool = False
     polar_roi: str | None = None
     #: The images a polarization result holds: the tissue pieces when the step ran per piece.
     polar_images: list = field(default_factory=list)
@@ -623,6 +625,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
                 c.towards, c.polar_groups, c.polar_roi = got["towards"], got["groups"], got["roi"]
                 c.polar_images = got.get("images") or []
                 c.polar_pairs = got.get("pairs") or {}
+                c.polar_none = bool(got.get("none"))
                 if got["top"]:
                     c.top, c.top_toward = got["top"]
             from plexora.plugins.scimap.server import install
@@ -1311,7 +1314,7 @@ def controls(c: Ctx) -> dict:
         "polar_marker": {"label": "Marker", "section": "data", "type": "one", "choices": c.features or c.markers},
         "polar_toward": {"label": "Toward", "section": "data", "type": "one", "choices": c.towards},
         "polar_group": {"label": "Cells", "section": "data", "type": "one",
-                        "choices": [POLAR_ALL] + list(c.polar_groups)},
+                        "choices": [POLAR_ALL] + list(c.polar_groups), "labels": {POLAR_ALL: "All cells"}},
         # One image's heatmap: the images the result was tested in, which are the tissue pieces when the step ran
         # per piece (the notebook's images otherwise).
         "polar_image": {"label": "Image", "section": "data", "type": "one",
@@ -3892,16 +3895,30 @@ def polar_toward(c, o):
     return c.top_toward
 
 
-def polar_group(c, o):
-    """The cell type a one-pair view reads, or None for all cells: a type the marker was never tested in is
-    all cells."""
+def polar_group(c, o, every=False):
+    """The cell type a view reads, or None for all cells: a type the marker shown was never tested in is all cells.
+    `every` for a view of every marker, where one of them tested in it is enough."""
     pick = _clean(o, "polar_group")
     if pick not in (c.polar_groups or []):
         return None
     pairs = getattr(c, "polar_pairs", None)
-    if pairs and not (pairs.get(polar_marker(c, o)) or {}).get(pick):
+    shown = list((pairs or {}).values()) if every else [(pairs or {}).get(polar_marker(c, o)) or {}]
+    if pairs and not any(have.get(pick) for have in shown):
         return None
     return pick
+
+
+def polar_drawn(v, c, o) -> dict:
+    """What a polarization plot draws of the pair chosen on it, and what its pickers offer: `{control: {"value",
+    "only"}}`. A choice the step never tested is drawn as one it did, and the plot says that one."""
+    if not (c.tested and c.polar_pairs):
+        return {}
+    every = "polar_marker" not in v.controls
+    groups = ([g for g in c.polar_groups or [] if any(have.get(g) for have in c.polar_pairs.values())] if every
+              else polar_groups_tested(c, o))
+    out = {"polar_toward": {"value": polar_toward(c, o), "only": polar_towards_tested(c, o)},
+           "polar_group": {"value": polar_group(c, o, every) or POLAR_ALL, "only": [POLAR_ALL, *groups]}}
+    return {k: said for k, said in out.items() if k in v.controls and said["only"]}
 
 
 def polar_image(c, o):
@@ -3926,7 +3943,8 @@ def _polar(kind, *, rows="marker", columns="toward", one_image=False, test=None)
     def kw(c, o):
         from plexora.plugins.scimap.server import install
 
-        out = dict(kind=kind, label=c.label, group=polar_group(c, o))
+        every = kind == "heatmap" and "marker" in (rows, columns)
+        out = dict(kind=kind, label=c.label, group=polar_group(c, o, every))
         if kind == "heatmap":
             out.update(rows=rows, columns=columns, value=polar_value(c, o))
             if "marker" not in (rows, columns):
@@ -3975,8 +3993,8 @@ def _toward_words(c):
     return "each cell type" if c.towards and c.towards[0] not in c.features else "the neighbors carrying each marker"
 
 
-def _in_cells(c, o):
-    group = polar_group(c, o)
+def _in_cells(c, o, every=False):
+    group = polar_group(c, o, every)
     return f" in {group}" if group else ""
 
 
@@ -3987,9 +4005,9 @@ def _polar_title(what):
         said = f"{value}, {POLAR_SAID}" if value else POLAR_SAID
         if what == "matrix":
             where = f"; the mean of {len(c.images)} images" if c.many else _polar_failed(c, o, True)
-            return f"Each marker pointing toward {_toward_words(c)}{_in_cells(c, o)} ({said}{where})"
+            return f"Each marker pointing toward {_toward_words(c)}{_in_cells(c, o, True)} ({said}{where})"
         if what == "byimage":
-            return (f"Each marker pointing toward {_toward_words(c)}{_in_cells(c, o)} in {polar_image(c, o)} "
+            return (f"Each marker pointing toward {_toward_words(c)}{_in_cells(c, o, True)} in {polar_image(c, o)} "
                     f"({said}{_polar_failed(c, o, True)})")
         if what == "groups":
             return f"{marker} pointing toward {_toward_words(c)}, in each cell type ({said})"

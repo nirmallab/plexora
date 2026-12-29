@@ -53,3 +53,44 @@ def test_the_page_draws_them_and_the_sidebar_does_not():
     assert 'this.row("Color by"' not in side, "Color by is on the map's own bar"
     # The marker or cells a map reads only when it shows a marker come and go with its switch.
     assert 'const READ_BY = { feature: "tint", within: "tint", markerA: "gene_color" };' in page
+
+
+def test_a_polarization_result_with_no_tested_pair_says_so(monkeypatch):
+    """Too few cells: the plots of pairs say it in words, never SCIMAP Pro's "marker ['DNA'] is not in the result"."""
+    import pandas as pd
+
+    from plexora.plugins.scimap.server import figures, results, views
+
+    empty = pd.DataFrame({k: [] for k in ("image", "marker", "toward", "group", "nCells", "effect")})
+    monkeypatch.setattr(results, "_uns_frame", lambda path, label: empty)
+    monkeypatch.setattr(results, "_uns_dict", lambda path, name: {"markers": ["DNA", "CD8"], "toward": ["DNA", "CD8"]})
+    eff = {"key": "sp.spatialPolarization", "label": "pol", "kwargs": {"label": "pol"}, "inputs": {}}
+    work = {"exists": True, "path": "/nowhere.h5ad", "images": ["a"], "image_column": "imageid", "n_cells": 64,
+            "markers": ["DNA", "CD8"], "columns": [], "layers": [], "obsm": [], "uns": ["pol"]}
+    c = views.context("polarization", eff, work)
+    assert c.polar_none and views.controls(c)["polar_group"]["labels"] == {"all": "All cells"}
+    for view in ("matrix", "profile", "rose"):
+        drawn = figures.draw("polarization", eff, "/nowhere.h5ad", work, view)
+        assert drawn["unavailable"] == "No pair had enough scored cells to test." and "error" not in drawn, view
+
+
+def test_a_polarization_picker_says_the_pair_drawn():
+    """PD1 chosen while CD8 → PD1 was shown: PD1 toward itself was never tested, so the plot draws PD1 → CD8 and its
+    picker says so. A heatmap of every marker reads a cell type any of them was tested in."""
+    from plexora.plugins.scimap.server import views
+
+    pairs = {"CD8": {"all": ["PD1"], "T": ["PD1"]}, "PD1": {"all": ["CD8"], "M": ["CD8"]}}
+    c = views.Ctx(tool="polarization", label="r", source="ct", image="imageid", images=["a"], markers=["CD8", "PD1"],
+                  columns={}, layer=None, log=None, x="X", y="Y")
+    c.tested, c.polar_pairs, c.polar_groups = True, pairs, ["T", "M", "B"]
+    c.features = c.towards = ["CD8", "PD1"]
+    c.top, c.top_toward = "CD8", "PD1"
+    rose, matrix = (next(v for v in views.CATALOGUE["polarization"] if v.id == i) for i in ("rose", "matrix"))
+    drawn = views.polar_drawn(rose, c, {"polar_marker": "PD1"})
+    assert drawn == {"polar_toward": {"value": "CD8", "only": ["CD8"]}, "polar_group": {"value": "all", "only": ["all", "M"]}}
+    assert views.polar_drawn(rose, c, {"polar_marker": "PD1", "polar_group": "T"})["polar_group"]["value"] == "all"
+    assert views.polar_drawn(matrix, c, {"polar_group": "M"}) == {"polar_group": {"value": "M", "only": ["all", "T", "M"]}}
+    assert matrix.kw(c, {"polar_group": "M"})["group"] == "M" and " in M " in matrix.title(c, {"polar_group": "M"})
+    assert matrix.kw(c, {"polar_group": "B"})["group"] is None
+    js = (STATIC / "scimapViews.js").read_text(encoding="utf-8")
+    assert "subjects(s, p, entry.chosen)" in js and "own && own.only" in js

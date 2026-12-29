@@ -629,8 +629,9 @@ window.ScimapViews = (function () {
 
     /** What the plot is of, chosen on it (owner, 2026-12-28): its cell types, marker or group in one control that reads
      *  as a phrase, then its image or images. Every key of the view's `subjects` (views.py `plot_keys`); one with
-     *  nothing to choose between is left out. */
-    function subjects(s, p) {
+     *  nothing to choose between is left out. `chosen`, once the plot is drawn: what it shows where a choice was not
+     *  there to draw (Cell polarization: a pair the step never tested), and what there is to choose. */
+    function subjects(s, p, chosen) {
         const view = viewOf(s, p.view), colors = s.catalogue.colors || {};
         const read = (k) => !(view.controls || []).includes(READ_BY[k]) || effective(s, p, READ_BY[k]) === MODES[READ_BY[k]];
         const keys = (view.subjects || []).filter((k) => ((control(s, k) || {}).choices || []).length > 1 && read(k));
@@ -656,8 +657,8 @@ window.ScimapViews = (function () {
                     + (v.length > 2 ? manyOf(k, c) : "") : (view.unset || {})[k] || (k === "from" || k === "to" ? "Every cell type"
                     : "All " + c.choices.length + " " + manyOf(k, c)), (anchor) => multiPicker(anchor, s, p, k)));
             } else {
-                const v = effective(s, p, k);
-                chip.append(side(k, c, v, choiceLabel(c, v), (anchor) => onePicker(anchor, s, p, k)));
+                const own = (chosen || {})[k], v = own ? own.value : effective(s, p, k);
+                chip.append(side(k, c, v, choiceLabel(c, v), (anchor) => onePicker(anchor, s, p, k, null, own && own.only, own && own.value)));
             }
         });
         keys.filter((k) => IMAGE_KEYS.has(k)).forEach((k) => {
@@ -1046,6 +1047,7 @@ window.ScimapViews = (function () {
 
     function render(s, p, reg, entry) {
         const host = reg.host;
+        if (entry.chosen && Object.keys(entry.chosen).length) reg.pickHost.replaceChildren(...subjects(s, p, entry.chosen));
         const done = () => requestAnimationFrame(() => { host.style.minHeight = ""; });
         if (entry.needs_compute) {
             caption(reg, entry.title, "");
@@ -1177,13 +1179,13 @@ window.ScimapViews = (function () {
     }
 
     /** `only`: the choices to offer, of the control's (Cell polarization: what the step tested for the marker shown). */
-    function onePicker(anchor, s, p, key, reanchor, only) {
+    function onePicker(anchor, s, p, key, reanchor, only, shown) {
         const c = control(s, key);
         const keep = Array.isArray(only) ? new Set(only.map(String)) : null;
         const choices = keep ? c.choices.filter((v) => keep.has(String(v))) : c.choices;
         window.ScimapUi.pickList(anchor, { title: c.label, noun: c.noun || "values", reanchor: reanchor || chipFor(s, p, key),
             items: choices.map((v) => ({ value: v, label: choiceLabel(c, v) })),
-            value: effective(s, p, key), onChange: (v) => setOpt(s.cell.id, p.id, key, v === "" && !NOTHING.has(key) ? null : v) });
+            value: shown || effective(s, p, key), onChange: (v) => setOpt(s.cell.id, p.id, key, v === "" && !NOTHING.has(key) ? null : v) });
     }
 
     /** A `pair` control's two sides as chosen, [A, B]. */

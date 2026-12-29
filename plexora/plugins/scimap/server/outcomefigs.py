@@ -223,7 +223,10 @@ def _curves(data, layout, said) -> None:
             notes += [{**below, "text": str(followed(when, times, at_risk)), "xref": "x", "x": when, "xanchor": "center",
                        "yshift": shift, "font": {"size": 11, "color": comparefigs.PASSES}} for when in ticks]
         margin = layout.get("margin") or {}
-        layout["margin"] = {**margin, "b": down + ROW * (len(groups) + 1)}
+        # Room for the names beside the counts: cut off, "non-responder" and "responder" read alike.
+        named = max(len(comparefigs.short(name, 16)) for name, *_ in groups)
+        layout["margin"] = {**margin, "l": max(margin.get("l") or 0, 16 + round(6.4 * named)),
+                            "b": down + ROW * (len(groups) + 1)}
         layout["height"] = 300 + layout["margin"]["b"]
     layout["annotations"] = notes
 

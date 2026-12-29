@@ -5689,7 +5689,7 @@ def _hotspots(p, work, source, label, image, xy, inputs):
         matrix, made = matrix_for(work, None, takes_log=False)
         together, shown = _hot_together(p, markers, markers, source, work)
         return ({"feature": markers if len(markers) > 1 else markers[0], "layer": matrix["layer"], **common,
-                 **together}, made, {"marker": markers if len(markers) > 1 else markers[0]},
+                 **together}, made, {"marker": " or ".join(markers)},  # one name, as every input is: never a list
                 {"what": "marker", "names": markers, **shown})
     picked = _values_of(source, several(p), work, "a cell type")
     names = picked or list(_category_info(work).get(source) or [])

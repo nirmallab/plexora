@@ -3053,9 +3053,10 @@ def polarization_axes(path, label) -> dict:
     """What a Cell polarization result's views pick among: the markers and what they were tested toward (in the
     run's order), the cell types it was split by, the ROI column, and the pair it opens on (`top`)."""
     params = _uns_dict(path, f"{label}_params")
-    groups, images, pairs = [], [], {}
+    groups, images, pairs, none = [], [], {}, False
     try:
         frame = _polar_frame(path, label)
+        none = not len(frame)
         groups = [str(g) for g in pd_unique(frame["group"].astype(str)) if str(g) != "all"]
         pairs = _polar_pairs(frame)
         if "image" in frame.columns:
@@ -3066,7 +3067,7 @@ def polarization_axes(path, label) -> dict:
     return {"markers": [str(m) for m in np.atleast_1d(params.get("markers", []))],
             "towards": [str(t) for t in np.atleast_1d(params.get("toward", []))],
             "groups": groups if params.get("groupBy") else [],
-            "roi": str(params.get("roi") or "") or None, "top": top, "pairs": pairs,
+            "roi": str(params.get("roi") or "") or None, "top": top, "pairs": pairs, "none": none,
             # The images it was tested in: each tissue piece when the step ran per piece (pieces.spatial_key).
             "images": images}
 

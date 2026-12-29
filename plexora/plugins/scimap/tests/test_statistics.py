@@ -626,6 +626,12 @@ def test_survival_draws_a_curve_per_sample_group(world, cohort):
     notes = [a["text"] for a in layout["annotations"]]
     # One test: its own p, corrected for nothing.
     assert any("(log-rank)" in t and "adj" not in t for t in notes) and "Still followed" in notes
+    # Room at the left for the longest group name, up to the 16 characters it is cut to.
+    curves = [([0.0, 5.0, 10.0], name) for name in ("non-responder", "responder")]
+    long = {"margin": {"l": 40}}
+    outcomefigs._curves([{"type": "scatter", "name": name, "x": x, "y": [1.0, 0.5, 0.2], "customdata": [6, 3, 1],  # noqa: SLF001
+                          "line": {"color": "#000"}} for x, name in curves], long, {"one_test": True})
+    assert long["margin"]["l"] >= 6 * len("non-responder")
     assert layout["yaxis"]["tickformat"] == ".0%"
     assert figures.export("survival", eff, cohort, work, "groups", "svg", view="groups")[0]
     facts = reading.in_result("survival", "groups", body, mode="imaging")

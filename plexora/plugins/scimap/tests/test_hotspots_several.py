@@ -407,6 +407,8 @@ def test_markers_together(world, tissue):
     eff = _run(tissue, _step(tissue, what="marker", marker=["CD3", "CD68"], replicate="patient", label="hotm"))
     assert eff["kwargs"]["feature"] == ["CD3", "CD68"] and "fixed" not in eff["kwargs"]
     assert [b["key"] for b in eff["before"]] in (["pp.transform"], [])
+    # One name, never a list: every run looks its inputs up by name (`unhashable type: 'list'`, 2026-12-28).
+    assert eff["inputs"] == {"marker": "CD3 or CD68", "replicate": "patient"}
     work = _work(tissue)
     body = results.summarize("hotspots", eff, tissue, work)
     assert "CD3" in body["headline"]["strong"] and "CD68" in body["headline"]["strong"]
