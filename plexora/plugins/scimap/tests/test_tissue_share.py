@@ -8,6 +8,9 @@
 - A SCIMAP Pro without these runs every step as before.
 """
 import json
+import shutil
+import subprocess
+from pathlib import Path
 
 import anndata as ad
 import numpy as np
@@ -267,13 +270,14 @@ def test_the_places_of_an_image_and_its_percentages(tissue, tool):
 
 
 @needs
-def test_only_where_they_meet_reaches_the_downloaded_map(tissue):
-    path, eff, _document, work = tissue["interaction"]
-    c = views.context("interaction", eff, work, {})
-    view = views.find("interaction", "areas_map", c)
-    kw = views.spec("interaction", view, c, {"area_only": True})["kwargs"]
-    assert kw.get("onlyFound") is True or not install.has_param("pl.spatialCooccurrence", "onlyFound")
-    assert "onlyFound" not in views.spec("interaction", view, c, {})["kwargs"] or not views.spec("interaction", view, c, {})["kwargs"]["onlyFound"]
+def test_only_where_they_gather_reaches_the_downloaded_map(tissue):
+    for tool, asks in (("boundary", True), ("interaction", False)):  # near each other is not "in a square found"
+        _path, eff, _document, work = tissue[tool]
+        c = views.context(tool, eff, work, {})
+        view = views.find(tool, "areas_map", c)
+        kw = views.spec(tool, view, c, {"area_only": True})["kwargs"]
+        assert bool(kw.get("onlyFound")) is (asks and install.has_param(tissueshare.STEPS[tool]["plot"], "onlyFound"))
+        assert not views.spec(tool, view, c, {})["kwargs"].get("onlyFound")
 
 
 @needs
@@ -325,3 +329,23 @@ def test_the_share_pointing_toward_reads_as_a_polarization_pair():
 
 def test_the_advanced_box_knows_the_new_arguments():
     assert advanced.FIELD_ARGS["interaction"]["areaSize"] == "area" and advanced.FIELD_ARGS["boundary"]["stretch"] == "stretch"
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="no node")
+def test_only_cells_near_each_other_keeps_the_squares():
+    """Two types below chance in every square: the switch hid them all, and the map had none (owner, 2026-12-28)."""
+    script = """
+const fs = require("fs");
+global.window = { ScimapDom: { h: () => ({}), icon: () => null } };
+eval(fs.readFileSync(process.argv[1], "utf8"));
+const drawn = (tool, only) => {
+    const layer = new window.ScimapPlaces.Layer({ scatter: { places: { key: "k", tool, only } } });
+    layer.d = { state: [0, 1, 2, 3], times: [NaN, 0.5, 2, 4] };
+    return [0, 1, 2, 3].filter((i) => layer.shown(i));
+};
+process.stdout.write(JSON.stringify([["interaction", false], ["interaction", true], ["boundary", false], ["boundary", true]].map((a) => drawn(...a))));
+"""
+    code = Path(views.__file__).resolve().parents[1] / "static" / "scimapPlaces.js"
+    done = subprocess.run([shutil.which("node"), "-e", script, str(code)], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert json.loads(done.stdout) == [[1, 2, 3], [1, 2, 3], [1, 2, 3], [2, 3]]

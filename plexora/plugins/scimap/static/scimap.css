@@ -4256,8 +4256,7 @@ input[type="checkbox"].sm-check {
 
 /* -- a field that opens a picker -- */
 
-.sm-ui-field,
-.sm-inspector .sm-insp-pick.sm-pick {
+.sm-ui-field {
     align-items: center;
     background: var(--surface-1);
     border: 1px solid var(--sm-ui-edge);
@@ -4275,13 +4274,11 @@ input[type="checkbox"].sm-check {
     width: 100%;
 }
 
-.sm-ui-field:hover,
-.sm-inspector .sm-insp-pick.sm-pick:hover {
+.sm-ui-field:hover {
     border-color: var(--sm-ui-edge-strong);
 }
 
-.sm-ui-field.is-open,
-.sm-inspector .sm-insp-pick.sm-pick.is-open {
+.sm-ui-field.is-open {
     border-color: var(--sm-ui-edge-strong);
     box-shadow: var(--sm-ui-ring);
 }
@@ -9129,11 +9126,28 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 
 /* -- the image picker on tissue plots (scimapImagePick.js) ------------------------- */
 
-.sm-view-pick {
-    display: inline-flex;
-    flex: none;
-    min-width: 0;
+/* Its controls stand in the row itself, so a narrow plot's switch shares the image's line. */
+.sm-view-pick { display: contents; }
+
+/* What a plot is of, under its title (scimapViews.js `subjects`), and its switches at the row's end. */
+.sm-view-ask {
+    --e-edge: var(--sm-ui-edge, #e2e6ed);
+    --e-face: var(--surface-1, #fff);
+    --e-face-2: var(--sm-ui-fill, #f2f4f7);
+    --e-ink: var(--sm-ink);
+    --e-ink-3: var(--text-secondary);
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 2px 12px 6px 16px;
 }
+.sm-view-ask[hidden] { display: none; }
+.sm-view-ask > .sm-view-chips { margin-left: auto; padding-top: 0; }
+.sm-view-ask .sm-view-of { font-size: 12.5px; height: 28px; }
+.sm-view-ask .sm-view-of .sm-emb-pairchip-side { height: 22px; }
+.sm-view-ask .sm-emb-pairchip-name { max-width: 200px; }
+.sm-view-pick > .sm-ipick { border-radius: 8px; font-size: 12.5px; font-weight: 600; height: 28px; max-width: 240px; padding: 0 6px 0 9px; }
 
 .sm-view-pick[hidden] {
     display: none;

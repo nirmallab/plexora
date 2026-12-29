@@ -59,7 +59,7 @@ steps:
       look: |-
         Rows are the kind measured from, columns the kind measured to. The matrix is not symmetric: the distance from each tumor cell to its nearest T cell is not the distance from each T cell to its nearest tumor cell.
 
-        Distances are in the units of the coordinates ({coord_unit}). **Scale** set to Log in the plot sidebar spreads out the short distances, where most of the differences are.
+        Distances are in the units of the coordinates ({coord_unit}). **Log**, on the plot, spreads out the short distances, where most of the differences are.
       more: >-
         A short distance can come from two kinds that touch, or from one kind being everywhere. A
         very common kind is near everything; compare with Cell–cell interaction before reading

@@ -133,7 +133,8 @@ def test_the_picker_shows_only_for_a_number_colour():
 def test_the_sidebar_follows_the_plot_and_asks_it_to_change():
     insp = _js("scimapInspector.js")
     emb = insp[insp.index("embeddingSections(cur) {"):insp.index("countText(embed) {")]
-    assert "onChange: (value) => embed.setColumn(value)" in emb
+    # Color by is on the plot, and only there (owner, 2026-12-28).
+    assert "embed.setColumn(" not in emb and 'k !== "color"' in emb
     assert "onChange: (name) => embed.setCmap(name)" in emb
     assert 'addEventListener("sm-emb-display", follow)' in emb
     assert 'removeEventListener("sm-emb-display", follow)' in emb

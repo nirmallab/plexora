@@ -416,7 +416,7 @@ def test_every_family_with_cells_in_place_has_an_overlay_and_each_reads_its_own_
     # The pair's controls are drawn on the plot (scimapEmbed.js pair bar), so the sidebar leaves them out
     # (owner, 2026-12-11: no control in two places).
     shown = next(v for v in views.catalogue("interaction", c)["views"] if v["id"] == "overlay")
-    assert set(shown["on_plot"]) == {"pair_from", "pair_to", "links", "pair_density"}
+    assert set(shown["on_plot"]) == {"pair_from", "pair_to", "links", "pair_density", "image"}
     c = views.Ctx(tool="distance", label="d", source="phenotype", image="imageid", images=["A"], markers=[],
                   columns={"phenotype": {"categories": ["B", "T"]}}, layer="raw", log=None, x="X", y="Y",
                   linked=True)
@@ -426,7 +426,7 @@ def test_every_family_with_cells_in_place_has_an_overlay_and_each_reads_its_own_
     # offered on the plot, off as it opens.
     assert spec["scatter"]["pair"]["links"] is True and spec["scatter"]["pair"]["density"] is False
     shown = next(v for v in views.catalogue("distance", c)["views"] if v["id"] == "overlay")
-    assert set(shown["on_plot"]) == {"pair_from", "pair_to", "scale", "links", "pair_density"}
+    assert set(shown["on_plot"]) == {"pair_from", "pair_to", "scale", "links", "pair_density", "image"}
 
 
 def test_a_16_bit_plane_is_rescaled_whatever_its_byte_order_or_layout():

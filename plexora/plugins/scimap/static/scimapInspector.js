@@ -498,7 +498,7 @@ window.ScimapInspector = (function () {
             const display = [];
             const dataKeys = [];
             const displayKeys = [];
-            // A control the plot draws itself (`on_plot`: a pair map's From → To and layers) is set there only.
+            // A control on the plot (`on_plot`: what it is of, its images, its switches) is set there only.
             const onPlot = new Set(view.on_plot || []);
             (view.controls || []).forEach((key) => {
                 if (onPlot.has(key)) return;
@@ -800,19 +800,9 @@ window.ScimapInspector = (function () {
             this.shownEmbed = embed;
             const data = [];
             const display = [];
-            if (embed && window.ScimapPicker) {
-                // Color by and the colour map are the plot's (ScimapEmbed owns
-                // them): these controls ask it to change, and follow what it
-                // draws, whichever control changed it -- the plot redraws once.
-                const picker = window.ScimapPicker.create({ theme: "light", ariaLabel: "Color by",
-                    className: "sm-insp-pick", searchPlaceholder: "Search columns and markers", accordion: true,
-                    emptyText: "No column matches", menuWidth: 280, onChange: (value) => embed.setColumn(value) });
-                const refill = () => {
-                    const groups = embed.colorGroups ? embed.colorGroups() : [];
-                    if (groups.length) picker.setGroups(groups);
-                    picker.setValue(embed.state && embed.state.column);
-                };
-                refill();
+            if (embed) {
+                // Color by is on the plot, and only there (owner, 2026-12-28). The colour map is the plot's too: this
+                // control asks it to change, and follows what it draws.
                 const cm = window.ScimapColormaps;
                 const strip = cm && embed.setCmap ? cm.strip({ value: embed.cmapName(), tip: "data-tooltip",
                     onChange: (name) => embed.setCmap(name) }) : null;
@@ -820,35 +810,20 @@ window.ScimapInspector = (function () {
                 const continuous = () => Boolean(embed.isContinuous && embed.isContinuous());
                 if (cmapRow) cmapRow.hidden = !continuous();
                 const follow = () => {
-                    refill();
                     if (strip) strip.set(embed.cmapName());
                     if (cmapRow) cmapRow.hidden = !continuous();
-                    if (colorRow) colorRow.hidden = paired();
                 };
-                // A pair map is coloured by its pair (From and To below), not by a column.
-                const paired = () => Boolean((embed.hasPair && embed.hasPair()) || (embed.placesSpec && embed.placesSpec()));
-                let colorRow = null;
-                // Drawn before the embedding has read its columns: fill in when it has.
                 if (embed.root) {
-                    embed.root.addEventListener("sm-emb-columns", refill);
                     embed.root.addEventListener("sm-emb-display", follow);
-                    this.unfill = () => {
-                        embed.root.removeEventListener("sm-emb-columns", refill);
-                        embed.root.removeEventListener("sm-emb-display", follow);
-                    };
+                    this.unfill = () => embed.root.removeEventListener("sm-emb-display", follow);
                 }
-                colorRow = this.row("Color by", picker.root);
-                colorRow.hidden = paired();
-                data.push(colorRow);
-                this.picker = picker;
-                this.updaters.push(() => picker.setValue(embed.state && embed.state.column));
                 display.push(this.row("Point size", this.slider({ min: 0.3, max: 3, step: 0.1, unit: "×", label: "Point size" },
                     (embed.pointScale ? embed.pointScale() : embed.settings && embed.settings.pointScale) || 1,
                     (v) => embed.setPointScale(v), true).node));
                 if (cmapRow) display.push(cmapRow);
             }
             // The view's own settings beside them: a distance map's kind of
-            // cell, a gene map's gene, the image (Color by, point size and the colour map are above).
+            // cell, a gene map's gene, the image (point size and the colour map are above).
             const { s, p, view } = cur;
             (view.controls || []).filter((k) => k !== "color" && k !== "points" && k !== "cmap" && !(view.on_plot || []).includes(k)).forEach((key) => {
                 const c = V().control(s, key);
@@ -895,8 +870,6 @@ window.ScimapInspector = (function () {
             this.annotateHost = null;
             if (this.unfill) this.unfill();
             this.unfill = null;
-            if (this.picker && this.picker.destroy) this.picker.destroy();
-            this.picker = null;
         }
     }
 

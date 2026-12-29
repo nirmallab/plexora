@@ -57,7 +57,7 @@ def test_a_project_that_is_neither_the_cells_nor_a_pieces_still_says_so(monkeypa
 def test_every_distance_reads_red_near_and_blue_far():
     from plexora.plugins.scimap.server import views
 
-    assert views.DISTANCE_CMAP == "plexora_nearness" == views.CMAPS["nearness"]
+    assert views.CMAPS["nearness"] == "plexora_nearness"
     tissue_view = next(v for v in views.CATALOGUE["distance"] if v.id == "tissue")
     assert tissue_view.defaults["cmap"] == "nearness"
     views.register_cmaps()

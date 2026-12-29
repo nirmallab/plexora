@@ -4,7 +4,7 @@
 // (`scatter.places`, read from cells/<id>/places.bin, server/places.py): the squares under the cells, colored by times
 // expected, those at 5% FDR outlined; the pair and two switches on the plot's bar; the percentages under the legend;
 // each image's share in the image list. With `only`, every cell without the other type near is gray, wherever it stands,
-// and the squares left are those above chance; along an edge, whatever lies outside a stretch found is gray.
+// and the squares stay as they are; along an edge, whatever lies outside a stretch found is gray.
 //
 // new ScimapPlaces.Layer(embed) -> { load(), clear(), colors(n, alpha), fill(g), outline(g), hover(p), paintChip(chip),
 //   paintOpts(box), paintNote(node), metric(), legend(figure), csv() }
@@ -81,8 +81,10 @@ window.ScimapPlaces = (function () {
             return this.stops[k].map((c, i) => Math.round(c + (this.stops[k + 1][i] - c) * f));
         }
 
+        /** Every square that was tested. Only cells near each other is about the cells: hiding the squares too left a pair
+         *  below chance everywhere with none at all (owner, 2026-12-28). */
         shown(i) {
-            return this.d.state[i] >= (this.spec.only ? HERE : READ) && this.d.times[i] === this.d.times[i];
+            return this.d.state[i] >= (this.spec.only && this.words().edge ? HERE : READ) && this.d.times[i] === this.d.times[i];
         }
 
         /** Each cell's color: the types asked about in their own (pale without a neighbor of the other, as the pair
@@ -146,7 +148,7 @@ window.ScimapPlaces = (function () {
         said(i) {
             const w = this.words(), s = this.d.state[i], v = this.d.times[i], q = this.d.fdr[i];
             if (s < READ || !(v === v)) return ["Too few cells to test", ""];
-            const does = s >= HERE ? w.does + " here" : "As expected by chance";
+            const does = s >= HERE ? w.does + " here" : "Not above chance";
             return [does, times(v) + (q === q ? " · FDR " + (q < 0.001 ? "<0.001" : Number(q.toPrecision(2))) : "")];
         }
 
@@ -206,7 +208,7 @@ window.ScimapPlaces = (function () {
             };
             box.append(one("area_squares", w.edge ? "Stretches" : "Squares", s.squares !== false, "Colored by times expected; outlined at 5% FDR"),
                 one("area_only", w.edge ? "Only where they gather" : "Only cells near each other", Boolean(s.only),
-                    w.edge ? "The rest of the tissue in gray" : "Every other cell in gray; squares only where above chance"));
+                    w.edge ? "The rest of the tissue in gray" : "Every other cell in gray"));
         }
 
         /** The key on the map: the squares' color, and what an outline is. */
@@ -216,7 +218,8 @@ window.ScimapPlaces = (function () {
             const on = Boolean(d && this.spec && this.spec.squares !== false);
             if (!on) { if (this.keyed) { e.heatKey.hidden = true; this.keyed = false; } return; }
             e.paintHeatKey("Times expected", "≤0.25x", "≥4x", "linear-gradient(90deg," + d.m.stops.join(",") + ")", false);
-            if (d.m.has_fdr) e.heatKey.append(h("span.sm-emb-placekey", null, h("i", { "aria-hidden": "true" }), "5% FDR"));
+            if (d.m.has_fdr) e.heatKey.append(h("span.sm-emb-placekey", null, h("i", { "aria-hidden": "true" }),
+                "5% FDR" + (d.state.some((s) => s === SURE) ? "" : ": none")));
             e.heatKey.hidden = false;
             this.keyed = true;
         }
@@ -334,7 +337,7 @@ window.ScimapPlaces = (function () {
             const d = this.d;
             if (!d) return null;
             const said = this.e.lengths(), w = this.words();
-            const states = ["too few cells", "as expected", w.found, w.found + ", 5% FDR"];
+            const states = ["too few cells", "not above chance", w.found, w.found + ", 5% FDR"];
             const num = (v, k) => (v === v ? Number(v.toPrecision(k)) : "");
             const rows = [];
             for (let i = 0; i < d.state.length; i += 1) {

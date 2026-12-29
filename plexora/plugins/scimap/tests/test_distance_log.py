@@ -69,11 +69,12 @@ def test_every_distance_view_offers_linear_log_on_its_own_bar():
 
 def test_only_a_segment_quick_control_reaches_the_plot_bar():
     js = _js("scimapViews.js")
-    body = js[js.index("function quickSegments(s, p) {"):js.index("function tools(s, p, reg)")]
+    body = js[js.index("function quickSegments(s, p, keep) {"):js.index("function tools(s, p, reg)")]
     assert 'c.type !== "segment"' in body and "setOpt(s.cell.id, p.id, k, v)" in body
     assert "...chips(s, p), ...quickSegments(s, p)" in js, "beside the chips, at full strength"
     # The tissue map's switch sits under its colour legend (the bar is full there).
-    assert "legendExtras: quickSegments(s, p)" in js
+    # What the map is colored by is asked above it instead, with the rest of what it is of.
+    assert "legendExtras: quickSegments(s, p, (k) => !(k in MODES))" in js
     embed = _js("scimapEmbed.js")
     assert "setLegendExtras(nodes) {" in embed and "embed.setLegendExtras(options.legendExtras)" in embed
     # The sidebar: a tissue map's Scale under Display, as on the other distance views.

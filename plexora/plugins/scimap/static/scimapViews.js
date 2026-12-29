@@ -549,15 +549,16 @@ window.ScimapViews = (function () {
         const caption = h("figcaption.sm-view-title");
         const chipsHost = h("div.sm-view-chips");
         const toolsHost = h("span.sm-view-tools");
-        // A tissue plot's image picker, at the bar's left (scimapImagePick.js).
-        const pickHost = h("span.sm-view-pick", { hidden: true });
-        const bar = h("div.sm-view-bar", null, pickHost, caption, chipsHost, toolsHost);
+        const bar = h("div.sm-view-bar", null, caption, toolsHost);
+        // Under the title, what the plot is of (its cell types, its marker, its image), then its switches.
+        const pickHost = h("span.sm-view-pick");
+        const ask = h("div.sm-view-ask", null, pickHost, chipsHost);
         const host = h("div.sm-figure-plot");
         // What the drawn view cannot show, said over it (Significant only with no pair below the cut).
         const notice = h("p.sm-view-notice", { hidden: true, role: "status" });
-        block.append(bar, notice, host);
+        block.append(bar, ask, notice, host);
         block.addEventListener("pointerdown", () => select(s.cell.id, p.id));
-        const reg = { block, bar, caption, notice, chipsHost, toolsHost, pickHost, host, token: 0 };
+        const reg = { block, bar, caption, notice, chipsHost, toolsHost, pickHost, ask, host, token: 0 };
         blocks.set(s.cell.id + "/" + p.id, reg);
         paint(s, p, reg);
         return block;
@@ -585,11 +586,11 @@ window.ScimapViews = (function () {
 
     // What a view is narrowed to, one chip each that opens its list or clears
     // it. A view showing everything has no chips: its controls are in the
-    // sidebar.
+    // sidebar. What the plot is of has its own place (`subjects`).
     function chips(s, p) {
         const view = viewOf(s, p.view);
         const out = [];
-        (view.controls || []).forEach((k) => {
+        (view.controls || []).filter((k) => !(view.subjects || []).includes(k)).forEach((k) => {
             const c = control(s, k);
             const v = p.opts[k];
             if (!c || c.type !== "multi" || !Array.isArray(v) || !v.length || v.length >= c.choices.length) return;
@@ -608,24 +609,79 @@ window.ScimapViews = (function () {
         const view = viewOf(s, p.view);
         reg.chipsHost.textContent = "";
         reg.toolsHost.textContent = "";
-        reg.bar.hidden = view.kind === "embedding";
+        reg.bar.hidden = reg.ask.hidden = view.kind === "embedding";
         if (view.kind === "embedding") return;
-        reg.pickHost.textContent = "";
-        const imageControl = (view.controls || []).includes("image") && control(s, "image");
-        const picker = imageControl && window.ScimapImagePick
-            ? window.ScimapImagePick.control({ choices: imageControl.choices }) : null;
-        if (picker) reg.pickHost.append(picker);
-        reg.pickHost.hidden = !picker;
+        reg.pickHost.replaceChildren(...subjects(s, p));
+        reg.pickHost.hidden = !reg.pickHost.childNodes.length;
         reg.chipsHost.append(...chips(s, p), ...quickSegments(s, p));
         reg.chipsHost.hidden = !reg.chipsHost.childNodes.length;
+        reg.ask.hidden = reg.pickHost.hidden && reg.chipsHost.hidden;
         reg.toolsHost.append(...tools(s, p, reg));
     }
 
-    // A view's quick two-way switch (a distance's Linear / Log) on the plot's own bar, the same setting as the
-    // sidebar's. Only segment controls show here: a view's other quick controls stay in the sidebar.
-    function quickSegments(s, p) {
+    // How a choice is read after the one before it: "CD8 T cell → Tumor", "PD1 in Macrophage".
+    const JOINS = { pair_to: "→", to: "→", polar_toward: "→", polar_group: "·", markerB: "against", within: "in", region: "in" };
+    const IMAGE_KEYS = new Set(["image", "images", "polar_image"]);
+    // A map that shows one of two things: the switch between them stands on its bar, and the marker or the cells only
+    // the second one reads show with it.
+    const MODES = { tint: "marker", gene_color: "gene", edge_color: null };
+    const READ_BY = { feature: "tint", within: "tint", markerA: "gene_color" };
+
+    /** What the plot is of, chosen on it (owner, 2026-12-28): its cell types, marker or group in one control that reads
+     *  as a phrase, then its image or images. Every key of the view's `subjects` (views.py `plot_keys`); one with
+     *  nothing to choose between is left out. */
+    function subjects(s, p) {
+        const view = viewOf(s, p.view), colors = s.catalogue.colors || {};
+        const read = (k) => !(view.controls || []).includes(READ_BY[k]) || effective(s, p, READ_BY[k]) === MODES[READ_BY[k]];
+        const keys = (view.subjects || []).filter((k) => ((control(s, k) || {}).choices || []).length > 1 && read(k));
+        const side = (key, c, name, said, open, mark) => h("button.sm-emb-pairchip-side", { type: "button", "aria-haspopup": "dialog",
+            "data-sm-opt": s.cell.id + "/" + p.id + "/" + key + (mark || ""), "aria-label": c.label + ": " + said + ". Change",
+            "data-tooltip": c.label + (c.note ? ": " + c.note : ""), onclick: (e) => open(e.currentTarget) },
+        colors[name] ? h("span.sm-emb-pairchip-dot", { style: { background: colors[name] } }) : null,
+        h("span.sm-emb-pairchip-name", null, said), icon("chevD", "xs"));
+        const out = [];
+        let chip = null;
+        keys.filter((k) => !IMAGE_KEYS.has(k)).forEach((k) => {
+            const c = control(s, k);
+            if (!chip || !JOINS[k]) { chip = h("span.sm-emb-pairchip.sm-view-of"); out.push(chip); }
+            else chip.append(h("span.sm-emb-pairchip-arrow", { "aria-hidden": "true" }, JOINS[k]));
+            if (c.type === "pair") {
+                const [a, b] = pairSides(s, p, k);
+                const one = (which, name) => side(k, { label: "Cell type " + which.toUpperCase() }, name, name,
+                    (anchor) => sidePicker(anchor, s, p, k, which, chipFor(s, p, k + "." + which)), "." + which);
+                chip.append(one("a", a), h("span.sm-emb-pairchip-arrow", { "aria-hidden": "true" }, "and"), one("b", b));
+            } else if (c.type === "multi") {
+                const v = valueOf(s, p, k), some = Array.isArray(v) && v.length && v.length < c.choices.length;
+                chip.append(side(k, c, some && v.length === 1 ? v[0] : null, some ? (v.length > 2 ? v.length + " " : v.join(", "))
+                    + (v.length > 2 ? manyOf(k, c) : "") : (view.unset || {})[k] || (k === "from" || k === "to" ? "Every cell type"
+                    : "All " + c.choices.length + " " + manyOf(k, c)), (anchor) => multiPicker(anchor, s, p, k)));
+            } else {
+                const v = effective(s, p, k);
+                chip.append(side(k, c, v, choiceLabel(c, v), (anchor) => onePicker(anchor, s, p, k)));
+            }
+        });
+        keys.filter((k) => IMAGE_KEYS.has(k)).forEach((k) => {
+            const c = control(s, k), pick = window.ScimapImagePick;
+            if (k === "image" && pick) { const made = pick.control({ choices: c.choices }); if (made) out.push(made); return; }
+            const called = (v) => (pick ? pick.display(v) : String(v));
+            const v = c.type === "multi" ? valueOf(s, p, k) || [] : [effective(s, p, k)];
+            const n = c.choices.length, some = v.length && v.length < n;
+            const said = !some ? "All " + n + " images" : v.length === 1 ? called(v[0]) : v.length + " of " + n + " images";
+            out.push(h("button.sm-ipick", { type: "button", "aria-haspopup": "dialog", "data-sm-opt": s.cell.id + "/" + p.id + "/" + k,
+                "aria-label": "Images: " + said + ". Change", "data-tooltip": c.type === "multi" ? "The images this plot reads" : "The image shown",
+                onclick: (e) => (c.type === "multi" ? multiPicker : onePicker)(e.currentTarget, s, p, k) },
+            icon("image", "xs"), h("span.sm-ipick-name", null, said), h("span.sm-ipick-chev", { "aria-hidden": "true" }, icon("chevD", "xs"))));
+        });
+        return out;
+    }
+
+    const manyOf = (key, c) => (key === "from" || key === "to" ? "cell types" : c.noun || "values");
+
+    // A view's quick two-way switch (a distance's Linear / Log) on the plot's own bar, and only there. Only segment
+    // controls and the bins show here: what the plot is of stands before them, the rest in the sidebar.
+    function quickSegments(s, p, keep) {
         const view = viewOf(s, p.view);
-        return (view.quick || []).map((k) => {
+        return (view.quick || []).filter((k) => !keep || keep(k)).map((k) => {
             const c = control(s, k);
             if (c && c.type === "bins" && window.ScimapBins && (view.controls || []).includes(k)) return binsButton(s, p, k, c);
             if (!c || c.type !== "segment" || !(view.controls || []).includes(k) || !window.ScimapUi) return null;
@@ -922,10 +978,12 @@ window.ScimapViews = (function () {
                 : twin(s) && (p.view === "before" || p.view === "after")
                 ? h("span.sm-emb-twin.is-" + p.view, null, p.view === "before" ? "Before correction" : "After correction") : null,
             // Cell polarization's map: no Customize on its bar (owner 2026-12-16); the sidebar opens on the plot.
-            trailing: scatter.polar ? [] : [customizeButton(s, p)], legendExtras: quickSegments(s, p),
+            trailing: scatter.polar ? [] : [customizeButton(s, p)], legendExtras: quickSegments(s, p, (k) => !(k in MODES)),
             // Cell types: Edit gates beside Tissue map | Image overlay (owner, 2026-12-16), on the image shown.
             beside: s.cell.tool === "celltypes" && (pair || overlayToo) && window.ScimapCells && window.ScimapCells.editGatesButton
                 ? [window.ScimapCells.editGatesButton(s.cell, s.ctx, { bar: true })] : null,
+            // What the map is of (a hotspot's cell type, a gradient's marker); its image is in its own list.
+            subjects: [...quickSegments(s, p, (k) => k in MODES), ...subjects(s, p).filter((n) => n.classList.contains("sm-view-of"))],
             onAnnotate: () => s.ctx.inspect(s.cell.id, p.id, "annotate"),
             // A colour, point size or colour map chosen on the plot is the
             // view's: the download draws it too.

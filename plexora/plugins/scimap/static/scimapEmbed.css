@@ -1971,7 +1971,7 @@ button.sm-emb-pairchip-side > svg {
     outline: none;
 }
 
-/* Open or keyboard-focused: the same neutral ring as the sidebar's picker (.sm-insp-pick), not a blue box. */
+/* Open or keyboard-focused: the same neutral ring as the sidebar's fields, not a blue box. */
 .sm-pick:focus-visible,
 .sm-pick.is-open {
     border-color: #c9d0db;

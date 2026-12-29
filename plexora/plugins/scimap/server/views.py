@@ -50,7 +50,8 @@ class View:
     #: The one or two controls that sit in the plot's own bar.
     quick: tuple = ()
     #: Controls the plot itself draws (a pair map's From → To, its layer switches and Linear | Log): set there
-    #: only, never repeated in the sidebar (owner, 2026-12-11: no control in two places).
+    #: only, never repeated in the sidebar (owner, 2026-12-11: no control in two places). What any other plot is of
+    #: joins them (`plot_keys`).
     on_plot: tuple = ()
     defaults: dict = field(default_factory=dict)
     #: plot | image (matplotlib only, sent as a picture) | compute (needs a
@@ -83,7 +84,7 @@ SCATTER_FNS = ("spatialScatterPlot", "umap", "pca")
 CMAPS = {"viridis": "viridis", "magma": "magma", "inferno": "inferno", "plasma": "plasma",
          "cividis": "cividis", "turbo": "turbo", "greys": "Greys", "nearness": "plexora_nearness"}
 
-#: Near to far, for every distance (owner, 2026-12-16): red near, blue far, through purple rather than RdBu's
+#: Near to far, for every distance on the tissue (owner, 2026-12-16): red near, blue far, through purple rather than RdBu's
 #: white, so a cell at a middle distance stays visible on the light tissue map. Even OKLab steps at one
 #: lightness. The page's `nearness` (static/scimapColormaps.js) has the same stops.
 NEARNESS_STOPS = ("#b2182b", "#ab233b", "#a42a49", "#9d3055", "#963461", "#90376c", "#893977", "#823a82",
@@ -1063,7 +1064,7 @@ def controls(c: Ctx) -> dict:
                          "against chance."},
         "area_only": {"label": "Only cells near each other" if c.tool == "interaction" else "Only where they gather",
                       "section": "style", "type": "toggle",
-                      "note": "Every other cell in gray; squares only where above chance." if c.tool == "interaction"
+                      "note": "Every other cell in gray." if c.tool == "interaction"
                       else "The rest of the tissue in gray."},
         "markers": {"label": "Markers", "section": "data", "type": "multi", "choices": c.markers, "noun": "markers"},
         # Spatially variable genes: which genes stand in a view, and a map of one beside the cell types.
@@ -1938,9 +1939,12 @@ def _similarity_title(c, o):
     return f"{who} by where they occur" if compare == "kinds" else f"{who} by composition"
 
 
-#: A distance has no midpoint: one map from near to far, red near and blue far (owner, 2026-12-16), on the
-#: page and in the download alike (INTERPRETATION-R5-05), as Distance against chance draws closer in red.
-DISTANCE_CMAP = CMAPS["nearness"]
+#: Red near and blue far, through white: a distance matrix in the colors Distance against chance draws beside it
+#: (owner, 2026-12-28), on the page and in the download alike (INTERPRETATION-R5-05). The white is only the middle of
+#: the distances shown. A map of the tissue keeps `nearness`, whose middle does not vanish on a light image.
+#: Reversed red-blue: negative (closer than chance) draws red. See `_distance("chance")`.
+CHANCE_CMAP = "RdBu"
+DISTANCE_CMAP = CHANCE_CMAP
 #: The fewest cells of the target kind an image needs for a pair to be read (SCIMAP Pro's `minCells` default;
 #: the headline's too, `headlines.DISTANCE_MIN_CELLS`).
 DISTANCE_MIN_CELLS = 20
@@ -2181,8 +2185,6 @@ def _distance_map(c, o):
 
 
 CHANCE_TITLE = "Distance against chance (log2 observed / expected; below 0, red, closer)"
-#: Reversed red-blue: negative (closer than chance) draws red. See `_distance("chance")`.
-CHANCE_CMAP = "RdBu"
 DISTANCE_DEFAULTS = {"target_cells": DISTANCE_MIN_CELLS}
 
 
@@ -2332,7 +2334,8 @@ def _area_kwargs(kind):
             out["image"] = _area_image(c, o)
             from plexora.plugins.scimap.server import install
 
-            if o.get("area_only") and install.has_param(tissueshare.STEPS[c.tool]["plot"], "onlyFound"):
+            # On the cell-cell map it is about the cells with the other type near, which this argument is not.
+            if c.tool == "boundary" and o.get("area_only") and install.has_param(tissueshare.STEPS[c.tool]["plot"], "onlyFound"):
                 out["onlyFound"] = True
             out["customColors"] = _custom_colors(c, c.group if c.tool == "boundary" else c.source)
             if install.has_param(tissueshare.STEPS[c.tool]["plot"], "micronsPerUnit"):
@@ -4068,7 +4071,7 @@ CATALOGUE["polarization"] = (
     View("matrix", "Heatmap", "Every marker toward every neighbor", "polar_matrix", "spatialPolarization",
          _polar("heatmap", test="across"), _polar_title("matrix"),
          controls=("polar_group", "polar_value") + SIGNIFICANCE,
-         quick=("polar_value",), axes={"x": "toward", "y": "marker"}, when=lambda c: c.tested,
+         quick=("polar_group", "polar_value"), axes={"x": "toward", "y": "marker"}, when=lambda c: c.tested,
          defaults={"polar_group": POLAR_ALL, "polar_value": "effect", **SIGNIFICANCE_DEFAULTS},
          actions=(POLAR_SEE_IN_TISSUE, POLAR_ANGLES, POLAR_EACH_IMAGE)),
     View("groups", "By cell type", "One marker in each cell type", "polar_groups", "spatialPolarization",
@@ -4080,14 +4083,14 @@ CATALOGUE["polarization"] = (
          actions=(POLAR_SEE_GROUP,)),
     View("regions", "By ROI", "One marker in each ROI", "polar_regions", "spatialPolarization",
          _polar("heatmap", rows="roi"), _polar_title("regions"),
-         controls=("polar_marker", "polar_group", "polar_value"), quick=("polar_marker",),
+         controls=("polar_marker", "polar_group", "polar_value"), quick=("polar_marker", "polar_group"),
          axes={"x": "toward", "y": "roi"}, when=lambda c: c.tested and bool(c.polar_roi),
          defaults={"polar_marker": lambda c: c.top, "polar_group": POLAR_ALL, "polar_value": "effect"},
          actions=(POLAR_SEE_TOWARD,)),
     View("images", "By image", "One marker in each image", "polar_images", "spatialPolarization",
          _polar("heatmap", rows="toward", columns="image", test="own"), _polar_title("images"),
          controls=("image_group", "polar_marker", "polar_group", "polar_value") + POLAR_SIGNIFICANCE,
-         quick=("polar_marker", "image_group"),
+         quick=("polar_marker", "polar_group", "image_group"),
          axes={"x": "image", "y": "toward"}, when=lambda c: c.tested and c.many,
          defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else "",
                    "polar_marker": lambda c: c.top, "polar_group": POLAR_ALL, "polar_value": "effect",
@@ -4095,17 +4098,17 @@ CATALOGUE["polarization"] = (
          actions=(POLAR_SEE_TOWARD_ROW,)),
     View("byimage", "One image", "One image's heatmap, with its p-values", "polar_one", "spatialPolarization",
          _polar("heatmap", one_image=True, test="own"), _polar_title("byimage"),
-         controls=("polar_image", "polar_group", "polar_value") + POLAR_SIGNIFICANCE, quick=("polar_image",),
+         controls=("polar_image", "polar_group", "polar_value") + POLAR_SIGNIFICANCE, quick=("polar_image", "polar_group"),
          axes={"x": "toward", "y": "marker"}, when=lambda c: c.tested and (c.many or len(c.polar_images) > 1),
          defaults={"polar_group": POLAR_ALL, "polar_value": "effect", **POLAR_OWN_DEFAULTS},
          actions=(POLAR_SEE_IN_TISSUE,)),
     View("profile", "By distance", "One pair: the score by distance to the nearest carrier", "polar_distance",
          "spatialPolarization", _polar("distance"), _polar_title("profile"),
-         controls=("polar_marker", "polar_toward", "polar_group"), quick=("polar_marker", "polar_toward"),
+         controls=("polar_marker", "polar_toward", "polar_group"), quick=("polar_marker", "polar_group", "polar_toward"),
          when=lambda c: c.tested, kind="plot", defaults=dict(POLAR_PAIR_DEFAULTS)),
     View("rose", "Rose", "One pair: the angle of each cell to its neighbors carrying the other", "rose",
          "spatialPolarization", _polar("rose"), _polar_title("rose"),
-         controls=("polar_marker", "polar_toward", "polar_group"), quick=("polar_marker", "polar_toward"),
+         controls=("polar_marker", "polar_toward", "polar_group"), quick=("polar_marker", "polar_group", "polar_toward"),
          when=lambda c: c.tested, defaults=dict(POLAR_PAIR_DEFAULTS)),
     replace(TABLE, hint="The numbers behind the step: each pair per image, or the cells measured per marker"),
     # The vectors on the tissue: an arrow per cell where the marker is gathered, colored toward its neighbors that
@@ -4693,6 +4696,23 @@ def _roles(c: Ctx) -> dict:
     }
 
 
+#: What a plot is of: the cell types, the marker, the group, the image. Chosen on the plot itself, never in the sidebar
+#: (owner, 2026-12-28); how it is drawn and what it leaves out stay in the sidebar. In the order they are read; one is
+#: on the plot of a view that has it among its `quick`, an image wherever there are several.
+SUBJECTS = ("pair_from", "pair_to", "from", "to", "area_pair", "feature", "markerA", "markerB", "markers", "marker_group",
+            "polar_marker", "polar_group", "polar_toward", "within", "region", "edge_types", "polar_image")
+IMAGE_KEYS = ("image", "images")
+
+
+def plot_keys(v, names, every) -> tuple:
+    """`(on_plot, subjects)` of a view: the controls set on the plot only, and those of them its bar draws from the
+    catalogue (a pair map's own bar draws the rest). A two-way switch or the bins among its `quick` are on it too."""
+    subjects = [k for k in SUBJECTS if k in v.quick and k in names and k not in v.on_plot]
+    subjects += [k for k in IMAGE_KEYS if k in names]
+    switches = [k for k in v.quick if k in names and every[k]["type"] in ("segment", "bins")]
+    return list(dict.fromkeys([*v.on_plot, *subjects, *switches])), subjects
+
+
 def catalogue(tool_id, c: Ctx) -> dict:
     """The views this step offers and the controls they use, for the bar, the
     sidebar and the drill-down menu."""
@@ -4733,11 +4753,15 @@ def catalogue(tool_id, c: Ctx) -> dict:
             names.append("length_unit")
             given = {**given, "length_unit": "um"}
         used |= set(names)
+        on_plot, subjects = plot_keys(v, names, every)
         hint = lexicon.fill(v.hint.replace("{coord_unit}", c.length_unit), c.mode)
         views.append({
             "id": v.id, "name": lexicon.fill(v.name, c.mode), "hint": hint, "icon": v.icon, "kind": v.kind, "cost": v.cost,
             "controls": names, "quick": [k for k in v.quick if (k in names or k not in v.controls) and (k != "image_group" or k in names)],
-            "defaults": given, "on_plot": list(v.on_plot),
+            "defaults": given, "on_plot": on_plot, "subjects": subjects,
+            # What a list with nothing chosen in it stands for, when that is not every choice.
+            **({"unset": {"markers": lexicon.fill("Top {features}", c.mode)}} if v.id == "violin" else
+               {"unset": {"edge_types": "Commonest cell types"}} if (tool_id, v.id) == ("boundary", "depth") else {}),
             "axes": {axis: {"role": role, **roles.get(role, {})} for axis, role in v.axes.items()},
             # Only actions that land on a view this step offers (PR-4: a drill entry always draws).
             "actions": [dict(a, view=_in_place(a["view"], offered_ids)) if a.get("view") else dict(a)
@@ -4745,4 +4769,4 @@ def catalogue(tool_id, c: Ctx) -> dict:
         })
     return {"views": views, "controls": {k: every[k] for k in sorted(used) if k in every},
             "sections": list(SECTIONS), "max_panels": MAX_PANELS,
-            "column": c.group, "source": c.source}
+            "column": c.group, "source": c.source, "colors": _custom_colors(c, c.source) or {}}

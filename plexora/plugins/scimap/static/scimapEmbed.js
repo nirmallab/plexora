@@ -1069,8 +1069,7 @@ window.ScimapEmbed = (function () {
                 this.imageField = h("span.sm-emb-imagefield", { hidden: true });
                 // Beside the notebook's plot sidebar (external), how the
                 // selection shows, Annotate and Download are the sidebar's. Color
-                // by stays here too: the sidebar shows it only once the plot is
-                // selected, and the column is the first thing a UMAP is read by.
+                // by is here alone: the column is the first thing a UMAP is read by.
                 // A pair map names its pair where Color by stands: the colours are the pair's (paintPairChip).
                 this.colorLabel = h("span.sm-emb-bar-label", null, "Color by");
                 // Each side opens its own list of cell types (`onPairPick`); the layers of the pair (`onPairOpt`)
@@ -5403,6 +5402,15 @@ window.ScimapEmbed = (function () {
             });
         }
 
+        /** What the map is of, chosen on it (scimapViews.js `subjects`): first on the bar, before Color by. */
+        setSubjects(nodes) {
+            if (!this.bar) return;
+            (this.subjectNodes || []).forEach((node) => node.remove());
+            this.subjectNodes = (nodes || []).filter(Boolean);
+            const lead = this.bar.querySelector(".sm-emb-lead");
+            this.subjectNodes.forEach((node) => this.bar.insertBefore(node, lead ? lead.nextSibling : this.colorLabel || this.bar.firstChild));
+        }
+
         setBarExtras(leading, trailing) {
             if (!this.bar) return;
             (this.barExtras || []).forEach((node) => node.remove());
@@ -5579,6 +5587,7 @@ window.ScimapEmbed = (function () {
         }
         if (options.leading || options.trailing) embed.setBarExtras(options.leading, options.trailing);
         if (options.beside || embed.besideNodes) embed.setBeside(options.beside);
+        if ((options.subjects || []).length || embed.subjectNodes) embed.setSubjects(options.subjects);
         if (options.legendExtras || embed.legendExtras) embed.setLegendExtras(options.legendExtras);
         // A view in fullscreen stays on the page body until it leaves it.
         if (!embed.isFull()) host.append(embed.root);
