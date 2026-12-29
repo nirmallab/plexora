@@ -408,9 +408,9 @@ HOW = (
 
 
 def _how() -> str:
-    from importlib.util import find_spec
+    from importlib.machinery import PathFinder  # installed or not, without asking for an import: this runs as Plexora starts
 
-    there = ["scipy", *(m for m in ("seaborn", "sklearn", "statsmodels", "networkx") if find_spec(m))]
+    there = ["scipy", *(m for m in ("seaborn", "sklearn", "statsmodels", "networkx") if PathFinder.find_spec(m))]
     return HOW % (", ".join(there[:-1]) + " and " + there[-1] if len(there) > 1 else there[0])
 
 
