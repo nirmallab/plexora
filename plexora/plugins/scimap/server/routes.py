@@ -1282,6 +1282,24 @@ def regions_save(notebook_id):
     return _ok(**regionwrite.save(notebook_id, _body()))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/regions/overlaps", methods=["POST"])
+@_guarded
+def regions_overlaps(notebook_id):
+    """The cells two categories of one column share, were the ROI sheet's work saved as it is (nothing is written)."""
+    from plexora.plugins.scimap.server import regionoverlap
+
+    return _ok(overlaps=regionoverlap.check(notebook_id, _body()))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/regions/trim", methods=["POST"])
+@_guarded
+def regions_trim(notebook_id):
+    """One ROI of the sheet's work, cut back to the edges of those it overlaps (nothing is written)."""
+    from plexora.plugins.scimap.server import regionoverlap
+
+    return _ok(**regionoverlap.trim(notebook_id, _body()))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/regions/undo", methods=["POST"])
 @_guarded
 def regions_undo(notebook_id):
@@ -2195,15 +2213,19 @@ def celltypes_read(notebook_id):
     return _ok(**_phenocall(lambda: phenostep.read(work, str(body.get("text") or ""))))
 
 
-@scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/library", methods=["GET", "POST"])
+@scimap_bp.route("/api/notebooks/<notebook_id>/celltypes/library", methods=["GET", "POST", "DELETE"])
 @_guarded
 def celltypes_library(notebook_id):
-    """GET: the saved workflows. POST `{params, name, overwrite}`: save the table under `name`."""
+    """GET: the saved workflows. POST `{params, name, overwrite}`: save the table under `name`. DELETE `{name}`:
+    delete that saved workflow; the notebook's own cell types stay as they are."""
     from plexora.plugins.scimap.server import phenostep
 
     if request.method == "GET":
         return _ok(saved=_phenocall(phenostep.library, "workflows"))
     body = _body()
+    if request.method == "DELETE":
+        _phenocall(lambda: phenostep.forget(str(body.get("name") or "")), "workflows")
+        return _ok(saved=_phenocall(phenostep.library, "workflows"))
     params = body.get("params") if isinstance(body.get("params"), dict) else {}
     work = _phenowork(notebook_id)
     path = _phenocall(lambda: phenostep.save(work, params, str(body.get("name") or ""),
@@ -2333,6 +2355,14 @@ def polar_cell(notebook_id, cell_id):
         return jsonify({"error": "row must be a whole number"}), 400
     return jsonify(notebooks.polar_cell(notebook_id, cell_id, args.get("image") or "", args.get("marker") or "",
                                         row, source=args.get("from") or None, target=args.get("to") or None))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/places.bin", methods=["GET"])
+@_guarded
+def embedding_places(notebook_id, cell_id):
+    """Where two cell types meet in one image, or one gathers along an edge: `key`, as the step names the pair."""
+    return _binary(notebooks.embedding_places(notebook_id, cell_id, request.args.get("image") or "",
+                                              request.args.get("key") or ""))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/pair.bin", methods=["GET"])

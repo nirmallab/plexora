@@ -400,6 +400,12 @@ window.ScimapEmbed = (function () {
             const path = this.nb + "/cells/" + encodeURIComponent(cell) + "/pair.bin?" + q;
             return this.cached(this.key + "|pair|" + cell + "|" + q, stamp, () => this.bin(path));
         }
+        /** Where a pair meets on one image, or a type gathers along an edge (server/places.py, scimapPlaces.js). */
+        places(cell, image, key, stamp) {
+            const q = "image=" + encodeURIComponent(image || "") + "&key=" + encodeURIComponent(key || "");
+            const path = this.nb + "/cells/" + encodeURIComponent(cell) + "/places.bin?" + q;
+            return this.cached(this.key + "|places|" + cell + "|" + q, stamp, () => this.bin(path));
+        }
         /** One marker of a Cell polarization step on one image (server/polar.py): the rows that carry a vector
          *  and four bytes each (scimapPolar.js), the target rows. */
         polar(cell, image, spec, stamp) {
@@ -1588,9 +1594,15 @@ window.ScimapEmbed = (function () {
             if (this.gl) this.gl.draw();
             this.paintHeat();
             this.paintRois();
-            [this.tissue && this.tissue.canvas(), this.heat ? this.heatCanvas : null,
+            [this.tissue && this.tissue.canvas(), this.heat || this.places ? this.heatCanvas : null,
              this.canvas && this.canvas.style.visibility !== "hidden" ? this.canvas : null, this.roiCanvas]
                 .forEach((c) => { if (c && c.width && c.height) g.drawImage(c, 0, 0, out.width, out.height); });
+            if (this.places) {
+                g.save();
+                g.scale(out.width / w, out.height / hgt);
+                this.places.outline(g, true);
+                g.restore();
+            }
             if (lf && !lf.wait && lf.m) {
                 g.save();
                 g.scale(out.width / w, out.height / hgt);
@@ -1762,6 +1774,8 @@ window.ScimapEmbed = (function () {
                 if (min > 0) { text("Cells below strength " + fig(min * (m.strength_max || 1)) + " left out", 9, false, muted); y += 14; }
                 if (m.tested && to) swatch("Cells carrying " + to, own(to), 0.5);
                 swatch("Other cells", faint, 0.5);
+            } else if (this.places && this.places.d) {
+                this.places.legend({ title, swatch, ramp, gap, text, line: (s) => { text(s, 10, false); y += 15; } });
             } else if (byType) {
                 title(meta.column);
                 const hidden = this.hiddenSet();
@@ -1828,6 +1842,12 @@ window.ScimapEmbed = (function () {
                 this.nav = window.ScimapImageNav.create({ notebookId: this.o.notebookId, bare: true,
                     display: (v) => pick.display(v), onPick: (v) => pick.set(v), onCount: (t) => this.imagesSec.setCount(t) });
                 this.imagesSec.body.append(this.nav.root);
+            }
+            const found = this.places ? this.places.metric() : null;
+            if (this.placesSpec()) {
+                this.nav.set({ images, current: this.state.image, metric: found && found.metric, metricLabel: found ? found.label : "",
+                               format: found && found.format });
+                return;
             }
             this.nav.set({ images, current: this.state.image, metric: this.navMetric || null, metricLabel: "Cells" });
             const column = info && info.image_column;
@@ -2066,12 +2086,14 @@ window.ScimapEmbed = (function () {
             if (this.pairSentence) this.pairSentence.hidden = true;
             if (this.pairBreak) this.pairBreak.hidden = true;
             this.polarBarIcons(false);
-            const on = this.hasPair();
+            const placed = this.placesSpec();
+            const on = Boolean(placed && placed.key) || this.hasPair();
             chip.hidden = !on;
             if (this.colorLabel) this.colorLabel.hidden = on;
             if (this.colorSelect) this.colorSelect.hidden = on;
             chip.textContent = "";
             this.paintPairOpts();
+            if (placed) { if (this.places) this.places.paintChip(chip); return; }
             if (!on) return;
             const spec = this.pairSpec();
             const m = (this.pair && this.pair.meta) || {};
@@ -2100,6 +2122,7 @@ window.ScimapEmbed = (function () {
             const box = this.pairOpts;
             if (!box) return;
             if (this.polarSpec()) { this.paintPolarOpts(); return; }
+            if (this.placesSpec()) { if (this.places) this.places.paintOpts(box); return; }
             box.textContent = "";
             const spec = this.pairSpec();
             const set = this.o.onPairOpt;
@@ -2361,6 +2384,8 @@ window.ScimapEmbed = (function () {
             const node = this.pairNote;
             // Last in the column: under the legend and the scale's own switches.
             if (this.legendCol && node.parentNode === this.legendCol) this.legendCol.append(node);
+            node.classList.remove("sm-emb-places");
+            if (this.places) { this.places.paintNote(node); return; }
             const p = this.pair;
             node.textContent = "";
             node.hidden = !p;
@@ -3154,6 +3179,7 @@ window.ScimapEmbed = (function () {
                 this.loadHeat();
                 this.loadPair();
                 this.loadPolar();
+                this.loadPlaces();
                 this.syncImage();
             } catch (err) {
                 this.state.error = err.message;
@@ -3310,6 +3336,34 @@ window.ScimapEmbed = (function () {
             const polarKey = (q) => (q ? [q.marker, q.from || "", q.to || ""].join("|") : "");
             if (moved || polarKey(pa) !== polarKey(pb)) this.loadPolar();
             else if (JSON.stringify(pa) !== JSON.stringify(pb)) this.paintPolar();
+            const placed = spec.places || null, was0 = before.places || null;
+            if (moved || (placed && placed.key) !== (was0 && was0.key)) this.loadPlaces();
+            else if (JSON.stringify(placed) !== JSON.stringify(was0)) this.paintPlaces();
+        }
+
+        // -- where two types meet (`scatter.places`, scimapPlaces.js) -------------------------------------------
+
+        placesSpec() { return (this.scatter && this.scatter.places) || null; }
+
+        loadPlaces() {
+            if (!this.placesSpec() || !window.ScimapPlaces) {
+                if (this.places) { this.places.clear(); this.paintPlaces(); this.places = null; }
+                return;
+            }
+            if (!this.places) this.places = new window.ScimapPlaces.Layer(this);
+            this.places.load();
+        }
+
+        /** The bar, the cells, the legend, the numbers, the squares and their key, from what was read. */
+        paintPlaces() {
+            this.paintPairChip();
+            this.paintColors();
+            this.paintLegend();
+            this.paintPairNote();
+            this.places.paintKey();
+            this.paintImageField();
+            this.paintHeat();
+            this.paintOverlay();
         }
 
         // -- the heat surface (a Hotspots map's `scatter.heat`) ------------------
@@ -3347,6 +3401,7 @@ window.ScimapEmbed = (function () {
             const g = canvas.getContext("2d");
             g.setTransform(dpr, 0, 0, dpr, 0, 0);
             g.clearRect(0, 0, w, hgt);
+            if (this.places && this.gl && !this.state.loading) this.places.fill(g);
             const heat = this.heat;
             if (!heat || !this.gl || this.state.loading) return;
             // Bin (0, 0)'s corner and the far corner, on screen: a y-down map flips nothing, a y-up one does.
@@ -3466,6 +3521,13 @@ window.ScimapEmbed = (function () {
                 this.gl.setStyle(this.polarLayers().heat ? pairLift(polarRgba, n, measured) : { lift: 1, liftAt: 2 });
                 this.gl.setShown(null);
                 this.gl.setColors(polarRgba);
+                return;
+            }
+            const placed = this.places ? this.places.colors(n, alpha) : null;
+            if (placed) {
+                this.gl.setStyle(pairLift(placed, n, alpha));
+                this.gl.setShown(null);
+                this.gl.setColors(placed);
                 return;
             }
             const paired = this.pair ? this.pairColors(n, alpha) : (this.pairMask = null);
@@ -3786,6 +3848,7 @@ window.ScimapEmbed = (function () {
                     if (this.tool === "brush" || this.tool === "eraser" || this.live.poly) this.paintOverlay();
                     // Over the cells only (not the tools, the legend or the
                     // card), and never while a polygon is being placed.
+                    if (this.places) this.places.hover(!this.live.poly && (e.target === this.canvas || e.target === this.plot) ? p : null);
                     if (this.card && !this.inspect.pinned) {
                         if (!this.live.poly && (e.target === this.canvas || e.target === this.plot)) this.hoverAt(p);
                         else this.hideCard(false);
@@ -3805,6 +3868,7 @@ window.ScimapEmbed = (function () {
             });
             this.plot.addEventListener("pointerleave", () => {
                 this.live.hover = null;
+                if (this.places) this.places.hover(null);
                 if (!this.live.press) this.paintOverlay();
                 if (this.card && !this.inspect.pinned) this.hideCard(false);
             });
@@ -3961,6 +4025,7 @@ window.ScimapEmbed = (function () {
             g.clearRect(0, 0, w, hgt);
             if (!this.gl || this.state.loading) return;
             if (this.links) this.paintLinks(g, w, hgt);
+            if (this.places) this.places.outline(g);
             this.paintScale(g, w, hgt);
             const ink = this.glass ? "#ffffff" : "#2b324b";
             const accent = this.glass ? "#38bdf8" : "#0284c7";
@@ -4238,7 +4303,9 @@ window.ScimapEmbed = (function () {
             }
             // A pair of two types: the others are faint on the map, and so in the legend.
             const spec = this.hasPair() ? this.pairSpec() : null;
-            const two = spec && spec.from && spec.to && meta.column === this.scatter.color ? new Set([String(spec.from), String(spec.to)]) : null;
+            const placed = this.placesSpec();
+            const two = placed && placed.key ? new Set([placed.a, placed.b].filter(Boolean).map(String))
+                : spec && spec.from && spec.to && meta.column === this.scatter.color ? new Set([String(spec.from), String(spec.to)]) : null;
             legend.querySelectorAll(".sm-emb-legend-row").forEach((row) => {
                 const code = Number(row.dataset.code);
                 row.classList.toggle("is-aside", Boolean(two) && !two.has(String(meta.categories[code])));
@@ -4261,6 +4328,7 @@ window.ScimapEmbed = (function () {
             if (code < 0 || meta.colors[code] === detail.color) return;
             meta.colors[code] = detail.color;
             this.paintColors();
+            if (this.places) { this.paintPairChip(); this.paintPairNote(); }
             const swatch = this.legend.querySelector('.sm-emb-legend-row[data-code="' + code + '"] .sm-emb-swatch');
             if (swatch) swatch.style.background = detail.color;
             // A row whose picker was never opened shows its stand-in swatch.

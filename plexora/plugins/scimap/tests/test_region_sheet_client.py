@@ -106,13 +106,91 @@ def test_the_regions_css_stays_inside_the_notebook():
             assert first.startswith(".sm-"), part
 
 
-def test_done_and_saved_share_one_cell_on_the_notebook_page():
-    """2026-12-23: the ROI sheet's Done button read "DoneSaved": drawToolbar.js puts both words in one cell and
-    viewer.css stacks them, but viewer.css is not on the notebook page. scimapRegions.css stacks them there."""
-    css = (STATIC / "scimapRegions.css").read_text(encoding="utf-8")
-    assert ".sm-rg-drawslot .plx-draw-bar-done-words { display: inline-grid; }" in css
-    assert ".sm-rg-drawslot .plx-draw-bar-done-words > span { grid-area: 1 / 1;" in css
-    assert ".sm-rg-drawslot .plx-draw-bar-done-words > span:not(.is-shown) { visibility: hidden; }" in css
+def test_one_save_saves_and_labels_and_no_review_stands_between():
+    """2026-12-28 (owner): "Review and use" was not obvious. One Save, at the top right of the sheet, saves the ROIs
+    and labels the cells; the drawing bar has none of its own."""
+    js = (STATIC / "scimapRegionSheet.js").read_text(encoding="utf-8")
+    assert 'head: [title, waiting, h("span.sm-spacer"), state, saveBtn, shut]' in js
+    assert "onDone:" not in js and "paintReview" not in js and "Both names" not in js
+    assert "Object.assign(body(), { check: true })" in js
+
+
+def _work(script):
+    js = (STATIC / "scimapRegionSheet.js").read_text(encoding="utf-8")
+    body = js[js.index("const kept = new Map();"):js.index("if (window.navigation &&")]
+    blank = js[js.index("    function blank() {"):]
+    blank = blank[:blank.index("\n    }\n") + 7]
+    return node("""
+        const heard = {}, store = new Map();
+        window.addEventListener = (t, fn) => { heard[t] = fn; };
+        let room = Infinity;
+        window.sessionStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), removeItem: (k) => store.delete(k),
+            setItem: (k, v) => { if (v.length > room) throw new Error("full"); store.set(k, v); } };
+        const face = window.ScimapRegionSheet = {};
+        const leave = () => { let asked = false; heard.beforeunload({ preventDefault: () => { asked = true; } }); return asked; };
+    """ + blank + body + script)
+
+
+def test_unsaved_rois_survive_a_reload_and_only_closing_the_tab_asks():
+    """2026-12-28 (owner): ROIs drawn and not saved were lost with the page, without a word."""
+    got = _work("""
+        const W = workOf("nb"), out = [leave()];
+        W.drafts.set("new:1", { name: "Tumor 1", geometry: { type: "Polygon", coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] } });
+        W.skip = new Map([["p", new Set(["a"])]]);
+        W.undo.push({ undo() {} });
+        W.files.set("reading:1", { reading: true, ticked: new Set() });
+        W.files.set("f", { ticked: new Set(["r1"]) });
+        W.unsaved = true;
+        keepWork("nb");
+        out.push(leave());
+        stay();
+        out.push(leave());
+        kept.clear();
+        const B = workOf("nb");
+        out.push(B !== W, [...B.drafts.keys()], [...B.skip.get("p")], B.undo.length, [...B.files.keys()], B.files.get("f").ticked.has("r1"));
+        Object.assign(B, blank());
+        keepWork("nb");
+        flushWork();
+        out.push(store.size, leave());
+        console.log(JSON.stringify(out));
+    """)
+    assert got == [False, True, False, True, ["new:1"], ["a"], 0, ["f"], True, 0, False]
+
+
+def test_work_the_tab_cannot_keep_always_asks():
+    got = _work("""
+        room = 10;
+        workOf("nb").unsaved = true;
+        keepWork("nb");
+        flushWork();
+        stay();
+        console.log(JSON.stringify([store.size, leave()]));
+    """)
+    assert got == [0, True]
+
+
+def test_a_new_column_never_takes_a_name_the_data_or_the_sheet_has():
+    js = (STATIC / "scimapRegionSheet.js").read_text(encoding="utf-8")
+    body = js[js.index("const mainColumn = () =>"):js.index("function saveIn(category, column)")]
+    got = node(f"""
+        const W = {{ label: null, columns: new Map() }};
+        const S = {{ setup: {{ label: "ROI", columns: {{ Necrosis: "Death" }}, taken: ["ROI_TLS_name", "leiden"],
+            categories: [{{ label: "Tumor" }}, {{ label: "TLS" }}, {{ label: "Necrosis" }}, {{ label: "Blur", qc: true }}] }} }};
+        const rows = () => [];
+        {body}
+        const out = [columnsUsed(), freeColumn("TLS"), freeColumn("Tumor bed/rim"), columnProblem("leiden"), columnProblem("ROI_qc"),
+            columnProblem("Death_name"), columnProblem("Fresh"), knownCategory(" tumor ")];
+        putColumn("TLS", "ROI_TLS_2");
+        out.push(columnOf("TLS"), [...W.columns]);
+        putColumn("TLS", "ROI");
+        out.push([...W.columns]);
+        putColumn("Necrosis", "ROI");
+        out.push(columnOf("Necrosis"), [...W.columns]);
+        console.log(JSON.stringify(out));
+    """)
+    assert got == [["ROI", "Death"], "ROI_TLS_2", "ROI_Tumor_bed_rim", "The data already has a column named leiden.",
+                   "ROI_qc is already in use here.", "Death_name is already in use here.", None, "Tumor",
+                   "ROI_TLS_2", [["TLS", "ROI_TLS_2"]], [], "ROI", [["Necrosis", ""]]]
 
 
 def test_the_magic_strips_category_is_styled_on_the_notebook_page():
@@ -190,9 +268,10 @@ def test_long_category_names_never_overlap_or_leave_the_legend():
     """2026-12-27: with long names the namer's category lines lay on each other (a column flexbox shrank them to one
     line), and the picked ROI's name ran the legend off the screen."""
     css = (STATIC / "scimapRegions.css").read_text(encoding="utf-8")
-    cat = css[css.index(".sm-rg-cat {"):css.index(".sm-rg-cat:hover")]
+    cat = css[css.index("\n.sm-rg-cat {"):css.index(".sm-rg-cat:hover")]
     assert "flex: none;" in cat and "overflow-wrap: anywhere;" in cat
-    assert "position: sticky;" in css[css.index(".sm-rg-catlist .sm-input {"):css.index(".sm-rg-cat {")]
+    # The long list scrolls; what makes a new one stays under it, in reach.
+    assert "overflow: auto;" in css[css.index(".sm-rg-menu-list {"):css.index(".sm-rg-menu-foot {")]
     embed = (STATIC / "scimapEmbed.css").read_text(encoding="utf-8")
     named = embed[embed.index(".sm-emb-legend-sel strong {"):embed.index(".sm-emb-legend.is-scale.has-sel")]
     assert "text-overflow: ellipsis;" in named and "white-space: pre;" in named
@@ -206,3 +285,28 @@ def test_a_first_opening_lands_on_an_image_that_has_an_roi():
     js = (STATIC / "scimapRegionSheet.js").read_text(encoding="utf-8")
     pick = js[js.index("function O_image()"):js.index("function subline()")]
     assert pick.index("o.image &&") < pick.index("o.project &&") < pick.index("images.find((i) => i.regions)")
+
+
+def test_the_new_roi_box_stays_put_says_what_it_saves_and_offers_a_new_category():
+    """2026-12-28 (owner): the box read flat and glowed; then its lists made it grow and jump at the foot of the page,
+    "Save to" did not say what or where, and with a category chosen nothing showed how to make another."""
+    css = (STATIC / "scimapRegions.css").read_text(encoding="utf-8")
+    box = css[css.index("/* A new ROI, beside its shape"):css.index("\n.sm-rg-cat {")]
+    assert "--sm-focus-ring" not in box and "--sm-ui-ring" not in box and "--sm-tint" not in box
+    menu = box[box.index(".sm-rg-menu {"):box.index(".sm-rg-menu.is-up")]
+    assert "position: absolute;" in menu, "a menu lies over the box, and never makes it taller"
+    js = (STATIC / "scimapRegionSheet.js").read_text(encoding="utf-8")
+    assert "at: beside" in js and "if (placed && placed.size === size) return placed;" in js
+    assert '"Save labels to data column"' in js
+    assert js.count('"New category"') >= 3 and '"Choose existing"' in js
+    ui = (STATIC / "scimapUi.js").read_text(encoding="utf-8")
+    assert "if (o.at) {" in ui and "if (o.onEscape && o.onEscape()) return;" in ui
+
+
+def test_a_column_of_the_data_can_be_chosen_and_the_save_says_so():
+    js = (STATIC / "scimapRegionSheet.js").read_text(encoding="utf-8")
+    assert 'group: "Already in your data"' in js
+    assert "step.added = [...new Set(Object.values(step.columns))].filter(isData);" in js
+    # A name typed that is the data's own is the same choice, and the box says what happens to the other cells.
+    assert js.count("|| isData(name) ? null : columnProblem(name)") == 2
+    assert "Cells outside your ROIs keep their label." in js

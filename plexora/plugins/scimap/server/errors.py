@@ -172,7 +172,7 @@ def translate(exc: BaseException, *, log=True) -> RunError:
         radius = found.group(1) or found.group(2)
         return with_title(RunError(
             "invalid_input",
-            f"No two cells are within {radius} of each other, so there are no neighbors to count. "
+            "No two cells are within this radius of each other, so there are no neighbors to count. "
             "Use a larger radius, or Nearest cells.", {"reason": "no_neighbors", "radius": float(radius)}))
     if isinstance(exc, (KeyError, ValueError, TypeError, IndexError)):
         return with_title(RunError("invalid_input", text, {}))

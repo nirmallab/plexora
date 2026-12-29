@@ -251,6 +251,8 @@ class Ctx:
     areas_test: dict | None = None
     area_images: list = field(default_factory=list)
     area_image: str | None = None
+    #: The column the step told its images apart by: the image column, or the pieces of tissue in them.
+    step_image: str | None = None
     #: Hotspots of several at once: the chosen in one name ("CD8 T cell + Macrophage"), and whether the step compared
     #: each pair's hotspots with chance.
     together: str | None = None
@@ -517,6 +519,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         looked = tissueshare.order(work["path"], label, tool_id)
         c.area_pairs, c.area_images, c.area_image = looked["pairs"], looked["images"], looked["best"]
         if c.area_pairs:
+            c.path, c.step_image = str(work["path"]), str((eff.get("kwargs") or {}).get("imageId") or image)
             c.areas_test = across_test(eff, work, f"{label}{tissueshare.STEPS[tool_id]['part']}")
     c.group = label if FAMILY.get(tool_id) in ("groups", "neighborhoods", "nbh_labels") else source
     if tool_id == "umap":
@@ -1050,9 +1053,18 @@ def controls(c: Ctx) -> dict:
                     "note": "The type measured to. Every cell type: each cell colored by the type nearest to it."
                     if c.tool == "distance" else "Their neighbors."},
         # Where two types meet, or a type gathers along an edge: one of them, the furthest above chance first.
-        "area_pair": {"label": "Cell type" if c.tool == "boundary" else "Pair", "section": "data", "type": "one",
+        "area_pair": {"label": "Cell type" if c.tool == "boundary" else "Pair", "section": "data",
+                      # Two types: A and B each open their own list (scimapViews.sidePicker), not one of every pair.
+                      "type": "one" if c.tool == "boundary" else "pair", "separator": resultpairs.SEPARATOR,
                       "choices": c.area_pairs, "labels": {k: _area_said(c, k) for k in c.area_pairs}},
-        "area_image": {"label": "Image", "section": "data", "type": "one", "choices": c.area_images},
+        "area_squares": {"label": "Squares", "section": "style", "type": "toggle",
+                         "note": "Each square by how often its cells are neighbors, against chance."
+                         if c.tool == "interaction" else "Each stretch of the edge by how many of the type stand there, "
+                         "against chance."},
+        "area_only": {"label": "Only cells near each other" if c.tool == "interaction" else "Only where they gather",
+                      "section": "style", "type": "toggle",
+                      "note": "Every other cell in gray; squares only where above chance." if c.tool == "interaction"
+                      else "The rest of the tissue in gray."},
         "markers": {"label": "Markers", "section": "data", "type": "multi", "choices": c.markers, "noun": "markers"},
         # Spatially variable genes: which genes stand in a view, and a map of one beside the cell types.
         "gene_count": {"label": "{Features} shown", "section": "data", "type": "range", "min": 5, "max": 60, "step": 5,
@@ -1275,11 +1287,15 @@ def controls(c: Ctx) -> dict:
         "near": {"label": "Near within", "section": "style", "type": "range", "min": 5, "max": 100, "step": 5,
                  "unit": near_unit(c), "requires": "pair_density",
                  "note": "A cell counts as near when the nearest cell of the type measured to is this close."},
-        # Spatial distance's Within distance: how far counts, in how many bands, and what the bars say.
+        # Spatial distance's Within distance: how far counts, in which bins, and what the bars say. `band_edges` sets three
+        # settings in one place (scimapBins.js): `reach` and `bin_count`, or `band_edges`, the person's own.
+        "band_edges": {"label": "Bins", "section": "statistic", "type": "bins", "unit": near_unit(c),
+                 "own": _distance_has("bands"), "most": OWN_BINS,
+                 "note": "A bar each: equal steps, or edges of your own."},
         "reach": {"label": "Within", "section": "statistic", "type": "range", "min": 1, "max": 200, "step": 1,
                   "unit": " " + near_unit(c), "note": "The farthest distance counted."},
-        "bin_count": {"label": "Bands", "section": "statistic", "type": "range", "min": 1, "max": 40, "step": 1,
-                      "unit": " bands", "note": "Equal steps of distance, a bar each."},
+        "bin_count": {"label": "Bins", "section": "statistic", "type": "range", "min": 1, "max": 40, "step": 1,
+                      "unit": " bins", "note": "Equal steps of distance, a bar each."},
         "band_value": {"label": "Show", "section": "statistic", "type": "segment",
                        "choices": _seg(("share", "% of cells"), ("count", "Cells")),
                        "note": "% of cells: a share per image, then the mean of those. Cells: every image added up."
@@ -1989,9 +2005,40 @@ def _distance_has(name) -> bool:
     return install.has_param("pl.spatialDistance", name)
 
 
+#: The most bins of their own a person can type.
+OWN_BINS = 40
+
+
+def own_bins(o) -> list:
+    """The far edges typed for Within distance ("10, 20, 50"), ascending, in `near_unit`; [] where none are set."""
+    given = (o or {}).get("band_edges")
+    out = set()
+    for part in given if isinstance(given, list) else re.split(r"[\s,;]+", str(given or "")):
+        try:
+            v = float(part)
+        except ValueError:
+            continue
+        if 0 < v < float("inf"):
+            out.add(v)
+    return sorted(out)[:OWN_BINS]
+
+
+def whole_bins(c) -> tuple[float, int]:
+    """`(reach, bins)` Within distance opens on: whole-number bins, twelve at most, that just cover the distance the step
+    counted within, "10 bins to 10 µm" for one of 9.43 µm (owner, 2026-12-28)."""
+    import math
+
+    far = c.own_reach or NEAR_DEFAULT
+    size = 10.0 ** math.floor(math.log10(far / 12))
+    step = next(size * k for k in (1, 2, 5, 10, 20) if far / (size * k) <= 12)
+    step = max(step, 1.0) if far >= 3 else step
+    bins = max(1, math.ceil(far / step - 1e-6))
+    return float(f"{step * bins:.6g}"), bins
+
+
 def within_of(c, o) -> dict:
-    """What Within distance counts: the two sides, how far, in how many bands, and the unit it is set in. `micron`:
-    what one stored unit is in µm, where the distances are stored in pixels of a known size."""
+    """What Within distance counts: the two sides, how far, in how many bands or in which (`edges`), and the unit it
+    is set in. `micron`: what one stored unit is in µm, where the distances are stored in pixels of a known size."""
     def number(key, fallback):
         try:
             v = float((o or {}).get(key))
@@ -1999,18 +2046,22 @@ def within_of(c, o) -> dict:
             return fallback
         return v if v > 0 and v == v else fallback
 
-    reach = number("reach", c.own_reach or NEAR_DEFAULT)  # typed in `near_unit`, whatever the plot is read in
+    whole = whole_bins(c)
+    reach = number("reach", whole[0])  # typed in `near_unit`, whatever the plot is read in
+    edges = own_bins(o) if _distance_has("bands") else []
+    if edges:
+        reach = edges[-1]
     if c.in_px and c.um_per_px:
-        reach /= c.um_per_px
-    return {"from": pair_value(c, o, "pair_from"), "to": pair_value(c, o, "pair_to"), "reach": reach,
-            "bands": min(200, max(1, int(round(number("bin_count", 10))))), "unit": c.length_unit, "micron": _microns(c)}
+        reach, edges = reach / c.um_per_px, [e / c.um_per_px for e in edges]
+    return {"from": pair_value(c, o, "pair_from"), "to": pair_value(c, o, "pair_to"), "reach": reach, "edges": edges,
+            "bands": min(200, max(1, int(round(number("bin_count", whole[1]))))), "unit": c.length_unit, "micron": _microns(c)}
 
 
 def _within_distance(c, o):
     """SCIMAP Pro's `pl.spatialDistance(kind="within")`: read from the stored distances, nothing measured again."""
     w, images = within_of(c, o), _clean(o, "images")
     return dict(kind="within", label=c.label, phenotype=c.source, imageId=c.image, distanceFrom=w["from"],
-                distanceTo=w["to"], maxDistance=w["reach"], nBins=w["bands"],
+                distanceTo=w["to"], maxDistance=w["reach"], nBins=w["bands"], **({"bands": w["edges"]} if w["edges"] else {}),
                 unit="cell" if o.get("band_value") == "count" else "sample", micronsPerUnit=w["micron"],
                 distanceUnit=None if w["micron"] else c.unit,
                 subsetCol=c.image if images else None, subsetValue=images)
@@ -2222,8 +2273,9 @@ def _area_said(c, key) -> str:
 
 
 def _area_pick(c, o) -> str | None:
-    pick = (o or {}).get("area_pair")
-    return pick if pick in c.area_pairs else next(iter(c.area_pairs), None)
+    """The pair to draw, as the step named it: A and B are chosen apart, so it may be asked for either way round."""
+    pick = str((o or {}).get("area_pair") or "")
+    return next((k for k in (pick, tissueshare.turned(pick)) if k in c.area_pairs), next(iter(c.area_pairs), None))
 
 
 def _area_plots(kind):
@@ -2232,6 +2284,28 @@ def _area_plots(kind):
 
     return lambda c: (bool(c.area_pairs) and install.has_kind(tissueshare.STEPS[c.tool]["plot"], kind)
                       and (c.areas_test is not None if kind == "samples" else c.many if kind == "chance" else True))
+
+
+def _area_image(c, o) -> str:
+    """The step's own image under the one on screen: itself, or the piece of tissue in it when the step ran by piece."""
+    image = _one(c, o)
+    if image in c.area_images or not c.area_images:
+        return image
+    from plexora.plugins.scimap.server import places
+
+    held = places.held_in({"path": c.path, "image_column": c.image}, c.step_image, image) if c.path else []
+    return next((name for name in held if name in c.area_images), c.area_image)
+
+
+def places_spec(c, o) -> dict:
+    """What the page draws of the places two types meet (scimapPlaces.js), read from `cells/<id>/places.bin`."""
+    key = _area_pick(c, o)
+    # The two types in the order they were chosen.
+    asked = o.get("area_pair") if key and tissueshare.turned(o.get("area_pair") or "") == key else key
+    a, _, b = str(asked or "").partition(resultpairs.SEPARATOR)
+    return {"tool": c.tool, "key": key, "a": a, "b": b if c.tool == "interaction" else None,
+            "said": _area_said(c, asked) if key else "", "squares": o.get("area_squares") is not False,
+            "only": bool(o.get("area_only"))}
 
 
 def _area_kwargs(kind):
@@ -2255,9 +2329,11 @@ def _area_kwargs(kind):
             by = image_group(c, o)
             out.update(groupBy=by, customColors=_custom_colors(c, by) if by else None)
         if kind == "map":
-            out["image"] = o.get("area_image") if o.get("area_image") in c.area_images else c.area_image
+            out["image"] = _area_image(c, o)
             from plexora.plugins.scimap.server import install
 
+            if o.get("area_only") and install.has_param(tissueshare.STEPS[c.tool]["plot"], "onlyFound"):
+                out["onlyFound"] = True
             out["customColors"] = _custom_colors(c, c.group if c.tool == "boundary" else c.source)
             if install.has_param(tissueshare.STEPS[c.tool]["plot"], "micronsPerUnit"):
                 out.update(distanceUnit=c.length_unit, micronsPerUnit=_microns(c))
@@ -2277,7 +2353,7 @@ def _area_title(kind):
         if kind == "chance":
             by = image_group(c, o)
             return f"{name}: share of the {of} where they {does}, against chance" + (f", by {by}" if by else "")
-        return f"Where they {does}: {name}, in {o.get('area_image') or c.area_image}"
+        return f"Where they {does}: {name}, in {_one(c, o) or 'the tissue'}"
     return title
 
 
@@ -2294,9 +2370,14 @@ def _area_views(fn, of, name) -> tuple:
              quick=("area_pair", "image_group"),
              defaults={"area_pair": lambda c: _area_pick(c, {}),
                        "image_group": lambda c: c.image_groups[0] if c.image_groups else ""}, when=_area_plots("chance")),
+        # The step's one tissue map more, with the images and the legend beside it (scimapPlaces.js); its call is SCIMAP
+        # Pro's own map, for Figure Builder.
         View("areas_map", name, "One of them in one image, place by place", "map", fn,
-             _area_kwargs("map"), _area_title("map"), controls=("area_pair", "area_image"), quick=("area_pair", "area_image"),
-             defaults={"area_pair": lambda c: _area_pick(c, {}), "area_image": lambda c: c.area_image}, when=_area_plots("map")))
+             _area_kwargs("map"), _area_title("map"),
+             controls=("area_pair", "image", "area_squares", "area_only", "points"), quick=("area_pair", "image"),
+             on_plot=("area_pair", "area_squares", "area_only"), kind="embedding",
+             defaults={"area_pair": lambda c: _area_pick(c, {}), "area_squares": True, "area_only": False, "points": 1.0},
+             when=_area_plots("map")))
 
 
 def _by_image_title(c, o):
@@ -2618,10 +2699,10 @@ CATALOGUE = {
         # How many of one type have another within a distance, band by band, with each image's numbers under it.
         View("nearby", "Within distance", "How many cells of one type have another nearby", "hist", "spatialDistance",
              _within_distance, _within_title,
-             controls=("pair_from", "pair_to", "images", "reach", "bin_count", "band_value"),
-             quick=("pair_from", "pair_to", "reach", "band_value"), when=lambda c: _distance_has("maxDistance"),
+             controls=("pair_from", "pair_to", "images", "band_edges", "band_value"),
+             quick=("pair_from", "pair_to", "band_edges", "band_value"), when=lambda c: _distance_has("maxDistance"),
              defaults={"pair_from": lambda c: c.top_pair[0] if c.top_pair else ALL_KINDS, "pair_to": _distance_to,
-                       "reach": lambda c: c.own_reach or NEAR_DEFAULT, "bin_count": 10,
+                       "reach": lambda c: whole_bins(c)[0], "bin_count": lambda c: whole_bins(c)[1],
                        "band_value": lambda c: "share" if c.many else "count"}),
         View("images", "By image", "The pairs furthest from chance, in each image", "grid", "spatialDistance",
              _distance_images, _distance_images_title,
@@ -4302,7 +4383,7 @@ _KEYS = {"length_unit", "images", "image", "groups", "from", "to", "target", "ma
          # Boundaries around one region.
          "edge_place", "edge_types", "edge_color",
          # The share of the tissue two types share, or of the edge a type gathers along.
-         "area_pair", "area_image",
+         "area_pair", "area_squares", "area_only",
          # Hotspots' By image: hot or cold.
          "side",
          # Cell aggregates By image: the share in a patch, that above chance, or the patches.
@@ -4318,7 +4399,7 @@ _KEYS = {"length_unit", "images", "image", "groups", "from", "to", "target", "ma
          # A pair on the tissue (`pair_spec`).
          "pair_from", "pair_to", "pair_density", "near",
          # Spatial distance's Within distance.
-         "reach", "bin_count", "band_value",
+         "reach", "bin_count", "band_edges", "band_value",
          # Cell polarization's tissue map (`polar_spec`): the marker, what is drawn and how it is colored, and the
          # arrows' length, opacity and the weakest strength drawn, set on the plot's own panel.
          "within", "tint",
@@ -4509,6 +4590,9 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
             out["scatter"]["pair"] = pair_spec(c, o)
         if c.tool == "polarization" and view.id in ("tissue", "overlay"):
             out["scatter"]["polar"] = polar_spec(c, o)
+    if view.id == "areas_map":
+        out["scatter"] = {**scatter_spec("spatialScatterPlot", _scatter(c, o, c.group if c.tool == "boundary" else c.source),
+                                         c, o), "places": places_spec(c, o)}
     if "layer" in view.controls or view.fn in ("heatmap", "dotplot", "rankFeatures"):
         # The view spec the page, the download and Figure Builder draw from.
         r = resolve(c, o)

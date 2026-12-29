@@ -167,4 +167,4 @@ def test_likely_calls_are_defined_and_offer_to_combine_with_their_types():
     cells = (static / "scimapCells.js").read_text(encoding="utf-8")
     assert "Combine with their types" in cells and 'ctx.setParams(cell.id, { likely: "" }, true)' in cells
     builder = (static / "scimapBuilder.js").read_text(encoding="utf-8")
-    assert "Merge likely calls into their type" in builder and "LIKELY_TIP" in builder
+    assert "Merge likely cells" in builder and "LIKELY_TIP" in builder

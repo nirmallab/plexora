@@ -9,8 +9,8 @@ whole dataset, or one per project where SCIMAP Pro reads one project at a time. 
   the columns that already hold regions, and whether each image's cells land
   on the image once their coordinates are mapped (they must, or the labels
   would be wrong without anything looking wrong);
-* `plan`: the calls, with the step's choices -- categories, the overlap rule,
-  the QC column -- and the fingerprint of the regions used, so a later edit in
+* `plan`: the calls, with the step's choices -- categories, the column each
+  is saved in, the QC column -- and the fingerprint of the regions used, so a later edit in
   the viewer can be told apart from an edit to a category the step ignores.
 """
 
@@ -21,17 +21,188 @@ import json
 
 from plexora.plugins.scimap.server import regions
 
-#: How a cell inside two regions is labelled, in the form's words.
-OVERLAPS = (("combine", "Both names"), ("smallest", "Smallest ROI"), ("order", "Category order"))
+#: How a cell inside two regions of one column is labelled: both names joined, unless an older notebook chose
+#: another rule. The ROI sheet asks for overlaps between categories to be settled instead (regionoverlap.py).
+OVERLAPS = ("combine", "smallest", "order")
+
+#: ROI labels added to a column that came with the data (`added`): the column as it came is kept beside it under this
+#: ending, every run starts from it, and it goes back when the labels do. The ROIs' own columns are `<column>_ROI`.
+BEFORE = "_before_ROIs"
+
+
+def step_of(document) -> dict | None:
+    """The notebook's ROIs step (the last one), or None."""
+    return next((c for c in reversed(document.get("cells") or []) if c.get("tool") == "regions"), None)
 
 
 def _own_outputs(document, cell_id) -> list:
+    """The columns the step made. A column of the data it added labels to is not one: that stays the data's."""
+    made = _written(document, cell_id)
+    return [name for name in made if f"{name}{BEFORE}" not in made]
+
+
+def _written(document, cell_id) -> list:
     for cell in document.get("cells") or []:
         if cell.get("id") == cell_id:
             run = cell.get("run") or {}
             prev = run if run.get("status") == "done" else run.get("previous") or {}
-            return [str(s).partition(":")[2] for s in prev.get("outputs") or [] if str(s).startswith("obs:")]
+            # Columns an earlier run wrote and this one did not (a category moved to another) are its own too.
+            earlier = ((prev.get("effective") or {}).get("regions") or {}).get("made") or []
+            wrote = list(prev.get("outputs") or []) + list((prev.get("effective") or {}).get("writes_columns") or [])
+            now = list(dict.fromkeys(str(s).partition(":")[2] for s in wrote if str(s).startswith("obs:")))
+            return now + [c for c in earlier if c not in now]
     return []
+
+
+def id_columns(document) -> set:
+    """The `<column>_id` columns the ROIs steps made (a deleted step's too): the codes that tell two "Tumor 1" apart.
+    Plexora counts by them; they are left out of every list of columns, unless a step was run on one."""
+    from plexora.plugins.scimap.server import lineage
+
+    cells = document.get("cells") or []
+    out = set()
+    for cell in [*cells, *((d or {}).get("cell") or {} for d in document.get("deleted") or [])]:
+        if cell.get("tool") != "regions":
+            continue
+        for run in (cell.get("run") or {}, lineage.shown_run(cell) or {}):
+            made = lineage.columns_made(run) | set(((run.get("effective") or {}).get("regions") or {}).get("made") or [])
+            out |= {name for name in made if name.endswith("_id") and name[:-len("_id")] in made}
+    return out - {name for cell in cells for name in lineage.reads(cell)} if out else out
+
+
+def hide_ids(document, work) -> dict:
+    """`work` with those columns marked as ids, the kind no picker offers and no role is given."""
+    hidden = id_columns(document)
+    if not any(c.get("name") in hidden and c.get("kind") == "category" for c in work.get("columns") or []):
+        return work
+    return {**work, "columns": [{"name": c["name"], "kind": "id", "n": c.get("n")} if c.get("name") in hidden else c
+                                for c in work["columns"]]}
+
+
+def added_to(run) -> dict:
+    """`{column of the data: the ROIs' own column}` a run added labels to."""
+    return dict((((run or {}).get("effective") or {}).get("regions") or {}).get("added") or {})
+
+
+def data_columns(document, work) -> list:
+    """`[{name, n, values}]`: the columns of groups that came with the data, which ROI labels can be added to. Not the
+    image or sample columns, and not what a step made."""
+    from plexora.plugins.scimap.server import lineage, sharing, tools
+
+    columns = [c for c in (work or {}).get("columns") or [] if c.get("kind") == "category"]
+    names = {c["name"] for c in columns}
+    made = set()
+    for cell in document.get("cells") or []:
+        for run in (cell.get("run") or {}, lineage.shown_run(cell) or {}):
+            made |= (lineage.columns_made(run) | sharing._token_names({"run": run}, "writes")) - set(added_to(run))  # noqa: SLF001
+    made |= {name for name, role in tools.column_roles(document, work).items() if role in ("details", "states")}
+    not_these = made | set(tools.sample_columns(document)) | {(work or {}).get("image_column") or "imageid"}
+    return [{"name": c["name"], "n": int(c.get("n") or 0), "values": [str(v) for v in (c.get("categories") or [])[:4]]}
+            for c in columns
+            if c["name"] not in not_these and not c["name"].endswith(BEFORE) and not tools.is_field_of_view(c["name"])
+            and not (c["name"].endswith("_ROI") and f"{c['name'][:-4]}{BEFORE}" in names)]
+
+
+def added_columns(p, label, plain, document, work, own) -> dict:
+    """`{column: the ROIs' own column}` for the data's columns this step's categories go in (`p["added"]`). A name is
+    only taken as one when the step says so, so a typed name never lands on the data's own column."""
+    where = regions.column_map(p, label)
+    wanted = {regions.column_name(name) for name in (p or {}).get("added") or []}
+    taken = {c["name"] for c in (work or {}).get("columns") or []} - set(own)
+    used = list(dict.fromkeys(where.get(category, label) for category in plain))
+    out = {}
+    offered = None
+    for name in used:
+        if name not in wanted or name not in taken:
+            continue
+        if offered is None:
+            offered = {c["name"] for c in data_columns(document, work)}
+        if name not in offered or name == label:
+            raise ValueError(f"ROI labels cannot be added to {name}; choose another column.")
+        from plexora.plugins.scimap.server import sharing
+
+        if work.get("path") and sharing.writers_elsewhere(document, name, work["path"]):
+            raise ValueError(f"Another notebook changed {name}; choose another column.")
+        stem, i = f"{name}_ROI", 2
+        while any(f"{stem}{end}" in taken or f"{stem}{end}" in used for end in ("", "_name", "_id")):
+            stem, i = f"{name}_ROI{i}", i + 1
+        out[name] = stem
+    return out
+
+
+def _copy_column(obs, source, target) -> None:
+    order = [c.decode() if isinstance(c, bytes) else str(c) for c in obs.attrs.get("column-order", [])]
+    if target in obs:
+        del obs[target]
+    obs.copy(obs[source], obs, name=target)
+    obs.attrs["column-order"] = order if target in order else [*order, target]
+
+
+def keep_originals(path, added, left=()) -> None:
+    """Before a run adds labels to the data's columns `added`: each is kept as it came, or put back as it came when an
+    earlier run kept it, so labels never pile up. The columns `left` get no labels any more and are only put back."""
+    import h5py
+
+    from plexora.plugins.scimap.server import commit
+
+    put_back(path, left)
+    if not added:
+        return
+    with commit.committed(path, [f"obs:{n}{end}" for n in added for end in ("", BEFORE)], what="keep_originals"):
+        with h5py.File(str(path), "r+") as root:
+            for name in added:
+                if f"{name}{BEFORE}" in root["obs"]:
+                    _copy_column(root["obs"], f"{name}{BEFORE}", name)
+                else:
+                    _copy_column(root["obs"], name, f"{name}{BEFORE}")
+
+
+def put_back(path, names) -> list:
+    """The data's columns `names` as they came, without ROI labels; those with nothing kept are left alone."""
+    import h5py
+
+    from plexora.plugins.scimap.server import adapter, commit
+
+    names = list(names or ())
+    if not names:
+        return []
+    done = []
+    with commit.committed(path, [f"obs:{n}{end}" for n in names for end in ("", BEFORE)], what="put_back"):
+        with h5py.File(str(path), "r+") as root:
+            for name in names:
+                if f"{name}{BEFORE}" in root["obs"]:
+                    _copy_column(root["obs"], f"{name}{BEFORE}", name)
+                    done.append(name)
+        adapter.drop_elements(path, [f"obs:{name}{BEFORE}" for name in done])
+    return done
+
+
+def left_behind(path, was, now) -> list:
+    """After a kept version went back: the columns only the replaced run added labels to are put back too."""
+    return put_back(path, sorted(set(added_to(was)) - set(added_to(now))))
+
+
+def columns(p, label, plain, qc=(), ids=False, added=None) -> tuple[dict, list]:
+    """`({column: [categories]}, every column made)`: `label` first, then the categories' own columns. A column of the
+    data labels are added to (`added`) is not made: the ROIs' own column beside it is."""
+    where = regions.column_map(p, label)
+    grouped = {}
+    for category in plain:
+        grouped.setdefault(where.get(category, label), []).append(category)
+    grouped = {name: grouped[name] for name in sorted(grouped, key=lambda n: n != label)}
+    names = [f"{(added or {}).get(name, name)}{end}" for name in grouped
+             for end in ("", "_name") + (("_id",) if ids else ())]
+    return grouped, names + ([f"{label}_qc"] if qc else [])
+
+
+def refuse_taken(names, taken) -> None:
+    """A column this step did not make, or one asked for twice, is never written."""
+    for name in names:
+        if name in taken:
+            raise ValueError(f"The working file has a column named {name} that this step did not make; "
+                             "choose another name.")
+        if names.count(name) > 1:
+            raise ValueError(f"Two columns would be named {name}; choose another name.")
 
 
 def setup(notebook_id, cell_id=None, known=None) -> dict:
@@ -84,7 +255,11 @@ def setup(notebook_id, cell_id=None, known=None) -> dict:
         "qc_chosen": qc,
         "existing": existing,
         "label": regions.free_label(params.get("label") or regions.DEFAULT_LABEL, work, own),
-        "overlaps": [{"value": v, "label": t} for v, t in OVERLAPS],
+        # The categories saved in a column of their own, and the names a new column cannot take.
+        "columns": regions.column_map(params, regions.free_label(params.get("label") or regions.DEFAULT_LABEL, work, own)),
+        "taken": sorted({c["name"] for c in work.get("columns") or []} - set(own)),
+        # The data's own columns, which labels can be added to when they are chosen from the list.
+        "data_columns": data_columns(document, work),
         "unit": "µm" if (work or {}).get("coordinates") == "um" else "px",
         "digest": regions.digest(document),
         "data_id": data_id,
@@ -97,8 +272,10 @@ def setup(notebook_id, cell_id=None, known=None) -> dict:
         "kept": kept,
         "stamp": hashlib.sha1(json.dumps([regions.work_stamp(work), made], default=str).encode()).hexdigest()[:16],
         "skip": {p: sorted(ids) for p, ids in regions.skipped(params).items()},
-        "overlap": params.get("overlap") or "combine",
         "step": cell_id,
+        # Whether that step's labels are in the data (a run that failed or was refused left none).
+        "labeled": bool(cell_id) and any(c.get("id") == cell_id and (c.get("run") or {}).get("status") == "done"
+                                         for c in document.get("cells") or []),
         "supports": {k: install.supports(k) for k in ("region_pick", "region_ids", "region_files",
                                                       "region_counts")},
         "why": {k: install.why_not(k) for k in ("region_pick", "region_files", "region_counts")},
@@ -124,11 +301,10 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
         raise ValueError(install.why_not("region_pick"))
     # Each cell's region id: new steps ask for it, where SCIMAP Pro can write it.
     ids = bool(p.get("ids")) and install.supports("region_ids")
-    for name in (label, f"{label}_name", f"{label}_qc") + ((f"{label}_id",) if ids else ()):
-        if name in taken:
-            raise ValueError(f"The working file has a column named {name} that this step did not make; "
-                             "choose another name.")
-    overlap = p.get("overlap") if p.get("overlap") in {v for v, _ in OVERLAPS} else "combine"
+    added = added_columns(p, label, plain, document, work, own)
+    grouped, names_made = columns(p, label, plain, qc, ids, added)
+    refuse_taken(names_made, taken)
+    overlap = p.get("overlap") if p.get("overlap") in OVERLAPS else "combine"
     if inv.get("unresolved"):
         from plexora.plugins.scimap.server import images
 
@@ -160,7 +336,9 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
 
     def call(project, names, column, categories, name_column):
         """`project`: one project, or `{image: project}` for all of them."""
-        options = {"overlap": overlap, "outsideLabel": regions.OUTSIDE, "noRegionsLabel": regions.NO_REGIONS,
+        # Labels added to a column of the data name one category per cell.
+        rule = "smallest" if overlap == "combine" and column in added.values() else overlap
+        options = {"overlap": rule, "outsideLabel": regions.OUTSIDE, "noRegionsLabel": regions.NO_REGIONS,
                    "categories": categories,
                    "transform": {n: made[n]["xy"] for n in names if "xy" in (made.get(n) or {})}}
         if name_column:
@@ -198,8 +376,9 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
         if groups and not drawn[0] and any(drawn):
             groups.insert(0, groups.pop(drawn.index(True)))
     for project, names in groups:
-        if plain:
-            calls.append(call(project, names, label, plain, f"{label}_name"))
+        for column, categories in grouped.items():
+            column = added.get(column, column)
+            calls.append(call(project, names, column, categories, f"{column}_name"))
         if qc:
             calls.append(call(project, names, f"{label}_qc", qc, None))
     if not calls:
@@ -208,16 +387,33 @@ def plan(document, work, p, image_column, cell_id=None) -> dict:
     rows = regions.features(document, work, plain + qc, skip)
     if not rows and skip:
         raise ValueError("Every ROI is left out. Tick at least one ROI.")
-    outputs = (([f"obs:{label}", f"obs:{label}_name"] + ([f"obs:{label}_id"] if ids else [])) if plain else []) \
-        + ([f"obs:{label}_qc"] if qc else [])
+    # The cells inside get their category in the data's column; every other cell keeps what it had.
+    after = [{"key": "tl.labelCells", "label": column, "writes": [f"obs:{column}"],
+              "kwargs": {"where": {made_in: [category]}, "value": category, "label": column, "overwrite": True}}
+             for column, made_in in added.items() for category in grouped[column]]
+    outputs = [f"obs:{name}" for name in [*names_made, *(f"{n}{end}" for n in added for end in ("", BEFORE))]]
     used = {"fingerprint": regions.fingerprint(rows), "features": rows,
             "digest": regions.digest(document), "categories": plain, "qc": qc, "overlap": overlap,
             # The categories' colors as drawn: the column wears them in every later step (notebooks._inherit_colors).
             "colors": {c["label"]: c["color"] for c in inv["categories"] if c["label"] in plain + qc and c.get("color")}}
     if skip:
         used["skip"] = {project: sorted(found) for project, found in skip.items()}
-    return {"key": main["key"], "kwargs": main["kwargs"], "label": label, "before": calls[:-1],
-            "inputs": {}, "writes_columns": outputs, "regions": used}
+    shown = label
+    if grouped and list(grouped) != [label]:
+        used["columns"] = grouped
+        # Every category in a column of its own: the step is named for the first of them.
+        shown = next(iter(grouped))
+        if qc:
+            used["qc_column"] = f"{label}_qc"
+    if set(own) - set(names_made):
+        used["made"] = sorted({n for n in own if not n.endswith(BEFORE)} | set(names_made))
+    if added:
+        used["added"] = added
+    left = [n for n in _written(document, cell_id) if f"{n}{BEFORE}" in own and n not in added] if cell_id else []
+    if left:
+        used["left"] = left
+    return {"key": main["key"], "kwargs": main["kwargs"], "label": shown, "before": calls[:-1],
+            **({"after": after} if after else {}), "inputs": {}, "writes_columns": outputs, "regions": used}
 
 
 _OUTCOMES: dict = {}
@@ -228,12 +424,12 @@ def outcome(notebook_id, cell_id) -> dict | None:
     cells in each category and in each named ROI, and the cells in none.
 
     `{label, cells, images, columns: [{name, kind, groups: [{label, cells, color}],
-    outside, none}], names: [{label, category, cells}]}`; None before a run.
+    outside, none}], names: [{label, category, cells, column}]}`; None before a run.
     Kept per (file, mtime, run) so the step's body costs one read per run.
     """
     import numpy as np
 
-    from plexora.plugins.scimap.server import notebooks, results, store
+    from plexora.plugins.scimap.server import notebooks, results, store, working
 
     document = store.load(notebook_id)
     cell = next((c for c in document.get("cells") or [] if c.get("id") == cell_id), None)
@@ -257,40 +453,51 @@ def outcome(notebook_id, cell_id) -> dict | None:
     empty = {regions.OUTSIDE, regions.NO_REGIONS, "", "nan", "None"}
 
     def counted(column):
-        values = np.asarray(results.obs_column(path, column)).astype(str)
+        with working.read_turn(path):
+            values = np.asarray(results.obs_column(path, column)).astype(str)
         labels, counts = np.unique(values, return_counts=True)
         return {str(k): int(v) for k, v in zip(labels, counts)}
 
     total = int(work.get("n_cells") or 0)
     columns = []
-    for name, kind in ((label, "regions"), (f"{label}_qc", "qc")):
-        if name not in names:
+    grouped = used.get("columns") or {label: list(used.get("categories") or [])}
+    # Labels added to a column of the data are counted in the ROIs' own column: its values may be the data's too.
+    added = used.get("added") or {}
+    qc_column = used.get("qc_column") or f"{label}_qc"
+    for name, kind in (*((name, "regions") for name in grouped), (qc_column, "qc")):
+        if added.get(name, name) not in names:
             continue
-        found = counted(name)
+        found = counted(added.get(name, name))
         total = total or sum(found.values())
         groups = sorted(({"label": k, "cells": v, "color": colors.get(k)} for k, v in found.items() if k not in empty),
                         key=lambda g: -g["cells"])
+        outside, none = int(found.get(regions.OUTSIDE, 0)), int(found.get(regions.NO_REGIONS, 0))
         columns.append({"name": name, "kind": kind, "groups": groups,
-                        "outside": int(found.get(regions.OUTSIDE, 0)), "none": int(found.get(regions.NO_REGIONS, 0))})
+                        **({"outside": 0, "none": 0, "kept": outside + none} if name in added else
+                           {"outside": outside, "none": none})})
     per_name = []
     # A feature row: [image, id, hash, name, category].
-    rows = [f for f in used.get("features") or [] if len(f) > 4]
-    held = [str(f[3] or "") for f in rows]
-    by_id = counted(f"{label}_id") if len(set(held)) < len(held) and f"{label}_id" in names else {}
-    if by_id and set(by_id) - empty <= {str(f[1]) for f in rows} and len({f[1] for f in rows}) == len(rows):
-        # Two images may each have a "Tumor 1": counted by id, with the image said, never summed into one.
-        per_name = sorted(({"label": str(f[3] or f[4]), "category": f[4], "cells": by_id.get(str(f[1]), 0),
-                            **({"image": f[0]} if held.count(str(f[3] or "")) > 1 else {})} for f in rows),
-                          key=lambda g: -g["cells"])
-    elif f"{label}_name" in names:
-        found = counted(f"{label}_name")
-        category_of = {str(f[3] or ""): f[4] for f in rows}
-        per_name = sorted(({"label": k, "category": category_of.get(k), "cells": v} for k, v in found.items()
-                           if k not in empty), key=lambda g: -g["cells"])
+    every = [f for f in used.get("features") or [] if len(f) > 4]
+    for column, categories in grouped.items():
+        column = added.get(column, column)
+        rows = every if len(grouped) == 1 else [f for f in every if f[4] in categories]
+        held = [str(f[3] or "") for f in rows]
+        by_id = counted(f"{column}_id") if len(set(held)) < len(held) and f"{column}_id" in names else {}
+        if by_id and set(by_id) - empty <= {str(f[1]) for f in rows} and len({f[1] for f in rows}) == len(rows):
+            # Two images may each have a "Tumor 1": counted by id, with the image said, never summed into one.
+            per_name += [{"label": str(f[3] or f[4]), "category": f[4], "cells": by_id.get(str(f[1]), 0),
+                          **({"image": f[0]} if held.count(str(f[3] or "")) > 1 else {})} for f in rows]
+        elif f"{column}_name" in names:
+            found = counted(f"{column}_name")
+            category_of = {str(f[3] or ""): f[4] for f in rows}
+            per_name += [{"label": k, "category": category_of.get(k), "cells": v} for k, v in found.items()
+                         if k not in empty]
+    per_name.sort(key=lambda g: -g["cells"])
     images = {str(f[0]) for f in used.get("features") or [] if f}
     out = {"label": label, "cells": total, "images": len(images), "rois": len(used.get("features") or []),
-           "columns": columns, "names": per_name[:50], "written": [c for c in (label, f"{label}_name", f"{label}_id",
-                                                                             f"{label}_qc") if c in names]}
+           "columns": columns, "names": per_name[:50], "name_column": f"{added.get(label, label)}_name", "written": [
+               c for c in (*added, *(f"{added.get(name, name)}{end}" for name in grouped for end in ("", "_name")),
+                           qc_column) if c in names]}
     if len(_OUTCOMES) > 32:
         _OUTCOMES.clear()
     _OUTCOMES[key] = out

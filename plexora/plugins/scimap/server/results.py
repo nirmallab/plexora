@@ -2672,16 +2672,12 @@ def _survival_groups(path, label, work, records, params, column):
 
 
 def _reach(eff, work) -> str:
-    """", within 30 px": an Advanced spatial step's radius in the coordinates' unit (µm after the per-image
-    conversion, WP29)."""
-    from plexora.plugins.scimap.server import units
+    """", within 30 px": an Advanced spatial step's radius, in µm where the size of a pixel is known."""
+    from plexora.plugins.scimap.server import tools
 
     k = (eff or {}).get("kwargs") or {}
     radius = _finite_num(k.get("radius"))
-    if radius is None:
-        return ""
-    um = (work or {}).get("coordinate_unit") == "um" or k.get("xCoordinate") == units.X_UM
-    return f", within {radius:g} {'µm' if um else 'px'}"
+    return "" if radius is None else f", within {tools.length_said(radius, k, work)}"
 
 
 def _count(value) -> int:

@@ -139,7 +139,7 @@ def test_a_radius_raised_later_raises_the_squares_with_it():
 @needs
 def test_the_step_says_where_two_types_meet_and_how_much_could_be_tested(tissue):
     _path, eff, _document, work = tissue["interaction"]
-    assert {"Areas 200 px", "Tumor cell held in place"} <= set(tools.chips("interaction", eff, work))
+    assert {"Areas 100 µm", "Tumor cell held in place"} <= set(tools.chips("interaction", eff, work))
     body = _body(tissue, "interaction")
     row = next(r for r in body["share_of"]["rows"] if {r["a"], r["b"]} == {"T", "M"})
     assert row["tested"] > 0.3 and row["above"] >= 6
@@ -177,44 +177,103 @@ def test_every_view_draws_and_reads(tissue, tool):
     body = _body(tissue, tool)
     for view in ("areas", "areas_chance", "areas_map"):
         entry = figures.draw(tool, eff, path, work, view, {}, {"image_groups": ["condition"]})
-        assert entry.get("figure"), (view, entry.get("error"), entry.get("unavailable"))
+        assert entry.get("figure") or view == "areas_map", (view, entry.get("error"), entry.get("unavailable"))
         said = reading.in_result(tool, view, body, opts={}, entry=entry)
         assert len(said) >= 2 and "could be tested" in said[0]["text"]
         assert not reading.jargon_in(said)
 
 
-@needs
-@pytest.mark.parametrize("tool", ["interaction", "boundary"])
-def test_the_map_lies_on_the_tissue_with_a_value_in_each_square(tissue, tool):
-    path, eff, _document, work = tissue[tool]
-    figure = figures.draw(tool, eff, path, work, "areas_map", {}, {"image_groups": ["condition"]})["figure"]
-    unread, squares = [t for t in figure["data"] if t["type"] == "heatmap"]
-    times = 2 ** np.asarray(figures._decode(squares["z"]), float)
-    assert np.nanmax(times) >= 1.5 and squares["meta"]["smLog2"]
-    assert (np.asarray(figures._decode(unread["z"]), float) == 1).any()  # too few cells: said on hover
-    assert "1x" in squares["colorbar"]["ticktext"]
-    said = [t for row in squares["text"] for t in row if "x expected" in t]
-    assert said and all(len(t.split("x expected")[0]) <= 5 for t in said)  # two figures, not sixteen
-    drawn = {t["name"]: len(figures._decode(t["x"])) for t in figure["data"] if t["type"] == "scattergl"}
-    assert "other cells" in drawn and "T" in drawn and all(drawn.values())
-    assert "µm" in " ".join(a["text"] for a in figure["layout"]["annotations"])  # the scale bar
-    # The color bar is as tall as the squares: the page lays it from their foot (scimapFigures.hugMatrix).
-    assert figure["layout"]["meta"]["smSquare"] and 0 < figure["layout"]["meta"]["smFoot"] < 0.2
+KEY = {"interaction": "M::T", "boundary": "T::outer edge"}
+
+
+def _key(eff, path, tool):
+    """The pair as the run named it (either way round)."""
+    a, b = KEY[tool].split("::")
+    frame = results._uns_frame(str(path), f"{eff['label']}{tissueshare.STEPS[tool]['part']}")
+    held = set(frame["phenotype"].astype(str) + "::" + frame[tissueshare.STEPS[tool]["second"]].astype(str))
+    return next(k for k in (f"{a}::{b}", f"{b}::{a}") if k in held)
 
 
 @needs
 @pytest.mark.parametrize("tool", ["interaction", "boundary"])
-def test_the_map_is_in_microns_where_the_pixel_size_is_known(tissue, tool):
+def test_the_map_is_the_shared_tissue_map_with_its_places(tissue, tool):
+    """The page draws it (scimapEmbed.js): cells, images and legend as every tissue map, the places from places.bin."""
     path, eff, _document, work = tissue[tool]
-    work = {**work, "microns_per_unit": 0.5}
+    c = views.context(tool, eff, work, {"image_groups": ["condition"]})
+    view = views.find(tool, "areas_map", c)
+    assert view.kind == "embedding"
+    scatter = views.spec(tool, view, c, {"area_only": True, "area_pair": _key(eff, path, tool)})["scatter"]
+    asked = scatter["places"]
+    assert scatter["color"] == "ct" and asked["only"] is True and asked["squares"] is True and asked["key"] == _key(eff, path, tool)
+    assert asked["said"] in ("M and T", "T and M") if tool == "interaction" else "T" in asked["said"]
+    if tool == "interaction":
+        # A and B are chosen apart, so a pair may come the other way round: the same places, A first as chosen.
+        turned = tissueshare.turned(asked["key"])
+        other = views.spec(tool, view, c, {"area_pair": turned})
+        again = other["scatter"]["places"]
+        assert again["key"] == asked["key"] and [again["a"], again["b"]] == turned.split("::")
+        assert other["kwargs"]["pairs"] == [asked["key"]]
+        control = views.controls(c)["area_pair"]
+        assert control["type"] == "pair" and control["separator"] == "::"
 
-    def right(opts):
-        figure = figures.draw(tool, eff, path, work, "areas_map", opts, {"image_groups": ["condition"]})["figure"]
-        said = " ".join(a["text"] for a in figure["layout"]["annotations"])
-        return figure["layout"]["xaxis"]["range"][1], said
 
-    micron, pixel = right({}), right({"length_unit": "px"})
-    assert micron[0] == pytest.approx(pixel[0] / 2) and "µm" in micron[1] and "px" in pixel[1]
+@needs
+@pytest.mark.parametrize("tool", ["interaction", "boundary"])
+def test_the_places_of_an_image_and_its_percentages(tissue, tool):
+    from plexora.plugins.scimap.server import places
+
+    path, eff, _document, work = tissue[tool]
+    work = {**work, "path": str(path)}
+    key = _key(eff, path, tool)
+    meta, arrays = places.places(work, eff, tool, "trt0", key)
+    got = dict(arrays)
+    n = len(got["state"])
+    assert n and all(len(got[k]) == n for k in ("x", "y", "times", "fdr", "weight"))
+    found = got["state"] >= places.HERE
+    assert found.any() and (got["times"][found] > 1).all() and np.nanmin(got["fdr"][got["state"] == 3]) <= 0.05
+    obs = ad.read_h5ad(path, backed="r").obs
+    here = (obs["imageid"] == "trt0").to_numpy()
+    assert len(got["flag"]) == len(obs) and not got["flag"][~here].any()
+    # Every cell flagged as in a place stands in one of the squares drawn, and none outside them.
+    xy = obs[["X_centroid", "Y_centroid"]].to_numpy()[here]
+    side = meta["side"]
+    corners = np.stack([got["x"], got["y"]], axis=1)[found]
+    inside = ((xy[:, None] >= corners - 0.01) & (xy[:, None] < corners + side + 0.01)).all(axis=2).any(axis=1)
+    flagged = (got["flag"][here] & places.FOUND) > 0
+    assert flagged.any() and (inside[flagged]).all() and np.mean(inside == flagged) > 0.999
+    assert set(meta["by_image"]) == set(IMAGES)
+    row = meta["by_image"]["trt0"]
+    assert row["beyond"] == pytest.approx(row["share"] - row["expected"], abs=0.02) and 0 < row["share"] <= row["tested"] <= 100
+    # The share is the squares found, as the page draws them.
+    if tool == "interaction":
+        assert row["share"] == pytest.approx(100 * got["weight"][found].sum() / got["weight"].sum(), abs=0.1)
+    assert meta["typical"]["tested"] and meta["um_per_unit"] == 0.5
+    count = meta["cells"]["a"]
+    assert 0 < count["found"] <= count["n"] == int((here & (obs["ct"] == meta["a"]).to_numpy()).sum())
+    if tool == "interaction":
+        # How many of each type have the other within the step's radius, counted here by hand.
+        kinds, r = obs["ct"].astype(str).to_numpy()[here], 20
+        mine, other = xy[kinds == meta["a"]], xy[kinds == meta["b"]]
+        near = np.array([(np.hypot(*(other - p).T) <= r).any() for p in mine])
+        assert count["next"] == int(near.sum()) and meta["radius"] == r
+        if hasattr(__import__("scimappro.sp._interactionAreas", fromlist=["x"]), "sharesNear"):
+            # They were made to meet: far more are near than with the types shuffled nearby.
+            assert 0 < count["chance"] < 0.9 * count["next"]
+        assert ((got["flag"][here] & places.NEXT) > 0)[kinds == meta["a"]].tolist() == near.tolist()
+    else:
+        assert "next" not in count
+    with pytest.raises(places.PlacesError):
+        places.places(work, eff, tool, "trt0", "T::Nothing")
+
+
+@needs
+def test_only_where_they_meet_reaches_the_downloaded_map(tissue):
+    path, eff, _document, work = tissue["interaction"]
+    c = views.context("interaction", eff, work, {})
+    view = views.find("interaction", "areas_map", c)
+    kw = views.spec("interaction", view, c, {"area_only": True})["kwargs"]
+    assert kw.get("onlyFound") is True or not install.has_param("pl.spatialCooccurrence", "onlyFound")
+    assert "onlyFound" not in views.spec("interaction", view, c, {})["kwargs"] or not views.spec("interaction", view, c, {})["kwargs"]["onlyFound"]
 
 
 @needs
@@ -222,7 +281,7 @@ def test_t_cells_gather_along_part_of_the_edge(tissue):
     body = _body(tissue, "boundary")
     row = next(r for r in body["share_of"]["rows"] if r["key"] == "T::outer edge")
     assert row["above"] >= 6 and body["share_of"]["of"] == "edge"
-    assert "Stretches 200 px" in tools.chips("boundary", tissue["boundary"][1], tissue["boundary"][3])
+    assert "Stretches 100 µm" in tools.chips("boundary", tissue["boundary"][1], tissue["boundary"][3])
 
 
 @needs

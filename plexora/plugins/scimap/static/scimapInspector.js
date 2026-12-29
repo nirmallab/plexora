@@ -70,7 +70,7 @@ window.ScimapInspector = (function () {
     class Inspector {
         constructor(ctx) {
             this.ctx = ctx;
-            this.acc = new (U().Accordion)({ storeKey: OPEN_KEY, initial: "data", fallback: "data",
+            this.acc = new (U().Accordion)({ storeKey: OPEN_KEY, initial: "data", fallback: "data", folded: "read",
                 onChange: (id) => { if (id === "read") this.ctx.helpOpened?.(); } });
             this.root = h("aside.sm-inspector", { "aria-label": "Plot settings" });
             this.setWidth(readWidth());
@@ -152,6 +152,7 @@ window.ScimapInspector = (function () {
             }
             const panelKey = cur.s.cell.id + "/" + cur.p.id + "/" + cur.s.runId;
             const viewKey = panelKey + "/" + cur.p.view;
+            if (viewKey !== this.viewKey) this.acc.fold();
             if (panelKey !== this.panelKey) {
                 this.panelKey = panelKey;
                 this.viewKey = viewKey;
@@ -511,11 +512,12 @@ window.ScimapInspector = (function () {
             });
             const text = (now, keys) => (now ? keys.map((k) => this.valueText(now.s, now.p, k, V().control(now.s, k)))
                 .filter(Boolean).join(" · ") : "");
+            // How to read this stands last, folded until asked for (owner, 2026-12-28).
             return [
-                this.readSection(cur),
                 this.section("data", "Data", data, (now) => text(now, dataKeys)),
                 this.section("display", "Display", display, (now) => text(now, displayKeys)),
                 this.exportSection(cur),
+                this.readSection(cur),
             ];
         }
 
@@ -562,6 +564,8 @@ window.ScimapInspector = (function () {
             // A setting that only counts with another one on (the p cut, with Significant only).
             if (c.requires && !V().effective(s, p, c.requires)) return "";
             if (c.type === "segment") return ((c.choices || []).find((x) => x.value === v) || {}).label || "";
+            if (c.type === "pair") return V().pairSides(s, p, key).join(" and ");
+            if (c.type === "bins") return window.ScimapBins.text(c, (k) => V().effective(s, p, k));
             if (c.type === "toggle") return v && !c.disabled ? c.label : "";
             if (c.type === "range") {
                 // As many decimals as the step has: a p cut of 0.05 reads 0.050, not 0.1; 20 cells read 20.
@@ -619,6 +623,31 @@ window.ScimapInspector = (function () {
                 const update = (now) => f.set(V().choiceLabel(c, V().effective(now.s, now.p, key)));
                 update(live());
                 this.updaters.push(update);
+                return f.node;
+            }
+            if (c.type === "pair") {
+                if (!(c.choices || []).length) return null;
+                const sides = ["a", "b"].map((side, i) => {
+                    const f = U().field({ label: "Cell type " + side.toUpperCase(), onOpen: (anchor) => {
+                        const now = live();
+                        V().sidePicker(anchor, now.s, now.p, key, side);
+                    } });
+                    const update = (now) => f.set(V().pairSides(now.s, now.p, key)[i] || "");
+                    update(live());
+                    this.updaters.push(update);
+                    return f.node;
+                });
+                return h("div.sm-insp-pair", null, sides[0], h("span", null, "and"), sides[1]);
+            }
+            if (c.type === "bins") {
+                const said = (now) => window.ScimapBins.text(c, (k) => V().effective(now.s, now.p, k));
+                const f = U().field({ label: c.label, onOpen: (anchor) => {
+                    const now = live();
+                    window.ScimapBins.open(anchor, { control: V().control(now.s, key) || c, get: (k) => V().effective(now.s, now.p, k),
+                        set: (patch) => V().setOpts(cell, p.id, patch) });
+                } });
+                f.set(said(live()));
+                this.updaters.push((now) => f.set(said(now)));
                 return f.node;
             }
             if (c.type === "segment") {
@@ -682,7 +711,8 @@ window.ScimapInspector = (function () {
             const formats = view.kind === "table" || view.kind === "rows" || view.kind === "related" ? [] : ["png", "svg", "pdf"];
             // An Image overlay: every download is the picture on the page -- the image, the cells, the links and
             // the density, without the controls -- not SCIMAP Pro's map alone (owner, 2026-12-11).
-            const embed = view.id === "overlay" ? this.embedOf(cur) : null;
+            // So is the map of where two types meet: its squares, its switches and the groups hidden.
+            const embed = view.id === "overlay" || view.id === "areas_map" ? this.embedOf(cur) : null;
             const onPage = Boolean(embed && embed.exportFile);
             const tiles = formats.map((fmt) => h("button.sm-insp-format", { type: "button",
                 "data-tooltip": onPage ? ({ png: "PNG: the map as on the page, with its legend",
@@ -796,7 +826,7 @@ window.ScimapInspector = (function () {
                     if (colorRow) colorRow.hidden = paired();
                 };
                 // A pair map is coloured by its pair (From and To below), not by a column.
-                const paired = () => Boolean(embed.hasPair && embed.hasPair());
+                const paired = () => Boolean((embed.hasPair && embed.hasPair()) || (embed.placesSpec && embed.placesSpec()));
                 let colorRow = null;
                 // Drawn before the embedding has read its columns: fill in when it has.
                 if (embed.root) {
@@ -839,8 +869,8 @@ window.ScimapInspector = (function () {
                 this.attached = embed;
                 annotate = this.section("annotate", "Annotate", [this.annotateHost], this.countText(embed));
             }
-            return [this.readSection(cur), this.section("data", "Data", data), this.section("display", "Display", display),
-                annotate, this.exportSection(cur)];
+            return [this.section("data", "Data", data), this.section("display", "Display", display),
+                annotate, this.exportSection(cur), this.readSection(cur)];
         }
 
         countText(embed) {

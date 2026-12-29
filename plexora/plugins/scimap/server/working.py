@@ -21,6 +21,7 @@ Jupyter, and an exported script can rely on the same columns.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -143,6 +144,18 @@ class reading:
         if self._lock is not None:
             self._lock.release()
         return False
+
+
+@contextlib.contextmanager
+def read_turn(path):
+    """Around a page's read of the working file, so that no step starts writing beside it (HDF5 refuses the write:
+    "file is already open for read-only"). While a step is writing, the read goes on without a wait."""
+    lock = read_lock(path)
+    try:
+        yield
+    finally:
+        if lock is not None:
+            lock.release()
 
 
 class writing:

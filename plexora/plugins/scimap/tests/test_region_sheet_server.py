@@ -262,6 +262,10 @@ def test_the_on_image_shares_are_read_once_per_working_file(monkeypatch, tmp_pat
     monkeypatch.setattr(store_mod, "openTable", lambda *a, **k: opened.append(1) or Table())
     monkeypatch.setattr(ROIRepository, "image_size", lambda self: (100, 100))
     monkeypatch.setattr(regions, "_shares", {})
+    from plexora.plugins.scimap.server import context
+
+    pictured = {"imgA", "imgB"}
+    monkeypatch.setattr(context, "has_image", lambda name: name in pictured)
     made = regions.frames(DOCUMENT, work)
     first = regions.on_image(DOCUMENT, work, made)
     assert first == {"imgA": 1.0, "imgB": 0.0}
@@ -270,3 +274,8 @@ def test_the_on_image_shares_are_read_once_per_working_file(monkeypatch, tmp_pat
     path.write_bytes(b"xy")
     regions.on_image(DOCUMENT, work, made)
     assert len(opened) == 2
+
+    # A cell table with no image has a blank frame its cells need not be on: nothing to refuse its ROIs for.
+    pictured.discard("imgB")
+    monkeypatch.setattr(regions, "_shares", {})
+    assert regions.on_image(DOCUMENT, work, made) == {"imgA": 1.0, "imgB": None}

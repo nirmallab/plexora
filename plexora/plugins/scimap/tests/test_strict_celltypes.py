@@ -139,6 +139,35 @@ def test_the_library_keeps_a_table_by_name(lab):
 
 
 @needs
+def test_deleting_from_the_library_takes_only_that_name(lab):
+    """"T cells" and "T-cells" are one name to the marker package's own `remove`; here each is its own entry."""
+    for name in ("T cells", "Tcells", "Myeloid"):
+        phenostep.save(WORK, {"rules": ROWS}, name)
+    phenostep.forget("T cells")
+    assert sorted(x["name"] for x in phenostep.library()) == ["Myeloid", "Tcells"]
+    with pytest.raises(KeyError):
+        phenostep.forget("T cells")
+    assert len(phenostep.library()) == 2
+
+
+@needs
+def test_the_page_deletes_a_saved_entry_and_gets_the_rest_back(lab):
+    from flask import Flask
+
+    from plexora.plugins.scimap.server.routes import celltypes_library
+
+    phenostep.save(WORK, {"rules": ROWS}, "Immune panel")
+    phenostep.save(WORK, {"rules": ROWS}, "Myeloid")
+    app = Flask(__name__)
+    with app.test_request_context(method="DELETE", json={"name": "Immune panel"}):
+        got = app.make_response(celltypes_library("nb_any")).get_json()
+    assert got["success"] and [x["name"] for x in got["saved"]] == ["Myeloid"]
+    with app.test_request_context(method="DELETE", json={}):
+        got = app.make_response(celltypes_library("nb_any")).get_json()
+    assert not got["success"] and [x["name"] for x in phenostep.library()] == ["Myeloid"]
+
+
+@needs
 def test_the_planned_call_runs_in_scimap_pro_and_holds_the_rules(lab):
     import anndata as ad
     import numpy as np

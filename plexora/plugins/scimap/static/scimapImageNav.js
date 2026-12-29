@@ -9,7 +9,7 @@
 // (scimapSideCol.js), which is then its head, its fold and its width; `onCount(text)` says how many are listed.
 //
 // ScimapImageNav.create({ notebookId, onPick(value), display(value), bare, onCount(text) })
-//   -> { root, set({ images, current, metric: {value: number}, metricLabel }), step(d), destroy() }
+//   -> { root, set({ images, current, metric: {value: number}, metricLabel, format(number) }), step(d), destroy() }
 window.ScimapImageNav = (function () {
     "use strict";
 
@@ -101,7 +101,7 @@ window.ScimapImageNav = (function () {
                 const on = String(r.v) === String(state.current);
                 spacer.append(h("div.sm-nav-row" + (on ? ".is-current" : ""), { role: "option", "aria-selected": String(on),
                     style: { top: k * ROW + "px" }, title: r.name, onclick: () => pick(r.v) },
-                h("span.sm-nav-name", null, r.name), h("span.sm-nav-metric", null, fmt(r.m))));
+                h("span.sm-nav-name", null, r.name), h("span.sm-nav-metric", null, r.m === undefined ? "" : state.format ? state.format(r.m) : fmt(r.m))));
             }
         }
 
@@ -186,6 +186,7 @@ window.ScimapImageNav = (function () {
                 state.current = n.current === undefined ? state.current : n.current;
                 state.metric = n.metric || null;
                 state.metricLabel = n.metricLabel || "Cells";
+                state.format = n.format || null;
                 if (state.sort === "metric" && !state.metric) state.sort = "order";
                 paintSorts();
                 paintList(true);

@@ -164,6 +164,7 @@ window.ScimapViews = (function () {
         if (c.type === "segment") return c.choices[0] && c.choices[0].value;
         if (c.type === "toggle") return false;
         if (c.type === "range") return c.min;
+        if (!c.choices) return null;
         if (key === "markerB") return c.choices[1] || c.choices[0] || null;
         return c.choices[0] !== undefined ? c.choices[0] : null;
     }
@@ -626,6 +627,7 @@ window.ScimapViews = (function () {
         const view = viewOf(s, p.view);
         return (view.quick || []).map((k) => {
             const c = control(s, k);
+            if (c && c.type === "bins" && window.ScimapBins && (view.controls || []).includes(k)) return binsButton(s, p, k, c);
             if (!c || c.type !== "segment" || !(view.controls || []).includes(k) || !window.ScimapUi) return null;
             const seg = window.ScimapUi.segmented({ label: c.label, className: "sm-view-quick",
                 choices: c.choices.map((x) => ({ value: x.value, label: x.label })),
@@ -634,6 +636,23 @@ window.ScimapViews = (function () {
             seg.node.setAttribute("data-tooltip", c.label + (c.note ? ": " + c.note : ""));
             return seg.node;
         }).filter(Boolean);
+    }
+
+    // The bins of a plot by distance, on its own bar: what they are, and the card that sets them (scimapBins.js).
+    function binsButton(s, p, key, c) {
+        const get = (k) => effective(s, p, k);
+        return h("button.sm-view-bins", { type: "button", "aria-haspopup": "dialog", "data-sm-opt": s.cell.id + "/" + p.id + "/" + key,
+            "aria-label": "Bins: " + window.ScimapBins.text(c, get), "data-tooltip": "Set the bins", onclick: (e) => window.ScimapBins.open(e.currentTarget, { control: c, get,
+                set: (patch) => setOpts(s.cell.id, p.id, patch), reanchor: chipFor(s, p, key) }) },
+        window.ScimapBins.text(c, get), icon("chevD", "xs"));
+    }
+
+    /** The numbers under a plot, with their download. */
+    function tableUnder(s, p, table) {
+        return h("div.sm-view-table", null,
+            h("div.sm-view-table-bar", null, h("button.sm-btn", { type: "button", "data-tooltip": "Every row, as CSV",
+                onclick: () => csv(s.cell.id, p.id) }, icon("download", "xs"), h("span", null, "Download table"))),
+            rowsTable(table));
     }
 
     function tools(s, p, reg) {
@@ -808,7 +827,7 @@ window.ScimapViews = (function () {
                     return;
                 }
                 caption(reg, entry.title, "");
-                host.append(h("div.sm-view-table", null, rowsTable(entry.table)));
+                host.append(tableUnder(s, p, entry.table));
             }).catch((err) => {
                 if (token !== reg.token) return;
                 host.textContent = "";
@@ -929,6 +948,15 @@ window.ScimapViews = (function () {
                     return e && e.root ? e.root.querySelector('[data-pair-side="' + side + '"]') : null;
                 }, only && only.length ? only : null);
             },
+            // Where two types meet: A and B each open their list; where one gathers, the type and side of the edge.
+            onPlacesPick: (anchor, side) => {
+                const again = () => {
+                    const e = s.embeds && s.embeds[p.id];
+                    return e && e.root ? e.root.querySelector('[data-pair-side="' + side + '"]') : null;
+                };
+                if (side === "one") onePicker(anchor, s, p, "area_pair", again);
+                else sidePicker(anchor, s, p, "area_pair", side, again);
+            },
             onPairOpt: (key, value) => { if (owns(key)) setOpt(s.cell.id, p.id, key, value); },
             // Cell polarization: the marker opens its list on the plot bar.
             onPolarPick: (anchor) => {
@@ -1020,7 +1048,7 @@ window.ScimapViews = (function () {
             if (entry.table && host.contains(div)) {
                 // A plot with its numbers under it (Spatial distance's Within distance).
                 host.querySelectorAll(":scope > .sm-view-table").forEach((el) => el.remove());
-                host.append(h("div.sm-view-table", null, rowsTable(entry.table)));
+                host.append(tableUnder(s, p, entry.table));
             }
             applyPoints(div, Number(p.opts.points) || 1);
             plotTools(s, p, reg, div);
@@ -1098,6 +1126,30 @@ window.ScimapViews = (function () {
         window.ScimapUi.pickList(anchor, { title: c.label, noun: c.noun || "values", reanchor: reanchor || chipFor(s, p, key),
             items: choices.map((v) => ({ value: v, label: choiceLabel(c, v) })),
             value: effective(s, p, key), onChange: (v) => setOpt(s.cell.id, p.id, key, v === "" && !NOTHING.has(key) ? null : v) });
+    }
+
+    /** A `pair` control's two sides as chosen, [A, B]. */
+    function pairSides(s, p, key) {
+        const c = control(s, key);
+        return String(effective(s, p, key) || "").split(c.separator);
+    }
+
+    /** One side of a `pair` control: A offers every type in a pair the step has, B the ones it has with A. Another A
+     *  keeps B where the step has the two together, else takes the first it has. */
+    function sidePicker(anchor, s, p, key, side, reanchor) {
+        const c = control(s, key);
+        const [a, b] = pairSides(s, p, key);
+        const pairs = c.choices.map((k) => String(k).split(c.separator));
+        const withOf = (one) => [...new Set(pairs.filter((x) => x.includes(one)).map((x) => (x[0] === one ? x[1] : x[0])))];
+        const every = [...new Set(pairs.flat())];
+        window.ScimapUi.pickList(anchor, { title: side === "a" ? "Cell type A" : "Cell type B", noun: "cell types", reanchor,
+            items: side === "a" ? every : withOf(a), value: side === "a" ? a : b,
+            onChange: (v) => {
+                if (!v) return;
+                const has = side === "a" ? withOf(v) : [];
+                const two = side === "b" ? [a, v] : [v, has.includes(b) ? b : has.find((x) => x !== v) || has[0]];
+                setOpt(s.cell.id, p.id, key, two.join(c.separator));
+            } });
     }
 
     // A checklist that applies as it changes: what a view is narrowed to
@@ -1582,21 +1634,7 @@ window.ScimapViews = (function () {
     // `[header, rows]` from a drawn figure: a heatmap's matrix, bars' heights.
     function plotted(figure) {
         const data = (figure && figure.data) || [];
-        let heats = data.filter((t) => t.type === "heatmap" && t.z);
-        // A map of places holds log2 of times expected beside a grey layer that is no value.
-        const places = heats.filter((t) => t.meta && t.meta.smLog2);
-        if (places.length) {
-            // A row per square, with what its hover says: the FDR is there.
-            const rows = [];
-            places.forEach((t) => {
-                const x = decode(t.x), y = decode(t.y), z = decode(t.z);
-                z.forEach((row, i) => Array.from(row).forEach((v, j) => {
-                    if (v !== null && Number.isFinite(v)) rows.push([x[j], y[i], Number((2 ** v).toPrecision(3)), String((t.text && t.text[i] && t.text[i][j]) || "").replace(/&lt;/g, "<")]);
-                }));
-            });
-            const unit = (String(places[0].hovertemplate || "").match(/µm|px/) || [""])[0];
-            return [["x", "y"].map((n) => (unit ? n + " (" + unit + ")" : n)).concat(["times expected", "reading"]), rows];
-        }
+        const heats = data.filter((t) => t.type === "heatmap" && t.z);
         if (heats.length) {
             // The values as plotted are not always the values: a log distance matrix holds log1p of each
             // distance (its colour bar is ticked in distances), written back as distances here.
@@ -1639,6 +1677,12 @@ window.ScimapViews = (function () {
         const p = panelOf(s, panelId);
         if (!s || !p) return false;
         const view = viewOf(s, p.view);
+        const map = view.kind === "embedding" ? scatterOf(cellId, panelId) : null;
+        const squares = map && map.places && map.placesSpec() ? map.places.csv() : null;
+        if (squares) {
+            window.ScimapPlots.csv(((s.run.effective || {}).label || s.cell.tool) + "_" + p.view + ".csv", squares[0], squares[1]);
+            return true;
+        }
         if (view.kind === "table" || view.kind === "embedding" || view.kind === "related") return false;
         if (view.kind === "markers") {
             if (!s.hooks.markersCsv) return false;
@@ -1737,8 +1781,8 @@ window.ScimapViews = (function () {
     }
 
     return {
-        grid, step, viewOf, control, NOTHING, effective, valueOf, choiceLabel, multiText, setView, show, setOpt, keep, reset, add, remove,
-        select, setPicking, watch, current, nth, forget, firstPanel, csv, call, download, multiPicker, onePicker,
+        grid, step, viewOf, control, NOTHING, effective, valueOf, choiceLabel, multiText, setView, show, setOpt, setOpts, keep, reset, add, remove,
+        select, setPicking, watch, current, nth, forget, firstPanel, csv, call, download, multiPicker, onePicker, pairSides, sidePicker,
         selected: () => selected, WIDE, scatterOf, entryOf, drawnKey, focus, entryFor,
     };
 })();

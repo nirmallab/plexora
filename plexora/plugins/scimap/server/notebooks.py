@@ -37,7 +37,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 45  # 45: Cell-cell interaction and Boundaries say in how much of the tissue or the edge, Hotspots, Proximity score and Cell aggregates how much of it their places cover; 44: Normalize says what the cells held before scaling, PCA & neighbors whether a component follows the counts per cell; 43: Batch correction reads its mixing against shuffled images and names the cell type that lost the most; 41: a comparison leads with what passes, Mixed model names only that and says the rest as notes; 38: Cell composition and Marker expression between two regions read across patients; 36: Cell aggregates counts its patches, against chance and across patients; 35: Find markers says which groups' markers hold across patients; 34: Spatially variable genes ranked by strength, counted against the control probes and tested across patients; 33: Proximity score says whether its zone is more than chance; 32: Distance gradients leads with a trend tested across the patients, inside the cells that carry the marker; 31: Hotspots says where several are concentrated together and whether they meet more than by chance; 30: Boundaries around one region say who stands at its edge, tested across patients; 29: small images still name the pair the test across them reads, and a pair left out of some images says so; Spatial distance names two different types, how many images agree, and the pairs its test across images finds; 27: neighborhoods counted by patient when one has several images, and those most of whose cells come from one named in the notes; 25: Cell polarization over several images leads with a pair that passes its test across them, names the markers that point one way whatever the neighbor, and counts the markers that share one direction; 23: over several images the polarization headline leads with a pair tested in the most images, "in 1 of 4 images" when not all, and in how many its adjusted p passed; 22: Cell polarization names the cell types it never tested in its notes (3 named, the rest counted); 21: the share of labels a neighbor decided is said on Cell types only, compact ("32 cells (<0.1%) labelled partly from their neighbors (spill 32)"), never on the spatial steps after it; 20: Find markers carries `hidden` and `prevalence` for the page-drawn Top markers view; 19: distance headline and "In your result" leave out an image's pair under 20 cells of the target kind ("N pairs left out: ..."), its distances written out ("8,780 px", never "8.78e+03"); 18: numbered compare groups said with their column ("dead = 1"); the heatmap tip names the values its means read, in the plot note's words; batch "Image mixing rose: 3.26 → 5.94 (12 = fully mixed)"; a kind with itself "cluster 2 cells next to each other"; SVG says no clear pattern when no feature passes SCIMAP Pro's adjusted p < 0.05; 17: result-text audit -- "In your result" names labels with their column ("cluster 7"), ratios under 1 said as "0.77x", never "1.3x less"; spatially variable features ranked by their median over images; distance says when no pair sits farther than chance; "Looks fine" never under a warning; the top-marker note says its 1.5x rule; 16:headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 46  # 46: a step's reach is said in µm where the pixel size is known; 45: Cell-cell interaction and Boundaries say in how much of the tissue or the edge, Hotspots, Proximity score and Cell aggregates how much of it their places cover; 44: Normalize says what the cells held before scaling, PCA & neighbors whether a component follows the counts per cell; 43: Batch correction reads its mixing against shuffled images and names the cell type that lost the most; 41: a comparison leads with what passes, Mixed model names only that and says the rest as notes; 38: Cell composition and Marker expression between two regions read across patients; 36: Cell aggregates counts its patches, against chance and across patients; 35: Find markers says which groups' markers hold across patients; 34: Spatially variable genes ranked by strength, counted against the control probes and tested across patients; 33: Proximity score says whether its zone is more than chance; 32: Distance gradients leads with a trend tested across the patients, inside the cells that carry the marker; 31: Hotspots says where several are concentrated together and whether they meet more than by chance; 30: Boundaries around one region say who stands at its edge, tested across patients; 29: small images still name the pair the test across them reads, and a pair left out of some images says so; Spatial distance names two different types, how many images agree, and the pairs its test across images finds; 27: neighborhoods counted by patient when one has several images, and those most of whose cells come from one named in the notes; 25: Cell polarization over several images leads with a pair that passes its test across them, names the markers that point one way whatever the neighbor, and counts the markers that share one direction; 23: over several images the polarization headline leads with a pair tested in the most images, "in 1 of 4 images" when not all, and in how many its adjusted p passed; 22: Cell polarization names the cell types it never tested in its notes (3 named, the rest counted); 21: the share of labels a neighbor decided is said on Cell types only, compact ("32 cells (<0.1%) labelled partly from their neighbors (spill 32)"), never on the spatial steps after it; 20: Find markers carries `hidden` and `prevalence` for the page-drawn Top markers view; 19: distance headline and "In your result" leave out an image's pair under 20 cells of the target kind ("N pairs left out: ..."), its distances written out ("8,780 px", never "8.78e+03"); 18: numbered compare groups said with their column ("dead = 1"); the heatmap tip names the values its means read, in the plot note's words; batch "Image mixing rose: 3.26 → 5.94 (12 = fully mixed)"; a kind with itself "cluster 2 cells next to each other"; SVG says no clear pattern when no feature passes SCIMAP Pro's adjusted p < 0.05; 17: result-text audit -- "In your result" names labels with their column ("cluster 7"), ratios under 1 said as "0.77x", never "1.3x less"; spatially variable features ranked by their median over images; distance says when no pair sits farther than chance; "Looks fine" never under a warning; the top-marker note says its 1.5x rule; 16:headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -286,6 +286,9 @@ def work_of(document, data_id=None) -> dict:
     if hidden & {c.get("name") for c in work.get("columns") or []}:
         work["columns"] = [c for c in work["columns"] if c.get("name") not in hidden]
     work = _notebook_colors(document, work)
+    from plexora.plugins.scimap.server import regionstep
+
+    work = regionstep.hide_ids(document, work)
     work = _inherit_colors(document, work)
     work = _column_names(document, work, data_id or MAIN)
     # The kind of data (imaging, single-cell RNA, spots, bins) and the unit of
@@ -398,10 +401,12 @@ def _roi_colors(document) -> dict:
         if cell.get("tool") != "regions":
             continue
         effective = (_shown_run(cell) or {}).get("effective") or {}
-        colors = (effective.get("regions") or {}).get("colors")
+        used = effective.get("regions") or {}
+        colors = used.get("colors")
         label = effective.get("label")
-        if colors and label:
-            out[label] = out[f"{label}_qc"] = {regions.OUTSIDE: "#AEB6C2", regions.NO_REGIONS: "#DCE1E8", **colors}
+        for name in (*(used.get("columns") or (label,)), *(used.get("added") or {}).values(),
+                     used.get("qc_column") or f"{label}_qc") if colors and label else ():
+            out[name] = {regions.OUTSIDE: "#AEB6C2", regions.NO_REGIONS: "#DCE1E8", **colors}
     return out
 
 
@@ -1834,6 +1839,16 @@ def _find(document, cell_id):
     raise RunError("invalid_input", "That step no longer exists.")
 
 
+def _measured(document) -> dict:
+    """The working record with the size of a unit of its positions (`units.scale`): what a new step's lengths are
+    worked out from."""
+    work = document.get("working") or {}
+    try:
+        return {**work, "spatial_scale": units.scale(document, work)}
+    except Exception:  # noqa: BLE001 -- lengths then stay in the positions' own unit
+        return work
+
+
 def _apply(document, op):
     kind = op.get("op")
     if kind == "add_cell":
@@ -1856,7 +1871,8 @@ def _apply(document, op):
             # a step the result asks for: a guided analysis lets it through
             # (owner, 2026-12-05). Anything else waits for its stage.
             workflow.check_add(document, tool_id)
-        cell = _new_cell(tool_id, op.get("params"))
+        measured = _measured(document) if tools.lengths(tool_id) else {}
+        cell = _new_cell(tool_id, tools.lengths_kept(tool_id, op.get("params"), measured))
         if op.get("views"):
             # A shortcut row (Cell density) opens the step on one of its views: display only.
             from plexora.plugins.scimap.server import views as _views
@@ -1876,12 +1892,14 @@ def _apply(document, op):
         # at one ring of neighbors most cells have too few carriers to score.
         if tool_id != "polarization" and "radius" in {f["name"] for f in tools.TOOLS[tool_id].get("fields", [])} \
                 and "radius" not in (op.get("params") or {}):
-            radius = tools.derived_radius(document.get("working") or {})
+            radius = tools.derived_radius(measured)
             if radius:
                 cell["params"]["radius"] = radius
+        elif tool_id == "polarization" and "radius" not in (op.get("params") or {}) and units.per_px(measured):
+            cell["params"]["radius"] = units.start(tools.defaults(tool_id)["radius"], measured)
         if tool_id == "distance" and "reach" not in (op.get("params") or {}):
             # Spatial distance's Count within: about the first ring of neighbors too.
-            cell["params"]["reach"] = tools.derived_radius(document.get("working") or {}) or cell["params"]["reach"]
+            cell["params"]["reach"] = tools.derived_radius(measured) or cell["params"]["reach"]
         sized = tissueshare.STEPS.get(tool_id)
         if sized and sized["field"] not in (op.get("params") or {}):
             # Where two types meet, or a type gathers along an edge: squares 200 µm wide.
@@ -1966,6 +1984,8 @@ def _apply(document, op):
     elif kind == "set_params":
         cell = _find(document, op["id"])
         given = op.get("params") or {}
+        if any(isinstance(given.get(name), str) for name in tools.lengths(cell["tool"])):
+            given = tools.lengths_kept(cell["tool"], given, _measured(document))
         cell["params"] = {**cell.get("params", {}), **given}
         for key in op.get("clear") or []:
             cell["params"].pop(key, None)
@@ -2348,6 +2368,8 @@ def clash(document, cell, work, effective) -> dict | None:
     tool = tools.TOOLS.get(cell["tool"]) or {}
     if not label or not effective.get("key"):
         return None
+    if label in ((effective.get("regions") or {}).get("added") or {}):
+        return None  # a column of the data chosen for ROI labels: added to, with the column kept (regionstep.BEFORE)
     # The slot the typed name lands in: an obs column, an obsm entry (UMAP)
     # or a layer (Normalize). A name equal to one already there is the same
     # question, Overwrite or Keep both (WP08 left, ADVQA-R4-07).
@@ -2382,6 +2404,11 @@ def clash(document, cell, work, effective) -> dict | None:
         elsewhere = sharing.writers_elsewhere(document, label, work.get("path"))
         if elsewhere:
             kind, source = "notebook", elsewhere[0]
+    if kind is None and cell["tool"] == "regions":
+        from plexora.plugins.scimap.server import regionstep
+
+        if label in regionstep._own_outputs(document, cell["id"]):  # noqa: SLF001
+            return None  # a column of an earlier run whose categories moved out, chosen again
     if kind is None and label in set(tools.own_names(cell).values()):
         # Its own column from earlier settings, kept as a version when the step moved on: no clash.
         return None
@@ -2488,7 +2515,13 @@ def _drop_column(document, cell, label):
     from plexora.plugins.scimap.server.adapter import drop_result
 
     def go(job):
-        return {"dropped": drop_result(work["path"], label)}
+        from plexora.plugins.scimap.server import regionstep
+
+        # A column of the data the ROIs step added labels to goes back as it came; it is never dropped.
+        added = regionstep.added_to(lineage.shown_run(cell)) if cell.get("tool") == "regions" else {}
+        with working.writing(work["path"]):
+            regionstep.put_back(work["path"], added)
+            return {"dropped": [] if label in added else drop_result(work["path"], label)}
 
     runner.submit(runner.Job("drop", go, notebook_id=document["id"], label=f"Removing {label}"))
 
@@ -2636,7 +2669,8 @@ def _run_cell(notebook_id, cell_id, *, sample, initiated_by, auto, on_clash, con
         c["job_id"] = job.id
         if auto:
             c["regions_running"] = (c.get("regions_pending") or {}).get("fingerprint")
-        c["collapsed"] = False
+        if not (auto and c["tool"] in FOLDS):
+            c["collapsed"] = False
         c.pop("base", None)
         if not c.get("folder"):
             index = next(i for i, x in enumerate(document["cells"]) if x["id"] == cell_id)
@@ -2978,10 +3012,29 @@ def sync_regions(notebook_id) -> dict:
         try:
             run_cell(notebook_id, cell_id, initiated_by="sync", auto=True)
         except RunError:
-            pass
+            _no_rois_left(notebook_id, cell_id)
     document = store.load(notebook_id)
     return {c["id"]: c.get("regions_pending") for c in document.get("cells") or []
             if c.get("tool") == "regions" and c.get("regions_pending")}
+
+
+def _no_rois_left(notebook_id, cell_id) -> None:
+    """Every ROI is deleted, so the step cannot run: a column of the data it had added labels to goes back as it came."""
+    from plexora.plugins.scimap.server import regionstep
+
+    document = store.load(notebook_id)
+    cell = _find(document, cell_id)
+    work = work_for(document, cell)
+    held = {c["name"] for c in work.get("columns") or []}
+    names = [n for n in regionstep.added_to(lineage.shown_run(cell)) if f"{n}{regionstep.BEFORE}" in held]
+    if not names or (regionstep.current(document, work, cell) or {}).get("features"):
+        return
+
+    def go(job):
+        with working.writing(work["path"]):
+            return {"put_back": regionstep.put_back(work["path"], names)}
+
+    runner.submit(runner.Job("restore", go, notebook_id=notebook_id, label=f"Putting back {', '.join(names)}"))
 
 
 def _unverified(cell, document) -> bool:
@@ -3178,6 +3231,11 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                                        kept=kept, version=int(kept.name[1:]) if kept else None,
                                        restores=shown.get("run_id") if kept else None, shared=shared)
                 try:
+                    if tool_id == "regions":
+                        from plexora.plugins.scimap.server import regionstep
+
+                        used = effective.get("regions") or {}
+                        regionstep.keep_originals(work["path"], used.get("added") or (), used.get("left") or ())
                     outcome, _receipts = _calls(work, effective, document, run_id, job, calls_made)
                     if job.cancel_requested and outcome.get("mode") == "out-of-core" and effective.get("label"):
                         adapter.drop_result(work["path"], effective["label"])
@@ -3214,6 +3272,9 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
             "mode": outcome.get("mode"), "experimental_unit": outcome.get("experimental_unit"),
             "cache": outcome.get("cache") or {"kind": "computed"},
             "result_of": outcome.get("result_of") or run_id}
+    if tool_id == "regions":
+        # Every column the step wrote, not only its last call's (a category can have a column of its own).
+        done["outputs"] = list(dict.fromkeys([*(done["outputs"] or []), *(effective.get("writes_columns") or [])]))
     if outcome.get("receipts"):
         done["receipts"] = outcome["receipts"]
     effective["experimental_unit"] = outcome.get("experimental_unit")
@@ -3513,6 +3574,8 @@ def _declared(cell, effective) -> list:
                 out.add(f"uns:{label}_null")  # the label-shuffle expectation (A7)
         for spec in call.get("writes") or ():
             out.add(lineage.section(spec))
+    if effective.get("regions"):
+        out |= {lineage.section(spec) for spec in effective.get("writes_columns") or ()}
     return sorted(s for s in out if s)
 
 
@@ -3551,6 +3614,11 @@ def record_names(cell, run) -> None:
         cell["named_on"] = first if first is not None else tools.run_inputs(cell["tool"], run.get("effective"))
 
 
+#: Steps that set up cells for others: folded to their one line once they ran (owner, 2026-12-28). One following the
+#: viewer stays as the person left it, and one that failed stays open with its reason.
+FOLDS = ("regions", "subset")
+
+
 def _finish(notebook_id, cell_id, run):
     store.put_run(notebook_id, run)
 
@@ -3572,6 +3640,8 @@ def _finish(notebook_id, cell_id, run):
                     # Done applied every gate: the step folds, and its Next (Open next step) is the way on
                     # (owner, 2026-12-11). One marker applied to view it keeps the step open.
                     cell["collapsed"] = True
+            if cell["tool"] in FOLDS and not run.get("auto"):
+                cell["collapsed"] = True
             if cell["tool"] == "subset":
                 _register_subset(document, cell, run, previous)
             if cell["tool"] == "prepare":
@@ -5688,6 +5758,14 @@ def _keep_current(notebook_id, cell, path, job=None):
     return None if saved.get("refused") else dest
 
 
+def _regions_left(cell, was, now, path) -> None:
+    """A kept version of the ROIs step went back: a column of the data only the other version labeled goes back too."""
+    if cell.get("tool") == "regions":
+        from plexora.plugins.scimap.server import regionstep
+
+        regionstep.left_behind(path, was, now)
+
+
 def _reuse(notebook_id, cell, record, job):
     """The outcome of a kept version with this run's identity, put back into
     the working file -- or None when there is none and the step must run."""
@@ -5734,6 +5812,7 @@ def _reuse(notebook_id, cell, record, job):
                 with commit.committed(work["path"], versions.sections_of(dest), run_id=record["run_id"],
                                       what="reuse"):
                     versions.restore(work["path"], dest)
+                _regions_left(cell, lineage.shown_run(cell), source, work["path"])
             except versions.Mismatch:
                 return None
     return {"outputs": source.get("outputs"), "warnings": source.get("warnings") or [],
@@ -5916,6 +5995,7 @@ def make_current(notebook_id, cell_id, version, timeout=600, confirm=False) -> d
                 with commit.committed(work["path"], versions.sections_of(dest), run_id=run["run_id"],
                                       what="make_current"):
                     versions.restore(work["path"], dest)
+                _regions_left(c, lineage.shown_run(c), run, work["path"])
             except versions.Mismatch as exc:
                 raise RunError("invalid_input", str(exc)) from exc
             # The job records what it wrote itself: a request that stops
@@ -6705,6 +6785,26 @@ def embedding_polar(notebook_id, cell_id, image, marker, *, source=None, target=
     except KeyError as exc:
         raise RunError("invalid_input", f"The working file has no {exc.args[0]}.") from exc
     except polar.PolarError as exc:
+        raise RunError("invalid_input", str(exc)) from exc
+    return embedding.pack({**meta, "stamp": work.get("mtime")}, arrays)
+
+
+def embedding_places(notebook_id, cell_id, image, key) -> bytes:
+    """The places in one image where two types meet, or one gathers along an edge, as the step found them
+    (server/places.py): the squares, a flag per cell, and the shares of every image."""
+    from plexora.plugins.scimap.server import embedding, places
+
+    document, work = _embedding_work(notebook_id, cell_id)
+    cell = _find(document, cell_id)
+    eff = (cell.get("run") or {}).get("effective") or {}
+    if not eff:
+        raise RunError("invalid_input", "Run the step first.")
+    try:
+        with _reading(work["path"]):
+            meta, arrays = places.places(work, eff, cell.get("tool"), image, key)
+    except KeyError as exc:
+        raise RunError("invalid_input", f"The working file has no {exc.args[0]}.") from exc
+    except places.PlacesError as exc:
         raise RunError("invalid_input", str(exc)) from exc
     return embedding.pack({**meta, "stamp": work.get("mtime")}, arrays)
 

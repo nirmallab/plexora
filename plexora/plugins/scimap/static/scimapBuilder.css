@@ -220,16 +220,25 @@
   padding: 0 10px; height: 30px; font: 600 12px var(--sans); color: var(--ink); box-shadow: var(--pop); pointer-events: none; white-space: nowrap; }
 .sm-ctb .drag-ghost .to { font-weight: 400; color: var(--muted); }
 .sm-ctb .drag-ghost .to b { font-weight: 600; color: var(--accent-ink); }
-/* settings popover */
-.sm-ctb .set { display: grid; gap: 2px; width: 304px; }
-.sm-ctb .set .sec { font-size: 11px; color: var(--faint); padding: 8px 4px 4px; }
-.sm-ctb .set .sec:first-child { padding-top: 2px; }
-.sm-ctb .set .line { display: flex; align-items: center; gap: 8px; justify-content: space-between; min-height: 32px; padding: 0 4px; color: var(--ink); }
-.sm-ctb .set .line > span { display: inline-flex; align-items: center; gap: 6px; }
-.sm-ctb .set .hr { height: 1px; background: var(--rule); margin: 6px 0 2px; }
-.sm-ctb .lbl3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 2px 4px 4px; }
-.sm-ctb .lbl3 label { display: grid; gap: 3px; font-size: 11px; color: var(--muted); }
-.sm-ctb .lbl3 input { height: 28px !important; font-size: 12px !important; }
+/* Settings, in the side panel: a name with a short line under it on the left, its control on the right */
+.sm-ctb .cfg { display: grid; padding: 0 10px 12px; }
+.sm-ctb .cfg section { display: grid; gap: 14px; padding: 22px 0; border-top: 1px solid var(--rule); }
+.sm-ctb .cfg section:first-child { border-top: 0; padding-top: 10px; }
+.sm-ctb .cfg h4 { margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink); }
+.sm-ctb .cfg-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 32px; }
+.sm-ctb .cfg-col { display: grid; gap: 8px; }
+.sm-ctb .cfg-k { flex: 1; min-width: 0; font-size: 12.5px; line-height: 18px; color: var(--ink); }
+.sm-ctb .cfg small { display: block; font-size: 11.5px; line-height: 17px; color: var(--muted); }
+.sm-ctb .cfg .pick { width: 200px; height: 32px; justify-content: space-between; }
+.sm-ctb .cfg .pick b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-ctb .cfg .cfg-row .fld { width: 140px; flex: none; height: 32px; }
+.sm-ctb .cfg .fld:disabled { opacity: .5; }
+.sm-ctb .side .cfg .seg { margin: 0; }
+.sm-ctb .side .cfg .seg button { height: 28px; }
+.sm-ctb .cfg textarea.fld { height: 110px; padding: 9px 11px; font: 11.5px/1.6 var(--mono); resize: vertical; }
+.sm-ctb .cfg .cfg-adv { padding-left: 0; padding-right: 0; justify-items: start; }
+.sm-ctb .cfg .cfg-adv .lnk { margin-left: -6px; }
+.sm-ctb .cfg .rel { margin: 0; }
 .sm-ctb .rel { display: grid; gap: 4px; margin: 2px 4px 4px; padding: 8px 10px; border-radius: 8px; background: var(--sunk); border: 1px solid var(--rule); }
 .sm-ctb .rel div { font-family: var(--mono); font-size: 11px; display: flex; gap: 6px; align-items: center; color: var(--ink); min-height: 20px; }
 .sm-ctb .rel .src { font-family: var(--sans); font-size: 10px; color: var(--faint); margin-left: auto; }
@@ -255,13 +264,6 @@
 .sm-ctb.sm-ctb-sheet > .main { flex: 1; min-height: 0; }
 .sm-ctb.sm-ctb-sheet > .sm-sheet-head > .sp { flex: 1; }
 .sm-ctb.sm-ctb-sheet > .sm-sheet-head .btn.done { margin-left: 6px; padding: 0 14px; }
-/* a marker's gate in the Markers tab (gateWords): the button opens gating in the viewer on it */
-.sm-ctb .pm .gk { margin-left: auto; flex: none; height: 20px; padding: 0 7px; border: 1px solid var(--edge); border-radius: 5px; background: var(--card);
-  color: var(--text-2); font: 500 11px/18px var(--sans); cursor: pointer; transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
-.sm-ctb .pm .gk:hover { border-color: var(--edge-strong); color: var(--ink); }
-.sm-ctb .pm .gk:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.sm-ctb .pm .gk.w { color: var(--warn); }
-.sm-ctb .pm .f + .gk { margin-left: 0; }
 .sm-ctb.sm-ctb-graph > .sm-sheet-head { gap: 8px; }
   box-shadow: 0 -12px 40px rgba(15,23,42,.14); }
 .sm-ctb #ctb-bClose { margin-left: 2px; }
@@ -289,8 +291,9 @@
 .sm-ctb #ctb-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .sm-ctb #ctb-edges path, .sm-ctb .sg-e path { fill: none; stroke: #c6cdd8; stroke-width: 1.25; transition: stroke var(--t-base) var(--ease), stroke-width var(--t-base) var(--ease), opacity var(--t-base) var(--ease); }
 .sm-ctb #ctb-edges path.g { stroke-dasharray: 3 3; stroke: #cfd5df; }
+.sm-ctb #ctb-edges path.d { stroke-dasharray: 4 3; stroke: var(--accent); stroke-width: 1.5; }
 .sm-ctb #ctb-edges path.path, .sm-ctb .sg-e path.path { stroke: var(--primary); stroke-width: 2; }
-.sm-ctb #ctb-world.tracing #ctb-edges path:not(.path):not(.g), .sm-ctb .sg-wrap.tracing .sg-e path:not(.path) { opacity: .55; }
+.sm-ctb #ctb-world.tracing #ctb-edges path:not(.path):not(.g):not(.d), .sm-ctb .sg-wrap.tracing .sg-e path:not(.path) { opacity: .55; }
 /* a node: name on top, its rule beneath; nothing else until it is hovered or chosen */
 .sm-ctb .node { position: absolute; width: 196px; height: 50px; background: var(--card); border: 1px solid var(--edge); border-radius: 8px; padding: 6px 10px 6px 11px; cursor: pointer; box-shadow: var(--sh-1);
   display: grid; align-content: center; gap: 4px; user-select: none; -webkit-user-select: none;
@@ -312,6 +315,10 @@
 .sm-ctb .node.root { background: var(--well); border-color: var(--edge-strong); box-shadow: none; }
 .sm-ctb .node.root .nm svg { width: 13px; height: 13px; color: var(--text-2); }
 .sm-ctb .node.root.sel { background: var(--card); }
+/* the box right above the chosen one: filled and tagged; those further up keep the border alone */
+.sm-ctb .node.parent, .sm-ctb .node.root.parent { background: var(--tint); border-color: var(--primary); }
+.sm-ctb .node.parent .tk.pos { background: var(--card); }
+.sm-ctb .ptag { flex: none; margin-left: auto; height: 15px; line-height: 13px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--tint-edge); background: var(--card); color: var(--accent-ink); font-size: 10px; font-weight: 600; }
 .sm-ctb #ctb-world.tracing .node:not(.onpath):not(.sel):not(.ghost), .sm-ctb .sg-wrap.tracing .node:not(.onpath):not(.sel) { opacity: .72; }
 .sm-ctb .node.ghost { border-style: dashed; border-color: #c3cad6; background: rgba(255,255,255,.55); box-shadow: none; }
 .sm-ctb .node.ghost .nm { color: var(--text-2); font-weight: 500; }
@@ -319,13 +326,25 @@
 .sm-ctb .node.ghost .plus { color: var(--accent); font-weight: 600; margin-right: -2px; }
 .sm-ctb .node.ghost .rl { opacity: .7; }
 /* fold: a small knob under a parent, shown on hover and on the chosen node; a folded parent keeps its count */
-.sm-ctb .node .fold { position: absolute; left: 50%; bottom: -10px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; border: 1px solid var(--edge-strong); background: var(--card);
+.sm-ctb .node .fold { position: absolute; right: -10px; bottom: -9px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; border: 1px solid var(--edge-strong); background: var(--card);
   font: 600 10px/18px var(--sans); color: var(--muted); display: grid; place-items: center; cursor: pointer; font-variant-numeric: tabular-nums;
-  opacity: 0; transform: translateX(-50%) scale(.85); transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease), color var(--t-fast), border-color var(--t-fast); }
+  opacity: 0; transform: scale(.85); transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease), color var(--t-fast), border-color var(--t-fast); }
 .sm-ctb .node .fold svg { width: 8px; height: 8px; }
-.sm-ctb .node:hover .fold, .sm-ctb .node.sel .fold, .sm-ctb .node .fold.shut { opacity: 1; transform: translateX(-50%); }
+.sm-ctb .node:hover .fold, .sm-ctb .node.sel .fold, .sm-ctb .node .fold.shut { opacity: 1; transform: none; }
 .sm-ctb .node .fold:hover { color: var(--ink); border-color: var(--primary); }
 .sm-ctb .node .fold.shut { color: var(--text-2); }
+/* add under this box: the same knob, in the same place, as in Subsets */
+.sm-ctb .node .nadd { position: absolute; left: calc(50% - 11px); bottom: -12px; width: 22px; height: 22px; padding: 0; border-radius: 11px; border: 1px solid var(--edge-strong); background: var(--card); color: var(--text-2);
+  display: grid; place-items: center; cursor: pointer; opacity: 0; transform: scale(.9); z-index: 1; transition: opacity var(--t-fast) var(--ease), background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-base) var(--ease); }
+.sm-ctb .node .nadd svg { width: 12px; height: 12px; }
+.sm-ctb .node:hover .nadd, .sm-ctb .node.sel .nadd, .sm-ctb .node .nadd:focus-visible { opacity: 1; transform: none; }
+.sm-ctb .node .nadd:hover { background: var(--primary); border-color: var(--primary); color: #fff; }
+.sm-ctb .node .nadd:focus-visible { outline: none; box-shadow: var(--focus); }
+/* the cell type being written, where it will go */
+.sm-ctb .node.draft, .sm-ctb .node.draft:hover { border: 1.5px dashed var(--accent); background: var(--card); box-shadow: 0 0 0 3px rgba(2,132,199,.10); cursor: text; }
+.sm-ctb .node.draft .nm { color: var(--ink); font-weight: 600; }
+.sm-ctb .node.draft .nm .none { color: var(--faint); font-weight: 500; }
+.sm-ctb .node.draft .rl { opacity: 1; }
 .sm-ctb .node .flag { position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 5px; background: var(--fail); border: 2px solid var(--desk); }
 .sm-ctb .node.warn .flag { background: var(--warn-dot); }
 /* arriving and leaving: from and back into the parent */
@@ -531,6 +550,17 @@
 .sm-ctb .c-syn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--text-2); font-size: 12px; font-weight: 500; cursor: pointer;
   transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
 .sm-ctb .c-syn:hover, .sm-ctb .c-syn.on { background: var(--hover); color: var(--ink); }
+.sm-ctb .c-tpl { display: inline-flex; align-items: center; gap: 2px; }
+.sm-ctb .c-tpl[hidden] { display: none; }
+.sm-ctb .c-tpl > i { width: 1px; height: 16px; background: var(--rule); margin: 0 4px; }
+.sm-ctb .c-tpl svg { width: 14px; height: 14px; }
+.sm-ctb .c-syn:disabled { opacity: .45; cursor: default; background: none; }
+.sm-ctb .composer.tpls { container-type: inline-size; }
+.sm-ctb .composer.tpls .c-head { padding-right: 366px; }
+@container (max-width: 620px) {
+  .sm-ctb .c-tpl .c-syn span { display: none; }
+  .sm-ctb .composer.tpls .c-head { padding-right: 160px; }
+}
 .sm-ctb .c-x { width: 26px; height: 26px; border: 0; background: none; border-radius: 6px; color: var(--muted); cursor: pointer; display: grid; place-items: center; padding: 0; transition: background var(--t-fast), color var(--t-fast); }
 .sm-ctb .c-x:hover { background: var(--hover); color: var(--ink); }
 .sm-ctb .c-head { height: 24px; display: flex; align-items: center; gap: 8px; padding-right: 116px; padding-left: 2px; white-space: nowrap; overflow: hidden; min-width: 0; }
@@ -540,6 +570,11 @@
 .sm-ctb .c-t { font-size: 13px; font-weight: 600; color: var(--ink); flex: none; max-width: 58%; overflow: hidden; text-overflow: ellipsis; }
 .sm-ctb .c-t .tk { font-size: 11px; }
 .sm-ctb .c-cr { font-size: 12px; color: var(--faint); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sm-ctb .c-cr:has(.c-par) { display: flex; align-items: center; gap: 5px; }
+.sm-ctb .c-un { flex: none; color: var(--muted); }
+.sm-ctb .c-up { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sm-ctb .c-up .cs:last-child { margin-right: 0; }
+.sm-ctb .c-par { flex: none; max-width: 220px; overflow: hidden; text-overflow: ellipsis; height: 20px; line-height: 18px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--tint-edge); background: var(--tint); color: var(--accent-ink); font-weight: 600; }
 .sm-ctb .c-cr .cs { color: #c0c7d2; margin: 0 4px; }
 .sm-ctb .c-head .inh { margin-left: auto; flex: none; max-width: 38%; overflow: hidden; font-size: 11px; color: var(--faint); display: inline-flex; align-items: center; gap: 4px; }
 /* the field: what you type is drawn by a mirror underneath, so markers are coloured as they are written */
@@ -662,25 +697,34 @@
 .sm-ctb .syn-sep { height: 1px; background: var(--rule); margin: 4px 6px; }
 /* ---------- sidebar ---------- */
 .sm-ctb .side { width: 0; overflow: hidden; background: var(--card); border-left: 1px solid var(--edge); transition: width var(--t-slow) var(--ease); }
-.sm-ctb .side.open { width: min(300px, 86vw); }
-.sm-ctb .side-in { width: min(300px, 86vw); height: 100%; display: grid; grid-template-rows: auto 1fr; }
-.sm-ctb .side .seg { margin: 12px; display: flex; }
+.sm-ctb .side.open { width: min(368px, 90vw); }
+.sm-ctb .side-in { width: min(368px, 90vw); height: 100%; display: grid; grid-template-rows: auto 1fr; }
+.sm-ctb .side .seg { margin: 14px 16px; display: flex; }
 .sm-ctb .side .seg button { flex: 1; justify-content: center; }
-.sm-ctb .side-body { overflow: auto; padding: 0 8px 16px; }
-.sm-ctb .pm { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 6px; cursor: pointer; font-family: var(--mono); font-size: 11.5px; color: var(--ink); transition: background 80ms var(--ease); }
-.sm-ctb .pm:hover { background: var(--hover); }
-.sm-ctb .pm .f { margin-left: auto; font-family: var(--sans); font-size: 11px; color: var(--muted); }
-.sm-ctb .pm .f.w { color: var(--warn); }
-.sm-ctb .pm .u { font-family: var(--sans); font-size: 11px; color: var(--faint); }
-.sm-ctb pre.src { font: 11px/1.7 var(--mono); color: var(--text); white-space: pre; overflow: auto; background: var(--sunk); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; margin: 0 4px; }
-.sm-ctb .lib { display: grid; gap: 4px; padding: 0 4px; }
-.sm-ctb .lib div { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border: 1px solid var(--edge); border-radius: 8px; color: var(--ink); font-weight: 500; }
-.sm-ctb .lib .d { color: var(--muted); font-size: 11px; margin-left: auto; font-weight: 400; }
-.sm-ctb .lib div[data-n] { cursor: pointer; transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
-.sm-ctb .lib div[data-n]:hover { background: var(--hover); border-color: var(--edge-strong); }
-.sm-ctb .lib-save { display: flex; gap: 6px; margin-top: 10px; padding: 0 4px; }
-.sm-ctb .lib-save .fld { flex: 1; min-width: 0; }
-.sm-ctb .side .row-actions { padding: 0 4px; }
+.sm-ctb .side-body { overflow: auto; padding: 0 12px 20px; }
+.sm-ctb .side-h { margin: 0; padding: 16px 16px 12px; font-size: 14px; font-weight: 600; color: var(--ink); }
+/* ---------- templates ---------- */
+.sm-ctb .tpl { width: min(324px, calc(100vw - 50px)); padding: 4px; }
+.sm-ctb .tpl h4 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.sm-ctb .tpl-h { display: flex; align-items: baseline; justify-content: space-between; }
+.sm-ctb .tpl-h .lnk { font-size: 12px; }
+.sm-ctb .tpl .lib { display: grid; gap: 4px; max-height: 236px; overflow: auto; }
+.sm-ctb .tpl .lib-find { display: block; width: auto; margin: 0 0 8px; }
+.sm-ctb .tpl .lib-find[hidden] { display: none; }
+.sm-ctb .tpl .lib-find input[type=text] { padding-left: 30px; }
+.sm-ctb .lrow { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 4px 0 0; border: 1px solid var(--edge); border-radius: 8px; color: var(--ink); font-weight: 500; min-width: 0;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+.sm-ctb .lrow:not(.ask):hover { background: var(--hover); border-color: var(--edge-strong); }
+.sm-ctb .lrow.ask { padding-left: 10px; border-color: var(--fail-edge); }
+.sm-ctb .lrow .ln { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-ctb .lrow .btn { flex: none; height: 26px; padding: 0 8px; }
+.sm-ctb .lrow .ibtn { flex: none; color: var(--faint); }
+.sm-ctb .lrow .ibtn:hover, .sm-ctb .lrow .ibtn:focus-visible { color: var(--fail); background: var(--fail-fill); }
+.sm-ctb .lopen { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sm-ctb .lopen:focus-visible { outline: none; box-shadow: var(--focus); }
+.sm-ctb .lib .d { flex: none; color: var(--muted); font-size: 11px; font-weight: 400; }
+.sm-ctb .lib-save { display: flex; gap: 6px; }
+.sm-ctb .lib-save input[type=text] { flex: 1; min-width: 0; }
 /* ---------- motion ---------- */
 @keyframes ctb-fadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ctb-riseIn { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }

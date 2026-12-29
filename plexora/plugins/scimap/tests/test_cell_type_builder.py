@@ -274,3 +274,48 @@ def test_a_cell_type_may_be_negative_markers_only_a_state_may_not():
     assert probs[0] == [] and probs[1] == [] and probs[2] == [] and probs[4] == [] and probs[5] == []
     assert probs[3] == ["Needs one positive marker"]
     assert probs[6] == ["“or” cannot join a ± marker"]
+
+
+def test_the_box_being_written_stands_under_the_parent_it_will_get():
+    """The tree's dashed box (draftAt) and submit() agree on the parent, in every state of the composer."""
+    import json
+    import shutil
+    import subprocess
+
+    import pytest
+
+    if not shutil.which("node"):
+        pytest.skip("needs node")
+    js = (STATIC / "scimapBuilder.js").read_text(encoding="utf-8")
+    draft = js[js.index("function draftAt()"):js.index("function draftHTML()")]
+    submit = js[js.index("    const at = C.mode ===", js.index("function submit(text)")):]
+    submit = submit[:submit.index("    if (v.includes(")]
+    probe = """
+const T = { uid: "t", name: "T cell" }, CD8 = { uid: "c", name: "CD8 T cell" };
+const find = (u) => ({ t: { n: T, p: null }, c: { n: CD8, p: T } })[u] || null, multiSize = () => 0, S = {};
+let C = {};
+""" + draft + "function goes() {\n" + submit + """  return parent || "root"; }
+const at = (c) => { C = { draft: "", at: false, target: null, ...c }; const d = draftAt(); return [d && d.p, goes()]; };
+console.log(JSON.stringify([
+  at({ mode: "add", target: "c" }), at({ mode: "add", draft: "B" }), at({ mode: "add", at: true }),
+  at({ mode: "next", target: "c", draft: "B" }), at({ mode: "next", target: "t", draft: "B" }),
+  at({ mode: "add" })[0], at({ mode: "next", target: "c" })[0], at({ mode: "edit", target: "c", draft: "x" })[0]]));
+"""
+    out = subprocess.run(["node", "-e", probe], capture_output=True, text=True, timeout=60, check=True)
+    got = json.loads(out.stdout)
+    assert got[:5] == [["c", "c"], ["root", "root"], ["root", "root"], ["t", "t"], ["root", "root"]]
+    assert got[5:] == [None, None, None]                 # nothing being added: no box
+
+
+def test_templates_are_in_the_composer_and_the_side_panel_is_settings():
+    """2026-12-28 (owner): the library was hidden in a side panel and its name said little. A tree is kept with Save as
+    template and brought back with Use a template, beside the box and where a Custom tree starts. The Markers tab
+    (Match markers has it) and the Text tab (Download has it) went, so the panel is the settings alone."""
+    js = (Path(__file__).resolve().parents[1] / "static" / "scimapBuilder.js").read_text(encoding="utf-8")
+    assert "<span>Use a template</span>" in js and "<span>Save as template</span>" in js
+    assert 'id="ctb-chTpl" hidden>Use a template' in js
+    assert "sideTab" not in js and "sTabs" not in js and "gateWords" not in js
+    assert "Library" not in js and "aved rules" not in js
+    # Of the whole tree, so not beside one cell type being edited; a name in use is replaced only when it says so.
+    assert '$("cTpl").hidden = !$("cX").hidden' in js
+    assert 'taken() ? "Replace" : "Save"' in js

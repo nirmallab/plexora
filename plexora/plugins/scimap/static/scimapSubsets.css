@@ -74,6 +74,8 @@
 .sm-workspace .sb-node.is-dragging { opacity: .45; }
 .sm-workspace .sb-node.is-drop { border-color: var(--sb-accent); box-shadow: 0 0 0 3px var(--sb-accent-soft); }
 .sm-workspace .sb-node.is-root { background: var(--sb-well); }
+/* the box right above the selected one: filled and tagged; those further up keep the border alone */
+.sm-workspace .sb-node.is-parent { background: var(--sm-tint-solid); }
 .sm-workspace .sb-node.is-system { border-style: dashed; }
 .sm-workspace .sb-nm { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--sb-ink); }
 .sm-workspace .sb-nm .sm-ic { color: var(--sb-muted); }
@@ -85,6 +87,7 @@
 /* The data in use for analysis (owner 2026-12-17): one quiet tag on its node, and on the card's button. */
 .sm-workspace .sb-inuse { flex: none; font-size: 9.5px; font-weight: 600; letter-spacing: .02em; padding: 1px 5px; border-radius: 999px; background: var(--sb-ink); color: #fff; margin-left: 6px; }
 .sm-workspace .sb-inuse + .sb-mark, .sm-workspace .sb-inuse + .sb-users { margin-left: auto; }
+.sm-workspace .sb-parent { flex: none; font-size: 9.5px; font-weight: 600; letter-spacing: .02em; padding: 0 5px; border-radius: 999px; border: 1px solid #c4def0; background: var(--sb-card); color: var(--sb-accent-ink); }
 .sm-workspace .sb-btn.sb-use.is-inuse { opacity: 1; cursor: default; color: var(--sb-ink); }
 .sm-workspace .sb-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; margin-left: auto; border: 1.5px solid var(--sb-faint); }
 .sm-workspace .sb-users + .sb-mark { margin-left: 4px; }

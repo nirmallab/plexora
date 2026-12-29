@@ -497,20 +497,23 @@ window.ScimapCells = (function () {
         }
         case "number":
         case "seed": {
+            // A length kept in pixels of a known size is shown and typed in µm (owner 2026-12-28); one nobody
+            // changes stays exactly as it was kept.
+            const per = field.unit === "px" ? umPerPx(ctx) : null;
+            const bound = (v) => (v === undefined || v === null ? null : per ? inUm(v, per) : v);
             const input = h("input.sm-input.is-number", { type: "number", "aria-label": field.label,
-                value: String(value ?? ""), min: field.min ?? null, max: field.max ?? null, step: field.step ?? 1,
+                value: per && value !== null && value !== undefined && value !== "" ? inUm(value, per) : String(value ?? ""),
+                min: per ? 0 : field.min ?? null, max: bound(field.max), step: field.step ?? 1,
                 placeholder: field.placeholder || null, style: { width: field.kind === "seed" ? "72px" : "80px" } });
             // D10: a UMAP with no seed says so, quietly, beside the field.
             const warn = field.warn_empty ? h("span.sm-form-help.sm-seed-warn", { hidden: value !== null && value !== undefined && value !== "" }, field.warn_empty) : null;
-            // The unit's µm follows the value as it is typed (owner 2026-12-16), not only once it is set.
-            const unit = field.unit ? h("span.sm-form-unit", null, unitText(field, ctx, Number(input.value))) : null;
+            const unit = field.unit ? h("span.sm-form-unit", null, unitText(field, ctx)) : null;
             input.addEventListener("input", () => {
-                if (unit) unit.textContent = unitText(field, ctx, Number(input.value));
                 if (warn) warn.hidden = input.value !== "";
             });
             input.addEventListener("change", () => {
                 if (warn) warn.hidden = input.value !== "";
-                set(input.value === "" ? null : Number(input.value), true);
+                set(input.value === "" ? null : per ? inPx(input.value, per) : Number(input.value), true);
             });
             return h("div.sm-form-control", null, input, unit, warn);
         }
@@ -643,18 +646,24 @@ window.ScimapCells = (function () {
         return field.node;
     }
 
-    /** A distance field's unit: the coordinates' recorded unit, never the field's static "px"
-     *  (BEGINNER-R5-02). Micrometres need no conversion; pixels say what they are in µm when the
-     *  pixel size is known, and a µm per-image scale (images in different units) is µm too. */
-    function unitText(field, ctx, value) {
+    const isUm = (work) => (work.coordinate_unit || work.coordinates) === "um" || (work.spatial_scale || {}).unit === "um";
+
+    /** Micrometres per pixel of a length kept in pixels; null when it is kept in µm, or the size is not known for
+     *  every image (the server's units.per_px). */
+    function umPerPx(ctx) {
+        const work = (ctx && ctx.work) || {};
+        return isUm(work) ? null : Number((work.spatial_scale || {}).microns_per_unit) || null;
+    }
+
+    /** A length kept in pixels as its field shows it, in µm ("10", "9.43"); and one typed in µm as it is kept. */
+    const inUm = (px, per) => String(Number((Number(px) * per).toFixed(2)));
+    const inPx = (um, per) => Number((Number(um) / per).toPrecision(6));
+
+    /** A distance field's unit: µm when the positions are in µm or the size of a pixel is known, else pixels; never
+     *  the field's static "px" (BEGINNER-R5-02). */
+    function unitText(field, ctx) {
         if (field.unit !== "px") return field.unit;
-        const work = ctx.work || {};
-        if ((work.coordinate_unit || work.coordinates) === "um" || (work.spatial_scale || {}).unit === "um") return "µm";
-        const sizes = Object.values(work.pixel_size || {}).filter(Boolean);
-        if (sizes.length && sizes.every((s) => s === sizes[0]) && value) {
-            return "px · " + (value * sizes[0]).toFixed(1) + " µm at " + window.ScimapFormat.pixel(sizes[0]);
-        }
-        return "px";
+        return isUm((ctx && ctx.work) || {}) || umPerPx(ctx) ? "µm" : "px";
     }
 
     // The nuclear stains a step leaves out by default: the server's list (whole names, imaging only), so a
@@ -836,16 +845,17 @@ window.ScimapCells = (function () {
         return line;
     }
 
-    /** The Radius and Nearest notes for a typed value, in the server's words (tools.field_notes), from its
-     *  `field_basis` {median, unit}; null for a value that says nothing. */
+    /** The Radius and Nearest notes for the value a field shows, in the server's words (tools.field_notes), from its
+     *  `field_basis` {median, unit, per: µm per unit where the field is in µm}; null for a value that says nothing. */
     function fieldNote(name, value, basis) {
         // 1.6: tools.CELLS_AROUND.
-        const m = Number(basis && basis.median), unit = basis && basis.unit;
+        const per = Number(basis && basis.per) || null;
+        const m = Number(basis && basis.median) * (per || 1), unit = per ? "µm" : basis && basis.unit;
         if (!(m > 0) || !unit || !(value > 0)) return null;
         if (name === "radius") {
             const around = Math.max(0, Math.round(1.6 * (value / m) * (value / m)));
             return value + " " + unit + " reaches about " + around.toLocaleString("en-US") + " cells around each; cells are "
-                + m.toFixed(0) + " " + unit + " apart here (median nearest cell).";
+                + m.toFixed(per && m < 10 ? 1 : 0) + " " + unit + " apart here (median nearest cell).";
         }
         if (name === "knn") {
             const k = Math.trunc(value);
@@ -866,7 +876,8 @@ window.ScimapCells = (function () {
         // A form drawn again before the server answered (More settings opened) has the note of the value typed, not the
         // value before it.
         const typed = values[f.name] ?? "", note = cell.field_notes && cell.field_notes[f.name];
-        const said = (note && typed !== "" && fieldNote(f.name, Number(typed), cell.field_basis)) || note || chosen || f.help;
+        const per = f.unit === "px" && cell.field_basis && cell.field_basis.per;
+        const said = (note && typed !== "" && fieldNote(f.name, Number(per ? inUm(typed, per) : typed), cell.field_basis)) || note || chosen || f.help;
         // An automatic value already says what it resolves to; help that only explains "Automatic" again would
         // sit beside it saying the same thing twice (2026-12-23).
         let help = said && !(auto && /^Automatic\b/.test(String(said))) ? helpLine(id, said) : null;
@@ -2960,5 +2971,5 @@ window.ScimapCells = (function () {
 
     return { render, shownRun, nextSteps, nextPart, statePill, canDelete, deleteButton, openSettings, failure, rulesEditor, scopeWords,
         nameTable, stepBar, runButton, opensButton, viewTissueButton, actionLabel, slideBlock,
-        recompute, regating, editGatesButton, fieldNote, needs };
+        recompute, regating, editGatesButton, fieldNote, umPerPx, inUm, inPx, needs };
 })();

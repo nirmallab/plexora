@@ -23,17 +23,17 @@ There are two ways to decide what each cell is. **Cell types from gates** names 
 <Step>
 ### Choose how
 
-**Automatic** calls the cell types the knowledge base says this panel can call, for the **Tissue** and **Disease** you set. **Custom** is your own tree: start from the knowledge base's graph for this panel with **Customize this graph**, or from nothing with **Start empty**. **Customize** turns an Automatic result into a Custom tree you can edit.
+**Automatic** calls the cell types the knowledge base says this panel can call, for the **Tissue** and **Disease** you set. **Custom** is your own tree: start from the knowledge base's graph for this panel with **Customize this graph**, from one you saved with **Use a template**, or from nothing with **Start empty**. **Customize** turns an Automatic result into a Custom tree you can edit.
 </Step>
 <Step>
 ### Build the tree
 
-Click a cell type to edit it. In the composer, type a name and its markers (`CD4 T cell: CD4+, CD8a-`), then **Add subtype** or **Add sibling**. **Tree** and **Outline** are two views of the same types. The side panel has three tabs: **Markers** lists every marker with the types that read it, **Text** is the whole tree as text to copy, and **Library** keeps trees you saved for reuse.
+Click a cell type to edit it. In the composer, type a name and its markers (`CD4 T cell: CD4+, CD8a-`), then **Add subtype** or **Add sibling**. **Tree** and **Outline** are two views of the same types. **Save as template** keeps the tree for any notebook, and **Use a template** brings one back. **Download** gives the tree as text, JSON or a picture.
 </Step>
 <Step>
 ### Check the gates, then run
 
-A marker the tree reads needs a gate. The **Markers** tab warns **no gate**, and its **Set gate** button opens [Thresholding](/docs/plugins/thresholding) in the viewer on that marker. In Automatic, **Use GMM gates** lets SCIMAP Pro fit the missing ones instead. Press **Run phenotyping**: the result is a column named `celltypes`.
+A marker the tree reads needs a gate. When one is missing, the step names it and **Set gates** opens [Thresholding](/docs/plugins/thresholding) in the viewer on that marker. In Automatic, **Use GMM gates** lets SCIMAP Pro fit the missing ones instead. Press **Run phenotyping**: the result is a column named `celltypes`.
 </Step>
 </Steps>
 

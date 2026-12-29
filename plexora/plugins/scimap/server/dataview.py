@@ -120,6 +120,11 @@ def structure(document, data_id=None) -> dict:
     sm = _sm()
     with _read(work["path"]):
         found = sm.io.describeData(str(work["path"]), verbose=False, streamData=stream_mode())
+    from plexora.plugins.scimap.server import regionstep
+
+    hidden = regionstep.id_columns(document)
+    if hidden and (found.get("obs") or {}).get("columns"):
+        found["obs"]["columns"] = [c for c in found["obs"]["columns"] if c.get("name") not in hidden]
     made = _made_by(document)
     roles = {work.get("image_column"): "image", work.get("x_column"): "x", work.get("y_column"): "y",
              work.get("cell_column"): "cell id"}

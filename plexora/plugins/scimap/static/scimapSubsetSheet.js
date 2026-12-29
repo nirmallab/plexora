@@ -179,6 +179,7 @@ window.ScimapSubsetSheet = (function () {
             return Boolean(dataId) && dataId === current;
         }
         const inUseTag = () => h("span.sb-inuse", { "data-tooltip": "The data in use for analysis: new steps start on it" }, "In use");
+        const parentTag = () => h("span.sb-parent", null, "Parent");
         const STATUS = {
             lazy: ["Not built", "A definition: counted as you go, nothing is copied until it is used."],
             unsaved: ["Not saved", "Built in the notebook's folder for the steps on it; Save to keep it among your files."],
@@ -191,9 +192,9 @@ window.ScimapSubsetSheet = (function () {
         function nodeHTML(el, d) {
             el.textContent = "";
             if (d.data.id === ROOT) {
-                el.className = "sb-node is-root" + (!S.sel ? " is-sel" : " is-onpath");
+                el.className = "sb-node is-root" + (!S.sel ? " is-sel" : " is-onpath") + (above === ROOT ? " is-parent" : "");
                 const images = (ws.view.working || {}).images || [];
-                el.append(h("div.sb-nm", null, icon("database", "xs"), h("span.sb-name", null, "All cells"), inUse(ROOT) ? inUseTag() : null),
+                el.append(h("div.sb-nm", null, icon("database", "xs"), h("span.sb-name", null, "All cells"), inUse(ROOT) ? inUseTag() : null, above === ROOT ? parentTag() : null),
                     h("div.sb-count", null, h("b", null, fmt(S.counts.total)), h("span", null, images.length > 1 ? images.length + " images" : "")),
                     h("div.sb-bar"),
                     h("div.sb-rule.is-muted", null, childrenOf(ROOT).length ? childrenOf(ROOT).length + " subset" + (childrenOf(ROOT).length === 1 ? "" : "s") + " below" : "Add a subset below"),
@@ -206,11 +207,11 @@ window.ScimapSubsetSheet = (function () {
             const kids = childrenOf(n.id).length;
             const shut = S.collapsed.has(n.id);
             const err = c.error;
-            el.className = "sb-node sb-st-" + f.status + (S.sel === n.id ? " is-sel" : "") + (onPath.has(n.id) ? " is-onpath" : "")
+            el.className = "sb-node sb-st-" + f.status + (S.sel === n.id ? " is-sel" : "") + (onPath.has(n.id) ? " is-onpath" : "") + (above === n.id ? " is-parent" : "")
                 + (err ? " is-error" : "") + (n.system ? " is-system" : "");
             const [word, tip] = STATUS[f.status] || STATUS.lazy;
             put(el,
-                h("div.sb-nm", null, h("span.sb-name", null, n.name), inUse(n.id) ? inUseTag() : null,
+                h("div.sb-nm", null, h("span.sb-name", null, n.name), inUse(n.id) ? inUseTag() : null, above === n.id ? parentTag() : null,
                     f.users ? h("span.sb-users", { "data-tooltip": f.users + " step" + (f.users === 1 ? "" : "s") + " work on it" }, icon("play", "xs"), String(f.users)) : null,
                     h("span.sb-mark", { "data-tooltip": word + ": " + tip, "aria-label": word })),
                 h("div.sb-count", null, h("b", null, err ? "–" : fmt(c.kept)), h("span", null, err ? "" : pct(c.share))),
@@ -229,7 +230,7 @@ window.ScimapSubsetSheet = (function () {
                 "data-tooltip": "Add a subset (N)", onclick: (e) => { e.stopPropagation(); addChild(parent === ROOT ? null : parent); } }, icon("plus", "xs"));
         }
 
-        let onPath = new Set();
+        let onPath = new Set(), above = null;   // the way up from the selected subset, and the box right above it
         function draw() {
             const root = d3.hierarchy(layoutData());
             d3.tree().nodeSize([COL, ROW]).separation((a, b) => (a.parent === b.parent ? 1 : 1.12))(root);
@@ -239,6 +240,7 @@ window.ScimapSubsetSheet = (function () {
             const prev = lastPos, first = !prev[ROOT], T = dur(280);
             lastPos = pos;
             onPath = new Set(S.sel ? [ROOT, ...pathOf(S.sel).map((n) => n.id)] : []);
+            above = S.sel ? (find(S.sel) || {}).parent || ROOT : null;
             world.classList.toggle("is-tracing", Boolean(S.sel));
             const from = (d) => { for (let p = d.parent; p; p = p.parent) if (prev[p.data.id]) return prev[p.data.id]; return pos[d.data.id]; };
             const into = (d) => { for (let p = d.parent; p; p = p.parent) if (pos[p.data.id]) return pos[p.data.id]; return null; };

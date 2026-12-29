@@ -231,6 +231,22 @@ def skipped(params) -> dict:
     return out
 
 
+def column_name(value) -> str:
+    """A column's name as typed, with nothing the file cannot hold (a slash would nest it)."""
+    return re.sub(r"[/\\]+", "_", str(value or "")).strip()
+
+
+def column_map(params, label) -> dict:
+    """`{category: column}` of the categories a step saves in a column other than `label` (`columns`)."""
+    given = (params or {}).get("columns")
+    out = {}
+    for category, column in (given.items() if isinstance(given, dict) else ()):
+        name = column_name(column)
+        if name and name != label:
+            out[str(category)] = name
+    return out
+
+
 # -- one region's outline between the image's pixels and the working file ----------
 
 
@@ -371,7 +387,9 @@ def frames(document, work) -> dict:
 
 def on_image(document, work, made) -> dict:
     """`{image: share}` of each image's cells that land on the image once
-    mapped by `made` (frames); None where it cannot be told."""
+    mapped by `made` (frames); None where it cannot be told, or where the
+    project is a cell table with no image (its blank frame says nothing)."""
+    from plexora.plugins.scimap.server import context
     from plexora.plugins.roi.server.repository import ROIRepository
     from scimappro._store import openTable
 
@@ -381,7 +399,8 @@ def on_image(document, work, made) -> dict:
     y_col = work.get("y_column") or "Y_centroid"
     image_col = work.get("image_column") or "imageid"
     listed = images_of(document, work)
-    sizes = {i["project"]: ROIRepository(i["project"]).image_size() for i in listed}
+    sizes = {p: ROIRepository(p).image_size() if context.has_image(p) else None
+             for p in dict.fromkeys(i["project"] for i in listed)}
     # The same file, mapping and image sizes give the same shares: read the
     # cells' coordinates once, not on every open of the ROI sheet.
     key = json.dumps([work_stamp(work), x_col, y_col, image_col, made,
@@ -390,15 +409,18 @@ def on_image(document, work, made) -> dict:
     with _cache_lock:
         if key in _shares:
             return dict(_shares[key])
+    from plexora.plugins.scimap.server import working
+
     out = {}
-    table = openTable(str(work["path"]), path="", writable=False)
-    try:
-        xs = np.asarray(table.obsValues(x_col), dtype=float)
-        ys = np.asarray(table.obsValues(y_col), dtype=float)
-        names = (np.asarray(table.obsValues(image_col)).astype(str)
-                 if table.hasObs(image_col) else np.repeat("", len(xs)))
-    finally:
-        table.close()
+    with working.read_turn(work["path"]):
+        table = openTable(str(work["path"]), path="", writable=False)
+        try:
+            xs = np.asarray(table.obsValues(x_col), dtype=float)
+            ys = np.asarray(table.obsValues(y_col), dtype=float)
+            names = (np.asarray(table.obsValues(image_col)).astype(str)
+                     if table.hasObs(image_col) else np.repeat("", len(xs)))
+        finally:
+            table.close()
     for image in listed:
         frame = made.get(image["name"]) or {}
         if "xy" not in frame:
@@ -463,9 +485,10 @@ def existing(document, work) -> list:
         if cell.get("tool") != "regions" or run.get("status") != "done":
             continue
         made = list(run.get("outputs") or []) + list((run.get("effective") or {}).get("writes_columns") or [])
+        added = ((run.get("effective") or {}).get("regions") or {}).get("added") or {}
         for spec in made:
             kind, _, name = str(spec).partition(":")
-            if kind == "obs" and name in columns:
+            if kind == "obs" and name in columns and name not in added and not name.endswith("_before_ROIs"):
                 found[name] = "step"
     for name in columns:
         if name in found:

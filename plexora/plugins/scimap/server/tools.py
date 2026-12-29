@@ -1192,7 +1192,7 @@ def _micron_call(document, work, tool_id, image, xy):
 
 def derived_radius(work):
     """A new step's radius from the cells' own spacing (PR-6): twice the median distance to the nearest
-    cell, which reaches about the first ring of neighbors. None when Prepare measured no spacing."""
+    cell, which reaches about the first ring of neighbors, as a round number of the unit it is shown in. None when Prepare measured no spacing."""
     median = ((work or {}).get("spacing") or {}).get("median")
     scale = (work or {}).get("spatial_scale") or {}
     if scale.get("convert") and scale.get("spacing"):
@@ -1201,7 +1201,34 @@ def derived_radius(work):
         median = float(median)
     except (TypeError, ValueError):
         return None
-    return int(max(1, round(2 * median))) if median > 0 else None
+    from plexora.plugins.scimap.server import units
+
+    return units.start(2 * median, work) if median > 0 else None
+
+
+def lengths(tool_id) -> list:
+    """The names of a step's settings that are a length in the coordinates' unit."""
+    return [f["name"] for f in TOOLS.get(tool_id, {}).get("fields", []) if f.get("unit") == "px"]
+
+
+def lengths_kept(tool_id, params, work) -> dict:
+    """`params` with each length written with its unit ("10 µm", as the assistant may) in the unit the step keeps."""
+    from plexora.plugins.scimap.server import units
+    from plexora.plugins.scimap.server.views import unit_of
+
+    out = dict(params or {})
+    for name in lengths(tool_id):
+        given = units.with_unit(out.get(name))
+        if given is None:
+            continue
+        value, unit = given
+        per = 1.0 if unit_of(work) == "µm" else units.per_px(work)
+        if unit == "um" and not per:
+            raise RunError("invalid_input", "The pixel size is not known, so this distance cannot be set in µm.", {"field": name})
+        if unit == "px" and unit_of(work) == "µm":
+            raise RunError("invalid_input", "The positions are in µm: set this distance in µm.", {"field": name})
+        out[name] = units.kept(value, per) if unit == "um" else value
+    return out
 
 
 def _named_neighborhoods(document, work, source, label) -> list:
@@ -1240,7 +1267,10 @@ def field_basis(work) -> dict | None:
     if scale.get("convert") and scale.get("spacing"):
         # Images in pixels of different sizes are converted per image: the radius is in µm (WP29).
         median = scale["spacing"]
-    return {"median": float(median), "unit": unit_of(work)}
+    from plexora.plugins.scimap.server import units
+
+    per = units.per_px(work)
+    return {"median": float(median), "unit": unit_of(work), **({"per": per} if per else {})}
 
 
 #: Cells within r of a cell, over (r / the median nearest distance)^2. Points scattered at random give 0.79; cells take
@@ -1259,13 +1289,15 @@ def field_notes(tool_id, params, work) -> dict:
     basis = field_basis(work)
     if not basis or not ({"radius", "knn"} & set(names)):
         return {}
-    median, unit, out = basis["median"], basis["unit"], {}
+    per = basis.get("per") or 1.0
+    median, unit, out = basis["median"] * per, "µm" if basis.get("per") else basis["unit"], {}
+    apart = f"{median:.1f}" if basis.get("per") and median < 10 else f"{median:.0f}"
     if "radius" in names:
-        radius = float(params.get("radius") or names["radius"]["default"] or 0)
+        radius = round(float(params.get("radius") or names["radius"]["default"] or 0) * per, 2)
         around = CELLS_AROUND * (radius / median) ** 2
         # The value's own reach first, so the line's shown sentence follows the field (owner 2026-12-16).
         out["radius"] = (f"{radius:g} {unit} reaches about {max(0, round(around)):,} cells around each; cells are "
-                         f"{median:.0f} {unit} apart here (median nearest cell).")
+                         f"{apart} {unit} apart here (median nearest cell).")
     if "knn" in names:
         k = int(params.get("knn") or names["knn"]["default"] or 0)
         out["knn"] = f"The {k} nearest cells reach about {median * math.sqrt(k / CELLS_AROUND):.0f} {unit} here."
@@ -1777,7 +1809,8 @@ def column_roles(document, work) -> dict:
     sampled = [name for name in sample_columns(document) if name in present]
     for name in present:
         # The microscope's fields (CosMx: `fov`) are where a cell was imaged, never what it is.
-        if name != skip and name not in sampled and not is_field_of_view(name):
+        # A column kept as it came, before ROI labels were added to it, is no grouping of its own.
+        if name != skip and name not in sampled and not is_field_of_view(name) and not name.endswith("_before_ROIs"):
             roles[name] = "labels"
     roles.update(dict.fromkeys(sampled, "samples"))
     # Regions already in the file: a viewer's Map to cells, QC regions, a
@@ -1826,9 +1859,11 @@ def column_roles(document, work) -> dict:
             # Cell aggregates group cells as neighborhoods do: offered as labels, never the default ones.
             roles[column] = produces
         elif produces == "regions":
+            # A column of the data that got ROI labels keeps the role it has.
+            added = (eff.get("regions") or {}).get("added") or {}
             for spec in run.get("outputs") or []:
                 kind, _, name = str(spec).partition(":")
-                if kind == "obs" and name in present:
+                if kind == "obs" and name in present and name not in added and not name.endswith("_before_ROIs"):
                     roles[name] = "regions"
         elif produces == "flags":
             for spec in run.get("outputs") or []:
@@ -1890,6 +1925,8 @@ def sample_columns(document) -> list:
 
 #: `{(path, mtime, image column, made): {column: {image: value}}}`, the last few working files read.
 _IMAGE_LEVEL: dict = {}
+#: `{(path, image column): {column: {image: value}}}`: the last reading, for a page asked while a step writes.
+_IMAGE_LEVEL_LAST: dict = {}
 
 
 def image_level_columns(document) -> dict:
@@ -1920,10 +1957,15 @@ def image_level_columns(document) -> dict:
         return {}
     if key in _IMAGE_LEVEL:
         return _IMAGE_LEVEL[key]
+    from plexora.plugins.scimap.server import working
+
+    # Never beside a write: a file held open for reading makes the write fail ("already open for read-only").
+    last = _IMAGE_LEVEL_LAST.get((str(path), image))
+    lock = working.read_lock(path, wait=15.0 if last is None else 0.5)
+    if lock is None:
+        return {name: held for name, held in (last or {}).items() if name not in made}
     found = {}
     try:
-        from plexora.plugins.scimap.server import working
-
         info = working.describe(path, image_column=image)
         n_images = len(info.get("images") or ())
         names = [c["name"] for c in info.get("columns") or []
@@ -1945,9 +1987,12 @@ def image_level_columns(document) -> dict:
                             found[str(name)] = mapping
     except Exception:  # noqa: BLE001 -- a guess at roles never stops the page
         found = {}
+    finally:
+        lock.release()
     if len(_IMAGE_LEVEL) > 8:
         _IMAGE_LEVEL.clear()
-    _IMAGE_LEVEL[key] = found
+        _IMAGE_LEVEL_LAST.clear()
+    _IMAGE_LEVEL[key] = _IMAGE_LEVEL_LAST[(str(path), image)] = found
     return found
 
 
@@ -2294,13 +2339,20 @@ def _same(value, default) -> bool:
         return str(value) == str(default)
 
 
-def _field_word(field, value, advanced) -> str:
-    """The part of a name one field gives, or ""."""
+def _field_word(field, value, advanced, work=None) -> str:
+    """The part of a name one field gives, or "". A length set in µm says so ("r10um"); one kept as a whole number of
+    pixels, as every step's was before 2026-12-28, keeps the name it had ("r30")."""
     kind, default = field["kind"], field.get("default")
     if kind in ("number", "slider"):
         if value in (None, "") or (advanced and _same(value, default)):
             return ""
         try:
+            if field.get("unit") == "px" and float(value) != int(float(value)):
+                from plexora.plugins.scimap.server import units
+
+                per = units.per_px(work)
+                if per:
+                    return f"{_abbrev(field)}{_short(units.shown(value, per))}um"
             return f"{_abbrev(field)}{_short(value)}"
         except (TypeError, ValueError):
             return ""
@@ -2434,7 +2486,7 @@ def setting_name(tool_id, params, work=None, source=None, inputs=None) -> str:
             continue
         if not _shows(f, p, fields, work):
             continue
-        words[f["name"]] = _field_word(f, p.get(f["name"]), f.get("group") == "advanced" or f.get("quiet"))
+        words[f["name"]] = _field_word(f, p.get(f["name"]), f.get("group") == "advanced" or f.get("quiet"), work)
     # A choice that only decides which fields show (Map: a cell type or a marker) is said by the field it shows.
     for name in list(words):
         revealed = [f["name"] for f in fields if name in (f.get("show_if") or {})]
@@ -5962,6 +6014,15 @@ def _run_unit(k, work) -> str:
     return "µm" if converted or (work or {}).get("coordinate_unit") == "um" else "px"
 
 
+def length_said(value, k, work) -> str:
+    """A run's length as people read it: "10 µm" where the size of a pixel is known, else "30 px"."""
+    from plexora.plugins.scimap.server import units
+
+    unit = _run_unit(k, work)
+    per = units.per_px(work) if unit == "px" else None
+    return f"{units.shown(value, per)} µm" if per else f"{float(value):g} {unit}"
+
+
 def _across_chip(eff, work) -> list:
     """The replicates a spatial step tested its pairs across: ["Across 33 patients"], or nothing."""
     across = (eff or {}).get("across") or {}
@@ -5976,7 +6037,7 @@ def _across_chip(eff, work) -> list:
 
 def _radius_chip(k, work) -> str:
     """A radius in the unit the run measured in."""
-    return f"Radius {float(k.get('radius') or 0):g} {_run_unit(k, work)}"
+    return f"Radius {length_said(k.get('radius') or 0, k, work)}"
 
 
 def _pseudobulk_chips(k) -> list:
@@ -6070,7 +6131,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
     elif tool_id in ("distance",):
         out += [f"From {k.get('phenotype')}", k.get("summary", "median").capitalize()]
         if k.get("within"):
-            out.append(f"Within {float(k['within']):g} {_run_unit(k, work)}")
+            out.append(f"Within {length_said(k['within'], k, work)}")
         if k.get("nPerms"):
             out.append(f"{int(k['nPerms'])} shuffles")
         out += _across_chip(eff, work)
@@ -6079,7 +6140,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
                 _radius_chip(k, work) if k.get("graphMethod", k.get("method")) == "radius" else f"{k.get('knn')} nearest",
                 f"{k.get('nPerms', k.get('permutation'))} permutations", f"Seed {k.get('randomState')}"]
         if k.get("areaSize"):
-            out.append(f"Areas {float(k['areaSize']):g} {_run_unit(k, work)}")
+            out.append(f"Areas {length_said(k['areaSize'], k, work)}")
         if k.get("fixed"):
             out.append(f"{', '.join(str(v) for v in k['fixed'])} held in place")
         out += _across_chip(eff, work)
@@ -6200,11 +6261,15 @@ def chips(tool_id, eff, work, ran=None) -> list:
         cats = list(used.get("categories") or [])
         n = len(used.get("features") or [])
         out += [f"{n} ROI" + ("" if n == 1 else "s"),
-                (", ".join(cats[:3]) + (f" and {len(cats) - 3} more" if len(cats) > 3 else "")) if cats else "QC only",
-                {"combine": "Overlaps: both names", "smallest": "Overlaps: smallest ROI",
-                 "order": "Overlaps: category order"}.get(used.get("overlap"), "Overlaps: both names")]
+                (", ".join(cats[:3]) + (f" and {len(cats) - 3} more" if len(cats) > 3 else "")) if cats else "QC only"]
+        if used.get("columns"):
+            out.append("In " + ", ".join(used["columns"]))
+        # An older notebook's rule for cells in two ROIs.
+        ruled = {"smallest": "Overlaps: smallest ROI", "order": "Overlaps: category order"}.get(used.get("overlap"))
+        if ruled:
+            out.append(ruled)
         if used.get("qc"):
-            out.append(f"QC in {eff.get('label')}_qc")
+            out.append(f"QC in {used.get('qc_column') or str(eff.get('label')) + '_qc'}")
     elif tool_id == "subset":
         out += list(eff.get("conditions") or [])
     elif tool_id == "region_enrichment":
@@ -6250,7 +6315,6 @@ def chips(tool_id, eff, work, ran=None) -> list:
         if k.get("overlap"):
             out.append("Against chance" + (f", {', '.join(k['fixed'])} held in place" if k.get("fixed") else ""))
     elif tool_id == "gradients":
-        unit = _run_unit(k, work)
         n = len(k.get("features") or ())
         value = k.get("referenceValue")
         value = " or ".join(value) if isinstance(value, (list, tuple)) else value
@@ -6259,9 +6323,9 @@ def chips(tool_id, eff, work, ran=None) -> list:
         if k.get("groupBy"):
             out.append(f"In each {k['groupBy']}")
         if k.get("minDistance"):
-            out.append(f"Beyond {float(k['minDistance']):g} {unit}")
+            out.append(f"Beyond {length_said(k['minDistance'], k, work)}")
         if k.get("maxDistance") is not None:
-            out.append(f"Within {float(k['maxDistance']):g} {unit}")
+            out.append(f"Within {length_said(k['maxDistance'], k, work)}")
         out += ["Spearman", "Per image"]
     elif tool_id == "boundary":
         out += [f"Regions {k.get('region')}"]
@@ -6270,7 +6334,7 @@ def chips(tool_id, eff, work, ran=None) -> list:
         if k.get("focus"):
             out.append(f"Edge of {k['focus']}")
         if k.get("stretch"):
-            out.append(f"Stretches {float(k['stretch']):g} {_run_unit(k, work)}")
+            out.append(f"Stretches {length_said(k['stretch'], k, work)}")
         across = _across_chip(eff, work)
         out += [_radius_chip(k, work), f"Foreign {100 * float(k.get('minForeign') or 0.25):g}%", "Per image",
                 *(across or ["No test"])]

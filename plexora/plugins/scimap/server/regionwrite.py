@@ -3,7 +3,7 @@
 Whatever the way a region was made -- drawn over the cells in the notebook, read from a QuPath or OMERO file,
 or drawn in the viewer -- it ends in the project's ROI store, the one record the viewer shows and edits too
 (with `origin` saying where it came from). The notebook keeps only its choices: which regions it leaves out
-(`skip`), the column, the overlap rule. The step's run then labels the cells through SCIMAP Pro as before.
+(`skip`) and the column each category is saved in. The step's run then labels the cells through SCIMAP Pro as before.
 
 Outlines drawn over the cells arrive in the working file's coordinates and are stored in the image's level-0
 pixels (`regions.frames`); a file's outlines arrive in the file's own pixels and are placed with the scale and
@@ -77,6 +77,8 @@ def plan_writes(document, work, body) -> dict:
             entry["color"] = _color(item.get("color"))
         if item.get("locked"):
             entry["locked"] = True
+        if item.get("key"):
+            entry["key"] = str(item["key"])  # the sheet's own, for the overlap check
         slot(item.get("image"))["create"].append(entry)
     for item in body.get("change") or []:
         entry = {"id": str(item.get("id"))}
@@ -113,6 +115,7 @@ def plan_writes(document, work, body) -> dict:
                 continue
             category = str(categories.get(region["id"]) or region.get("category") or read["tool"].capitalize())
             slot(item.get("image"))["create"].append({
+                "key": f"file:{item.get('file')}:{region['id']}",
                 **({"color": _color(colors.get(category))} if _color(colors.get(category)) else {}),
                 "category": category,
                 "name": str(names[region["id"]]) if region["id"] in names else (region.get("name") or ""),
@@ -123,22 +126,74 @@ def plan_writes(document, work, body) -> dict:
     return out
 
 
+def step_params(document, work, body) -> dict:
+    """The step's params the sheet's save sets."""
+    step = body.get("step") if isinstance(body.get("step"), dict) else {}
+    params = {}
+    if "skip" in step:
+        known = set(_by_image(document, work).values())
+        params["skip"] = {str(p): sorted({str(i) for i in ids}) for p, ids in (step.get("skip") or {}).items()
+                          if str(p) in known and isinstance(ids, list) and ids}
+    if isinstance(step.get("qc"), list):
+        # Quality-control regions label `<label>_qc`, by category.
+        params["qc"] = sorted({str(c) for c in step["qc"] if str(c).strip()})
+    if regions.column_name(step.get("label")):
+        params["label"] = regions.column_name(step["label"])
+    if isinstance(step.get("columns"), dict):
+        params["columns"] = regions.column_map(step, None)
+    if isinstance(step.get("added"), list):
+        # Those of them that are the data's own, chosen from its list: labels are added, nothing is replaced.
+        params["added"] = sorted({regions.column_name(c) for c in step["added"]} - {""})
+    if step.get("overlap") in ("combine", "smallest", "order"):
+        params["overlap"] = step["overlap"]
+    return params
+
+
+def _check_columns(document, work, body, params, cell) -> None:
+    """Refuse a column that cannot be written before anything is saved: the run would refuse it after."""
+    from plexora.plugins.scimap.server import regionstep
+
+    if not (params.get("label") or params.get("columns")):
+        return
+    wanted = {**((cell or {}).get("params") or {}), **params}
+    own = regionstep._own_outputs(document, cell["id"]) if cell else []  # noqa: SLF001
+    label = str(wanted.get("label") or "").strip() or regions.free_label(regions.DEFAULT_LABEL, work, own)
+    plain, qc = regions.selected(wanted, regions.inventory(document, work))
+    drawn = [str(c.get("category")) for c in body.get("create") or [] if c.get("category")]
+    used = list(dict.fromkeys(plain + drawn + list(wanted.get("columns") or {})))
+    try:
+        added = regionstep.added_columns(wanted, label, used, document, work, own)
+        _, names = regionstep.columns(wanted, label, used, qc, ids=True, added=added)
+        regionstep.refuse_taken(names, {c["name"] for c in work.get("columns") or []} - set(own))
+    except ValueError as exc:
+        raise RunError("invalid_input", str(exc)) from exc
+
+
 def save(notebook_id, body) -> dict:
     """Write the regions, record the step's choices, and run it.
 
     `body`: `create` / `change` / `delete` (each with its `image`; outlines in
     the working file's coordinates), `categories` (`{image, label, color?,
     locked?}`), `files` (`{file, image, scale, offset,
-    ids}`), `step` (`skip` as `{project: ids}`, `label`, `overlap`), `run`.
+    ids}`), `step` (`skip` as `{project: ids}`, `label`, `columns` as
+    `{category: column}`), `run`. With `check`, two categories of one column
+    that share cells refuse the save: `overlaps` says where (regionoverlap).
     Returns `{view, cell, saved}`.
     """
     from plexora.plugins.roi.server import service
-    from plexora.plugins.scimap.server import notebooks
+    from plexora.plugins.scimap.server import notebooks, regionoverlap, regionstep
 
     document = store.load(notebook_id)
     work = notebooks.work_of(document, regions.data_of(document))
     if not work.get("exists"):
         raise RunError("invalid_input", "Prepare the data first.")
+    cell = regionstep.step_of(document)
+    params = step_params(document, work, body)
+    _check_columns(document, work, body, params, cell)
+    if body.get("check"):
+        shared = regionoverlap.find(document, work, body)
+        if shared:
+            return {"overlaps": shared, "saved": {}, "cell": cell["id"] if cell else None}
     writes = plan_writes(document, work, body)
     saved, receipts = {}, []
     for project, write in writes.items():
@@ -153,36 +208,26 @@ def save(notebook_id, body) -> dict:
         saved[project] = {k: out[k] for k in ("created", "changed", "deleted", "after")}
         receipts.append({"project": project, "after": out["after"], "undo": out["undo"]})
 
-    step = body.get("step") if isinstance(body.get("step"), dict) else {}
-    cell = next((c for c in reversed(document.get("cells") or []) if c.get("tool") == "regions"), None)
-    params = {}
-    if "skip" in step:
-        known = set(_by_image(document, work).values())
-        params["skip"] = {str(p): sorted({str(i) for i in ids}) for p, ids in (step.get("skip") or {}).items()
-                          if str(p) in known and isinstance(ids, list) and ids}
-    if isinstance(step.get("qc"), list):
-        # Quality-control regions label `<label>_qc`, by category.
-        params["qc"] = sorted({str(c) for c in step["qc"] if str(c).strip()})
-    if step.get("label"):
-        params["label"] = str(step["label"])
-    if step.get("overlap") in ("combine", "smallest", "order"):
-        params["overlap"] = step["overlap"]
+    # The columns as they were, for the undo.
+    before = {k: ((cell or {}).get("params") or {}).get(k) for k in ("label", "columns", "added")
+              if cell and k in params}
     ops = []
-    if cell is None:
+    if cell is None and body.get("run", True):
         from plexora.plugins.scimap.server import install
 
         if install.supports("region_ids"):
             params["ids"] = True
         ops.append({"op": "add_cell", "tool": "regions", "params": params})
-    elif params:
+    elif cell is not None and params:
         ops.append({"op": "set_params", "id": cell["id"], "params": params})
     if ops:
         notebooks.apply_ops(notebook_id, ops)
-    cell_id = cell["id"] if cell is not None else ops[0].get("_created")
+    cell_id = cell["id"] if cell is not None else ops[0].get("_created") if ops else None
 
     if receipts:
         def keep(doc):
-            doc[UNDO_KEY] = {"at": time.time(), "cell": cell_id, "receipts": receipts}
+            doc[UNDO_KEY] = {"at": time.time(), "cell": cell_id, "receipts": receipts,
+                             **({"params": {"was": before, "set": {k: params[k] for k in before}}} if before else {})}
         store.mutate(notebook_id, keep)
 
     ran = None
@@ -197,7 +242,8 @@ def save(notebook_id, body) -> dict:
 
 def undo(notebook_id) -> dict:
     """Put each project's regions back as they were before the last save, when
-    nobody has changed them since (else that project is left as it is)."""
+    nobody has changed them since (else that project is left as it is), and the
+    columns that save chose."""
     from plexora.plugins.roi.server import service
     from plexora.plugins.roi.server.repository import ConflictError, ROIRepository
     from plexora.plugins.scimap.server import notebooks
@@ -213,6 +259,18 @@ def undo(notebook_id) -> dict:
             continue
         service.broadcast(receipt["project"], after)
         undone.append(receipt["project"])
+    cell = next((c for c in document.get("cells") or [] if c.get("id") == kept.get("cell")), None)
+    chose = kept.get("params") or {}
+    back = {k: v for k, v in (chose.get("was") or {}).items()
+            if cell and (cell.get("params") or {}).get(k) == (chose.get("set") or {}).get(k) != v}
+    if back:
+        notebooks.apply_ops(notebook_id, [{"op": "set_params", "id": cell["id"],
+                                           "params": {k: v for k, v in back.items() if v is not None},
+                                           "clear": [k for k, v in back.items() if v is None]}])
+        try:
+            notebooks.run_cell(notebook_id, cell["id"])
+        except RunError:
+            pass  # the step says why it cannot run
 
     def drop(doc):
         doc.pop(UNDO_KEY, None)

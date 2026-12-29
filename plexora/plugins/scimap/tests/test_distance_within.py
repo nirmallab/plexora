@@ -76,6 +76,17 @@ def test_settings_reach_scimap_pro_and_are_kept(monkeypatch):
     assert (kw["maxDistance"], kw["nBins"]) == (20, 10)
 
 
+def test_it_opens_on_whole_numbers(monkeypatch):
+    """29 px of 0.325 µm is 9.43 µm: ten bins of 1 µm, never of 0.942508 (owner, 2026-12-28)."""
+    c = views.context("distance", EFF, _work())
+    for far, opens in ((9.42508, (10, 10)), (20, (20, 10)), (14, (14, 7)), (9, (9, 9)), (12, (12, 12)), (30, (30, 6)), (47.3, (50, 10)),
+                       (100, (100, 10)), (3.2, (4, 4)), (1, (1, 10)), (None, (20, 10))):
+        c.own_reach = far
+        assert views.whole_bins(c) == opens, far
+        view = views.find("distance", "nearby", c)
+        assert (view.defaults["reach"](c), view.defaults["bin_count"](c)) == opens
+
+
 def test_the_reach_is_in_microns_where_the_pixel_size_is_known(monkeypatch):
     monkeypatch.setattr(views, "_distance_has", lambda name: True)
     c = views.context("distance", EFF, _work())
@@ -148,3 +159,32 @@ def test_in_your_result_says_the_pair_on_show(tissue):
 def test_the_download_is_the_same_plot(tissue):
     data, name = figures.export("distance", EFF, tissue, _work(tissue), "nearby", "png", view="nearby", opts=PAIR)
     assert data[:4] == b"\x89PNG" and name == "spatialDistance_nearby.png"
+
+
+def test_own_bins_are_read_as_typed_and_nothing_else():
+    assert views.own_bins({"band_edges": "50, 10 20;20"}) == [10, 20, 50]
+    assert views.own_bins({"band_edges": "junk, -3, 0, 12.5"}) == [12.5]
+    assert views.own_bins({}) == [] and views.own_bins({"band_edges": ""}) == []
+
+
+@pytest.mark.skipif(not install.has_param("pl.spatialDistance", "bands"), reason="the installed SCIMAP Pro has equal bins alone")
+def test_bins_of_your_own(tissue):
+    opts = views.clean_opts({**PAIR, "band_edges": "2, 5, 10"})
+    entry = figures.draw("distance", EFF, tissue, _work(tissue), "nearby", opts)
+    assert "error" not in entry, entry.get("error")
+    table = entry["table"]
+    assert [col["label"] for col in table["columns"] if col.get("hidden")] == ["0–2 px", "2–5 px", "5–10 px"]
+    rows = {row[0]: row[1:] for row in table["rows"]}
+    assert rows["a"][2:] == [3, 75.0, 14.75, 1, 1, 1]  # 1, 3 and 5: a bin starts at its near edge
+    # A distance past the last bin moves how far counts, whatever Within was.
+    entry = figures.draw("distance", EFF, tissue, _work(tissue), "nearby", {**opts, "band_edges": "20, 60"})
+    assert "within 60 px" in entry["title"] and {r[0]: r[3] for r in entry["table"]["rows"]}["a"] == 4
+
+
+def test_the_bins_and_the_table_download_are_on_the_plot():
+    static = views.__file__.replace("server/views.py", "static/")
+    read = lambda name: open(static + name, encoding="utf-8").read()  # noqa: E731
+    page, side, bins = read("scimapViews.js"), read("scimapInspector.js"), read("scimapBins.js")
+    assert "binsButton(s, p, k, c)" in page and 'c.type === "bins"' in side
+    assert page.count("tableUnder(s, p, entry.table)") == 2 and '"Download table"' in page
+    assert "band_edges: null" in bins and "reach: far, bin_count: n" in bins

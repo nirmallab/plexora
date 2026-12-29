@@ -7,9 +7,12 @@
 // through `/regions/save` (server/regionwrite.py) and runs the Regions step.
 //
 // Left: the regions of the image on the map, ticked when the step uses them. Right: the image's cells (WebGL, every
-// cell) with the outlines over them; the lasso and polygon draw new ones. Below the list, Review, then Save.
-// A single-image notebook shows no image controls. Unsaved work survives closing the sheet and switching image:
-// it is kept per notebook until saved or discarded.
+// cell) with the outlines over them; the lasso and polygon draw new ones. Save, at the top right, saves them and
+// labels the cells in one go. The list is grouped by the column each category is saved in: one column holds one
+// category per cell, so two categories that share cells in it are shown in red and settled first (a column of its
+// own, or an outline trimmed; server/regionoverlap.py finds them).
+// A single-image notebook shows no image controls. Unsaved work survives closing the sheet, a reload and a trip to
+// the viewer: it is kept per notebook, for the tab, until saved or discarded (`workOf`, `keepWork`).
 window.ScimapRegionSheet = (function () {
     "use strict";
 
@@ -24,8 +27,77 @@ window.ScimapRegionSheet = (function () {
         plexora: "Plexora file" };
 
     let current = null;
-    // Unsaved work per notebook: the sheet can close (Escape, Back) without losing a drawing.
+    // Unsaved work per notebook: the sheet can close (Escape, Back) without losing a drawing. It is written to the
+    // tab's storage too, so a reload or a trip to the viewer finds it again. What cannot be written there (undo) is
+    // left out.
     const kept = new Map();
+    const WORK_KEY = "plexora:scimap-roi-work:";
+    const pack = (k, v) => (v instanceof Map ? { $map: [...v] } : v instanceof Set ? { $set: [...v] } : v);
+    const unpack = (k, v) => (v && v.$map ? new Map(v.$map) : v && v.$set ? new Set(v.$set) : v);
+    const pending = (W) => Boolean(W.unsaved || W.outline);
+    /** A notebook's unsaved work: this page's, or what the tab kept from before. */
+    function workOf(nbId) {
+        if (!kept.has(nbId)) {
+            const W = blank();
+            try {
+                Object.assign(W, JSON.parse(window.sessionStorage.getItem(WORK_KEY + nbId) || "null", unpack));
+                // A file still being read when the page went is not read any more.
+                W.files.forEach((f, token) => { if (f.reading) W.files.delete(token); });
+            } catch (err) { /* nothing kept */ }
+            kept.set(nbId, W);
+        }
+        return kept.get(nbId);
+    }
+    const moved = new Set();
+    let workTimer = null;
+    /** Keep a notebook's unsaved work for the tab, soon (a burst of edits is one write). */
+    function keepWork(nbId) {
+        moved.add(nbId);
+        if (!workTimer) workTimer = setTimeout(flushWork, 300);
+    }
+    function flushWork() {
+        clearTimeout(workTimer);
+        workTimer = null;
+        moved.forEach((nbId) => {
+            const W = workOf(nbId);
+            W.unkept = false;
+            try {
+                window.sessionStorage.removeItem(WORK_KEY + nbId);
+                if (!pending(W) && !W.files.size) return;
+            } catch (err) { return; }
+            const rest = Object.assign({}, W, { undo: [], redo: [] });
+            for (const files of [W.files, new Map()]) {
+                try {
+                    window.sessionStorage.setItem(WORK_KEY + nbId, JSON.stringify(Object.assign(rest, { files }), pack));
+                    return;
+                } catch (err) { /* too large with the files being added: try without */ }
+            }
+            W.unkept = true;   // this page only: leaving asks first
+        });
+        moved.clear();
+    }
+    window.addEventListener("pagehide", flushWork);
+
+    // Closing the tab is the one way out that loses the work, so the browser asks. A reload, a link or the viewer is
+    // not asked about, since the work is there again after it: `stay` is called as one of those starts.
+    let staying = 0;
+    function stay() { staying = Date.now(); }
+    window.addEventListener("beforeunload", (e) => {
+        if (window.ScimapRegionSheet !== face) return;   // the page's scripts were loaded again since
+        flushWork();
+        const back = Date.now() - staying < 2000;
+        if (![...kept.values()].some((W) => pending(W) && (W.unkept || !back))) return;
+        e.preventDefault();
+        e.returnValue = "";
+    });
+    if (window.navigation && window.navigation.addEventListener) {
+        window.navigation.addEventListener("navigate", (e) => {
+            if (e.navigationType === "reload" || (e.destination && !e.destination.sameDocument)) stay();
+        });
+    }
+    window.addEventListener("keydown", (e) => {
+        if (e.key === "F5" || ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === "r")) stay();
+    }, true);
 
     // What was read from the server, per notebook, kept across opens of the sheet (the ledger): each project's ROI
     // rows by its store digest, and each image's outlines and cell counts by that digest. A reopen sends the
@@ -152,7 +224,11 @@ window.ScimapRegionSheet = (function () {
 
     function blank() {
         return { drafts: new Map(), edits: new Map(), deleted: new Set(), files: new Map(), staged: new Map(),
-            skip: null, label: null, overlap: null, seq: 0, undo: [], redo: [],
+            skip: null, label: null, seq: 0,
+            // The column a category is saved in, by category, where changed here ("" is the main one).
+            columns: new Map(), lastColumn: null, undo: [], redo: [],
+            // Whether any of it is not saved yet, and an outline whose box was open as the sheet closed.
+            unsaved: false, outline: null,
             // A category's colour by label, and its lock per image ("image\0label"): saved with the rest.
             catColor: new Map(), catLock: new Map() };
     }
@@ -215,7 +291,7 @@ window.ScimapRegionSheet = (function () {
     function dirty(W, setup) {
         if (W.drafts.size || W.edits.size || W.deleted.size || W.staged.size) return true;
         if ((W.catColor && W.catColor.size) || (W.catLock && W.catLock.size)) return true;
-        if (W.label || W.overlap) return true;
+        if (W.label || W.columns.size) return true;
         if (W.skip) {
             const was = setup.skip || {};
             const keys = new Set([...Object.keys(was), ...W.skip.keys()]);
@@ -236,29 +312,33 @@ window.ScimapRegionSheet = (function () {
     function open(ws, options) {
         ws = ws || window.__scimap;
         if (!ws || !ws.view) return null;
-        const o = options || {};
+        const o = Object.assign({}, options);
         if (current) { current.go(o.mode); return current; }
         if (!(ws.view.working || {}).exists) { ws.toast("Prepare the data first; ROIs label its cells."); return null; }
 
         const nbId = ws.notebookId;
-        if (!kept.has(nbId)) kept.set(nbId, blank());
-        const W = kept.get(nbId);
+        const W = workOf(nbId);
+        if (W.outline) o.image = W.outline.image;
         const L = ledgerOf(nbId);
         const nbPath = "/api/notebooks/" + encodeURIComponent(nbId);
-        if (!W.catColor) W.catColor = new Map();
-        if (!W.catLock) W.catLock = new Map();
         const S = { setup: null, image: null, view: "list", search: "", source: "all", focus: null, hover: null,
             tool: o.mode === "draw" ? "freehand" : "select", coords: new Map(), counts: new Map(), loaded: new Set(),
             outlines: new Map(), drawing: null, redraw: null, seq: 0, saving: false, error: null,
             base: new Map(), info: null, colorBy: "", colorData: new Map(), colorSeq: 0, point: readPoint(), cmap: readCmap(),
             mode: readMode(),
             // Hidden on this map only (the eye: a viewing aid, as in the viewer's panel; nothing saved).
-            hideRoi: new Set(), hideCat: new Set(), magic: null, magicMode: "new", magicTool: "box" };
+            hideRoi: new Set(), hideCat: new Set(),
+            // Categories sharing cells in one column, as the server found them, and the ROIs in them by key.
+            clash: [], bad: new Map(), before: new Set(), quiet: false, dropped: null, magic: null, magicMode: "new", magicTool: "box" };
 
         // -- the frame: head, list, map ----------------------------------------------------------------------------
         const title = window.ScimapSheet.title(icon("map", "sm"), "ROIs", "");
         const shut = h("button.sm-icon-btn.sm-sheet-x", { type: "button", "aria-label": "Close ROIs",
-            "data-tooltip": "Close  Esc", onclick: () => close() }, icon("x"));
+            "data-tooltip": "Close, keep the changes for later  Esc", onclick: () => close() }, icon("x"));
+        const state = h("button.sm-rg-state", { type: "button", hidden: true, onclick: () => { if (S.clash.length) showClash(S.clash[0]); } });
+        const saveBtn = button("Save", { kind: "primary", class: "sm-rg-save", onclick: () => save() });
+        // Beside the title while there is work from before this opening that is still not saved.
+        const waiting = h("span.sm-rg-tag.is-unsaved", { hidden: true, "data-tooltip": "Changes from before, not saved yet" }, "Not saved");
         // The side column: the list. The drawing tools sit in the middle of the bar above the map (owner, 2026-12-09).
         const side = h("div.sm-rg-sidebody");
         const drawHost = h("span.sm-rg-drawhost");
@@ -324,7 +404,7 @@ window.ScimapRegionSheet = (function () {
         const sheet = window.ScimapSheet.open(ws, {
             label: "ROIs", cls: "sm-rg", origin: o.origin, instant: Boolean(o.instant),
             closeTo: () => { const b = document.querySelector('.sm-tbtn[data-guide="tool:regions"]'); return b && b.offsetParent ? b : null; },
-            head: [title, h("span.sm-spacer"), shut],
+            head: [title, waiting, h("span.sm-spacer"), state, saveBtn, shut],
             body: h("div.sm-rg-body", null, sideCol, map),
             focus: shut,
             onEscape: () => escape(),
@@ -341,9 +421,17 @@ window.ScimapRegionSheet = (function () {
                 if (drawBar) drawBar.destroy();
                 if (S.gl) S.gl.destroy();
                 clearTimeout(busyTimer);
+                clearTimeout(clashTimer);
+                // An outline whose box this very click closed is kept too: its box opens again with the sheet.
+                const m = S.magic;
+                if (S.dropped && Date.now() - S.dropped.at < 700) W.outline = { geometry: S.dropped.geometry, image: S.dropped.image };
+                else if (m && m.geometry && !m.roiKey) W.outline = { geometry: m.geometry, image: S.image };
+                keepWork(nbId);
+                if (ws.markRois) ws.markRois();
+                if (!S.quiet && !S.saving && !ws.destroyed && pending(W)) leftNote();
             },
         });
-        const api = { go, close, reload, get image() { return S.image; }, get dirty() { return S.setup ? dirty(W, S.setup) : false; } };
+        const api = { go, close, reload, save, get image() { return S.image; }, get dirty() { return S.setup ? dirty(W, S.setup) : false; } };
         /** Read the ROIs again (new ones joined from the viewer), keeping the image and the unsaved work: only the
          *  projects whose ROIs changed are read (the ledger). */
         function reload() {
@@ -505,7 +593,17 @@ window.ScimapRegionSheet = (function () {
             glCanvas.style.visibility = masked ? "hidden" : "";
         }
 
-        function close() { sheet.close(); }
+        /** `how.quiet`: closed for the trip to the viewer, which opens it again; nothing is said. */
+        function close(how) { S.quiet = Boolean(how && how.quiet); sheet.close(); }
+
+        /** Closed with work not saved: said, with the save one click away. */
+        function leftNote() {
+            const count = W.drafts.size + W.staged.size + W.edits.size + (W.outline ? 1 : 0);
+            const ready = S.setup && !W.outline && !S.clash.length;
+            ws.toast((count ? plural(count, "ROI") : "ROI changes") + " not saved yet.", ready
+                ? { label: rows().some((r) => r.used) ? "Save and label" : "Save", ms: 8000, run: () => (current ? current.save() : saveAll()) }
+                : { label: "Open ROIs", ms: 8000, run: () => open(ws) });
+        }
 
         function go(mode) {
             if (mode === "import") { S.view = "import"; paintSide(); return; }
@@ -567,6 +665,9 @@ window.ScimapRegionSheet = (function () {
             const before = L.setup ? JSON.stringify(L.setup) : null;
             intoLedger(L, answer.setup);
             keepLedger(nbId);
+            // Changes to ROIs deleted elsewhere since have nothing left to change.
+            const there = new Set(L.setup.regions.map((r) => r.project + "|" + r.id));
+            [...W.edits.keys(), ...W.deleted].forEach((k) => { if (!there.has(k)) { W.edits.delete(k); W.deleted.delete(k); } });
             // The sheet always shows the ledger's last setup: nothing changed, nothing is repainted.
             if (!S.setup) apply(L.setup, true);
             else if (JSON.stringify(L.setup) !== before) apply(L.setup, false);
@@ -598,11 +699,18 @@ window.ScimapRegionSheet = (function () {
             title.setSub(subline());
             if (first) {
                 S.reopened = dirty(W, setup);
+                if (S.reopened) S.before = new Set([...W.drafts.keys(), ...W.staged.keys(), ...W.edits.keys()]);
+                noteWork();
                 const picked = O_image();
                 paintSide();
+                checkClash();
                 paintDock();
                 loadInfo();
-                if (picked) showImage(picked).then(() => countEvery());
+                const outline = W.outline;
+                if (picked) showImage(picked).then(() => {
+                    countEvery();
+                    if (outline && current === api && S.image === outline.image) namer(outline.geometry);
+                });
                 if (o.mode === "import") go(o.mode);
                 return;
             }
@@ -615,6 +723,7 @@ window.ScimapRegionSheet = (function () {
             });
             const image = S.image && setup.images.some((i) => i.name === S.image) ? S.image : O_image();
             paintBars();
+            checkClash();
             if (image !== S.image) { showImage(image).then(() => countEvery()); return; }
             paintSide();
             recolor();
@@ -742,6 +851,7 @@ window.ScimapRegionSheet = (function () {
 
         /** Every stored region is in the list (the ones left out unticked), with the drafts and the files' regions. */
         function rows() {
+            if (!S.byKey) return [];   // the map can be touched before the ROIs are read
             const out = [];
             S.byKey.forEach((r) => {
                 if (W.deleted.has(r.key)) return;
@@ -832,6 +942,146 @@ window.ScimapRegionSheet = (function () {
             paintInk();
         }
 
+        // -- the column each category is saved in ---------------------------------------------------------------------
+        const mainColumn = () => W.label || S.setup.label;
+        const qcColumn = () => mainColumn() + "_qc";
+        function columnOf(category) {
+            if (W.columns.has(category)) return W.columns.get(category) || mainColumn();
+            return (S.setup.columns || {})[category] || mainColumn();
+        }
+        /** The columns in use, the main one first. */
+        function columnsUsed() {
+            return [...new Set([mainColumn(), ...plainCategories().map(columnOf)])];
+        }
+        function plainCategories() {
+            return [...new Set([...(S.setup.categories || []).filter((c) => !c.qc).map((c) => c.label),
+                ...rows().filter((r) => !r.qc).map((r) => r.category)].filter(Boolean))];
+        }
+        /** A category typed by hand: the one there is, whatever its case (the ROI store has one of each). */
+        function knownCategory(text) {
+            const t = String(text || "").trim();
+            return plainCategories().find((c) => c.toLowerCase() === t.toLowerCase()) || t;
+        }
+        /** The data's own columns, which labels can be added to: cells outside the ROIs keep what they have there. */
+        const dataColumns = () => (S.setup.data_columns || []);
+        const isData = (column) => dataColumns().some((c) => c.name === column);
+        const cleanColumn = (text) => String(text || "").replace(/[/\\]+/g, "_").trim();
+        /** Why a new column cannot have this name, or null. */
+        function columnProblem(name) {
+            const taken = new Set(S.setup.taken || []);
+            const ends = ["", "_name", "_id"];
+            if (ends.some((e) => taken.has(name + e))) return "The data already has a column named " + name + ".";
+            const mine = new Set([qcColumn(), ...columnsUsed().flatMap((c) => ends.map((e) => c + e))]);
+            return ends.some((e) => mine.has(name + e)) ? name + " is already in use here." : null;
+        }
+        function freeColumn(category) {
+            const stem = mainColumn() + "_" + cleanColumn(category).replace(/\s+/g, "_");
+            let name = stem, i = 2;
+            while (columnProblem(name)) { name = stem + "_" + i; i += 1; }
+            return name;
+        }
+        function putColumn(category, column) {
+            const v = column === mainColumn() ? "" : column;
+            if (v === ((S.setup.columns || {})[category] || "")) W.columns.delete(category); else W.columns.set(category, v);
+        }
+        function saveIn(category, column) {
+            if (column === columnOf(category)) return;
+            const was = new Map(W.columns);
+            act("save " + category + " in " + column, () => { putColumn(category, column); W.lastColumn = column; },
+                () => { W.columns = new Map(was); });
+        }
+        function renameColumn(column, text) {
+            const name = cleanColumn(text);
+            if (!name || name === column) { paintSide(); return; }
+            const no = columnProblem(name);
+            if (no) { ws.toast(no); paintSide(); return; }
+            const label = W.label, was = new Map(W.columns), moved = plainCategories().filter((c) => columnOf(c) === column);
+            act("rename column " + column, () => {
+                if (column === (label || S.setup.label)) W.label = name === S.setup.label ? null : name;
+                else moved.forEach((c) => putColumn(c, name));
+            }, () => { W.label = label; W.columns = new Map(was); });
+        }
+        /** Every category's column that is not the main one, as the step keeps it. `extra`: one not saved yet. */
+        function columnMap(extra) {
+            const out = {};
+            const put = (category, column) => { if (column !== mainColumn()) out[category] = column; else delete out[category]; };
+            [...new Set([...plainCategories(), ...Object.keys(S.setup.columns || {})])].forEach((c) => put(c, columnOf(c)));
+            if (extra) put(extra.category, extra.column);
+            return out;
+        }
+
+        // -- overlaps: two categories sharing cells in one column -------------------------------------------------------
+        /** Whether Save has something to save, or cells to label for the first time. */
+        function needsRun() {
+            return Boolean(S.setup) && (dirty(W, S.setup) || (!S.setup.labeled && rows().some((r) => r.used)));
+        }
+        const askOverlaps = (payload) => json(nbPath + "/regions/overlaps", { method: "POST",
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).then((a) => a.overlaps);
+        let clashTimer = null, clashSeq = 0;
+        /** Ask the server which categories share cells, were this saved now: over every image, at full detail. Asked
+         *  only when an image has two categories in one column. A notebook opened and not changed is left alone. */
+        function checkClash() {
+            clearTimeout(clashTimer);
+            const mine = ++clashSeq;
+            const seen = new Map();
+            const possible = needsRun() && rows().some((r) => {
+                if (!r.used || r.qc) return false;
+                const k = r.project + "\0" + columnOf(r.category);
+                if (!seen.has(k)) seen.set(k, r.category);
+                return seen.get(k) !== r.category;
+            });
+            if (!possible) { setClash([]); return; }
+            paintHead();
+            clashTimer = setTimeout(async () => {
+                let found;
+                try { found = await askOverlaps(body()); } catch (err) { return; }   // Save checks again, and says why
+                if (current === api && mine === clashSeq) setClash(found);
+            }, 250);
+        }
+        function setClash(found) {
+            const same = JSON.stringify(found) === JSON.stringify(S.clash);
+            S.clash = found;
+            S.bad = new Map();
+            found.forEach((p) => p.images.forEach((i) => i.rois.forEach(([a, b]) => {
+                [[a, b], [b, a]].forEach(([k, other]) => { if (!S.bad.has(k)) S.bad.set(k, []); S.bad.get(k).push(other); });
+            })));
+            paintHead();
+            if (same) return;
+            if (S.view === "list") paintSide();
+            paintInk();
+        }
+        /** The first place a pair overlaps, on the map and in the list. */
+        function showClash(pair) {
+            const at = pair.images[0];
+            const r = rows().find((x) => x.key === at.rois[0][0]);
+            if (!r) return;
+            S.view = "list";
+            if (!S.folds) S.folds = new Map();
+            S.folds.set(foldKey(r.image, r.category), true);
+            focusRegion(r);
+        }
+        async function trimStored(r) {
+            try {
+                const answer = await json(nbPath + "/regions/trim", { method: "POST", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(Object.assign(body(), { image: r.image, key: r.key })) });
+                reshape(r, answer.geometry);
+            } catch (err) { ws.toast(err.message); }
+        }
+        const overlapWords = (pair) => pair.a + " overlaps " + pair.b;
+        /** Above the list: each pair of categories sharing cells, and its fixes. */
+        function clashCard() {
+            if (!S.clash.length) return null;
+            return h("section.sm-rg-clash", { role: "status" },
+                h("header", null, icon("warning", "xs"), h("strong", null, plural(S.clash.length, "overlap") + " to fix"),
+                    h("span", null, "A column holds one category per cell")),
+                h("div.sm-rg-clash-list", null, S.clash.map((p) => h("div.sm-rg-clash-row", null,
+                    h("div.sm-rg-clash-what", null, h("strong", null, overlapWords(p)),
+                        h("span", null, plural(p.cells, "cell") + (S.single ? "" : " on " + plural(p.images.length, "image")))),
+                    h("div.sm-rg-clash-fix", null,
+                        button("Save " + p.a + " to its own column", { class: "sm-btn-sm", onclick: () => saveIn(p.a, freeColumn(p.a)) }),
+                        button("Show", { class: "sm-btn-sm", kind: "quiet", onclick: () => showClash(p) }))))));
+        }
+
         // -- undo ------------------------------------------------------------------------------------------------
         function act(what, redo, undo) {
             redo();
@@ -861,13 +1111,22 @@ window.ScimapRegionSheet = (function () {
             const at = document.activeElement;
             if (!at || at === document.body || !at.isConnected) stage.focus({ preventScroll: true });
         }
+        /** The work as it is now, kept for the tab, and the dot on the notebook's ROIs button. */
+        function noteWork() {
+            W.unsaved = dirty(W, S.setup);
+            keepWork(nbId);
+            if (ws.markRois) ws.markRois();
+        }
         function changed() {
+            noteWork();
             title.setSub(subline());
+            S.error = null;
             paintSide();
             keepFocus();
             recolor();
             paintInk();
             paintBars();
+            checkClash();
         }
 
         function setUsed(list, on) {
@@ -957,22 +1216,28 @@ window.ScimapRegionSheet = (function () {
             }
         }
 
-        function addDraft(geometry, name, category) {
+        function addDraft(geometry, category, column) {
             const xy = (S.coords.get(S.image) || {}).xy;
             W.seq += 1;
             const key = "new:" + W.seq + ":" + Date.now().toString(36);
+            const name = freeName(category);
             const draft = { key, id: key, project: projectOf(S.image), image: S.image, name, category,
                 color: W.catColor.get(category) || colorOf(category), geometry, cells: xy ? G().countInside(xy, geometry) : null };
-            act("add " + (name || category), () => W.drafts.set(key, draft), () => W.drafts.delete(key));
+            const was = new Map(W.columns);
+            act("add " + name, () => { W.drafts.set(key, draft); putColumn(category, column); },
+                () => { W.drafts.delete(key); W.columns = new Map(was); });
             S.focus = key;
             W.lastCategory = category;
+            W.lastColumn = column;
+            if (!S.folds) S.folds = new Map();
+            S.folds.set(foldKey(S.image, category), true);
             changed();
         }
 
-        // -- the side: list, import, review ------------------------------------------------------------------------
+        // -- the side: list, import ------------------------------------------------------------------------
         function paintSide() {
             if (!S.setup) return;
-            // The tools draw into the list: shown with it, not over an import or the review.
+            // The tools draw into the list: shown with it, not over an import.
             drawSlot.hidden = S.view !== "list";
             // What had the focus here is painted anew: the search field gets it back with its caret; after a button (a
             // fold, a row) it goes to the map, whose keys (the tools, undo) would otherwise be dead until it is clicked.
@@ -980,8 +1245,8 @@ window.ScimapRegionSheet = (function () {
             const caret = at && at.closest(".sm-rg-search") ? [at.selectionStart, at.selectionEnd] : null;
             side.innerHTML = "";
             if (S.view === "import") paintImport();
-            else if (S.view === "review") paintReview();
             else paintList();
+            paintHead();
             const search = caret && side.querySelector(".sm-rg-search input");
             if (search) { search.focus({ preventScroll: true }); search.setSelectionRange(caret[0], caret[1]); } else if (at) keepFocus();
         }
@@ -1014,13 +1279,8 @@ window.ScimapRegionSheet = (function () {
             const exportBtn = h("button.sm-icon-btn.sm-rg-export", { type: "button", "aria-label": "Export as GeoJSON",
                 "data-tooltip": "Export these ROIs as GeoJSON", onclick: () => exportGeojson() }, icon("download", "sm"));
             if (here().length) side.append(h("div.sm-rg-tools", null, search.node, sourceBtn, exportBtn));
-            if (S.reopened && dirty(W, setup)) {
-                // Work left unsaved when the sheet last closed: still here, and said once.
-                side.append(h("p.sm-rg-note", null, icon("history", "xs"),
-                    h("span", null, "Your unsaved changes are kept from before. ",
-                        h("button.sm-rg-link", { type: "button", onclick: () => discard() }, "Discard them"))));
-                S.reopened = false;
-            }
+            const clash = clashCard();
+            if (clash) side.append(clash);
             const list = h("div.sm-rg-list", { role: "list" });
             side.append(list);
             const foot = h("footer.sm-rg-foot");
@@ -1039,9 +1299,16 @@ window.ScimapRegionSheet = (function () {
                 const q = S.search.trim().toLowerCase();
                 const shown = items.filter((r) => (S.source === "all" || (r.origin || "viewer") === S.source) &&
                     (!q || (label(r) + " " + r.category).toLowerCase().includes(q)));
-                if (shown.length && pick) list.append(singleHead(shown));
-                // Each category folds; its ROIs are under it, each one on or off by itself.
-                categories(shown).forEach(([category, members]) => {
+                // By the column each category is saved in, quality control last. Each category folds; its ROIs are under
+                // it, each one on or off by itself.
+                const columnFor = (r) => (r.qc ? qcColumn() : columnOf(r.category));
+                [...columnsUsed(), qcColumn()].forEach((column) => {
+                    const held = shown.filter((r) => columnFor(r) === column);
+                    if (!held.length) return;
+                    list.append(columnHead(column, held, pick));
+                    categories(held).forEach(catRows);
+                });
+                function catRows([category, members]) {
                     const fold = foldKey(S.image, category);
                     const open = isOpen(fold, members.length) || Boolean(q);
                     const stored = members.filter((r) => r.kind === "stored");
@@ -1053,7 +1320,7 @@ window.ScimapRegionSheet = (function () {
                     list.append(catHead({ fold, open, category, box, members, image: S.image, actions: true,
                         meta: pick ? on + " of " + members.length : String(members.length), off: on === 0 }));
                     if (open) members.forEach((r, i) => list.append(row(r, pick, unnamed(r, i))));
-                });
+                }
                 if (!list.children.length) list.append(h("div.sm-rg-none.is-pad", null, "No ROIs match."));
                 paintFoot(foot, all, pick);
             }
@@ -1090,14 +1357,22 @@ window.ScimapRegionSheet = (function () {
         const lockMark = (on, inherited) => on ? h("span.sm-rg-lock" + (inherited ? ".is-inherited" : ""),
             { "data-tooltip": inherited ? "Locked by its category" : "Locked: not reshaped, moved or deleted" }, icon("lock", "xs")) : null;
 
-        function singleHead(items) {
-            const stored = items.filter((r) => r.kind === "stored");
-            if (!stored.length) return h("span");
+        /** A column's line above its categories: every ROI in it on or off, its name, and renaming it. */
+        function columnHead(column, members, pick) {
+            const stored = members.filter((r) => r.kind === "stored");
             const used = stored.filter((r) => r.used).length;
-            const box = Kit().checkbox({ label: "Use every ROI", checked: used === stored.length,
-                mixed: used > 0 && used < stored.length, onChange: (on) => setUsed(stored, on) });
-            return h("div.sm-rg-group.is-single", null, box.node,
-                h("span.sm-rg-group-label", null, used === stored.length ? "All ROIs used" : used + " of " + stored.length + " used"));
+            const qc = members[0].qc;
+            const box = !pick || !stored.length ? h("span.sm-rg-gap") : Kit().checkbox({ label: "Use every ROI in " + column,
+                checked: used === stored.length, mixed: used > 0 && used < stored.length, onChange: (on) => setUsed(stored, on) }).node;
+            const name = h("code.sm-rg-colname", null, column);
+            const node = h("div.sm-rg-group.is-column", { role: "listitem" }, box,
+                h("span.sm-rg-group-label", null, "Column"), name, h("span.sm-spacer"),
+                // A column of the data keeps its name.
+                qc || isData(column) ? null : rowAction("rename", "Rename the column", () => editColumn(name, column)));
+            return node;
+        }
+        function editColumn(name, column) {
+            editInline(name, column, "Column name", (v) => renameColumn(column, v));
         }
 
         // -- categories: image > category (folds) > ROI ----------------------------------------------------------
@@ -1150,14 +1425,18 @@ window.ScimapRegionSheet = (function () {
             const locked = catLocked(o.image, o.category);
             const hidden = S.hideCat.has(catKey(o.image, o.category));
             const more = rowAction("dots", "More for " + o.category, (e) => ws.menu(e.currentTarget, [
+                o.members[0].qc ? null : { label: "Save to another column", icon: "table", onSelect: () => pickColumn(more, o.category) },
                 { label: locked ? "Unlock all ROIs" : "Lock all ROIs", icon: "lock", onSelect: () => setCatLock(o.image, o.category, !locked) },
-            ]), ".sm-rg-more");
+            ].filter(Boolean)), ".sm-rg-more");
             const free = o.members.filter((r) => !isLocked(r));
             return [more,
                 trashBtn("Delete every ROI of " + o.category, () => removeMany(o.members, o.category),
                     free.length ? null : (locked ? o.category + " is locked" : "Every ROI of " + o.category + " is locked")),
                 eyeBtn(hidden, "every ROI of " + o.category, () => toggleHidden(S.hideCat, catKey(o.image, o.category)))];
         }
+
+        const tipped = (node, tip) => { node.dataset.tooltip = tip; return node; };
+        const nameOf = (key) => { const r = rows().find((x) => x.key === key); return r ? label(r) : "another ROI"; };
 
         function row(r, pick, display) {
             const on = S.focus === r.key;
@@ -1166,7 +1445,10 @@ window.ScimapRegionSheet = (function () {
             const box = !pick ? h("span.sm-rg-gap")
                 : r.kind === "stored" ? Kit().checkbox({ label: "Use " + label(r), checked: r.used, onChange: (v) => setUsed([r], v) }).node
                 : Kit().checkbox({ label: label(r) + " is used", checked: true, disabled: true }).node;
-            const tag = r.kind === "draft" ? h("span.sm-rg-tag.is-new", null, "New")
+            const over = S.bad.get(r.key);
+            const tag = over ? h("span.sm-rg-tag.is-bad", { "data-tooltip": "Shares cells with " + over.map(nameOf).join(", ") }, "Overlaps")
+                : S.before.has(r.key) ? h("span.sm-rg-tag.is-unsaved", { "data-tooltip": "From before, not saved yet" }, "Not saved")
+                : r.kind === "draft" ? h("span.sm-rg-tag.is-new", null, "New")
                 : r.kind === "file" ? h("span.sm-rg-tag.is-file", null, SOURCES[r.origin] || "File")
                 : r.edited ? h("span.sm-rg-tag", null, "Edited") : null;
             const source = r.kind === "stored" ? (SOURCES[r.origin] || "Viewer") : null;
@@ -1180,7 +1462,7 @@ window.ScimapRegionSheet = (function () {
                 locked ? "Locked: unlock to delete" : null);
             const eye = eyeBtn(isHidden(r), label(r), () => toggleHidden(S.hideRoi, r.key));
             if (!ownHidden && isHidden(r)) { eye.disabled = true; eye.dataset.tooltip = "Hidden with its category"; }
-            const node = h("div.sm-rg-row.is-child" + (on ? ".is-on" : "") + (r.used ? "" : ".is-off") + (isHidden(r) ? ".is-hidden" : ""), { role: "listitem", tabindex: "-1",
+            const node = h("div.sm-rg-row.is-child" + (on ? ".is-on" : "") + (r.used ? "" : ".is-off") + (isHidden(r) ? ".is-hidden" : "") + (over ? ".is-bad" : ""), { role: "listitem", tabindex: "-1",
                 onclick: () => focusRegion(r), ondblclick: (e) => { if (e.target.closest(".sm-rg-name")) editName(node, r); },
                 onmouseenter: () => { S.hover = r.key; paintInk(); }, onmouseleave: () => { S.hover = null; paintInk(); } },
             box,
@@ -1192,18 +1474,17 @@ window.ScimapRegionSheet = (function () {
             return node;
         }
 
-        function editName(node, r) {
-            const field = h("input.sm-rg-rename", { type: "text", value: r.name || "", spellcheck: "false",
-                "aria-label": "ROI name", placeholder: r.category });
-            const name = node.querySelector(".sm-rg-name");
-            name.replaceWith(field);
+        /** A name turned into its field: Enter or a click away keeps it, Escape does not. */
+        function editInline(node, value, aria, save, placeholder) {
+            const field = h("input.sm-rg-rename", { type: "text", value, spellcheck: "false", "aria-label": aria, placeholder: placeholder || null });
+            node.replaceWith(field);
             field.focus();
             field.select();
-            let done = false;
-            const finish = (save) => {
-                if (done) return;
-                done = true;
-                if (save && field.value.trim() !== (r.name || "")) rename(r, field.value);
+            let ended = false;
+            const finish = (keep) => {
+                if (ended) return;
+                ended = true;
+                if (keep && field.value.trim() !== value) save(field.value);
                 else paintSide();
             };
             field.addEventListener("keydown", (e) => {
@@ -1211,6 +1492,9 @@ window.ScimapRegionSheet = (function () {
                 if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
             });
             field.addEventListener("blur", () => finish(true));
+        }
+        function editName(node, r) {
+            editInline(node.querySelector(".sm-rg-name"), r.name || "", "ROI name", (v) => rename(r, v), r.category);
         }
 
         function rowMenu(anchor, r) {
@@ -1224,6 +1508,7 @@ window.ScimapRegionSheet = (function () {
             const locked = isLocked(r);
             if (r.kind !== "file" && !r.solid && !locked) {
                 items.push({ label: "Redraw outline", icon: "lasso", onSelect: () => startRedraw(r) });
+                if (S.bad.has(r.key)) items.push({ label: "Trim the overlap", icon: "scissors", onSelect: () => trimStored(r) });
             }
             if (r.kind !== "file") {
                 items.push(locked && !r.locked
@@ -1239,44 +1524,103 @@ window.ScimapRegionSheet = (function () {
             ws.menu(anchor, items);
         }
 
-        function pickCategory(anchor, value, done) {
-            const labels = [...new Set([...(S.setup.categories || []).filter((c) => !c.qc).map((c) => c.label),
-                ...rows().filter((r) => !r.qc).map((r) => r.category)].filter(Boolean))];
-            const field = h("input.sm-input", { type: "text", value: "", placeholder: "New category", spellcheck: "false",
-                "aria-label": "New category" });
-            const pop = h("div.sm-rg-catpop", null,
-                h("div.sm-rg-catpop-list", null, labels.map((c) => h("button.sm-rg-cat" + (c === value ? ".is-on" : ""), {
-                    type: "button", onclick: () => { UI().close(); done(c); } },
-                h("span.sm-rg-swatch", { style: { background: colorOf(c) } }), h("span", null, c)))),
-                h("div.sm-rg-catpop-new", null, field, button("Add", { class: "sm-btn-sm", onclick: () => {
-                    if (field.value.trim()) { UI().close(); done(field.value.trim()); }
-                } })));
-            field.addEventListener("keydown", (e) => {
-                if (e.key === "Enter" && field.value.trim()) { e.preventDefault(); UI().close(); done(field.value.trim()); }
+        /** A short list to pick from, and a field for a new one. `items`: {value, label, note?, color?}. */
+        function pickOrAdd(anchor, items, value, o, take) {
+            const field = h("input.sm-input", { type: "text", value: o.fresh || "", placeholder: o.placeholder, spellcheck: "false",
+                "aria-label": o.placeholder });
+            const choose = (v) => { UI().close(); take(v); };
+            const add = () => { if (field.value.trim()) choose(field.value.trim()); };
+            field.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+            UI().float(anchor, h("div.sm-rg-catpop", null,
+                h("div.sm-rg-catpop-list", null, choices(items, value, choose)),
+                h("div.sm-rg-catpop-new", null, field, button("Add", { class: "sm-btn-sm", onclick: add }))), { width: 280, align: "end" });
+        }
+        function choice(it, on, onclick) {
+            return h("button.sm-rg-cat" + (on ? ".is-on" : ""), { type: "button", onclick },
+                it.color ? h("span.sm-rg-swatch", { style: { background: it.color } }) : null,
+                h("span.sm-rg-cat-name", null, it.label), it.note ? h("span.sm-rg-cat-note", null, it.note) : null);
+        }
+        /** The rows of a menu, with a heading over the first of each group. */
+        function choices(items, value, take) {
+            let group = null;
+            return items.flatMap((it) => {
+                const row = choice(it, it.value === value, () => take(it.value));
+                if (!it.group || it.group === group) return [row];
+                group = it.group;
+                return [h("div.sm-rg-cat-head", null, group), row];
             });
-            UI().float(anchor, pop, { width: 240, align: "end" });
+        }
+        /** The categories, each with its column where there is more than one; the columns, each with its categories. */
+        function categoryItems() {
+            const many = columnsUsed().length > 1;
+            return plainCategories().map((c) => ({ value: c, label: c, color: catTint(c), note: many ? columnOf(c) : null }));
+        }
+        function columnItems() {
+            const used = columnsUsed();
+            return [...used.map((c) => ({ value: c, label: c, note: plainCategories().filter((k) => columnOf(k) === c).join(", ") })),
+                ...dataColumns().filter((c) => !used.includes(c.name)).map((c) => ({ value: c.name, label: c.name, group: "Already in your data",
+                    note: c.values.join(", ") + (c.n > c.values.length ? "…" : "") }))];
+        }
+        function pickCategory(anchor, value, take) {
+            pickOrAdd(anchor, categoryItems(), value, { placeholder: "New category" }, (c) => take(knownCategory(c)));
+        }
+        function pickColumn(anchor, category) {
+            pickOrAdd(anchor, columnItems(), columnOf(category), { placeholder: "New column", fresh: freeColumn(category) }, (v) => {
+                const name = cleanColumn(v);
+                const no = columnsUsed().includes(name) || isData(name) ? null : columnProblem(name);
+                if (no) ws.toast(no); else saveIn(category, name);
+            });
+        }
+
+        /** What Save writes, in words: "2 new", "1 deleted". */
+        function changeWords() {
+            const sum = { new: 0, edited: 0, deleted: 0, off: 0, on: 0 };
+            changesByImage().forEach((c) => {
+                sum.new += c.drawn + [...c.files.values()].reduce((a, b) => a + b, 0);
+                sum.edited += c.edited;
+                sum.deleted += c.deleted;
+                sum.off += c.off;
+                sum.on += c.on;
+            });
+            return [sum.new ? n(sum.new) + " new" : null, sum.edited ? n(sum.edited) + " edited" : null,
+                sum.deleted ? n(sum.deleted) + " deleted" : null, sum.off ? n(sum.off) + " left out" : null,
+                sum.on ? n(sum.on) + " used again" : null].filter(Boolean);
+        }
+
+        /** Beside Save: what it has to do, or what it waits for. */
+        function paintHead() {
+            const need = needsRun(), bad = S.clash.length;
+            const step = Boolean(S.setup && S.setup.labeled);
+            let words = "";
+            if (S.saving) words = "Saving…";
+            else if (S.error) words = "Not saved";
+            else if (bad) words = plural(bad, "overlap") + " to fix";
+            else if (need) words = [...(step || W.deleted.size ? changeWords() : []), "cells not labeled yet"].join(" · ");
+            else if (step) words = "Cells labeled";
+            state.hidden = !words;
+            state.textContent = words.charAt(0).toUpperCase() + words.slice(1);
+            state.className = "sm-rg-state" + (bad || S.error ? ".is-bad" : need ? "" : ".is-ok").replace(".", " ");
+            state.disabled = !bad;
+            waiting.hidden = !(S.reopened && S.setup && dirty(W, S.setup)) || Boolean(S.saving || S.error);
+            // Quiet, not disabled, with nothing to save: an outline still being made is finished by it.
+            saveBtn.disabled = Boolean(S.saving) || !S.setup;
+            saveBtn.classList.toggle("is-waiting", Boolean(bad) || !need);
+            saveBtn.dataset.tooltip = bad ? "Fix the overlaps first" : need ? "Save the ROIs and label the cells" : "Nothing to save";
         }
 
         function paintFoot(foot, all, pick) {
             foot.innerHTML = "";
-            const stored = all.filter((r) => r.kind === "stored");
-            const off = stored.filter((r) => !r.used).length;
-            const fresh = all.length - stored.length;
+            const off = all.filter((r) => !r.used).length;
             const has = dirty(W, S.setup);
-            const step = Boolean(S.setup.step);
             // The list shows one image; Save covers every image, so the sum says how many it reaches.
             const reach = new Set(all.filter((r) => r.used).map((r) => r.image)).size;
             const words = [plural(all.length - off, "ROI") + " used" + (S.single || reach < 2 ? "" : " on " + plural(reach, "image"))];
             if (off) words.push(off + " left out");
-            if (fresh) words.push(fresh + " new");
-            foot.append(h("div.sm-rg-foot-sum", null, h("span", null, words.join(" · ")),
-                has ? h("button.sm-rg-link", { type: "button", onclick: () => discard() }, "Discard changes") : null));
-            const ready = all.length - off > 0;
-            const primary = button(step ? (has ? "Review changes" : "No changes") : "Review and use", {
-                kind: "primary", icon: "arrowR", disabled: !ready || (step && !has) || null,
-                // Nothing is drawn while it is reviewed: the tool in hand is put down.
-                onclick: () => { S.view = "review"; if (S.tool !== "select") setTool("select"); paintSide(); } });
-            foot.append(primary);
+            foot.hidden = !all.length && !has;
+            foot.append(...[h("div.sm-rg-foot-sum", null, h("span", null, words.join(" · ")),
+                W.deleted.size ? h("span.sm-rg-foot-note", null, plural(W.deleted.size, "ROI") + " deleted, in the viewer too") : null,
+                S.error ? h("span.sm-rg-err", { role: "alert" }, S.error) : null),
+            has ? button("Discard changes", { class: "sm-btn-sm", kind: "quiet", onclick: () => discard() }) : null].filter(Boolean));
         }
 
         function discard() {
@@ -1463,7 +1807,7 @@ window.ScimapRegionSheet = (function () {
             else fit();
         }
 
-        // -- review and save --------------------------------------------------------------------------------------
+        // -- save --------------------------------------------------------------------------------------
         function changesByImage() {
             const out = new Map();
             const at = (image) => { if (!out.has(image)) out.set(image, { drawn: 0, files: new Map(), deleted: 0, edited: 0, off: 0, on: 0 }); return out.get(image); };
@@ -1481,113 +1825,12 @@ window.ScimapRegionSheet = (function () {
             return out;
         }
 
-        function paintReview() {
-            const head = h("div.sm-rg-pane-head", null,
-                h("button.sm-icon-btn", { type: "button", "aria-label": "Back to the ROIs", onclick: () => { S.view = "list"; paintSide(); } },
-                    icon("chevL")),
-                h("div", null, h("h2", null, "Review"), h("p", null, "What Save writes, and the columns it labels")));
-            side.append(head);
-            const body = h("div.sm-rg-review");
-            const changes = changesByImage();
-            const used = rows().filter((r) => r.used);
-            const plainUsed = used.some((r) => !r.qc), qcUsed = used.some((r) => r.qc);
-            // 1. Where the ROIs go: the column, asked first, with what each column it writes holds, quietly under it.
-            const labelNow = W.label || S.setup.label;
-            const field = h("input.sm-input", { type: "text", value: labelNow, spellcheck: "false",
-                "aria-label": "Column to save the ROIs in" });
-            const commit = () => { const v = field.value.trim(); W.label = v && v !== S.setup.label ? v : null; paintSide(); };
-            field.addEventListener("change", commit);
-            field.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } });
-            const ids = S.setup.supports && S.setup.supports.region_ids;
-            const cols = [];
-            if (plainUsed) {
-                cols.push([labelNow, "category"], [labelNow + "_name", "name"]);
-                if (ids) cols.push([labelNow + "_id", "id"]);
-            }
-            if (qcUsed) cols.push([labelNow + "_qc", "quality control"]);
-            body.append(h("h3.sm-rg-rtitle.is-ask", null, "Which column do you want to save the ROIs in?"),
-                h("div.sm-rg-namefield", null, field,
-                    h("button.sm-rg-enter", { type: "button", "aria-label": "Use this name", "data-tooltip": "Use this name  ↵",
-                        onclick: commit }, icon("enter", "xs"))),
-                h("p.sm-rg-colnote", null, "Writes ",
-                    cols.map(([c, what], i) => [i ? ", " : "", h("code", null, c), " (" + what + ")"]),
-                    ". A cell is in an ROI when its center is; otherwise “Outside”."));
-
-            // 2. Where ROIs overlap: the choice, and what it means, in a line under it.
-            const OVERLAP_WHAT = {
-                combine: "A cell in two ROIs gets both names, joined (TLS_Tumor), so overlaps stay visible.",
-                smallest: "A cell in two ROIs gets the smaller one: a structure drawn inside a compartment.",
-                order: "A cell in two ROIs gets the one whose category comes first.",
-            };
-            let overlapNow = W.overlap || S.setup.overlap || "combine";
-            const what = h("p.sm-rg-hint", null, OVERLAP_WHAT[overlapNow] || "");
-            const seg = UI().segmented({ label: "Where ROIs overlap", value: overlapNow,
-                choices: (S.setup.overlaps || []).map((x) => ({ value: x.value, label: x.label })),
-                onChange: (v) => { overlapNow = v; W.overlap = v !== (S.setup.overlap || "combine") ? v : null; what.textContent = OVERLAP_WHAT[v] || ""; } });
-            body.append(h("h3.sm-rg-rtitle", null, "Where ROIs overlap"), h("section.sm-rg-rcard", null, seg.node, what));
-
-            // 3. What changes, summed over every image: one line per kind, however large the cohort. The images it
-            // touches fold below it, closed.
-            body.append(h("h3.sm-rg-rtitle", null, "Changes"));
-            if (!changes.size) {
-                body.append(h("p.sm-rg-rnone", null, S.setup.step ? "No changes to the ROIs." : "The ROIs as they are."));
-            } else {
-                const sum = { drawn: 0, edited: 0, deleted: 0, off: 0, on: 0, files: new Map() };
-                changes.forEach((c) => {
-                    ["drawn", "edited", "deleted", "off", "on"].forEach((k) => { sum[k] += c[k]; });
-                    c.files.forEach((count, tool) => sum.files.set(tool, (sum.files.get(tool) || 0) + count));
-                });
-                const lines = [];
-                if (sum.on) lines.push(["eye", plural(sum.on, "ROI") + " used again", "is-add"]);
-                if (sum.drawn) lines.push(["plus", plural(sum.drawn, "ROI") + " drawn here", "is-add"]);
-                sum.files.forEach((count, tool) => lines.push(["upload", plural(count, "ROI") + " from " + (SOURCES[tool] || tool), "is-add"]));
-                if (sum.edited) lines.push(["rename", plural(sum.edited, "ROI") + " renamed or redrawn", ""]);
-                if (sum.off) lines.push(["eye", plural(sum.off, "ROI") + " left out", "is-off"]);
-                if (sum.deleted) lines.push(["trash", plural(sum.deleted, "ROI") + " deleted, here and in the viewer", "is-del"]);
-                const card = h("section.sm-rg-change", null,
-                    h("ul", null, lines.map(([ic, text, cls]) => h("li" + (cls ? "." + cls : ""), null, icon(ic, "xs"), text))));
-                if (!S.single) {
-                    // Per image, on demand: one short line each.
-                    const per = [...changes.entries()].map(([image, c]) => {
-                        const bits = [];
-                        const add = c.drawn + c.on + [...c.files.values()].reduce((a, b) => a + b, 0);
-                        if (add) bits.push("+" + n(add));
-                        if (c.edited) bits.push(n(c.edited) + " edited");
-                        if (c.off) bits.push(n(c.off) + " left out");
-                        if (c.deleted) bits.push("−" + n(c.deleted));
-                        return h("li", null, h("span.sm-rg-perimg-name", null, image), h("span.sm-rg-perimg-n", null, bits.join(" · ")));
-                    });
-                    card.append(h("details.sm-rg-perimg", null,
-                        h("summary", null, "On " + plural(changes.size, "image")), h("ul", null, per)));
-                }
-                body.append(card);
-            }
-            if (W.deleted.size) {
-                body.append(h("p.sm-rg-note.is-warn.is-flush", null, icon("warning", "xs"),
-                    "Deleted ROIs leave the project, so the viewer no longer shows them either."));
-            }
-
-            // What Save does, in order: the last thing read before the button.
-            const images = new Set(used.map((r) => r.image)).size;
-            const adds = [...changes.values()].reduce((s, c) => s + c.drawn + [...c.files.values()].reduce((a, b) => a + b, 0), 0);
-            body.append(h("h3.sm-rg-rtitle", null, "Save"),
-                h("ol.sm-rg-steps", null,
-                    adds || W.deleted.size || W.edits.size ? h("li", null, "Writes the changes to Plexora's ROIs; the viewer shows them too.") : null,
-                    h("li", null, "Labels every cell by the " + plural(used.length, "ROI") + (S.single ? "" : " on " + plural(images, "image")) + " in use."),
-                    h("li", null, "Undo is offered right after.")));
-            side.append(body);
-            const save = button(S.saving ? "Saving…" : "Save and label cells", { kind: "primary", icon: "check",
-                disabled: S.saving || null, onclick: () => saveAll() });
-            side.append(h("footer.sm-rg-foot", null,
-                button("Back", { onclick: () => { S.view = "list"; paintSide(); } }),
-                S.error ? h("span.sm-rg-err", { role: "alert" }, S.error) : h("span.sm-spacer"),
-                save));
-        }
-
-        function body() {
+        /** The save, as the server reads it. `extra`: an ROI not added yet ({geometry, category, column}), for a check. */
+        function body(extra) {
             const create = [];
-            W.drafts.forEach((d) => create.push({ image: d.image, name: d.name, category: d.category, geometry: d.geometry,
+            W.drafts.forEach((d) => create.push({ key: d.key, image: d.image, name: d.name, category: d.category, geometry: d.geometry,
                 color: W.catColor.get(d.category) || colorOf(d.category), locked: d.locked || undefined }));
+            if (extra) create.push({ key: "pending", image: S.image, name: "", category: extra.category, geometry: extra.geometry });
             const change = [];
             W.edits.forEach((e, k) => {
                 const r = S.byKey.get(k);
@@ -1636,29 +1879,68 @@ window.ScimapRegionSheet = (function () {
                 step.skip = skip;
             }
             if (W.label) step.label = W.label;
-            if (W.overlap) step.overlap = W.overlap;
-            return { create, change, delete: del, categories: [...cats.values()], files: [...files.values()], step, run: true };
+            if (extra || W.columns.size) {
+                step.columns = columnMap(extra);
+                step.added = [...new Set(Object.values(step.columns))].filter(isData);
+            }
+            return { create, change, delete: del, categories: [...cats.values()], files: [...files.values()], step,
+                // Every ROI deleted or left out: there is nothing to label.
+                run: Boolean(extra) || rows().some((r) => r.used) };
         }
 
+        /**
+         * Save: the ROIs saved and the cells labeled, in one go; with nothing changed, it does nothing. An outline
+         * still being made (a polygon with three corners, a magic outline, one whose box this click closed) comes
+         * first: its box opens. Overlaps wait too: the first one is shown.
+         */
+        function save() {
+            if (!S.setup || S.saving) return;
+            const poly = S.drawing && S.drawing.kind === "polygon" ? S.drawing : null;
+            if (poly && poly.path.length >= 3) { polyDone(poly.path.slice()); return; }
+            if (S.magic && S.magic.geometry && !S.magic.roiKey) { magicName(S.magic); return; }
+            if (S.dropped && Date.now() - S.dropped.at < 700) { bringBack(); return; }
+            if (S.view === "import" && [...W.files.values()].some((f) => f.ticked.size)) {
+                ws.toast("Add the file's ROIs first, or remove the file.");
+                return;
+            }
+            if (S.clash.length) { showClash(S.clash[0]); return; }
+            if (!needsRun()) return;
+            saveAll();
+        }
+
+        /** From the sheet, or from the note after it closed (then nothing of the sheet is painted). */
         async function saveAll() {
+            if (S.saving) return;
+            const here_ = () => current === api;
             S.saving = true;
             S.error = null;
-            paintSide();
+            if (here_()) paintSide();
             try {
                 const answer = await json("/api/notebooks/" + encodeURIComponent(nbId) + "/regions/save", {
-                    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body()) });
-                kept.delete(nbId);
+                    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign(body(), { check: true })) });
+                if (answer.overlaps) {
+                    S.saving = false;
+                    if (!here_()) { open(ws); ws.toast("Not saved: fix the overlap first."); return; }
+                    setClash(answer.overlaps);
+                    showClash(S.clash[0]);
+                    return;
+                }
+                Object.assign(W, blank());
+                keepWork(nbId);
                 if (window.ScimapRegions) window.ScimapRegions.reset();
                 const wrote = Object.values(answer.saved || {}).reduce((s, x) => s + x.created.length + x.changed.length + x.deleted.length, 0);
-                close();
+                if (current) current.close({ quiet: true });
                 ws.apply(answer.view);
+                if (ws.markRois) ws.markRois();
                 if (answer.cell) { ws.select(answer.cell); ws.focusCell(answer.cell, true); }
-                const ran = answer.ran && answer.ran.error ? " " + answer.ran.error : " Labeling the cells…";
+                const ran = answer.ran && answer.ran.error ? " " + answer.ran.error : answer.ran ? " Labeling the cells…" : "";
                 ws.toast((wrote ? "ROIs saved." : "Choices saved.") + ran,
                     wrote ? { label: "Undo", run: () => window.ScimapRegions.undoSave(ws) } : null);
             } catch (err) {
                 S.saving = false;
+                if (!here_()) { ws.toast("ROIs not saved: " + err.message, { label: "Open ROIs", ms: 8000, run: () => open(ws) }); return; }
                 S.error = err.message;
+                S.view = "list";
                 paintSide();
             }
         }
@@ -2032,6 +2314,22 @@ window.ScimapRegionSheet = (function () {
                 g.setLineDash([]);
                 if (strong || r.kind !== "stored") labelAt(g, Object.assign({}, r, { geometry: shape }), color);
             });
+            // The part two categories share, in red.
+            const shapeOf = (key) => {
+                const r = here.find((x) => x.key === key);
+                return r && (S.editing && S.editing.key === key ? S.editing.geometry : r.geometry);
+            };
+            const shared = (a, b) => {
+                if (!a || !b) return;
+                g.save();
+                trace(a);
+                g.clip("evenodd");
+                trace(b);
+                g.fillStyle = "rgba(217, 45, 32, 0.45)";
+                g.fill("evenodd");
+                g.restore();
+            };
+            S.clash.forEach((p) => p.images.forEach((i) => i.rois.forEach(([a, b]) => shared(shapeOf(a), shapeOf(b)))));
             // The picked ROI's corners, with Select: each one a handle, as the viewer draws them.
             const editing = editable();
             if (editing) {
@@ -2087,7 +2385,7 @@ window.ScimapRegionSheet = (function () {
                     g.stroke();
                 });
             }
-            // A closed shape waiting for its name.
+            // A closed shape waiting to be added.
             if (S.pending) {
                 trace(S.pending);
                 g.fillStyle = "rgba(2, 132, 199, 0.12)";
@@ -2096,6 +2394,8 @@ window.ScimapRegionSheet = (function () {
                 g.lineWidth = 2;
                 g.stroke();
             }
+            // Where it shares cells with an ROI of another category.
+            if (S.pendingOver) S.pendingOver.keys.forEach((k) => shared(S.pendingOver.shape(), shapeOf(k)));
             // Magic select's paint: a broad soft brush laid over the object (red when it takes away), as the viewer's.
             if (S.drawing && S.drawing.kind === "paint" && S.drawing.path.length) {
                 g.save();
@@ -2238,7 +2538,7 @@ window.ScimapRegionSheet = (function () {
             if (!drawBarLoad) {
                 drawBarLoad = new Promise((resolve) => {
                     const script = document.createElement("script");
-                    // The version the viewer page loads (client/templates/index.html): a cached older bar has no Done.
+                    // The version the viewer page loads (client/templates/index.html): a cached older bar has no onDone.
                     script.src = (window.PLEXORA_BASE_URL || "") + "/client/src/js/services/drawToolbar.js?v=20261213_done";
                     script.onload = () => resolve(window.PlexoraDrawBar || null);
                     script.onerror = () => resolve(null);
@@ -2254,8 +2554,7 @@ window.ScimapRegionSheet = (function () {
             drawBarClass().then((Bar) => {
                 if (!Bar || drawBar || !sideCol.isConnected) return;
                 drawBar = new Bar({ id: "sm_rg_draw_bar", buttonId: "sm_rg_draw_tool", label: "Drawing tools", tools: TOOLS,
-                    host: drawHost, glyph: (name) => icon(FA_ICONS[name] || name, "sm"), onTool: (id) => setTool(id),
-                    onDone: () => doneDrawing() });
+                    host: drawHost, glyph: (name) => icon(FA_ICONS[name] || name, "sm"), onTool: (id) => setTool(id) });
                 drawBar.show();
                 renderDrawBar();
             });
@@ -2269,34 +2568,6 @@ window.ScimapRegionSheet = (function () {
             showMagicBar(S.tool === "magic");
             const magic = drawBar.buttons && drawBar.buttons.magic;
             if (magic) magic.dataset.tooltip = magicReady() ? "Magic select  E" : magicWhy();
-        }
-
-        /**
-         * Done, after the tools: finished drawing. A shape still waiting for its name -- a polygon with three corners
-         * or more, a magic outline not yet an ROI -- opens the namer, as Enter does, and Done waits for it. Else
-         * back to Select, with "Saved" on the button, or a note under the bar when the ROIs are kept on this sheet until
-         * Review writes them (nothing here is written before Save, and kept work is called kept, never "unsaved").
-         */
-        function doneDrawing() {
-            const poly = S.drawing && S.drawing.kind === "polygon" ? S.drawing : null;
-            if (poly && poly.path.length >= 3) {
-                polyDone(poly.path.slice());
-                if (drawBar) drawBar.confirm("Name it to keep it", { warn: true });
-                return;
-            }
-            if (S.magic && S.magic.geometry && !S.magic.roiKey) {
-                magicName(S.magic);
-                if (drawBar) drawBar.confirm("Name it to keep it", { warn: true });
-                return;
-            }
-            S.redraw = null;
-            setTool("select");
-            if (!drawBar) return;
-            if (S.setup && dirty(W, S.setup)) {
-                drawBar.confirm("ROIs kept \u00b7 " + (S.setup.step ? "Review changes" : "Review and use") + " saves them");
-            } else {
-                drawBar.doneState("saved");
-            }
         }
 
         function startRedraw(r) {
@@ -2323,7 +2594,7 @@ window.ScimapRegionSheet = (function () {
                 const what = { new: "for a new ROI", add: "to add it", remove: "to take it away" }[S.magicMode];
                 const hint = how + " " + what + (S.magicMode === "new" ? "" : " · Shift swaps");
                 text = [icon("wand", "xs"), S.magicBusy ? "Outlining…" : hint,
-                    h("span.sm-rg-key", null, S.magic && S.magic.geometry && !S.magic.roiKey ? "Enter names it · Esc drops it"
+                    h("span.sm-rg-key", null, S.magic && S.magic.geometry && !S.magic.roiKey ? "Enter adds it · Esc drops it"
                         : S.magic ? "Esc drops it" : "Space pans")];
             } else if (S.tool === "polygon") {
                 text = [icon("polygon", "xs"), S.drawing ? "Click the first corner, or Enter, to close" : "Click the corners of an ROI",
@@ -2628,7 +2899,7 @@ window.ScimapRegionSheet = (function () {
             if (g.type !== "Polygon" || g.coordinates.length !== 1) return g;
             return G().polygon(g.coordinates[0].slice(0, -1), gl.unitsPerPixel() * 0.75) || g;
         }
-        /** The new outline's form (name, category, Add ROI), open beside it as every drawn shape's is; clicks on the
+        /** The new outline's box (category, column, Add ROI), open beside it as every drawn shape's is; clicks on the
          *  map go on refining it, and the form comes back with what was typed. */
         function magicName(m) {
             if (!m || !m.geometry || m.roiKey) return;
@@ -2943,74 +3214,280 @@ window.ScimapRegionSheet = (function () {
             namer(geometry);
         }
 
-        /** Name a closed shape: by the shape, on the map, with the count already there. */
+        /** The last outline whose box was closed without an answer, opened again. */
+        function bringBack() {
+            const d = S.dropped;
+            S.dropped = null;
+            if (!d) return;
+            if (d.image !== S.image) showImage(d.image).then(() => namer(d.geometry)); else namer(d.geometry);
+        }
+
+        /**
+         * A closed shape, beside it on the map: its category first, then the column that category is saved in. It is
+         * named for its category (renamed in the list). A cell it shares with another category in that column is said at
+         * once, in red, with the fixes; Add ROI waits for one of them.
+         */
         function namer(geometry, opts) {
-            // Magic select's outline: what was typed is kept on it while clicks refine it, and Add takes its latest.
+            // Magic select's outline: what was chosen is kept on it while clicks refine it, and Add takes its latest.
             const m = (opts && opts.magic) || null;
-            const xy = (S.coords.get(S.image) || {}).xy;
-            const cells = xy ? G().countInside(xy, geometry) : null;
-            let category = (m && m.category) || W.lastCategory || ((S.setup.categories || []).find((c) => !c.qc) || {}).label || "Region";
-            const name = h("input.sm-input", { type: "text", value: (m && m.name) || "", placeholder: freeName(category),
-                spellcheck: "false", "aria-label": "ROI name" });
-            if (m) name.addEventListener("input", () => { m.name = name.value; });
-            const catBtn = h("button.sm-rg-catbtn", { type: "button", "aria-haspopup": "dialog" });
-            const paintCat = () => {
-                if (m) m.category = category;
-                name.placeholder = freeName(category);
-                catBtn.innerHTML = "";
-                catBtn.append(h("span.sm-rg-swatch", { style: { background: colorOf(category) } }), h("span", null, category), icon("chevD", "xs"));
-            };
-            paintCat();
-            const add = () => {
-                const chosen = name.value.trim() || freeName(category);
-                const shape = m ? m.geometry : geometry;
+            const first = plainCategories();
+            let category = (m && m.category) || (first.includes(W.lastCategory) ? W.lastCategory : first[0]) || "";
+            const startColumn = (c) => (first.includes(c) ? columnOf(c) : W.lastColumn && columnsUsed().includes(W.lastColumn) ? W.lastColumn : mainColumn());
+            let column = (m && m.column) || startColumn(category);
+            let typing = !category, typed = "", list = null, over = null, checking = false, seq = 0, addNext = false, settled = false, problem = null;
+            const head = h("span.sm-rg-namer-count");
+            const catRow = h("div.sm-rg-namer-pick"), colRow = h("div.sm-rg-namer-pick"), colNote = h("div");
+            const catLink = h("button.sm-rg-namer-link", { type: "button", onclick: () => (typing ? backToList() : newCategory()) });
+            const note = h("div.sm-rg-namer-over", { role: "status" });
+            const addBtn = button("Add ROI", { kind: "primary", onclick: () => add() });
+            const shape = () => (m ? m.geometry : geometry);
+
+            /** Is any other category's ROI of this column near enough to share a cell? */
+            function near() {
+                const b = G().bounds(shape());
+                return here().some((r) => {
+                    if (!r.used || r.qc || !r.geometry || r.category === category) return false;
+                    if ((columnOf(r.category)) !== column) return false;
+                    const c = G().bounds(r.geometry);
+                    return c && c[0] < b[2] && b[0] < c[2] && c[1] < b[3] && b[1] < c[3];
+                });
+            }
+            async function check() {
+                const mine = ++seq;
+                over = null;
+                problem = null;
+                checking = Boolean(category) && near();
+                paint();
+                if (!checking) { if (addNext) add(); return; }
+                try {
+                    const found = await askOverlaps(Object.assign(body({ geometry: shape(), category, column }), { images: [S.image] }));
+                    if (mine !== seq || settled) return;
+                    const with_ = [];
+                    found.forEach((p) => p.images.forEach((i) => i.rois.forEach(([a, b, cells]) => {
+                        if (a === "pending" || b === "pending") with_.push([a === "pending" ? b : a, cells]);
+                    })));
+                    over = with_.length ? { keys: with_.map((x) => x[0]), cells: with_.reduce((s, x) => s + x[1], 0) } : null;
+                } catch (err) {
+                    if (mine !== seq || settled) return;   // Save checks the whole again
+                }
+                checking = false;
+                paint();
+                if (addNext && !over) add();
+                addNext = false;
+            }
+            function setCategory(c) {
+                category = knownCategory(c);
+                column = startColumn(category);
+                typing = false;
+                typed = "";
+                list = null;
+                keep();
+                check();
+                pop.focus({ preventScroll: true });
+            }
+            function setColumn(c) {
+                const name = cleanColumn(c);
+                const no = !name || columnsUsed().includes(name) || isData(name) ? null : columnProblem(name);
+                if (!name || no) { problem = no; paint(); return; }
+                column = name;
+                list = null;
+                keep();
+                check();
+                pop.focus({ preventScroll: true });
+            }
+            const keep = () => { if (m) { m.category = category; m.column = column; paintStatus(); } };
+
+            /** A menu under its field, over the rest of the box: opening it moves nothing. Its last line makes a new one. */
+            function menuOf(items, value, take, foot) {
+                const rowsOf = choices(items, value, take);
+                rowsOf.forEach((row) => {
+                    if (row.matches("button")) row.append(h("span.sm-rg-cat-tick", null, row.classList.contains("is-on") ? icon("check", "xs") : null));
+                });
+                const menu = h("div.sm-rg-menu", null, h("div.sm-rg-menu-list", null, rowsOf), h("div.sm-rg-menu-foot", null, foot));
+                menu.addEventListener("keydown", (e) => {
+                    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                    e.preventDefault();
+                    const all = [...menu.querySelectorAll("button, input")], at = all.indexOf(document.activeElement);
+                    all[(at + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length].focus();
+                });
+                return menu;
+            }
+            function columnFoot() {
+                const field = h("input.sm-input", { type: "text", spellcheck: "false", "aria-label": "New column", placeholder: "New column",
+                    value: freeColumn(category || "new") });
+                field.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); setColumn(field.value); } });
+                return [field, button("Add column", { class: "sm-btn-sm", onclick: () => setColumn(field.value) })];
+            }
+            function toggleList(which) {
+                // A name typed and not entered yet is taken first.
+                if (typing && typed.trim()) setCategory(typed);
+                list = list === which ? null : which;
+                paint();
+                const on = list && pop.querySelector(".sm-rg-menu .is-on, .sm-rg-menu button");
+                if (on) on.focus({ preventScroll: true });
+            }
+            function newCategory() { typing = true; typed = ""; list = null; paint(); }
+            function backToList() { typing = false; typed = ""; paint(); pop.focus({ preventScroll: true }); }
+
+            // The box stays where it opened. Only a note of cells shared makes it taller, and that is eased in.
+            let shown = {}, moving = null;
+            const still = () => !pop.isConnected || !pop.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            function paint() {
+                const tall = still() ? 0 : pop.offsetHeight;
+                if (moving) moving.cancel();
+                render();
+                if (floated) floated.place();
+                const menu = pop.querySelector(".sm-rg-menu");
+                if (menu) menu.classList.toggle("is-up", menu.getBoundingClientRect().bottom > window.innerHeight - 8);
+                const now = pop.offsetHeight;
+                if (!tall || now === tall) return;
+                pop.classList.add("is-moving");
+                moving = pop.animate([{ height: tall + "px" }, { height: now + "px" }], { duration: 260, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
+                moving.onfinish = moving.oncancel = () => pop.classList.remove("is-moving");
+            }
+            function render() {
+                const fresh = (key, value) => { const is = key in shown && shown[key] !== value; shown[key] = value; return is ? ".is-fresh" : ""; };
+                const newCat = fresh("category", category), newCol = fresh("column", column), newList = fresh("list", list);
+                const xy = (S.coords.get(S.image) || {}).xy;
+                const count = xy ? G().countInside(xy, shape()) : null;
+                head.replaceChildren(...(count === null ? [] : [h("b", null, n(count)), count === 1 ? " cell" : " cells"]));
+                catLink.hidden = typing && !first.length;
+                catLink.replaceChildren(...(typing ? ["Choose existing"] : [icon("plus", "xs"), "New category"]));
+                if (typing) {
+                    const field = h("input.sm-input.sm-rg-bigfield", { type: "text", value: typed, placeholder: "Name the category", spellcheck: "false", "aria-label": "New category" });
+                    field.addEventListener("keydown", (e) => {
+                        if (e.key === "Enter" && field.value.trim()) { e.preventDefault(); e.stopPropagation(); setCategory(field.value); }
+                    });
+                    field.addEventListener("input", () => { typed = field.value; addBtn.disabled = !typed.trim(); });
+                    catRow.replaceChildren(field);
+                    setTimeout(() => { if (field.isConnected && !list) field.focus({ preventScroll: true }); }, 0);
+                } else {
+                    catRow.replaceChildren(h("button.sm-rg-catbtn.is-big", { type: "button", "aria-haspopup": "listbox", "aria-expanded": String(list === "category"),
+                        "aria-label": "Category: " + category, onclick: () => toggleList("category") },
+                    h("span.sm-rg-swatch", { style: { background: catTint(category) } }), h("span.sm-rg-namer-word" + newCat, { "data-tooltip": category.length > 18 ? category : null }, category), icon("chevD", "xs")));
+                }
+                if (list === "category") {
+                    catRow.append(freshList(menuOf(categoryItems(), category, setCategory,
+                        h("button.sm-rg-cat.is-add", { type: "button", onclick: newCategory }, icon("plus", "xs"), h("span.sm-rg-cat-name", null, "New category"))), newList));
+                }
+                const others = rows().filter((r) => !r.qc && r.category === category).length;
+                const moves = category && others && column !== columnOf(category);
+                colRow.replaceChildren(
+                    h("button.sm-rg-catbtn" + (over ? ".is-bad" : ""), { type: "button", "aria-haspopup": "listbox", "aria-expanded": String(list === "column"),
+                        "aria-label": "Save labels to data column " + column, onclick: () => toggleList("column") },
+                    icon("table", "xs"), h("span.sm-rg-namer-word" + newCol, null, column), icon("chevD", "xs")));
+                if (list === "column") colRow.append(freshList(menuOf(columnItems(), column, setColumn, columnFoot()), newList));
+                colNote.replaceChildren(...[
+                    moves ? h("p.sm-rg-namer-note", null, "Moves " + (others === 1 ? "the other " + category + " ROI" : "all " + n(others) + " other " + category + " ROIs") + " there too.") : null,
+                    isData(column) ? h("p.sm-rg-namer-note", null, "Cells outside your ROIs keep their label.") : null,
+                    problem ? h("p.sm-rg-namer-note.is-bad", null, problem) : null].filter(Boolean));
+                note.hidden = !over;
+                note.replaceChildren();
+                if (over) {
+                    const names = over.keys.map(nameOf);
+                    const said = names.length > 2 ? names.slice(0, 2).join(", ") + " and " + (names.length - 2) + " more" : names.join(" and ");
+                    note.append(h("strong", null, plural(over.cells, "cell") + (over.cells === 1 ? " is" : " are") + " already in " + said),
+                        h("div.sm-rg-namer-fix", null,
+                            tipped(button("New column", { class: "sm-btn-sm", onclick: () => setColumn(freeColumn(category)) }), "Save " + category + " to " + freeColumn(category)),
+                            tipped(button("Trim", { class: "sm-btn-sm", onclick: () => trim() }), "Cut it back to their edge"),
+                            tipped(button("Edit outline", { class: "sm-btn-sm", onclick: () => { put(); setTool("select"); } }), "Keep it and drag its corners")));
+                }
+                addBtn.disabled = (typing ? !typed.trim() : !category) || Boolean(over);
+                S.pendingOver = over ? { keys: over.keys, shape } : null;
+                paintInk();
+            }
+            function freshList(node, is) { if (is) node.classList.add("is-fresh"); return node; }
+            async function trim() {
+                try {
+                    const answer = await json(nbPath + "/regions/trim", { method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(Object.assign(body({ geometry: shape(), category, column }), { image: S.image, key: "pending" })) });
+                    if (settled) return;
+                    if (m) { m.geometry = answer.geometry; m.geometryPx = pxGeometry(answer.geometry); }
+                    else { geometry = answer.geometry; S.pending = geometry; }
+                    check();
+                } catch (err) { problem = err.message; paint(); }
+            }
+            /** Into the list, as it is. */
+            function put() {
+                settled = true;
+                W.outline = null;
+                const g = shape();
                 UI().close();
                 if (m) { S.magic = null; paintStatus(); }
-                addDraft(shape, chosen, category);
+                addDraft(g, category, column);
                 stage.focus({ preventScroll: true });
-            };
-            catBtn.addEventListener("click", (e) => {
-                e.stopPropagation();
-                const list = h("div.sm-rg-catlist");
-                const labels = [...new Set([...(S.setup.categories || []).filter((c) => !c.qc).map((c) => c.label),
-                    ...rows().filter((r) => !r.qc).map((r) => r.category)].filter(Boolean))];
-                labels.forEach((c) => list.append(h("button.sm-rg-cat" + (c === category ? ".is-on" : ""), { type: "button",
-                    onclick: () => { category = c; paintCat(); list.remove(); name.focus(); } },
-                h("span.sm-rg-swatch", { style: { background: colorOf(c) } }), h("span", null, c))));
-                const fresh = h("input.sm-input", { type: "text", placeholder: "New category", spellcheck: "false", "aria-label": "New category" });
-                fresh.addEventListener("keydown", (k) => {
-                    if (k.key === "Enter" && fresh.value.trim()) { k.preventDefault(); k.stopPropagation(); category = fresh.value.trim(); paintCat(); list.remove(); name.focus(); }
-                });
-                list.append(fresh);
-                const old = pop.querySelector(".sm-rg-catlist");
-                if (old) old.remove();
-                else { catBtn.after(list); fresh.focus({ preventScroll: true }); }
-            });
-            name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
-            const pop = h("div.sm-rg-namer", { role: "dialog", "aria-label": "Name the new ROI" },
-                h("div.sm-rg-namer-head", null, h("strong", null, "New ROI"),
-                    h("span", null, cells === null ? "" : plural(cells, "cell") + " inside")),
+            }
+            function add() {
+                const field = typing && catRow.querySelector("input");
+                if (field && field.value.trim()) { addNext = true; setCategory(field.value); return; }
+                if (!category || over || settled) return;
+                if (checking) { addNext = true; return; }
+                put();
+            }
+            const pop = h("div.sm-rg-namer", { role: "dialog", "aria-label": "New ROI", tabindex: "-1" },
+                h("div.sm-rg-namer-head", null, h("span", null, "New ROI"), head),
                 m ? h("p.sm-rg-namer-note", null, "To change it first, pick Extend or Subtract at the top of the map and mark the part.") : null,
-                h("label.sm-rg-field", null, h("span", null, "Name"), name),
-                h("div.sm-rg-field", null, h("span", null, "Category"), catBtn),
+                h("div.sm-rg-namer-field", null, h("div.sm-rg-namer-label", null, h("span", null, "Category"), catLink), catRow),
+                h("div.sm-rg-namer-field", null, h("div.sm-rg-namer-label", null,
+                    h("span", { "data-tooltip": "Every cell inside gets the category in this column" }, "Save labels to data column")), colRow, colNote),
+                note,
                 h("div.sm-rg-namer-actions", null,
-                    button("Discard", { class: "sm-btn-sm", onclick: () => { UI().close(); if (m) { S.magic = null; paintStatus(); } paintInk(); } }),
-                    button("Add ROI", { class: "sm-btn-sm", kind: "primary", icon: "plus", onclick: add })));
-            // Anchored at the shape's right edge.
-            const b = G().bounds(geometry);
-            const [sx, sy] = gl.toScreen(b[2], (b[1] + b[3]) / 2);
-            const anchor = h("span.sm-rg-anchor", { style: { left: Math.min(stage.clientWidth - 8, Math.max(8, sx)) + "px", top: Math.max(8, Math.min(stage.clientHeight - 8, sy)) + "px" } });
+                    button("Discard", { kind: "quiet", onclick: () => { settled = true; W.outline = null; noteWork(); UI().close(); if (m) { S.magic = null; paintStatus(); } paintInk(); } }),
+                    addBtn));
+            pop.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === pop) { e.preventDefault(); add(); } });
+            // A click in the box beside an open menu closes the menu.
+            pop.addEventListener("pointerdown", (e) => { if (list && !e.target.closest(".sm-rg-namer-pick")) { list = null; paint(); } });
+            // Beside the shape, clear of it where there is room: on its right, else on its left. Placed once, with room
+            // kept under it for the note of shared cells, so nothing done in the box moves it.
+            const WIDE = 304, b = G().bounds(geometry), anchor = h("span.sm-rg-anchor");
             stage.parentNode.append(anchor);
-            // The shape stays drawn while it is named (magic select's is drawn as its outline being made).
+            let placed = null;
+            function beside() {
+                const size = window.innerWidth + "x" + window.innerHeight;
+                if (placed && placed.size === size) return placed;
+                const r = stage.getBoundingClientRect(), [ax, ay] = gl.toScreen(b[0], b[1]), [bx, by] = gl.toScreen(b[2], b[3]);
+                const x0 = r.left + Math.min(ax, bx), x1 = r.left + Math.max(ax, bx), mid = r.top + (ay + by) / 2;
+                const right = x1 + 12 + WIDE <= r.right - 8, left = !right && x0 - 12 - WIDE >= r.left + 8;
+                const top = Math.max(r.top + 8, Math.min(mid - 90, window.innerHeight - 8 - pop.offsetHeight - 78));
+                pop.style.setProperty("--from", (left ? "100% " : "0 ") + Math.round(Math.max(0, Math.min(pop.offsetHeight, mid - top))) + "px");
+                placed = { size, top, left: right ? x1 + 12 : left ? x0 - 12 - WIDE : r.right - 8 - WIDE };
+                return placed;
+            }
+            // The shape stays drawn while its box is open (magic select's is drawn as its outline being made).
             if (!m) S.pending = geometry;
-            UI().float(anchor, pop, { width: 260, onClose: () => { anchor.remove(); if (!m) S.pending = null; paintInk(); } });
-            setTimeout(() => name.focus(), 0);
-            paintInk();
+            S.dropped = null;
+            let floated = null;
+            const image = S.image;
+            render();
+            // The page going now, with the box open, keeps the outline as closing the sheet does.
+            if (!m) { W.outline = { geometry, image }; noteWork(); }
+            floated = UI().float(anchor, pop, { width: WIDE, at: beside, onEscape: () => {
+                if (list) { list = null; paint(); pop.focus({ preventScroll: true }); return true; }
+                if (typing && first.length) { backToList(); return true; }
+                return false;
+            }, onClose: () => {
+                anchor.remove();
+                S.pendingOver = null;
+                if (!m) S.pending = null;
+                paintInk();
+                // Closed by a click elsewhere or Escape: the drawing can be had back.
+                if (!settled && !m) {
+                    settled = true;
+                    W.outline = null;
+                    noteWork();
+                    S.dropped = { geometry, image, at: Date.now() };
+                    ws.toast("The ROI was not added.", { label: "Bring it back", run: () => bringBack() });
+                }
+            } });
+            check();
+            if (!typing) setTimeout(() => pop.focus({ preventScroll: true }), 0);
         }
 
         load();
         return api;
     }
 
-    return { open, get current() { return current; }, hasWork: (id) => { const w = kept.get(id); return Boolean(w && (w.drafts.size || w.staged.size || w.edits.size || w.deleted.size)); } };
+    /** `hasWork`: whether a notebook has ROI work not saved; `stay`: a navigation that keeps it is starting. */
+    const face = { open, get current() { return current; }, hasWork: (id) => pending(workOf(id)), stay };
+    return face;
 })();

@@ -374,7 +374,7 @@ def test_small_data_no_neighbour_in_reach_is_refused_in_plain_words():
                    "to group. Increase `radius`, or use graphMethod='knn'."):
         err = errors.translate(ValueError(raised))
         assert err.code == "invalid_input"
-        assert err.message == ("No two cells are within 30 of each other, so there are no neighbors to count. "
+        assert err.message == ("No two cells are within this radius of each other, so there are no neighbors to count. "
                                "Use a larger radius, or Nearest cells.")
         assert "`" not in err.message and "graphMethod" not in err.message
 

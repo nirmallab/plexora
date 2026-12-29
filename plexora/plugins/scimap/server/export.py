@@ -130,7 +130,13 @@ def _call_lines(cell, run, work, document=None):
         # ask, so the script says so and keeps the calls for a run inside.
         lines = ["# The ROIs were read out of Plexora's viewer. These calls need Plexora running;",
                  "# elsewhere, export the ROIs as GeoJSON and use sm.hl.addExternalROI."]
-        for step in [*(effective.get("before") or []), {"key": key, "kwargs": kwargs}]:
+        added = (effective.get("regions") or {}).get("added") or {}
+        if added:
+            from plexora.plugins.scimap.server.regionstep import BEFORE
+
+            lines.append("# The ROIs are added to a column of the data: cells outside them keep what they had.")
+            lines += [f"adata.obs[{name + BEFORE!r}] = adata.obs[{name!r}].copy()" for name in added]
+        for step in [*(effective.get("before") or []), {"key": key, "kwargs": kwargs}, *(effective.get("after") or [])]:
             call = {k: v for k, v in (step.get("kwargs") or {}).items() if k != "peer"}
             lines.append(f"sm.{step['key']}(adata, {_args(call, lines)})")
         return lines

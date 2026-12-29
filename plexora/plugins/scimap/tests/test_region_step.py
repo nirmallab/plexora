@@ -219,7 +219,7 @@ def test_every_bar_of_the_card_is_on_one_scale():
     from pathlib import Path
 
     js = (Path(__file__).resolve().parents[1] / "static" / "scimapRegions.js").read_text(encoding="utf-8")
-    assert "Math.max(1, col.outside || 0, col.none || 0, ...col.groups.map((g) => g.cells))" in js
+    assert "Math.max(1, col.outside || 0, col.none || 0, col.kept || 0, ...col.groups.map((g) => g.cells))" in js
 
 
 def test_the_roi_column_wears_the_colors_the_rois_were_drawn_in(monkeypatch):

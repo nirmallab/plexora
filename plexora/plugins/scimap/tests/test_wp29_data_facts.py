@@ -39,11 +39,11 @@ def _imaging(**extra):
 # -- units: the radius field, per-image µm, the refusal, the ask ------------------------------------------------
 
 def test_beginner_r5_02_the_radius_field_reads_the_recorded_unit_not_px():
-    """The page's unit text: µm data shows "µm" with no px conversion; px data keeps "px · N µm"."""
+    """The page's unit text: µm data shows "µm" with no conversion; px data of a known pixel size is shown in µm too."""
     source = CELLS.read_text(encoding="utf-8")
     body = source[source.index("function unitText"):source.index("const stainsOf")]
-    assert 'work.coordinate_unit || work.coordinates) === "um"' in body
-    assert 'return "µm"' in body and '"px · "' in body
+    assert 'work.coordinate_unit || work.coordinates) === "um"' in source and 'isUm(' in body
+    assert 'umPerPx(ctx) ? "µm" : "px"' in body
     # The server's field note says the same unit.
     work = _imaging(coordinates="um", coordinate_unit="um", spacing={"median": 7.0})
     note = tools.field_notes("interaction", {"radius": 14}, work)["radius"]
@@ -66,8 +66,8 @@ def test_qa_data_16_images_in_pixels_of_different_sizes_are_converted_per_image(
     assert first["key"] == "pp.micronCoordinates"
     assert first["kwargs"]["micronsPerUnit"] == {"pA": 0.5, "pB": 0.25}
     assert eff["kwargs"]["xCoordinate"] == units.X_UM and eff["kwargs"]["yCoordinate"] == units.Y_UM
-    # The radius a new step starts from is in µm too: twice the median spacing in µm.
-    assert tools.derived_radius(work) == 14
+    # The radius a new step starts from is in µm too: about twice the median spacing in µm, as a round number.
+    assert tools.derived_radius(work) == 15
 
 
 def test_qa_data_16_one_pixel_size_keeps_pixels_and_needs_no_conversion():

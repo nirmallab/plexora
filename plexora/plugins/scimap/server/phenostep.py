@@ -770,6 +770,20 @@ def save(work, p, name, overwrite=False) -> str:
     return _sm().hl.markerGraph.saveWorkflow(tree(rows, states), name, overwrite=overwrite)
 
 
+def forget(name) -> None:
+    """Delete one saved workflow, by the exact name the library lists. (`workflow.remove` compares names without
+    case and punctuation, so of "T cells" and "T-cells" it could delete the other.)"""
+    from pathlib import Path
+
+    from biocognia_markers import workflow
+
+    for item in workflow.saved():
+        if item["name"] == name:
+            Path(item["path"]).unlink(missing_ok=True)
+            return
+    raise KeyError(f"{name} is not in the library.")
+
+
 def load(work, name) -> dict:
     return read(work, _sm().hl.markerGraph.loadWorkflow(name))
 

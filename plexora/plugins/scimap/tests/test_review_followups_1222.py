@@ -139,7 +139,8 @@ def test_the_next_cell_type_typed_is_a_sibling():
     text = (STATIC / "scimapBuilder.js").read_text(encoding="utf-8")
     assert 'const at = C.mode === "next" && C.target ? find(C.target) : null;' in text
     assert "const parent = at ? (at.p ? at.p.uid : null) : C.target;" in text
-    assert 'ph = "Next cell type…"' in text
+    # and the tree shows it there while it is typed (test_cell_type_builder)
+    assert 'if (C.mode === "next") return t && typed ? { p: t.p ? t.p.uid : "root" } : null;' in text
 
 
 def test_a_split_slide_is_pictured_by_its_pieces(monkeypatch):

@@ -18,12 +18,18 @@ ROIs label cells by where they are: a cell belongs to an ROI when its centre is 
 <Step>
 ### Draw or import ROIs
 
-In **ROIs**, draw with **Polygon** (**P**), **Freehand** (**F**), **Rectangle** (**R**) or **Magic select** (**E**), name the ROI and give it a category, then **Add ROI**. Magic select outlines what the image shows, so turn on **Image overlay** first. **Draw in image viewer** opens the viewer's own drawing tools instead. **Import** reads ROIs **From Plexora** or **From external tools**: QuPath and OMERO files (.geojson, .json, .csv or .tsv).
+In **ROIs**, draw with **Polygon** (**P**), **Freehand** (**F**), **Rectangle** (**R**) or **Magic select** (**E**), choose its **Category** or make a **New category**, check the data column the labels are saved to, then **Add ROI**. ROIs are numbered in their category (Tumor 1, Tumor 2); rename one in the list. Magic select outlines what the image shows, so turn on **Image overlay** first. **Draw in image viewer** opens the viewer's own drawing tools instead. **Import** reads ROIs **From Plexora** or **From external tools**: QuPath and OMERO files (.geojson, .json, .csv or .tsv).
 </Step>
 <Step>
 ### Label the cells
 
-Press **Review and use**, choose the column the ROIs are saved in and what happens **Where ROIs overlap** (**Both names**, **Smallest ROI** or **Category order**), then **Save and label cells**. The **ROIs** step labels every cell; cells in no ROI are **Outside**.
+Press **Save**. It saves the ROIs and labels every cell; cells in no ROI are **Outside**.
+
+ROIs you have not saved stay in the browser tab. They are there when you come back, marked **Not saved**. Closing the tab loses them, so the browser asks first.
+
+To add labels to a column already in your data, choose it under **Already in your data** in the column menu. Cells inside your ROIs get the category, every other cell keeps its label, and your file is not changed. Delete the ROIs or choose another column and the original labels come back.
+
+A column holds one category per cell. When two categories share cells in one column, the shared part turns red and **Save** waits. Save one of them to a **New column**, **Trim** the new ROI to its neighbor's edge, or **Edit outline**.
 </Step>
 <Step>
 ### Make a subset

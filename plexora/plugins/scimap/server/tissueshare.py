@@ -27,7 +27,7 @@ STEPS = {"interaction": {"call": ("sp.spatialCooccurrence", "areaSize"), "field"
                       "share": "gathers", "second": "place", "of": "edge", "plot": "pl.boundary"}}
 
 
-def side_for(document, work, radius) -> int:
+def side_for(document, work, radius) -> float | int:
     """The side a new step starts with, in the unit its radius is in: 200 µm, or about seven radii where no pixel
     size is known."""
     from plexora.plugins.scimap.server import units
@@ -35,7 +35,10 @@ def side_for(document, work, radius) -> int:
     scale = units.scale(document, work)
     per = 1.0 if scale.get("convert") else scale.get("microns_per_unit")
     radius = float(radius or 30)
-    return int(round(max(SIDE_UM / per if per else 7 * radius, LEAST_RADII * radius)))
+    least = LEAST_RADII * radius
+    if per:
+        return units.kept(max(SIDE_UM, least * per), per)
+    return int(round(max(7 * radius, least)))
 
 
 def asked(tool_id, p, radius) -> dict:
@@ -186,6 +189,12 @@ def order(path, label, tool_id) -> dict:
             "images": images, "best": best}
 
 
+def turned(key) -> str:
+    """A pair the other way round: "A::B" as "B::A"."""
+    one, _, two = str(key).partition(resultpairs.SEPARATOR)
+    return f"{two}{resultpairs.SEPARATOR}{one}"
+
+
 def named(key, tool_id, focus=None, column=None) -> str:
     """One of them in words: "CD8 T cell and Macrophage", "CD8 T cell just outside Tumor"."""
     from plexora.plugins.scimap.server.headlines import cells_of, feature_name
@@ -246,7 +255,8 @@ def facts(body, tool_id, view_id, opts, *, sample="image", column=None) -> tuple
     held = body["share_of"]
     focus = body.get("focus")
     rows = [r for r in held["rows"] if r["read_in"]]
-    pick = next((r for r in rows if r["key"] == (opts or {}).get("area_pair")), None)
+    asked = str((opts or {}).get("area_pair") or "")
+    pick = next((r for r in rows if r["key"] in (asked, turned(asked))), None)
     if pick is None or view_id == "areas":
         pick = next((r for r in rows if r["a"] != r["b"]), rows[0] if rows else None)
     if pick is None:

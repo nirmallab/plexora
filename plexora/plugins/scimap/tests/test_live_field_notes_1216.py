@@ -16,15 +16,12 @@ def _work(**extra):
     return {"exists": True, "coordinates": "px", "spacing": {"median": 14.0}, **extra}
 
 
-def test_the_number_field_rewrites_its_unit_as_it_is_typed():
+def test_the_note_follows_the_value_as_it_is_typed():
     source = CELLS.read_text(encoding="utf-8")
-    number = source[source.index('case "number":'):source.index('case "label":')]
-    live = number[number.index('addEventListener("input"'):number.index('addEventListener("change"')]
-    assert "unit.textContent = unitText(field, ctx, Number(input.value))" in live
     row = source[source.index("function fieldRow("):source.index("function form(")]
     assert "fieldNote(f.name, Number(input.value), cell.field_basis)" in row and "help.replaceWith(next)" in row
     # Drawn again before the server answered (More settings opened), the note is the typed value's, not the one before.
-    assert "fieldNote(f.name, Number(typed), cell.field_basis)) || note" in row
+    assert "fieldNote(f.name, Number(per ? inUm(typed, per) : typed), cell.field_basis)) || note" in row
 
 
 def test_the_radius_note_leads_with_the_value_and_carries_its_basis():
@@ -55,13 +52,17 @@ def test_the_notes_count_what_the_step_counts_among_cells_that_take_up_room():
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="no node")
+@pytest.mark.parametrize("per", [None, 0.325, 1.0])
 @pytest.mark.parametrize("tool, params", [("interaction", {"radius": 50, "knn": 10}),
                                           ("interaction", {"radius": 7, "knn": 3}),
                                           ("neighborhoods", {"radius": 120, "knn": 25})])
-def test_the_page_words_the_note_as_the_server_does(tool, params):
-    work = _work(spacing={"median": 13.6})
+def test_the_page_words_the_note_as_the_server_does(tool, params, per):
+    work = _work(spacing={"median": 13.6}, **({"microns_per_unit": per} if per else {}))
     want = tools.field_notes(tool, params, work)
     basis = tools.field_basis(work)
+    if per:  # the field shows, and hands over, the length in µm
+        assert "µm" in want["radius"] and "px" not in want["radius"] + want["knn"]
+        params = {**params, "radius": round(params["radius"] * per, 2)}
     script = """
 const fs = require("fs");
 global.window = { ScimapDom: { h: () => ({}), icon: () => null, button: () => ({}) } };

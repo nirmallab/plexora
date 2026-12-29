@@ -286,13 +286,11 @@ window.ScimapFigures = (function () {
             const x = Math.min(1.02, fl.xaxis.domain[1] + 14 / size.w);
             const now = div.data[index].colorbar || {};
             const near = (a, b) => typeof a === "number" && Math.abs(a - b) < 0.004;
-            // As tall as the squares, from their foot (a map's scale bar stands under them: `smFoot`), unless they
-            // are too few rows for a scale to be read.
+            // As tall as the squares, unless they are too few rows for a scale to be read.
             const [low, high] = (fl.yaxis && fl.yaxis.domain) || [0, 1];
-            const foot = low + (high - low) * (Number(meta.smFoot) || 0);
-            const tall = (high - foot) * size.h >= 110 ? { "colorbar.y": foot, "colorbar.yanchor": "bottom",
-                "colorbar.len": high - foot, "colorbar.lenmode": "fraction", "colorbar.ypad": 0 } : {};
-            if (near(now.x, x) && (!("colorbar.len" in tall) || (near(now.y, foot) && near(now.len, high - foot)))) return;
+            const tall = (high - low) * size.h >= 110 ? { "colorbar.y": low, "colorbar.yanchor": "bottom",
+                "colorbar.len": high - low, "colorbar.lenmode": "fraction", "colorbar.ypad": 0 } : {};
+            if (near(now.x, x) && (!("colorbar.len" in tall) || (near(now.y, low) && near(now.len, high - low)))) return;
             await window.Plotly.restyle(div, Object.assign({ "colorbar.x": x, "colorbar.xanchor": "left" }, tall), [index]);
         }
     }

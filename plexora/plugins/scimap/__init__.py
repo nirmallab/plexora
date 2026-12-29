@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261228_units2"
+VERSION = "20261228_places11"
 
 
 def _blueprint():
@@ -99,12 +99,16 @@ PLUGIN = Plugin(
         "scimapSideCol.js",
         # A map's download as a figure: PNG, SVG, or a PDF with every overlay editable.
         "scimapFigureFile.js",
+        # Where two cell types meet, on the tissue map.
+        "scimapPlaces.js",
         "scimapEmbed.js",
         "scimapUi.js",
         # A spatial step's "Set pixel size", set in place.
         "scimapPixel.js",
         "scimapImagePick.js",
         "scimapProgress.js",
+        # The bins of a plot by distance.
+        "scimapBins.js",
         "scimapViews.js",
         # How to read this (C7), drawn in the plot sidebar.
         "scimapReading.js",

@@ -166,8 +166,10 @@ def test_beginner_r4_13_how_to_read_opens_beside_the_plot_never_over_it():
     assert not re.search(r"dialog|modal|scrim|overlay", reading_js, re.I)
     insp = _js("scimapInspector.js")
     assert 'this.section("read", "How to read this"' in insp
-    assert "this.readSection(cur)," in _between(insp, "plotSections(cur) {", "readSection(cur) {")
-    assert "this.readSection(cur)," in _between(insp, "embeddingSections(cur) {", "countText(embed) {")
+    # Last in the list for every kind of plot, and folded until asked for (owner, 2026-12-28).
+    for part in (_between(insp, "plotSections(cur) {", "readSection(cur) {"), _between(insp, "embeddingSections(cur) {", "countText(embed) {")):
+        assert re.search(r"this\.exportSection\(cur\),\s*this\.readSection\(cur\),?\s*\];", part)
+    assert 'folded: "read"' in insp and "this.acc.fold()" in insp
     # The plot's bar opens the sidebar on that section; so does the step's line.
     bar = _js("scimapViews.js")
     assert 's.ctx.inspect(s.cell.id, p.id, "read")' in bar and "view.how_to_read" in bar

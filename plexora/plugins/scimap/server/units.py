@@ -18,6 +18,8 @@ spatial functions leave them out, and the data card and the spatial steps say so
 
 from __future__ import annotations
 
+import re
+
 #: Spacings this many times apart across images say the images are in different units.
 RATIO = 3.0
 #: The µm columns `pp.micronCoordinates` writes.
@@ -152,3 +154,53 @@ def unplaced_text(n) -> str:
 
 
 __all__ = ["RATIO", "SPATIAL", "X_UM", "Y_UM", "ask_projects", "ask_text", "scale", "unplaced", "unplaced_text"]
+
+
+# -- a length a person sets --------------------------------------------------------------------------------
+# A radius or a distance is kept, and given to SCIMAP Pro, in the coordinates' own unit. Where the size of a pixel is
+# known it is shown, typed and named in µm, and a new step starts on a round number of them (owner, 2026-12-28).
+
+_WITH_UNIT = re.compile(r"^\s*([0-9]*\.?[0-9]+)\s*(µm|μm|um|microns?|px|pixels?)\s*$", re.IGNORECASE)
+
+
+def per_px(work) -> float | None:
+    """Micrometres per unit of a length kept in pixels; None for data in µm (nothing to convert) or of unknown size."""
+    from plexora.plugins.scimap.server import views
+
+    work = work or {}
+    if views.unit_of(work) == "µm":
+        return None
+    found = work.get("spatial_scale")
+    return _number(found.get("microns_per_unit")) if found else views._um_per_px(work)  # noqa: SLF001
+
+
+def kept(um, per) -> float | int:
+    """`um` micrometres as the settings keep it, in pixels of `per` µm."""
+    v = float(f"{float(um) / per:.6g}")
+    return int(v) if v == int(v) else v
+
+
+def shown(value, per) -> str:
+    """A kept length in µm, two decimals at most: "10", "9.43"."""
+    return f"{round(float(value) * per, 2):g}"
+
+
+def roundest(v) -> float | int:
+    """The roundest whole number within a tenth of `v`: 9.43 is 10, 14 is 15, 12.4 is 12, 3.4 is 3."""
+    for step in (10, 5, 2, 1):
+        near = step * round(v / step)
+        if near and abs(near - v) <= 0.1 * v:
+            return int(near)
+    return max(1, round(v))
+
+
+def start(value, work) -> float | int:
+    """A new step's length, from one in the coordinates' unit: a round number of what it is shown in."""
+    per = per_px(work)
+    return kept(roundest(float(value) * per), per) if per else roundest(float(value))
+
+
+def with_unit(value) -> tuple | None:
+    """`(number, "um" or "px")` of a length written with its unit ("10 µm"), else None."""
+    found = _WITH_UNIT.match(value) if isinstance(value, str) else None
+    return (float(found[1]), "px" if found[2].lower().startswith("p") else "um") if found else None

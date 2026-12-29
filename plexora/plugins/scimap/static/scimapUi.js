@@ -48,6 +48,14 @@ window.ScimapUi = (function () {
         follow(entry);
         const anchor = entry.anchor;
         if (!anchor.isConnected) return;
+        // The caller's own place (`at`), beside something drawn rather than under a control.
+        if (o.at) {
+            node.style.width = o.width + "px";
+            const spot = o.at();
+            node.style.left = spot.left + "px";
+            node.style.top = spot.top + "px";
+            return;
+        }
         const r = anchor.getBoundingClientRect();
         const vw = window.innerWidth;
         const vh = window.innerHeight;
@@ -90,6 +98,7 @@ window.ScimapUi = (function () {
             if (e.key !== "Escape") return;
             e.preventDefault();
             e.stopPropagation();
+            if (o.onEscape && o.onEscape()) return;   // something inside it was open, and closed first
             close(true);
         };
         entry.onScroll = (e) => { if (!node.contains(e.target)) place(entry); };
@@ -646,22 +655,27 @@ window.ScimapUi = (function () {
         constructor(options) {
             this.o = Object.assign({ fallback: null }, options || {});
             this.sections = new Map();
+            // `folded`: a section open only while asked for, on the plot it was asked for; never remembered.
             this.openId = this.read();
         }
 
         read() {
             try {
                 const v = window.localStorage.getItem(this.o.storeKey);
-                if (v !== null) return v === "" ? "" : v;
+                if (v !== null && v !== this.o.folded) return v;
             } catch (_) { /* private window */ }
             return this.o.initial || "";
         }
 
         write() {
+            if (this.openId && this.openId === this.o.folded) return;
             try { window.localStorage.setItem(this.o.storeKey, this.openId); } catch (_) { /* private window */ }
         }
 
         reset() { this.sections.clear(); }
+
+        /** Another plot: the `folded` section folds, and the remembered one opens again. */
+        fold() { if (this.openId && this.openId === this.o.folded) this.openId = this.read(); }
 
         section(id, title, options) {
             const o = options || {};

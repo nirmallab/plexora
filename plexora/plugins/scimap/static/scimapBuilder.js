@@ -2,7 +2,7 @@
 //
 // The Cell types step's own body (Match markers, then Automatic or Custom) and the builder that opens over the
 // notebook on the shared sheet (scimapSheet.js): a top-down tree or an outline of the cell types, one composer
-// to write them in, the marker key, and the Markers / Text / Library side panel. Ported from the design the owner
+// to write them in, the marker key, the templates (trees kept for any notebook), and the settings side panel. Ported from the design the owner
 // approved (the Cell Type Builder prototype, v3); its CSS is scimapBuilder.css, every rule under .sm-ctb.
 //
 // ScimapBuilder.step(cell, ctx, values) -> the step's body (one node per step, kept between renders)
@@ -336,7 +336,7 @@ function newState(p) {
     settings: { mode: { conservative: "Careful", balanced: "Balanced", exploratory: "Exploratory" }[p.mode] || "Balanced", kbStates: p.kb_states !== false, kb: p.kb !== false,
       unknown: typeof p.unknown === "string" ? p.unknown : "Unknown", conflict: typeof p.conflict === "string" ? p.conflict : "Conflict",
       likely: typeof p.likely === "string" ? p.likely : " (likely)", borderline: !!p.uncertainty, ghosts: true },
-    undo: [], redo: [], sideTab: "markers",
+    undo: [], redo: [],
   };
 }
 let S = { model: { types: [], states: [] }, match: {}, settings: {}, collapsed: new Set(), undo: [], redo: [] };
@@ -378,7 +378,7 @@ function snapshot() { return JSON.stringify({ m: S.model, sel: S.sel }); }
 function commit() { S.undo.push(snapshot()); if (S.undo.length > 200) S.undo.shift(); S.redo = []; window.PlexoraTelemetry?.use("notebook.workflow.edit"); told("define"); }
 /* where the person is in phenotyping, for the usage counts (server/usage.py) */
 function told(at) { if (WS && window.ScimapApi) window.ScimapApi.usage(WS.notebookId, "phenotype_" + at); }
-function restore(s) { const o = JSON.parse(s); S.model = o.m; S.sel = o.sel; S.multi = new Set(); }
+function restore(s) { C.at = false; const o = JSON.parse(s); S.model = o.m; S.sel = o.sel; S.multi = new Set(); }
 function undo() { if (!S.undo.length) return; window.PlexoraTelemetry?.friction("notebook.workflow.edit", "undo"); S.redo.push(snapshot()); restore(S.undo.pop()); C.mode = S.sel ? "edit" : "add"; C.target = S.sel; refresh(true); }
 function redo() { if (!S.redo.length) return; S.undo.push(snapshot()); restore(S.redo.pop()); C.mode = S.sel ? "edit" : "add"; C.target = S.sel; refresh(true); }
 
@@ -647,7 +647,11 @@ function mountGraph(wrap, types, detail, open) {   // open(n, el): the step's ow
     const d = ns[+el.dataset.i], n = d.data.n, st = d.data.st;
     const anc = new Set(n ? d.ancestors().map((a) => ns.indexOf(a)) : []);   // trace All cells down to it
     wrap.classList.toggle("tracing", !!n);
-    wrap.querySelectorAll(".node").forEach((x) => x.classList.toggle("onpath", anc.has(+x.dataset.i)));
+    const up = n && d.parent ? ns.indexOf(d.parent) : -1;
+    wrap.querySelectorAll(".ptag").forEach((x) => x.remove());
+    wrap.querySelectorAll(".node").forEach((x) => { const i = +x.dataset.i;
+      x.classList.toggle("onpath", anc.has(i)); x.classList.toggle("parent", i === up);
+      if (i === up) x.querySelector(".nm").insertAdjacentHTML("beforeend", PARENT_TAG); });
     wrap.querySelectorAll(".sg-e path").forEach((p) => p.classList.toggle("path", anc.has(+p.dataset.t)));
     if (st) { setInfo(`<b>${esc(st.name)}</b> ${tokensHTML(st.rule)}<span class="kbrule">a state of ${esc((d.ancestors().find((a) => a.data.n) || {}).data ? d.ancestors().find((a) => a.data.n).data.n.name : "any cell type")}</span>`, st.name); return; }
     if (!n) { setInfo(""); return; }
@@ -727,7 +731,8 @@ function closePop() {
 /* a context menu opens at the pointer: an anchor of no size */
 const pointAnchor = (x, y) => ({ getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 }), contains: () => false });
 function placePop(d, anchor) {
-  const r = anchor.getBoundingClientRect(), w = d.offsetWidth, h = d.offsetHeight, below = r.bottom + 6 + h <= innerHeight - 8;
+  const r = anchor.getBoundingClientRect(), w = d.offsetWidth, h = d.offsetHeight, over = Boolean(anchor.closest && anchor.closest(".c-tools")),   // the composer's menus open above it, never over what is typed
+    below = !over && r.bottom + 6 + h <= innerHeight - 8;
   const left = Math.max(16, Math.min(r.left, innerWidth - w - 16));
   d.style.left = left + "px"; d.style.top = (below ? r.bottom + 6 : Math.max(8, r.top - h - 6)) + "px";
   // it grows out of its button
@@ -784,34 +789,60 @@ async function setContext(which, v) {
 /** What "(likely)" means on a call, in the words the result's Check these list uses (labelbasis.py). */
 const LIKELY_TIP = "A likely call is named from its own markers although a parent marker reads negative "
   + "(a CD8 T cell that is CD45-negative), so it is less certain. Merged, it counts as the type itself.";
-function settingsPop(anchor) {
-  const s = S.settings;
-  const html = `<div class="set">
-    <div class="sec">Calling</div>
-    <div class="line"><span>Caution</span><div class="seg" id="ctb-sMode">${["Careful", "Balanced", "Exploratory"].map((m) => `<button class="${s.mode === m ? "on" : ""}">${m}</button>`).join("")}</div></div>
-    <div class="line"><span>Use the knowledge base</span><button class="tog${s.kb ? " on" : ""}" data-k="kb" aria-label="Use the knowledge base"></button></div>
-    <div class="line"><span>Knowledge-base states</span><button class="tog${s.kbStates ? " on" : ""}" data-k="kbStates" aria-label="Knowledge-base states"></button></div>
-    <div class="line"><span>Suggestions</span><button class="tog${s.ghosts ? " on" : ""}" data-k="ghosts" aria-label="Suggestions"></button></div>
-    <div class="hr"></div><div class="sec">Labels</div>
-    <div class="lbl3"><label>Unknown<input type="text" id="ctb-lU" value="${esc(s.unknown)}"></label><label>Conflict<input type="text" id="ctb-lC" value="${esc(s.conflict)}"></label><label>Likely<input type="text" id="ctb-lL" value="${esc(s.likely)}"${s.likely === "" ? " disabled" : ""}></label></div>
-    <div class="line"><span data-tip="${esc(LIKELY_TIP)}">Merge likely calls into their type</span><button class="tog${s.likely === "" ? " on" : ""}" id="ctb-lMerge" aria-label="Merge likely calls into their type"></button></div>
-    <div class="hr"></div>
-    <div class="line"><span>Borderline cells <span class="exp">Experimental</span></span><button class="tog${s.borderline ? " on" : ""}" data-k="borderline" aria-label="Borderline cells"></button></div>
-    ${s.borderline ? `<div class="rel">${RELATIONS.map(([r, src]) => `<div>${esc(r)}<span class="src">${esc(src)}</span></div>`).join("")}<div style="font-family:var(--sans)"><button class="lnk" style="margin-left:-6px;font-size:11px">${OLI.plus}Relation</button></div></div>` : ""}
-    <div class="adv"><button class="lnk" id="ctb-advTog" style="margin-left:-6px">Advanced${CHEV(!S.advOpen)}</button>${S.advOpen ? `<textarea id="ctb-advT" spellcheck="false" aria-label="Advanced parameters for tl.autoPhenotype" placeholder="thresholds = &quot;fixed&quot;&#10;gate = 0.4">${esc(advText())}</textarea><div id="ctb-advM"></div>` : ""}</div>
+/* what each level of caution does (sc.phenotype's `mode`), in a line under the choice */
+const CAUTION = { Careful: "Recommended. A cell with mixed markers is named only when one type clearly fits.",
+  Balanced: "Names more of the cells with mixed markers.",
+  Exploratory: "Names the most cells. For ideas, not for counts." };
+/* The side panel's Settings: what the sample is, how cells are called, what the calls are named, what the tree shows.
+   A switch or a choice is painted where it stands, so its knob slides and the focus stays; only what changes the rows
+   themselves (a new tissue, Borderline, Merge, Advanced) draws them again. */
+function drawSettings(b) {
+  const s = S.settings, L = CUR, merged = s.likely === "";
+  const shape = JSON.stringify([L && L.cell && L.cell.id, S.tissue, S.disease, S.species, !!s.borderline, merged, !!S.advOpen]);
+  const paint = () => {
+    b.querySelectorAll(".tog[data-k]").forEach((x) => { x.classList.toggle("on", !!s[x.dataset.k]); x.setAttribute("aria-checked", !!s[x.dataset.k]); });
+    b.querySelectorAll("#ctb-sMode button").forEach((x) => x.classList.toggle("on", x.textContent === s.mode));
+    placeThumb($("sMode")); $("sModeSay").textContent = CAUTION[s.mode] || "";
+  };
+  if (b.dataset.shape === shape && $("sMode")) { paint(); return; }
+  const had = b.contains(document.activeElement) ? document.activeElement.id : "";
+  const pick = (id, k, v) => `<div class="cfg-row"><span class="cfg-k">${k}</span><button class="pick" id="ctb-${id}"><b>${esc(v)}</b>${CHEV(true)}</button></div>`;
+  const sw = (k, name, say, extra = "") => `<div class="cfg-row"><span class="cfg-k">${name}${extra}<small>${say}</small></span><button class="tog" role="switch" data-k="${k}" id="ctb-t-${k}" aria-label="${name}"></button></div>`;
+  const label = (id, name, say, v, off) => `<label class="cfg-row"><span class="cfg-k">${name}<small>${say}</small></span><input class="fld" type="text" id="ctb-${id}" value="${esc(v)}" spellcheck="false"${off ? " disabled" : ""}></label>`;
+  b.innerHTML = `<div class="cfg">
+    <section><h4>Sample</h4>
+      ${pick("cT", "Tissue", S.tissue || "Not set")}${pick("cD", "Disease", S.disease || "None")}${pick("cS", "Species", S.species || "Not set")}</section>
+    <section><h4>Naming cells</h4>
+      <div class="cfg-col"><span class="cfg-k">Caution</span><div class="seg" id="ctb-sMode">${Object.keys(CAUTION).map((m) => `<button>${m}</button>`).join("")}</div><small id="ctb-sModeSay"></small></div>
+      ${sw("kb", "Use the knowledge base", "Off: only the rules you wrote")}
+      ${sw("kbStates", "Knowledge-base states", "Such as exhausted or proliferating")}
+      ${sw("borderline", "Borderline cells", "Weighs markers that sit close to their gate", ' <span class="exp">Experimental</span>')}
+      ${s.borderline && RELATIONS.length ? `<div class="rel">${RELATIONS.map(([r, src]) => `<div>${esc(r)}<span class="src">${esc(src)}</span></div>`).join("")}</div>` : ""}</section>
+    <section><h4>Labels in the result</h4>
+      ${label("lU", "Unknown", "No markers to name it by", s.unknown)}${label("lC", "Conflict", "Markers of two types", s.conflict)}${label("lL", "Likely", "Added to a less certain name", s.likely, merged)}
+      <div class="cfg-row" data-tip="${esc(LIKELY_TIP)}"><span class="cfg-k">Merge likely cells<small>Counted as the type itself</small></span><button class="tog${merged ? " on" : ""}" role="switch" aria-checked="${merged}" id="ctb-lMerge" aria-label="Merge likely cells into their type"></button></div></section>
+    <section><h4>Tree</h4>
+      ${sw("ghosts", "Suggestions", "Dashed boxes for cell types to add")}</section>
+    <section class="cfg-adv adv"><button class="lnk" id="ctb-advTog" aria-expanded="${!!S.advOpen}">Advanced${CHEV(!S.advOpen)}</button>${S.advOpen ? `<textarea class="fld" id="ctb-advT" spellcheck="false" aria-label="Advanced parameters for tl.autoPhenotype" placeholder="thresholds = &quot;fixed&quot;&#10;gate = 0.4">${esc(advText())}</textarea><div id="ctb-advM"></div>` : ""}</section>
   </div>`;
-  openPop(anchor, html, (d) => {
-    const sm = d.querySelector("#ctb-sMode"); placeThumb(sm, true);
-    sm.querySelectorAll("button").forEach((b) => b.onclick = () => { s.mode = b.textContent; sm.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); placeThumb(sm); save(); });
-    // a switch flips where it stands (so its knob slides); only Borderline changes what the popover holds
-    d.querySelectorAll(".tog").forEach((b) => b.onclick = () => { const k = b.dataset.k; s[k] = !s[k]; b.classList.toggle("on", s[k]); if (k === "borderline") settingsPop(anchor); refresh(); if (k === "kb") checkSoon(CUR); });
-    d.querySelector("#ctb-lMerge").onclick = () => { s.likely = s.likely === "" ? " (likely)" : ""; save(); settingsPop(anchor); };
-    [["lU", "unknown"], ["lC", "conflict"], ["lL", "likely"]].forEach(([id, k]) => d.querySelector("#ctb-" + id).oninput = (e) => { s[k] = e.target.value; save(); });
-    const t = d.querySelector("#ctb-advT"), m = d.querySelector("#ctb-advM");
-    d.querySelector("#ctb-advTog").onclick = () => { S.advOpen = !S.advOpen; settingsPop(anchor); };
-    if (t) { let wait = null; t.oninput = () => { clearTimeout(wait); wait = setTimeout(() => advSave(t.value, m), 350); }; advSave(t.value, m, false); }
-  });
+  b.dataset.shape = shape; paint();
+  [["cT", "tissue"], ["cD", "disease"], ["cS", "species"]].forEach(([id, which]) => $(id).onclick = (e) => { const a = e.currentTarget; togglePop(a, () => ctxPop(a, which)); });
+  $("sMode").querySelectorAll("button").forEach((x) => x.onclick = () => { s.mode = x.textContent; paint(); save(); });
+  b.querySelectorAll(".tog[data-k]").forEach((x) => x.onclick = () => { const k = x.dataset.k; s[k] = !s[k]; refresh(); if (k === "kb") checkSoon(CUR); });
+  $("lMerge").onclick = () => { s.likely = merged ? " (likely)" : ""; save(); drawSettings(b); };
+  [["lU", "unknown"], ["lC", "conflict"], ["lL", "likely"]].forEach(([id, k]) => $(id).oninput = (e) => { s[k] = e.target.value; save(); });
+  $("advTog").onclick = () => { S.advOpen = !S.advOpen; drawSettings(b); if (S.advOpen) { $("advT").focus({ preventScroll: true }); $("advTog").closest("section").scrollIntoView({ block: "nearest" }); } };
+  const box = $("advT"), m = $("advM");
+  if (box) { let wait = null; box.oninput = () => { clearTimeout(wait); wait = setTimeout(() => advSave(box.value, m), 350); }; advSave(box.value, m, false); }
+  if (had) { const el = document.getElementById(had); if (el) el.focus({ preventScroll: true }); }
 }
+/* the side panel: the settings. The cog opens and closes it; the header's tissue opens it at the sample. */
+function openSide() {
+  $("side").classList.add("open"); $("bSide").classList.add("on"); $("bSide").setAttribute("aria-expanded", "true"); renderSide();
+  requestAnimationFrame(() => { placeThumb($("sMode"), true); });
+  if (S.view === "tree" && S.sel) setTimeout(() => { const p = lastPos[S.sel]; if (p && $("canvas")) ensureVisible(p); }, 280);
+}
+function closeSide() { closePop(); $("side").classList.remove("open"); $("bSide").classList.remove("on"); $("bSide").setAttribute("aria-expanded", "false"); }
 /* Advanced: the step's own text for tl.autoPhenotype (params.advanced, the same box as under the step card),
    checked by the server against tl.autoPhenotype's signature; a wrong line keeps the step from running. */
 const ADV_KEY = "tl.autoPhenotype";
@@ -870,7 +901,7 @@ function openBuilder(types, origin, sel) {
   }
   const open = !!SHEET;   // already open (Start empty in the chooser): only the tree is replaced
   if (types) { S.model = { types, states: S.model.states && S.model.states.length ? S.model.states : [] }; S.undo = []; S.redo = []; S.collapsed = new Set(); }
-  S.route = "custom"; S.sel = sel || null; C.target = S.sel; C.mode = sel ? "edit" : "add"; C.draft = "";
+  S.route = "custom"; S.sel = sel || null; C.target = S.sel; C.mode = sel ? "edit" : "add"; C.draft = ""; C.at = false;
   if (sel) { const n = find(sel).n; C.draft = `${n.name}: ${effRule(n) || ""}`; }
   build();
   // the tree assembles from the top on every open
@@ -902,7 +933,7 @@ function openBuilder(types, origin, sel) {
   }
   save(); renderStep(); refresh(); ARRIVE_LEAD = 0;
   placeThumb($("bView"), true); fitWhenSized(SHEET, 30);
-  if (S.choose) { $("chCust").focus({ preventScroll: true }); return; }
+  if (S.choose) { $("chCust").focus({ preventScroll: true }); offerTemplates(); readTemplates().then(offerTemplates, () => { /* the other ways to start are there */ }); return; }
   const t = $("cIn"); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
 }
 /* The Automatic graph on the sheet: the same read-only tree with the whole page to read it, grown out of the
@@ -935,7 +966,7 @@ function escapeInside() {
   const ae = document.activeElement, inField = ae === $("cIn");
   if ($("syn") && !$("syn").hidden) { setSyn(false); return true; }
   if (multiSize()) { clearMulti(); return true; }
-  if (S.sel || C.target || C.mode !== "add") { if (!inField) { C.stateEdit = null; select(null); } return true; }
+  if (S.sel || C.target || C.at || C.mode !== "add") { if (!inField) { C.stateEdit = null; select(null); } return true; }
   if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.value) return true;   // the field's own Escape clears it
   return false;
 }
@@ -968,11 +999,11 @@ async function loadFile(f) {
   } catch (err) { use(L); toast(`Couldn't read ${f.name}: ${err.message}`); return; }
   use(L); applyFound(found, f.name);
 }
-/* cell types read from a file or the library, in place of the current ones (one undo brings them back) */
+/* cell types read from a file or a template, in place of the current ones (one undo brings them back) */
 function applyFound(found, from) {
   const m = modelFrom({ rules: found.rules || [], states: found.states || [] });
   if (!m.types.length) { toast(`No cell types in ${from}`); return; }
-  commit(); S.model = m; S.choose = false; S.sel = null; C.mode = "add"; C.target = null; C.draft = "";
+  commit(); S.model = m; S.choose = false; S.sel = null; C.mode = "add"; C.target = null; C.draft = ""; C.at = false;
   if (found.tissue) S.tissue = found.tissue; if (found.disease) S.disease = found.disease; if (speciesName(found.species)) S.species = speciesName(found.species);
   refresh(); requestAnimationFrame(() => fit()); toast(`Loaded ${count(m.types)} cell types from ${from} · ⌘Z undoes`);
 }
@@ -1010,7 +1041,7 @@ function graphPicture() {
 function refresh(keepComposer) {
   const nT = count(S.model.types); if (TITLE) TITLE.setSub(S.choose ? "Custom" : `Custom · ${nT || "no"} cell type${nT === 1 ? "" : "s"}`);
   save();
-  $("bCtx").innerHTML = `${esc([S.tissue, S.disease, S.species].filter(Boolean).join(" · ") || "No context")}${CHEV(true)}`;
+  $("bCtx").innerHTML = `${esc([S.tissue, S.disease, S.species].filter(Boolean).join(" · ") || "Set the tissue")}`;
   if (SHEET) SHEET.el.classList.toggle("choosing", !!S.choose); $("chooser").hidden = !S.choose;
   const probs = allProblems(), bad = probs.filter((p) => p.lvl === "bad");
   const ph = bad.length ? `<button class="probs" id="ctb-pp">${bad.length} to fix</button>` : "";
@@ -1029,7 +1060,7 @@ function placeKey() { const w = STAGE.clientWidth; if (!w) return; STAGE.classLi
 const CHEV = (up) => `<svg class="kchev${up ? " up" : ""}" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m2 4 3 3 3-3"/></svg>`;
 
 /* ---- floating key: what a rule accepts ---- */
-let keyOpen = true; try { keyOpen = localStorage.getItem("cellKeyOpen") !== "0"; } catch (e) {}   // open unless minimised
+let keyOpen = false; try { keyOpen = localStorage.getItem("cellKeyShown") === "1"; } catch (e) {}   // closed until opened, then as left
 const KEY_ICON = '<svg class="ki" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="3.5" width="13" height="9" rx="2"/><path d="M4 6.5h1M7 6.5h2M11 6.5h1M4.5 9.5h7"/></svg>';
 function drawKey(animIn) {
   const k = $("keyf"); STAGE.classList.toggle("kon", keyOpen);
@@ -1054,7 +1085,7 @@ function drawKey(animIn) {
   }
   // the card folds into its pill before it goes, and grows out of it when it comes back
   $("keyT").onclick = () => {
-    const flip = () => { keyOpen = !keyOpen; try { localStorage.setItem("cellKeyOpen", keyOpen ? "1" : "0"); } catch (e) {} drawKey(true);
+    const flip = () => { keyOpen = !keyOpen; try { localStorage.setItem("cellKeyShown", keyOpen ? "1" : "0"); } catch (e) {} drawKey(true);
       if (S.view === "outline") { const ch = $("composer").offsetHeight; if (ch) STAGE.style.setProperty("--ch", ch + "px"); } };
     const card = k.querySelector(".keyc");
     if (card && !RM.matches) { card.classList.remove("in"); card.classList.add("out"); setTimeout(flip, 130); } else flip();
@@ -1105,10 +1136,38 @@ const NODE_W = 196, NODE_H = 50, COL = 212, ROW = 96;   // top down: COL = sibli
 const zoom = d3.zoom().scaleExtent([0.3, 2]).filter((e) => e.type === "wheel" || (!e.target.closest(".node") && !e.shiftKey))
   .on("zoom", (e) => { const t = e.transform; $("world").style.transform = `translate(${t.x}px,${t.y}px) scale(${t.k})`; gridTo($("canvas"), t, 20); });
 let lastPos = {};
+/* The box of the cell type being written, under the box it will belong to: `{p}`, that parent's uid or "root". It
+   stands there as soon as a parent was picked for it (a box's +, Add subtype), and otherwise from the first letter. */
+function draftAt() {
+  const t = C.target ? find(C.target) : null, typed = !!(C.draft || "").trim();
+  if (S.choose || multiSize()) return null;
+  if (C.mode === "add") return t || typed || C.at ? { p: t ? t.n.uid : "root" } : null;
+  if (C.mode === "next") return t && typed ? { p: t.p ? t.p.uid : "root" } : null;
+  if (C.mode === "name") return { p: C.addParent && find(C.addParent) ? C.addParent : "root" };
+  return null;
+}
+function draftHTML() {
+  const v = (C.draft || "").replace(/\s+$/, ""); let name = "", rule = "";
+  if (v.includes("\n")) { const k = count(parseIndented(v.replace(/\t/g, "    "))); name = `${k} cell type${k === 1 ? "" : "s"}`; }
+  else if (C.mode === "name") { name = v.trim(); rule = C.pendingRule; }
+  else { [name, rule] = splitLine(v); if (rule === null && looksLikeRule(name)) { rule = name; name = ""; } }
+  if (!rule && name) { const k = kbFor(name); rule = k && k.rule; }
+  return `<div class="nm"><span${name ? "" : ' class="none"'}>${esc(name || "New cell type")}</span></div><div class="rl">${rule ? tokensHTML(rule) : ""}</div>`;
+}
+let drawnDraft = null;   // the parent the tree's draft box was drawn under
+/* on every letter: the text of the box; the tree is laid out again only when the box comes, goes or changes parent */
+function syncDraft() {
+  if (S.view !== "tree" || !lastPos.root) return;
+  const d = draftAt();
+  if ((d && d.p) !== drawnDraft) { drawTree(); return; }
+  const el = d && $("world").querySelector(".node.draft:not(.leaving)"); if (!el) return;
+  el.innerHTML = draftHTML(); fitRule(el.querySelector(".rl"));
+}
 function layoutData() {
-  const sel = S.sel; const ghosts = S.settings.ghosts && S.settings.kb ? (sel ? suggestChildren(sel) : (S.model.types.length ? [] : suggestChildren(null))).slice(0, 4) : [];
-  const conv = (n) => ({ uid: n.uid, n, children: S.collapsed.has(n.uid) ? [] : [...n.children.map(conv), ...(n.uid === sel ? ghosts.map((g) => ({ uid: "g:" + g, ghost: g, parent: n.uid })) : [])] });
-  return { uid: "root", children: [...S.model.types.map(conv), ...(!sel ? ghosts.map((g) => ({ uid: "g:" + g, ghost: g, parent: null })) : [])] };
+  const sel = S.sel, dr = draftAt(); drawnDraft = dr && dr.p; if (dr) S.collapsed.delete(dr.p);
+  const draft = (p) => (dr && dr.p === p ? [{ uid: "draft", draft: true }] : []); const ghosts = S.settings.ghosts && S.settings.kb ? (sel ? suggestChildren(sel) : (S.model.types.length ? [] : suggestChildren(null))).slice(0, 4) : [];
+  const conv = (n) => ({ uid: n.uid, n, children: S.collapsed.has(n.uid) ? [] : [...n.children.map(conv), ...draft(n.uid), ...(n.uid === sel ? ghosts.map((g) => ({ uid: "g:" + g, ghost: g, parent: n.uid })) : [])] });
+  return { uid: "root", children: [...S.model.types.map(conv), ...draft("root"), ...(!sel ? ghosts.map((g) => ({ uid: "g:" + g, ghost: g, parent: null })) : [])] };
 }
 const curve = (s, t) => { const x1 = s.x + NODE_W / 2, y1 = s.y + NODE_H, x2 = t.x + NODE_W / 2, y2 = t.y, ym = (y1 + y2) / 2; return `M${x1},${y1}C${x1},${ym} ${x2},${ym} ${x2},${y2}`; };
 const stub = (s) => curve(s, { x: s.x, y: s.y + NODE_H });   // an edge of no length at a node's foot: where an edge grows from and shrinks back to
@@ -1124,8 +1183,8 @@ function drawTree() {
   lastPos = pos;
   // something new grows out of the nearest ancestor that was already drawn (a suggestion taken grows where the suggestion stood);
   // something removed goes back into the nearest ancestor that stays
-  const from = (d) => { const g = d.data.n && prev["g:" + d.data.n.name]; if (g) return g; for (let p = d.parent; p; p = p.parent) if (prev[p.data.uid]) return prev[p.data.uid]; return pos[d.data.uid]; };
-  const into = (d) => { if (d.data.ghost) return null; for (let p = d.parent; p; p = p.parent) if (pos[p.data.uid]) return pos[p.data.uid]; return null; };
+  const from = (d) => { if (d.data.n && d.data.uid === S.sel && prev.draft && !pos.draft) return prev.draft; const g = d.data.n && prev["g:" + d.data.n.name]; if (g) return g; for (let p = d.parent; p; p = p.parent) if (prev[p.data.uid]) return prev[p.data.uid]; return pos[d.data.uid]; };
+  const into = (d) => { if (d.data.ghost || d.data.draft) return null; for (let p = d.parent; p; p = p.parent) if (pos[p.data.uid]) return pos[p.data.uid]; return null; };
   const world = d3.select($("world"));
   const onPath = new Set(S.sel ? ["root", ...pathOf(S.sel).map((x) => x.uid)] : []);   // All cells down to the selected node
   $("world").classList.toggle("tracing", !!S.sel);
@@ -1137,17 +1196,26 @@ function drawTree() {
     (exit) => exit.each(function (d) {
       const el = this, t = into(d); el.classList.add("leaving"); el.onclick = el.onpointerdown = el.oncontextmenu = null;
       if (t) { el.style.left = t.x + "px"; el.style.top = t.y + "px"; } setTimeout(() => el.remove(), T + 20); }));
+  // the parent: of the cell type being written, else of the chosen one
+  const chosen = S.sel ? find(S.sel) : null, up = drawnDraft || (chosen ? (chosen.p ? chosen.p.uid : "root") : null);
   sel.each(function (d) {
     const el = this, D = d.data, ent = el._enter; el._enter = false; el.dataset.u = D.uid;
     const enterCls = "";
     if (ent) requestAnimationFrame(() => { if (!el.isConnected) return; const to = getComputedStyle(el).opacity;   // to what it will rest at (a traced-off node rests dimmed)
       anim(el, [{ opacity: 0, transform: "scale(.92)" }, { opacity: to, transform: "none" }], { duration: 280, delay: el._delay || 0, easing: EASE_OUT, fill: "backwards" }); });
     if (D.uid === "root") {
-      el.className = "node root" + (!S.sel && !multiSize() ? " sel" : " onpath") + enterCls; el.title = "All cells";
-      el.innerHTML = `<div class="nm">${OLI.layers}<span>All cells</span></div><div class="rl"><span class="kbrule">${count(S.model.types) || "No"} cell type${count(S.model.types) === 1 ? "" : "s"}</span></div>${stateTags(null)}`;
-      el.onclick = (e) => { e.stopPropagation(); const st = e.target.closest(".stag"); if (st) { startState(+st.dataset.si); return; } select(null); };
+      el.className = "node root" + (!S.sel && !multiSize() ? " sel" : " onpath") + (up === "root" ? " parent" : "") + enterCls; el.title = "All cells";
+      el.innerHTML = `<div class="nm">${OLI.layers}<span>All cells</span>${up === "root" ? PARENT_TAG : ""}</div><div class="rl"><span class="kbrule">${count(S.model.types) || "No"} cell type${count(S.model.types) === 1 ? "" : "s"}</span></div>${stateTags(null)}`;
+      el.insertAdjacentHTML("beforeend", addKnob("a cell type"));
+      el.onclick = (e) => { e.stopPropagation(); const st = e.target.closest(".stag"); if (st) { startState(+st.dataset.si); return; }
+        if (e.target.closest(".nadd")) { addMode(null); return; } select(null); };
       el.onpointerdown = null; el.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); addMenu(pointAnchor(e.clientX, e.clientY)); };
       return;
+    }
+    if (D.draft) {
+      el.className = "node ghost draft" + enterCls; el.title = ""; el.innerHTML = draftHTML();
+      el.onclick = (e) => { e.stopPropagation(); $("cIn").focus(); };
+      el.onpointerdown = el.oncontextmenu = null; return;
     }
     if (D.ghost) {
       const k = kbFor(D.ghost); el.className = "node ghost" + enterCls; el.title = "Add " + D.ghost;
@@ -1157,12 +1225,13 @@ function drawTree() {
     }
     const n = D.n, pr = probsBy[n.uid] || [], bad = pr.some((p) => p.lvl === "bad"), warn = !bad && pr.length;
     const k = kbFor(n.name), r = n.rule || (k && k.rule) || "", shut = S.collapsed.has(n.uid);
-    el.className = "node" + (S.sel === n.uid ? " sel" : "") + (S.multi && S.multi.has(n.uid) ? " msel" : "") + (onPath.has(n.uid) ? " onpath" : "") + (bad ? " bad" : warn ? " warn" : "") + enterCls;
+    el.className = "node" + (S.sel === n.uid ? " sel" : "") + (S.multi && S.multi.has(n.uid) ? " msel" : "") + (onPath.has(n.uid) ? " onpath" : "") + (up === n.uid ? " parent" : "") + (bad ? " bad" : warn ? " warn" : "") + enterCls;
     el.title = pr.map((p) => p.m).join("\n") || (r ? `${n.name}: ${r}` : n.name);
-    el.innerHTML = `<div class="nm"><span>${esc(n.name)}</span></div>
+    el.innerHTML = `<div class="nm"><span>${esc(n.name)}</span>${up === n.uid ? PARENT_TAG : ""}</div>
       <div class="rl${n.rule ? "" : " muted-rule"}">${r ? tokensHTML(r) : `<span class="kbrule">${n.children.length ? "through subtypes" : "no markers"}</span>`}</div>
-      ${n.children.length ? `<span class="fold${shut ? " shut" : ""}" title="${shut ? "Expand" : "Collapse"}">${shut ? "+" + count(n.children) : MINUS_ICON}</span>` : ""}${pr.length ? '<span class="flag"></span>' : ""}${stateTags(n.name)}`;
+      ${n.children.length ? `<span class="fold${shut ? " shut" : ""}" title="${shut ? "Expand" : "Collapse"}">${shut ? "+" + count(n.children) : MINUS_ICON}</span>` : ""}${pr.length ? '<span class="flag"></span>' : ""}${stateTags(n.name)}${addKnob("a subtype of " + n.name)}`;
     el.onclick = (e) => { e.stopPropagation(); const st = e.target.closest(".stag"); if (st) { startState(+st.dataset.si); return; }
+      if (e.target.closest(".nadd")) { addMode(n.uid); return; }
       if (e.target.closest(".fold")) { S.collapsed.has(n.uid) ? S.collapsed.delete(n.uid) : S.collapsed.add(n.uid); refresh(true); return; }
       if (e.shiftKey || e.metaKey || e.ctrlKey) { toggleMulti(n.uid); return; }
       select(n.uid); };
@@ -1178,10 +1247,11 @@ function drawTree() {
     (update) => update,
     (exit) => exit.classed("leaving", true).transition().duration(T).ease(easeStd).style("opacity", 0)
       .attr("d", (l) => { const t = into(l.target); return t ? stub(t) : null; }).remove())
-    .attr("class", (l) => (l.target.data.ghost ? "g" : onPath.has(l.target.data.uid) ? "path" : ""))
+    .attr("class", (l) => (l.target.data.draft ? "d" : l.target.data.ghost ? "g" : onPath.has(l.target.data.uid) ? "path" : ""))
     .transition().duration(T).delay((l) => (first ? ARRIVE_LEAD + l.target.depth * 45 : 0)).ease(easeStd)
     .attr("d", (l) => curve(pos[l.source.data.uid], pos[l.target.data.uid]));
-  if (!panned && !first && S.sel && pos[S.sel]) ensureVisible(pos[S.sel]);
+  if (pos.draft && !prev.draft && !first) setTimeout(() => { if (lastPos === pos && $("canvas")) ensureVisible(pos.draft); }, panned ? T + 40 : 0);
+  else if (!panned && !first && S.sel && pos[S.sel]) ensureVisible(pos[S.sel]);
 }
 /* the chosen node (and the suggestions beneath it) in view, clear of the composer */
 function ensureVisible(p) {
@@ -1217,7 +1287,7 @@ function fit(animate = true) {
    travels 5px; Esc cancels; the nodes then glide to their new places like any other change. */
 let TD = null;
 function treeDragStart(e, u, el) {
-  if (e.button !== 0 || e.target.closest(".fold, .stag")) return;
+  if (e.button !== 0 || e.target.closest(".fold, .stag, .nadd")) return;
   TD = { u, el, x: e.clientX, y: e.clientY, on: false, over: null };
   const clear = () => document.querySelectorAll("#ctb-world .node.drop-t").forEach((x) => x.classList.remove("drop-t"));
   const mv = (ev) => {
@@ -1324,6 +1394,8 @@ let dragU = null, OLQ = "";
 const OL_G = 28, OL_COL = 300;   // indent per level · width of the tree column, so every rule starts at the same x
 const SVG = (d, sw = 1.4) => `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const OLI = {
+  tpl: SVG('<rect x="2.5" y="2.5" width="11" height="3.2" rx=".8"/><rect x="2.5" y="8.2" width="4.6" height="5.3" rx=".8"/><rect x="9.6" y="8.2" width="3.9" height="5.3" rx=".8"/>'),
+  tplSave: SVG('<path d="M4.2 2.5h7.6v11L8 10.8l-3.8 2.7z"/>'),
   edit: SVG('<path d="M10.5 2.8l2.7 2.7L6 12.7H3.3V10z"/>'), dup: SVG('<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/>'),
   del: SVG('<path d="M2.8 4.2h10.4M6.2 4.2V2.8h3.6v1.4M4.2 4.2l.6 9h6.4l.6-9M6.8 6.8v4M9.2 6.8v4"/>'), plus: SVG('<path d="M8 3.2v9.6M3.2 8h9.6"/>', 1.6),
   more: '<svg class="icon" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.4" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.6" cy="8" r="1.3"/></svg>',
@@ -1441,7 +1513,7 @@ function addMenu(a) {
   menuPop(a, [["top", "Cell type", 0, "plus"], S.sel ? ["sub", `Subtype of ${esc(find(S.sel).n.name)}`, 0, "sub"] : null, ["state", "State", 0, "state"], null, ["up", "Upload a workflow", 0, "upload"]].filter((x, i) => x || i === 3),
     (x) => (x === "top" ? select(null) : x === "sub" ? rowAct(S.sel, "sub") : x === "state" ? startState(null) : $("fileIn").click()));
 }
-function addMode(parentUid) { S.sel = parentUid; C.target = parentUid; C.mode = "add"; C.draft = ""; refresh(true); $("cIn").focus(); }
+function addMode(parentUid) { S.sel = parentUid; C.target = parentUid; C.mode = "add"; C.draft = ""; C.at = true; S.multi = new Set(); refresh(true); $("cIn").focus(); }
 function rowAct(u, a) {
   const h = find(u); if (!h) return;
   if (a === "sub") addMode(u);
@@ -1478,6 +1550,8 @@ function startState(i) {
 }
 /* the states a node carries ("any" states sit on All cells), as small tags */
 function statesOn(name) { return S.model.states.map((s, i) => [s, i]).filter(([s]) => (name == null ? !s.on.length : s.on.some((o) => fold(o) === fold(name)))); }
+const addKnob = (what) => `<button class="nadd" title="Add ${esc(what)}" aria-label="Add ${esc(what)}">${PLUS_ICON}</button>`;
+const PARENT_TAG = '<span class="ptag">Parent</span>';   // on the box right above the chosen one
 function stateTags(name, inline) {
   const sts = statesOn(name); if (!sts.length) return "";
   return `<span class="stags${inline ? " inline" : ""}">${sts.map(([s, i]) => `<span class="stag" data-si="${i}" title="${esc(s.name)}: ${esc(s.rule)}${s.on.length ? "" : " · any cell type"}">${esc(s.name)}</span>`).join("")}</span>`;
@@ -1544,38 +1618,72 @@ function finishState() {
 }
 
 /* ---- sidebar ---- */
-function renderSide() {
-  if (!$("side").classList.contains("open")) return;
-  const b = $("sBody");
-  if (S.sideTab === "markers") {
-    const used = new Set(); walk(S.model.types, (n) => { const r = effRule(n); if (r) lex(r).forEach((t) => t.k === "m" && t.r.ok && used.add(t.r.channel)); });
-    b.innerHTML = `${PANEL.map((p) => `<div class="pm" data-m="${esc(p)}">${esc(p)}${used.has(p) ? "" : '<span class="u">unused</span>'}${ABSENT[p] ? `<span class="f">${isMatched(p) ? "= " + esc(S.match[p]) : "unmatched"}</span>` : UNUSED[p] ? `<span class="f w">no type reads it</span>` : ""}${gateWords(p)}</div>`).join("")}`;
-    b.querySelectorAll(".pm .gk").forEach((el) => el.onclick = (e) => { e.stopPropagation(); checkGate(el.closest(".pm").dataset.m); });
-    b.querySelectorAll(".pm").forEach((el) => el.onclick = () => { const t = $("cIn"); const v = t.value; t.value = v + (v && !/[:,\s]$/.test(v) ? ", " : "") + el.dataset.m + "+"; t.focus(); C.draft = t.value; C.flash = [t.value.length - el.dataset.m.length - 1, t.value.length]; preview(); });
-  } else if (S.sideTab === "text") {
-    b.innerHTML = `<pre class="src">${esc(textOf())}</pre><div class="row-actions" style="margin-top:8px"><button class="btn" id="ctb-cpy">Copy</button></div>`;
-    $("cpy").onclick = () => navigator.clipboard.writeText(textOf()).then(() => toast("Copied"), () => toast("Select the text to copy"));
-  } else {
-    const L = CUR;
-    b.innerHTML = `<div class="lib" id="ctb-libList"><p class="ctb-note"><span class="sm-spin"></span>Reading the library…</p></div>
-      <div class="lib-save"><input class="fld" id="ctb-libName" placeholder="Save as" aria-label="Name to save the cell types as" spellcheck="false"><button class="btn" id="ctb-libSave">Save</button></div>
-      <div class="row-actions" style="margin-top:8px"><button class="btn" id="ctb-libImp">Import a file</button></div>`;
-    call(L, "library").then((a) => {
-      const list = $("libList"); if (!list) return;
-      const saved = a.saved || [];
-      list.innerHTML = saved.length ? saved.map((x) => `<div data-n="${esc(x.name)}" title="Open in place of the current cell types">${esc(x.name)}<span class="d">${x.types} type${x.types === 1 ? "" : "s"}</span></div>`).join("")
-        : '<p class="ctb-note">Nothing saved yet</p>';
-      list.querySelectorAll("[data-n]").forEach((el) => el.onclick = async () => {
-        try { use(L); applyFound(await call(L, "read", { name: el.dataset.n }), el.dataset.n); } catch (err) { toast(err.message); } });
-    }, (err) => { const list = $("libList"); if (list) list.innerHTML = `<p class="ctb-note bad">${esc(err.message)}</p>`; });
-    $("libSave").onclick = async () => {
-      const name = $("libName").value.trim(); if (!name) { $("libName").focus(); return; }
-      try { use(L); await call(L, "library", { params: paramsOf(), name }); toast(`Saved as ${name}`); renderSide(); } catch (err) { toast(err.message); }
-    };
-    $("libName").onkeydown = (e) => { if (e.key === "Enter") $("libSave").click(); };
-    $("libImp").onclick = () => $("fileIn").click();
-  }
+function renderSide() { if ($("side").classList.contains("open")) drawSettings($("sBody")); }
+
+/* ---- templates ---- */
+/* Trees kept under a name for any notebook (server: phenostep.library). Found by name, used with a click, deleted
+   after a second click on the row itself. `box` is the open popover. */
+const TPL = { saved: [], q: "", ask: null, of: null, box: null };
+async function readTemplates() {
+  const L = CUR, a = await call(L, "library");
+  TPL.of = L; TPL.saved = a.saved || [];
 }
+function drawTemplates(back) {   // back: the template whose Delete was cancelled, given the focus again
+  const list = TPL.box.querySelector(".lib"), L = TPL.of, q = TPL.q.trim().toLowerCase();
+  TPL.box.querySelector(".lib-find").hidden = !TPL.saved.length;
+  const rows = TPL.saved.filter((x) => x.name.toLowerCase().includes(q));
+  list.innerHTML = rows.length ? rows.map((x, i) => (TPL.ask === x.name
+    ? `<div class="lrow ask" data-i="${i}" role="group" aria-label="Delete ${esc(x.name)}?"><span class="ln" title="${esc(x.name)}">Delete ${esc(x.name)}?</span><button class="btn ghost" data-a="no">Cancel</button><button class="btn dang" data-a="yes">Delete</button></div>`
+    : `<div class="lrow" data-i="${i}"><button class="lopen" data-a="open"><span class="ln" title="${esc(x.name)}">${esc(x.name)}</span><span class="d">${x.types} type${x.types === 1 ? "" : "s"}</span></button><button class="ibtn" data-a="ask" title="Delete" aria-label="Delete ${esc(x.name)}">${OLI.del}</button></div>`)).join("")
+    : `<p class="ctb-note">${TPL.saved.length ? "No match" : "No templates yet"}</p>`;
+  const focus = (sel) => { const b = list.querySelector(sel); if (b) b.focus(); };
+  if (back) focus(`.lrow[data-i="${rows.findIndex((x) => x.name === back)}"] [data-a="ask"]`);
+  list.querySelectorAll("[data-a]").forEach((b) => b.onclick = async (e) => {
+    e.stopPropagation();   // the row is drawn again under the pointer: not a click outside
+    const x = rows[+b.closest(".lrow").dataset.i], a = b.dataset.a;
+    if (a === "ask") { TPL.ask = x.name; drawTemplates(); focus('[data-a="no"]'); return; }
+    if (a === "no") { TPL.ask = null; drawTemplates(x.name); return; }
+    b.disabled = true;
+    try {
+      use(L);
+      if (a === "open") { const found = await call(L, "read", { name: x.name }); closePop(); use(L); applyFound(found, x.name); return; }
+      TPL.saved = (await call(L, "library", { name: x.name }, "DELETE")).saved || [];
+      TPL.ask = null; drawTemplates(); offerTemplates(); toast(`Deleted ${x.name}`);
+    } catch (err) { b.disabled = false; toast(err.message); }
+  });
+}
+function templatesPop(anchor) {
+  TPL.q = ""; TPL.ask = null;
+  openPop(anchor, `<div class="tpl"><div class="tpl-h"><h4>Use a template</h4><button class="lnk" data-f>Import a file</button></div>
+    <label class="ol-search lib-find" hidden>${OLI.search}<input type="text" placeholder="Search templates" autocomplete="off" spellcheck="false" aria-label="Search templates"></label>
+    <div class="lib"><p class="ctb-note"><span class="sm-spin"></span>Reading…</p></div></div>`, (d) => {
+    TPL.box = d; const q = d.querySelector("input");
+    d.querySelector("[data-f]").onclick = () => { closePop(); $("fileIn").click(); };
+    q.oninput = () => { TPL.q = q.value; TPL.ask = null; drawTemplates(); };
+    readTemplates().then(() => { if (popEl !== d) return; drawTemplates(); placePop(d, anchor); if (TPL.saved.length) q.focus({ preventScroll: true }); },
+      (err) => { if (popEl === d) d.querySelector(".lib").innerHTML = `<p class="ctb-note bad">${esc(err.message)}</p>`; });
+  });
+}
+function saveTemplatePop(anchor) {
+  openPop(anchor, `<div class="tpl"><h4>Save as template</h4>
+    <div class="lib-save"><input type="text" placeholder="Name" aria-label="Template name" autocomplete="off" spellcheck="false"><button class="btn primary" disabled>Save</button></div></div>`, (d) => {
+    const L = CUR, f = d.querySelector("input"), b = d.querySelector(".btn");
+    const taken = () => TPL.saved.some((x) => x.name.toLowerCase() === f.value.trim().toLowerCase());
+    // a name already in use: the button says what it will do
+    const say = () => { b.disabled = !f.value.trim(); b.textContent = taken() ? "Replace" : "Save"; };
+    f.oninput = say;
+    f.onkeydown = (e) => { if (e.key === "Enter" && !b.disabled) { e.preventDefault(); b.click(); } };
+    b.onclick = async () => {
+      const name = f.value.trim(), overwrite = taken(); b.disabled = true;
+      try { use(L); TPL.saved = (await call(L, "library", { params: paramsOf(), name, overwrite })).saved || []; closePop(); toast(`Saved ${name} as a template`); }
+      catch (err) { say(); toast(err.message); }
+    };
+    readTemplates().then(() => { if (popEl === d) say(); }, () => { /* saving says what is wrong */ });
+    f.focus({ preventScroll: true });
+  });
+}
+/* where a Custom tree starts: a template is offered once there is one */
+function offerTemplates() { $("chTpl").hidden = !TPL.saved.length; }
 /* The channels Automatic reads (the server's `reads`, the run's own check) with no gate in at least one image:
    SCIMAP Pro would gate them by GMM, so the step asks first (server: tools.ungated_refusal). */
 function ungatedReads() {
@@ -1598,17 +1706,6 @@ function ungatedNote(open) {
     <div class="row-actions"><button class="btn primary" id="ctb-ugGmm" data-tip="${gmmTip}">Use GMM gates</button>
       <button class="btn" id="ctb-ugSet">Set gates</button></div></div>`;
 }
-/* A marker's gate, as the Markers tab says it: missing in some images, none at all, or its threshold and who set
-   it (on hover); the button opens gating in the viewer on that marker. */
-function gateWords(ch) {
-  const g = GATES[ch]; if (!g) return "";
-  const n = g.gated.length + g.missing.length;
-  const said = !g.gated.length ? '<span class="f w">no gate</span>'
-    : g.missing.length ? `<span class="f w">no gate in ${g.missing.length} of ${n} images</span>` : "";
-  const tip = g.gated.length ? `Gate at ${+g.low.toPrecision(3)} · ${g.by}${g.status ? " · " + g.status : ""}${n > 1 ? ` · ${g.gated.length} of ${n} images` : ""}`
-    : "No gate yet. Set it in Gating";
-  return `${said}<button class="gk${g.gated.length && !g.missing.length ? "" : " w"}" data-tip="${esc(tip)}" aria-label="Check the ${esc(ch)} gate in the viewer">${g.gated.length ? "Gate" : "Set gate"}</button>`;
-}
 /* gating in the viewer, on this marker: the handoff gating's bridge reads (gatingAgentBridge.js), as the Gate
    step leaves it when it opens the viewer */
 async function checkGate(ch) {
@@ -1629,10 +1726,10 @@ function textOf() {
 }
 
 /* ================= composer ================= */
-const C = { mode: "add", target: null, draft: "", picked: [], pendingRule: null, stateDraft: null };
+const C = { mode: "add", target: null, draft: "", at: false, picked: [], pendingRule: null, stateDraft: null };
 function select(u) {
   S.multi = new Set();
-  S.sel = u; C.target = u; C.mode = u ? "edit" : "add"; C.draft = "";
+  S.sel = u; C.target = u; C.mode = u ? "edit" : "add"; C.draft = ""; C.at = false;
   if (u) { const n = find(u).n, r = effRule(n); C.draft = `${n.name}: ${r || ""}`; }   // its conditions, ready to edit or add to
   refresh(true); renderComposer(); const t = $("cIn"); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
 }
@@ -1643,7 +1740,9 @@ function renderComposer() {
     const cp = $("composer"); cp.classList.remove("swap"); void cp.offsetWidth; if (!RM.matches) cp.classList.add("swap"); }
   // one header row: what is being written (bold), where it sits (muted), what it inherits (right)
   let q = "", ph = "", chips = [], crumb = "", inhH = "", icon = OLI.tag;
-  const crumbsOf = (u, incl) => ["All cells", ...(u ? pathOf(u) : []).slice(0, incl ? undefined : -1).map((x) => x.name)].map(esc).join('<span class="cs">›</span>');
+  // where it sits: the way down from All cells, the parent last, in the blue of its box in the tree and never cut short
+  const crumbsOf = (u, incl) => { const w = ["All cells", ...(u ? pathOf(u) : []).slice(0, incl ? undefined : -1).map((x) => x.name)].map(esc), par = w.pop();
+    return `<span class="c-un">under</span>${w.length ? `<span class="c-up">${w.join('<span class="cs">›</span>')}<span class="cs">›</span></span>` : ""}<span class="c-par">${par}</span>`; };
   if (n && ["edit", "markers", "next", "confirmDelete"].includes(C.mode)) {
     crumb = crumbsOf(n.uid, false); const inh = inherited(n.uid);
     if (inh.length && C.mode !== "confirmDelete") inhH = `inherits ${inh.map(tokensHTML).join('<span class="tk-semi">·</span>')}`;
@@ -1652,8 +1751,8 @@ function renderComposer() {
   // to do) and an exit (a quiet button pushed to the right: done, cancel, delete)
   switch (C.mode) {
     case "add":
-      icon = OLI.plus; crumb = n ? crumbsOf(n.uid, true) : `All cells · ${count(S.model.types) || "no"} cell type${count(S.model.types) === 1 ? "" : "s"}`;
-      q = n ? `Cell type under ${esc(name)}?` : S.model.types.length ? "Add a cell type" : "First cell type?";
+      icon = OLI.plus; crumb = crumbsOf(n && n.uid, true);
+      q = n || S.model.types.length ? "New cell type" : "First cell type";
       ph = "Name, or Name: CD3e+, CD8a−";
       chips = suggestChildren(C.target).slice(0, 5).map((x) => ({ t: x, a: () => submit(x) }));
       if (n) chips.push({ t: "Done", kind: "end", a: () => select(null) });
@@ -1670,15 +1769,14 @@ function renderComposer() {
       if (k) chips.unshift({ t: "Knowledge base", ic: "book", a: () => submit("") });
       break; }
     case "next":
-      q = esc(name); ph = "Next cell type…";
-      chips = [{ t: "Add subtype", ic: "sub", kind: "cmd", a: () => { C.mode = "add"; renderComposer(); $("cIn").focus(); } },
-        { t: "Add sibling", ic: "plus", kind: "cmd", a: () => { const p = find(C.target).p; S.sel = p ? p.uid : null; C.target = S.sel; C.mode = "add"; refresh(true); $("cIn").focus(); } },
+      icon = OLI.plus; q = "New cell type"; ph = "Name, or Name: CD3e+, CD8a−";   // beside the one just added, under the same parent
+      chips = [{ t: `Under ${name} instead`, ic: "sub", kind: "cmd", a: () => { C.mode = "add"; renderComposer(); $("cIn").focus(); } },
         { t: "Done", kind: "end", a: () => select(null) }];
       break;
     case "edit":
       q = esc(name); ph = "Name: markers";
       chips = [{ t: "Add subtype", ic: "sub", kind: "cmd", a: () => { C.mode = "add"; C.draft = ""; renderComposer(); $("cIn").focus(); } },
-        { t: "Add sibling", ic: "plus", kind: "cmd", a: () => { const p = find(C.target).p; S.sel = p ? p.uid : null; C.target = S.sel; C.mode = "add"; C.draft = ""; refresh(true); $("cIn").focus(); } },
+        { t: "Add sibling", ic: "plus", kind: "cmd", a: () => { const p = find(C.target).p; addMode(p ? p.uid : null); } },
         { t: "Delete", ic: "del", kind: "end", cls: "dang", a: () => askDelete() }];
       break;
     case "confirmDelete": {
@@ -1708,7 +1806,10 @@ function renderComposer() {
   if (!chips.length) chips = [{ t: "Add a state", ic: "state", kind: "cmd", a: () => startState(null) }, { t: "Upload a workflow", ic: "upload", kind: "cmd", a: () => $("fileIn").click() }];
   // every row keeps its height, so the composer never resizes as things come and go
   $("cHead").innerHTML = `<span class="c-ic${icon === OLI.state ? " vi" : ""}">${icon}</span><b class="c-t">${q}</b>${crumb ? `<span class="c-cr">${crumb}</span>` : ""}${inhH ? `<span class="inh muted-rule">${inhH}</span>` : ""}`;
-  $("cX").hidden = !(C.target || C.mode !== "add");
+  $("cX").hidden = !(C.target || C.at || C.mode !== "add");
+  // templates are of the whole tree: offered while no one cell type is being edited
+  $("cTpl").hidden = !$("cX").hidden; $("composer").classList.toggle("tpls", !$("cTpl").hidden);
+  $("bTplSave").disabled = !S.model.types.length;
   const t = $("cIn"); t.placeholder = ph; t.disabled = C.mode === "confirmDelete";
   if (t.value !== C.draft) t.value = C.draft; autosize();
   const label = (c) => (c.t.includes("+") || c.t.includes("−") ? (c.t.includes(":") ? `${esc(c.t.split(":")[0])}: ${tokensHTML(c.t.split(":").slice(1).join(":"))}` : tokensHTML(c.t)) : esc(c.t));
@@ -1801,7 +1902,7 @@ function acAccept(i) {
    else how the rule reads and where it comes from, else a tip. Never the rule again: the field already shows it, coloured. */
 function preview() {
   const v = $("cIn").value, p = $("cPrev"); let h = "", err = false;
-  renderHL(); C.ac = null;
+  renderHL(); C.ac = null; syncDraft();
   $("cGo").classList.toggle("idle", !v.trim()); $("cGo").disabled = C.mode === "confirmDelete";
   if (C.mode === "state" && (splitState(v).onAt >= 0) !== !!C.statePhase) { renderComposer(); return; }   // to the cell types, or back
   if (C.mode !== "confirmDelete" && !v.includes("\n")) {
@@ -1862,12 +1963,12 @@ function submit(text) {
     if (rule === null && looksLikeRule(name)) { C.pendingRule = name; C.mode = "name"; C.draft = ""; C.addParent = parent; renderComposer(); return; }
     if (rule && checkRule(rule).probs.length) { C.tried = true; preview(); nudge(); return; }
     const k = kbFor(name); if (k && fold(k.name) === fold(name)) name = k.name;
-    commit(); const nn = newNode(name, rule); addUnder(parent, nn); S.sel = nn.uid; C.target = nn.uid; C.draft = "";
+    commit(); C.at = false; const nn = newNode(name, rule); addUnder(parent, nn); S.sel = nn.uid; C.target = nn.uid; C.draft = "";
     C.mode = rule ? "next" : "markers"; refresh(true); $("cIn").focus(); return;
   }
   if (C.mode === "name") {
     if (!v.trim()) return; let name = v.trim(); const k = kbFor(name); if (k) name = k.name;
-    commit(); const nn = newNode(name, C.pendingRule); addUnder(C.addParent, nn); S.sel = nn.uid; C.target = nn.uid; C.draft = ""; C.mode = "next"; C.pendingRule = null; refresh(true); return;
+    commit(); C.at = false; const nn = newNode(name, C.pendingRule); addUnder(C.addParent, nn); S.sel = nn.uid; C.target = nn.uid; C.draft = ""; C.mode = "next"; C.pendingRule = null; refresh(true); return;
   }
   if (C.mode === "markers") { const n = find(C.target).n; if (v.trim() && checkRule(v).probs.length) { C.tried = true; preview(); nudge(); return; } if (v.trim()) { commit(); n.rule = v.trim(); } C.draft = ""; C.mode = "next"; refresh(true); $("cIn").focus(); return; }
   if (C.mode === "edit") { if (!v.trim()) return; const n = find(C.target).n; const [name, rule] = splitLine(v); if (rule && checkRule(rule).probs.length) { C.tried = true; preview(); nudge(); return; }
@@ -1897,7 +1998,7 @@ const BUILDER_HTML = `<div id="ctb-builder" role="dialog" aria-modal="true" aria
     <div class="b-title"><span class="b-tile"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5.5" y="1.8" width="5" height="3.4" rx=".8"/><rect x="1.5" y="10.8" width="5" height="3.4" rx=".8"/><rect x="9.5" y="10.8" width="5" height="3.4" rx=".8"/><path d="M8 5.2v2.6M4 10.8V7.8h8v3"/></svg></span>
       <span><b id="ctb-bTitle">Cell types</b><small id="ctb-bSub"></small></span></div>
     <span class="vsep"></span>
-    <button class="ctx" id="ctb-bCtx" title="Tissue and disease"></button>
+    <button class="ctx" id="ctb-bCtx" title="Tissue, disease and species"></button>
     <div class="seg" id="ctb-bView"><button data-v="tree" class="on"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5.5" y="1.8" width="5" height="3.4" rx=".8"/><rect x="1.5" y="10.8" width="5" height="3.4" rx=".8"/><rect x="9.5" y="10.8" width="5" height="3.4" rx=".8"/><path d="M8 5.2v2.6M4 10.8V7.8h8v3"/></svg>Tree</button><button data-v="outline"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 3.5h11M5.5 8h8M5.5 12.5h8M2.5 3.5v9"/></svg>Outline</button></div>
     <span class="sp"></span>
     <span id="ctb-bProbs"></span>
@@ -1912,8 +2013,7 @@ const BUILDER_HTML = `<div id="ctb-builder" role="dialog" aria-modal="true" aria
     </span>
     <input type="file" id="ctb-fileIn" accept=".txt,.json,.csv" hidden>
     <span class="vsep"></span>
-    <button class="btn ghost" id="ctb-bSet" title="Settings"><svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 4h7M12 4h2M2 12h3M8 12h6"/><circle cx="10.5" cy="4" r="1.5"/><circle cx="6.5" cy="12" r="1.5"/></svg><span class="hide-s">Settings</span></button>
-    <button class="ibtn" id="ctb-bSide" title="Markers, text, library"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M10 3v10"/></svg></button>
+    <button class="ibtn" id="ctb-bSide" title="Settings" aria-label="Settings" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     <span class="vsep"></span>
     <button class="btn primary done" id="ctb-bClose" title="Done  Esc">Done</button>
   </div>
@@ -1931,12 +2031,13 @@ const BUILDER_HTML = `<div id="ctb-builder" role="dialog" aria-modal="true" aria
       <div class="empty-hint" id="ctb-emptyHint" hidden>No cell types yet</div>
       <div class="keyf" id="ctb-keyf"></div>
       <div class="chooser" id="ctb-chooser" hidden><div class="ch-card" role="dialog" aria-label="Custom cell types">
-        <h3>Custom cell types</h3><p>Start from the knowledge base's graph for this panel, or from nothing.</p>
-        <div class="ch-actions"><button class="btn" id="ctb-chEmpty">Start empty</button><button class="btn primary" id="ctb-chCust">Customize this graph</button></div>
+        <h3>Custom cell types</h3><p>Start from this panel's graph, a template, or nothing.</p>
+        <div class="ch-actions"><button class="btn" id="ctb-chEmpty">Start empty</button><button class="btn" id="ctb-chTpl" hidden>Use a template</button><button class="btn primary" id="ctb-chCust">Customize this graph</button></div>
         <div class="ch-alt">or <button class="lnk" id="ctb-chUp">upload a workflow</button></div></div></div>
       <div class="composer" id="ctb-composer">
         <div class="c-head" id="ctb-cHead"></div>
         <div class="c-tools">
+          <span class="c-tpl" id="ctb-cTpl"><button class="c-syn" id="ctb-bTpl" aria-haspopup="dialog" aria-label="Use a template">${OLI.tpl}<span>Use a template</span></button><button class="c-syn" id="ctb-bTplSave" aria-haspopup="dialog" aria-label="Save as template">${OLI.tplSave}<span>Save as template</span></button><i></i></span>
           <button class="c-syn" id="ctb-cSyn" aria-expanded="false"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 3.5c2-.8 4-.8 6 .6 2-1.4 4-1.4 6-.6v9c-2-.8-4-.8-6 .6-2-1.4-4-1.4-6-.6z"/><path d="M8 4.1v9"/></svg>Syntax</button>
           <button class="c-x" id="ctb-cX" title="Close  Esc" hidden><svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
         </div>
@@ -1948,7 +2049,7 @@ const BUILDER_HTML = `<div id="ctb-builder" role="dialog" aria-modal="true" aria
       </div>
     </div>
     <aside class="side" id="ctb-side"><div class="side-in">
-      <div class="seg" id="ctb-sTabs"><button data-t="markers" class="on">Markers</button><button data-t="text">Text</button><button data-t="library">Library</button></div>
+      <h3 class="side-h">Settings</h3>
       <div class="side-body" id="ctb-sBody"></div>
     </div></aside>
   </div>
@@ -2016,6 +2117,9 @@ function build() {
   $("chCust").onclick = () => leaveChooser(() => { S.choose = false; refresh(); $("cIn").focus(); });
   $("chEmpty").onclick = () => leaveChooser(() => { S.choose = false; openBuilder([]); });
   $("chUp").onclick = () => $("fileIn").click();
+  $("chTpl").onclick = (e) => { const a = e.currentTarget; togglePop(a, () => templatesPop(a)); };
+  $("bTpl").onclick = (e) => { const a = e.currentTarget; togglePop(a, () => templatesPop(a)); };
+  $("bTplSave").onclick = (e) => { const a = e.currentTarget; togglePop(a, () => saveTemplatePop(a)); };
   $("bView").onclick = (e) => {
     const b = e.target.closest("button"); if (!b || b.dataset.v === S.view) return; S.view = b.dataset.v;
     [...$("bView").querySelectorAll("button")].forEach((x) => x.classList.toggle("on", x === b)); placeThumb($("bView"));
@@ -2023,7 +2127,6 @@ function build() {
     if (S.view === "tree") requestAnimationFrame(() => fit(false));
   };
   $("bUndo").onclick = undo; $("bRedo").onclick = redo;
-  $("bSet").onclick = (e) => { const a = e.currentTarget; togglePop(a, () => settingsPop(a)); };
   $("bDown").onclick = (e) => { const a = e.currentTarget; togglePop(a, () => openPop(a, `<h4>Download</h4><div class="optlist" style="margin-top:0">
     <div class="opt" data-f="txt">Workflow text<span class="sub">.txt</span></div><div class="opt" data-f="json">Tree<span class="sub">.json</span></div>
     <div class="opt" data-f="png">Picture of the graph<span class="sub">.png</span></div></div>`, (d) => {
@@ -2032,11 +2135,8 @@ function build() {
   $("fileIn").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) loadFile(f); };
   MAIN.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
   MAIN.addEventListener("drop", (e) => { if (e.dataTransfer.files.length) { e.preventDefault(); loadFile(e.dataTransfer.files[0]); } });
-  $("bCtx").onclick = (e) => { const a = e.currentTarget; if (popEl && popAnchor === a) { closePop(); return; } openPop(a, `<h4>Context</h4><div style="display:grid;gap:6px"><button class="pick" id="ctb-cT"><span class="k">Tissue</span><b>${esc(S.tissue || "—")}</b>${CHEV(true)}</button><button class="pick" id="ctb-cD"><span class="k">Disease</span><b>${esc(S.disease || "None")}</b>${CHEV(true)}</button><button class="pick" id="ctb-cS"><span class="k">Species</span><b>${esc(S.species || "Not set")}</b>${CHEV(true)}</button></div>`,
-    (d) => { d.querySelector("#ctb-cT").onclick = () => ctxPop(a, "tissue"); d.querySelector("#ctb-cD").onclick = () => ctxPop(a, "disease"); d.querySelector("#ctb-cS").onclick = () => ctxPop(a, "species"); }); };
-  $("bSide").onclick = () => { const open = $("side").classList.toggle("open"); $("bSide").classList.toggle("on", open); renderSide(); if (open) requestAnimationFrame(() => placeThumb($("sTabs"), true)); };
-  $("sTabs").onclick = (e) => { const b = e.target.closest("button"); if (!b || b.dataset.t === S.sideTab) return; S.sideTab = b.dataset.t; [...$("sTabs").querySelectorAll("button")].forEach((x) => x.classList.toggle("on", x === b)); placeThumb($("sTabs"));
-    renderSide(); anim($("sBody"), [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: EASE_OUT }); };
+  $("bCtx").onclick = () => { openSide(); $("sBody").scrollTop = 0; $("cT").focus({ preventScroll: true }); };
+  $("bSide").onclick = () => ($("side").classList.contains("open") ? closeSide() : openSide());
 
   STAGE = MAIN.querySelector(".stage");
   new ResizeObserver(() => { placeKey(); if (synOpen) drawSyntax(); if (S.view === "outline") fitRules($("outline")); }).observe(STAGE);
@@ -2083,10 +2183,10 @@ function use(L) {
   GATED = L.cell && Array.isArray(L.cell.gated) ? new Set(L.cell.gated) : null;
   if (L.data && DATA_OF !== L.data) { setData(L.data); DATA_OF = L.data; }
 }
-async function call(L, rest, body) {
+async function call(L, rest, body, method = "POST") {
   const API = window.ScimapApi;
   const url = API.url("/api/notebooks/" + encodeURIComponent(L.ctx.nb.id) + "/celltypes/" + rest);
-  const r = await fetch(url, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const r = await fetch(url, body === undefined ? {} : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   let a = null; try { a = await r.json(); } catch (err) { a = null; }
   if (!r.ok || !a || a.success === false) {
     const e = new Error((a && (a.message || (a.error && a.error.message))) || "SCIMAP Pro could not read the knowledge base.");

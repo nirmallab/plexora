@@ -529,6 +529,7 @@ window.ScimapWorkspace = (function () {
                         tip: "Draw, import or choose the ROIs that label cells" }),
                     tbtn("Subsets", "filter", (e) => this.openSubsets(e.currentTarget), { disabled: !ready, guide: "tool:subset",
                         tip: "Subsets of the cells, by any column, marker, gate or shape" }));
+                this.markRois(middle);
             }
 
             // Right: what leaves the notebook (Save data), the notebook itself, then the viewer. Data settings
@@ -2745,6 +2746,7 @@ window.ScimapWorkspace = (function () {
         }
 
         go(href) {
+            if (window.ScimapRegionSheet) window.ScimapRegionSheet.stay();
             this.flush();
             if (window.PlexoraGuide) window.PlexoraGuide.flush();
             if (window.PlexoraRouter && typeof window.PlexoraRouter.go === "function") window.PlexoraRouter.go(href);
@@ -3652,7 +3654,17 @@ window.ScimapWorkspace = (function () {
             if (dock) node.style.bottom = Math.round(window.innerHeight - dock.getBoundingClientRect().top + 2) + "px";
             this.toastNode = node;
             clearTimeout(this.toastTimer);
-            this.toastTimer = setTimeout(() => node.remove(), 4200);
+            this.toastTimer = setTimeout(() => node.remove(), (action && action.ms) || 4200);
+        }
+
+        /** A dot on the ROIs button while ROIs drawn or changed are not saved (scimapRegionSheet.js keeps them). */
+        markRois(host) {
+            const at = (host || this.root).querySelector('.sm-tbtn[data-guide="tool:regions"]');
+            if (!at || !window.ScimapRegionSheet) return;
+            const on = window.ScimapRegionSheet.hasWork(this.notebookId);
+            at.classList.toggle("is-unsaved", on);
+            at.setAttribute("aria-label", on ? "ROIs, not saved yet" : "ROIs");
+            if (!at.disabled) at.dataset.tooltip = on ? "ROIs not saved yet" : "Draw, import or choose the ROIs that label cells";
         }
 
         key(e) {

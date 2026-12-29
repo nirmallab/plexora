@@ -46,7 +46,7 @@ def test_a_run_carries_the_species_and_is_refused_without_a_scimap_pro_that_read
 def test_the_builder_offers_species_beside_tissue_and_disease_and_stores_it():
     js = (STATIC / "scimapBuilder.js").read_text(encoding="utf-8")
     assert 'const SPECIES = ["Human", "Mouse"]' in js
-    assert 'id="ctb-pS"' in js and 'id="ctb-cS"' in js                     # the strip and the toolbar's Context
+    assert 'id="ctb-pS"' in js and 'pick("cS", "Species"' in js            # the strip and the settings panel
     assert "species: S.species ? S.species.toLowerCase() : null" in js     # paramsOf and the JSON download
     assert "species: st.species || null" in js                             # POST /celltypes/tree
     assert "@species" in js                                                # the workflow text header

@@ -134,7 +134,7 @@ window.ScimapRegions = (function () {
     /** One column's result: cells per category as bars, and the cells outside every ROI. */
     function outcomeBlock(col, out) {
         // One scale for every bar, the cells outside too: 1% never looks like 93%.
-        const top = Math.max(1, col.outside || 0, col.none || 0, ...col.groups.map((g) => g.cells));
+        const top = Math.max(1, col.outside || 0, col.none || 0, col.kept || 0, ...col.groups.map((g) => g.cells));
         const inside = col.groups.reduce((s, g) => s + g.cells, 0);
         const line = (swatch, name, cells, muted) => h("div.sm-rg-bar-row" + (muted ? ".is-muted" : ""), null,
             swatch, h("span.sm-rg-bar-name", null, name),
@@ -147,6 +147,7 @@ window.ScimapRegions = (function () {
                 h("span", null, n(inside) + " of " + n(out.cells) + " cells inside (" + pct(inside, out.cells) + ")")),
             col.groups.map((g) => line(h("span.sm-rg-swatch", { style: { background: g.color || "#8a94a6" } }), g.label, g.cells, false)),
             col.outside ? line(h("span.sm-rg-swatch.is-none"), "Outside every ROI", col.outside, true) : null,
+            col.kept ? line(h("span.sm-rg-swatch.is-none"), "Outside, label kept", col.kept, true) : null,
             col.none ? line(h("span.sm-rg-swatch.is-none"), "Image with no ROIs", col.none, true) : null);
     }
 
@@ -154,7 +155,7 @@ window.ScimapRegions = (function () {
     function namesBlock(out) {
         const shown = out.names.slice(0, 8);
         return h("section.sm-rg-outcol", null,
-            h("div.sm-rg-outhead", null, h("strong", null, "By ROI"), h("code", null, out.label + "_name")),
+            h("div.sm-rg-outhead", null, h("strong", null, "By ROI"), out.columns.filter((c) => c.kind !== "qc").length > 1 ? null : h("code", null, out.name_column || out.label + "_name")),
             h("div.sm-rg-chips.is-flat", null, shown.map((r) => h("span.sm-rg-chip", { title: r.image ? r.label + " on " + r.image : r.label },
                 h("span.sm-rg-chip-name", null, r.image ? r.label + " · " + r.image : r.label), h("span.sm-rg-chip-n", null, n(r.cells)))),
             out.names.length > 8 ? h("span.sm-rg-chip.is-more", null, "+" + (out.names.length - 8)) : null));
@@ -170,7 +171,7 @@ window.ScimapRegions = (function () {
     }
 
     /** An unrun step, or its settings: [what it uses, footer]. The footer's primary opens the sheet, where the ROIs
-     *  are chosen and Save and label cells runs the step. */
+     *  are chosen and Save runs the step. */
     function form(cell, ctx) {
         const C = window.ScimapCells;
         const wrap = summary(cell, ctx);
@@ -230,7 +231,7 @@ window.ScimapRegions = (function () {
                     known, title: ws.view.notebook.title, at: Date.now() }));
             } catch (err) { /* the trip still works; nothing is armed */ }
             const open = window.ScimapRegionSheet && window.ScimapRegionSheet.current;
-            if (open) open.close();
+            if (open) open.close({ quiet: true });
             keepSheet(ws, entry.name);
             ws.lastProject = project;
             ws.leaveReturn();

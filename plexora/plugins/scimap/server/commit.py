@@ -356,6 +356,15 @@ def recover(ws, path, record) -> dict:
             pass
         now = _stamps(path, sections)
         changed = [s for s in sections if now.get(s) != before.get(s)]
+    # ROI labels a run was adding to a column of the data: the column goes back as it came before the copy is dropped.
+    from plexora.plugins.scimap.server import regionstep
+
+    kept_now = [s[len("obs:"):-len(regionstep.BEFORE)] for s in changed if s.startswith("obs:")
+                and s.endswith(regionstep.BEFORE) and before.get(s) is None and now.get(s) is not None]
+    if kept_now:
+        restored |= {f"obs:{name}" for name in regionstep.put_back(path, kept_now)}
+        now = _stamps(path, sections)
+        changed = [s for s in sections if now.get(s) != before.get(s)]
     new = [s for s in changed if before.get(s) is None and now.get(s) is not None]
     if new:
         with committed(path, new, what="drop"):

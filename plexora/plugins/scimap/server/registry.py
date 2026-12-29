@@ -135,6 +135,8 @@ def _parameter(f, defaults) -> dict:
     for key in ("min", "max", "unit"):
         if f.get(key) is not None:
             out[key] = f[key]
+    if f.get("unit") == "px":
+        out["unit"] = 'px, or written with its unit: "10 µm"'
     if f.get("show_if"):
         out["only_when"] = f["show_if"]
     if f.get("help"):
@@ -383,6 +385,10 @@ def _wrong(f, value) -> str | None:
         if value not in allowed and str(value) not in {str(a) for a in allowed}:
             return f"{f['name']} is one of {', '.join(str(a) for a in allowed)}, not {value!r}"
     if kind in ("slider", "number"):
+        from plexora.plugins.scimap.server import units
+
+        if f.get("unit") == "px" and units.with_unit(value):
+            return None  # "10 µm": kept in the data's unit when the step is made (tools.lengths_kept)
         try:
             number = float(value)
         except (TypeError, ValueError):
