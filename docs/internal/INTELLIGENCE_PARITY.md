@@ -39,7 +39,7 @@ Order: what makes answers right, then what saves the person work, then the app a
 - [ ] Plans: steps shown, confirmed, run, resumed (`plans.py`, `run_plan`). Plan mode only proposes in words.
 - [ ] A first analysis that runs by itself when data opens, read wave by wave, with a written report (`investigation.py`, `phenotyping.py`).
 - [ ] Prototype-then-transfer for cohorts too large to cluster whole (`scale.py`).
-- [ ] A few lines of Python where no function fits (`run_snippet`), kept as a step.
+- [x] Python where no function fits: the `python` step (`pystep.py`, 2026-12-29), a full script as a visible step with versions and undo, its packages in a venv of its own.
 - [ ] A helper working on a private copy of the data (`isolate.py`).
 
 ### 3. What it knows
@@ -60,7 +60,7 @@ Order: what makes answers right, then what saves the person work, then the app a
 
 ### 6. The rest of Plexora and the computer
 - [ ] Plexora's AI quality check, drawing regions and moving the viewer, from the conversation. It only reads these today.
-- [ ] Commands, files and Python environments on this computer (`computer.py`). Owner to decide: it reaches beyond the notebook.
+- [x] Commands and files on this computer (`commands.py` over `biocognia_intelligence.computer`, owner 2026-12-29). Routine work runs unasked, risky work asks, a switch in the assistant's settings.
 
 ### 7. Retiring the app
 - [ ] `scimappro` and `biocognia` open the notebook. `plexora --start scimap` exists; the SCIMAP Pro name, logo and installer do not.

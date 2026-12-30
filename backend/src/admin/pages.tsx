@@ -203,6 +203,8 @@ export function DataPage(props: { d: R<typeof data>; who: string }) {
 
 // -- features ------------------------------------------------------------------
 
+const REFUSAL_KINDS: Record<string, string> = { refused: 'Refused', failed: 'Step failed', partial: 'Partly done' };
+
 export function FeaturesPage(props: { d: R<typeof features>; who: string }) {
   const d = props.d;
   const plugins = d.plugins as Row[];
@@ -324,6 +326,42 @@ export function FeaturesPage(props: { d: R<typeof features>; who: string }) {
           />
         </Card>
       </div>
+
+      <Card title="Agent calls that failed" sub="by the line of source that turned them away, most first (top 200)" flush>
+        <Table
+          capped
+          columns={[
+            { key: 'name', label: 'Capability', render: (r: Row) => (
+              <><span class="mono">{r.name}</span>{r.tool && r.tool !== 'other' ? <div class="sub mono">{r.tool}</div> : null}</>
+            ) },
+            { key: 'place', label: 'Where', render: (r: Row) => (
+              <><span class="mono">{r.place === 'none' ? 'not known' : r.place}{Number(r.line) ? `:${r.line}` : ''}</span>
+                <div class="sub">{r.version || 'no version'}</div></>
+            ) },
+            { key: 'kind', label: 'What', render: (r: Row) => <Badge>{REFUSAL_KINDS[String(r.kind)] ?? r.kind}</Badge> },
+            { key: 'code', label: 'Reason', render: (r: Row) => (
+              <span class="mono">{r.code}{r.why && r.why !== 'none' ? ` (${r.why})` : ''}</span>
+            ) },
+            { key: 'n', label: 'Times', num: true, render: (r: Row) => num(r.n) },
+          ]}
+          rows={d.refusals as Row[]}
+          empty="No agent call failed in this range."
+        />
+      </Card>
+      <Card title="What the assistant did next" sub="turns in which a tool failed" flush>
+        <Table
+          capped
+          columns={[
+            { key: 'name', label: 'Capability', render: (r: Row) => <span class="mono">{r.name}</span> },
+            { key: 'recovered', label: 'Worked in the end', num: true, render: (r: Row) => num(r.recovered) },
+            { key: 'stuck', label: 'Never worked', num: true,
+              render: (r: Row) => (r.stuck ? <span class="bad-text">{num(r.stuck)}</span> : '0') },
+            { key: 'repeated', label: 'Same call repeated', num: true, render: (r: Row) => num(r.repeated) },
+          ]}
+          rows={d.refusal_ends as Row[]}
+          empty="No assistant turn met a failed call in this range."
+        />
+      </Card>
     </Layout>
   );
 }

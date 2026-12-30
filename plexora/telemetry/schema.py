@@ -57,7 +57,7 @@ SCHEMA_VERSION = 1
 #: allowlist (backend/vectors) is generated from this list.
 FIRST_PARTY = ("core", "cell_explorer", "figure_builder", "gating", "qc", "roi",
                "segmentation", "transcripts", "video_studio", "visium_hd", "rotate", "depth",
-               "scimap", "segquant")
+               "scimap", "segquant", "scimappro", "ai", "bridge")
 
 # -- bands ------------------------------------------------------------------
 
@@ -275,7 +275,7 @@ ROUTE = Pattern(r"(?:[a-z][A-Za-z0-9_]{0,47}(?:\.[a-z_][A-Za-z0-9_]{0,47})?|ext:
                 96,
                 "generate_png")
 #: A capability name (`gating.auto`), or `ext:<8 hex>` for a plugin's own.
-CAPABILITY = Pattern(r"(?:[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,47}|ext:[0-9a-f]{8})", 80,
+CAPABILITY = Pattern(r"(?:[a-z][a-z0-9_]{0,31}(?:\.[a-z][A-Za-z0-9_]{0,47}){1,2}|ext:[0-9a-f]{8})", 80,
                      "gating.auto")
 #: A public Python API name or CLI subcommand.
 FUNCTION = Pattern(r"[a-z][a-z0-9_]{0,47}(?:\.[a-z][a-z0-9_]{0,47})?|[A-Z][A-Za-z]{0,47}", 96,
@@ -344,6 +344,17 @@ RUN_LABELS = ("<0.1s", "0.1-0.5s", "0.5-2s", "2-10s", "10-30s", "30s-2m", "2-10m
               "10-60m", ">1h")
 BAND_RUN = Enum(*RUN_LABELS)
 DEVICE = Enum("cpu", "cuda", "mps", "webgl", "remote", "other")
+#: Where a refusal was worded: `module.function` of Plexora's own code or of
+#: SCIMAP Pro's, or `input.<field>` for a call whose fields did not validate.
+#: With the version and the line it is one place in the source.
+PLACE = Pattern(r"[A-Za-z_][A-Za-z0-9_]{0,47}\.[A-Za-z_][A-Za-z0-9_]{0,63}|none", 112,
+                "agentsteps.analyze")
+#: Why an agent's call was refused: an agent error code, or one of the notebook's own.
+REFUSAL_CODES = AGENT_OUTCOMES[1:] + (
+    "limit_reached", "not_available", "unavailable", "busy", "validation_blocked", "too_few_samples",
+    "unknown_image", "not_installed", "workflow_locked", "table_spans_images",
+    "non_finite_values", "no_credit", "interrupted", "image_unresolved", "forbidden", "file_unavailable",
+    "not_enough_memory")
 #: A SCIMAP Pro function a notebook step ran (`tl.cluster`), a Plexora step
 #: (`px.gate`), or `other`. A code identifier: it cannot carry a name.
 STEP_TOOL = Pattern(r"(?:io|pp|tl|sc|sp|cl|pl|hl|px)\.[A-Za-z][A-Za-z0-9_]{0,47}|other", 52,
@@ -673,6 +684,23 @@ EVENTS = {
     "capability.transition": Counter(
         7,
         n=C(**{"from": F(CAPABILITY), "to": F(CAPABILITY)}),
+    ),
+    # An agent's call that did not do what it was asked, and where in the source
+    # it was turned away: never the sentence it was given, nor what it had sent.
+    "agent.refusal": Counter(
+        4,
+        n=C(name=CAPABILITY, tool=STEP_TOOL,
+            # The call refused; the step it made failed as it ran; the analysis
+            # stands and what followed it failed.
+            kind=Enum("refused", "failed", "partial"),
+            code=Enum(*REFUSAL_CODES), place=PLACE, line=Int(99999),
+            # For a call whose fields did not validate: what was wrong with one.
+            why=Enum("missing", "extra", "type", "value", "none"),
+            transport=Enum("stdio", "web", "other")),
+        # The same refusal again within one turn of the assistant.
+        repeated=C(name=CAPABILITY, code=Enum(*REFUSAL_CODES)),
+        # A turn that met refusals from a capability: whether its last call to it worked.
+        ended=C(name=CAPABILITY, how=Enum("recovered", "stuck")),
     ),
     "tool.summary": Counter(
         5,

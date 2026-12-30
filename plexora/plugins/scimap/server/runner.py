@@ -73,6 +73,16 @@ class Job:
         self._interrupt_tid = None
         # Called once with the job when it has ended, however it did (usage.py counts runs with it).
         self.ended = None
+        #: Where in the source it failed, as telemetry may say it (agent_hooks.place_of).
+        self.failed_at = None
+
+    def failed_with(self, exc):
+        from plexora.telemetry import agent_hooks
+
+        try:
+            self.failed_at = (*agent_hooks.place_of(exc), "none")
+        except Exception:  # noqa: BLE001 -- counting a failure never changes it
+            _log.debug("a failure's place was not found", exc_info=True)
 
     def finish(self):
         """The job has ended: say so once, then let whoever waits go on."""
@@ -486,12 +496,14 @@ def _loop():
         except RunError as exc:
             from plexora.plugins.scimap.server import errors
 
+            job.failed_with(exc)
             job.status = "failed"
             job.error = errors.with_title(exc).to_dict()
         except Exception as exc:  # noqa: BLE001 -- a run's failure is the page's to show
             from plexora.plugins.scimap.server import errors
 
             _log.exception("SCIMAP run failed")
+            job.failed_with(exc)
             job.status = "failed"
             err = errors.translate(exc, log=False)
             err.detail = {**(err.detail or {}), "traceback": traceback.format_exc()[-4000:]}

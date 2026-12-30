@@ -111,7 +111,7 @@ COUNTS_TOOLS = frozenset({"normalize", "pca", "svg"})
 UMAP_NO_SEED = "No seed: the layout will differ each run. Add a seed for a reproducible layout."
 #: What a step makes when its label is an obs column it wrote.
 COLUMN_PRODUCTS = frozenset({"labels", "clusters", "neighborhoods", "same", "flags", "regions", "aggregates",
-                             "boundary"})
+                             "boundary", "custom"})
 #: The column fields a step reads, as its run records them: `{field: (where, key)}`.
 #: Resolved at the first run and pinned into the step's settings (proposal A5).
 PINNED_FIELDS = {"source": ("inputs", "source"), "by": ("inputs", "by"), "roi": ("inputs", "roi"),
@@ -1888,6 +1888,14 @@ def column_roles(document, work) -> dict:
         if produces in ("clusters", "neighborhoods", "aggregates") and column in present:
             # Cell aggregates group cells as neighborhoods do: offered as labels, never the default ones.
             roles[column] = produces
+        elif produces == "custom":
+            # A column a script left (pystep.py) says what its script says: offered wherever cells are grouped,
+            # never the one a step reads by default.
+            from plexora.plugins.scimap.server import lineage
+
+            for name in lineage.columns_made(run) | {column}:
+                if name in present:
+                    roles[name] = "custom"
         elif produces == "regions":
             # A column of the data that got ROI labels keeps the role it has.
             added = (eff.get("regions") or {}).get("added") or {}
@@ -2081,7 +2089,7 @@ def columns_for(role, roles, work=None) -> list:
         # Regions group cells too: offered after the cell labels, never chosen
         # by default (`default_choice`).
         found = ([c for c, r in roles.items() if r in ("labels", "clusters", "neighborhoods", "aggregates")]
-                 + [c for c, r in roles.items() if r == "regions"])
+                 + [c for c, r in roles.items() if r == "regions"] + [c for c, r in roles.items() if r == "custom"])
         return found + ([c for c, r in roles.items() if r == "traits"] if found else [])
     if role == "areas":
         # Boundaries: partitions of the tissue, never cell labels -- ROIs, then neighborhoods and aggregates.
@@ -2094,7 +2102,7 @@ def columns_for(role, roles, work=None) -> list:
         # Cell composition's Split by: the image first (the default), then ROIs, neighborhoods and aggregates,
         # clusters and other cell labels, then the sample columns of two values or more.
         image = (work or {}).get("image_column") or "imageid"
-        order = {"regions": 0, "neighborhoods": 1, "aggregates": 2, "clusters": 3, "labels": 4, "traits": 5}
+        order = {"regions": 0, "neighborhoods": 1, "aggregates": 2, "clusters": 3, "labels": 4, "custom": 5, "traits": 6}
         found = sorted((c for c, r in roles.items() if r in order and c != image), key=lambda c: order[roles[c]])
         return [image] + found + [c for c in columns_for("samples", roles, work) if c != image]
     if role == "result":
@@ -3611,7 +3619,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         for old, new in names.items():
             rename.setdefault(new, []).append(old)
         if not rename:
-            raise ValueError("Give at least one name.")
+            raise ValueError('Give at least one name: `names` is {"group": "name"}, such as {"0": "T cells"}.')
         kwargs = {"rename": rename, "fromColumn": source, "toColumn": label}
         after += _named_neighborhoods(document, work, source, label)
     elif tool_id == "markers":
@@ -4465,8 +4473,8 @@ def default_choice(role, choices, roles, document, exclude=(), tool=None, cell_i
         return choices[0]  # the image: today's Cell composition, Batch correction's default batch
     if role in ("labels", "labels_states"):
         plain = [c for c in choices if roles.get(c) not in ("regions", "neighborhoods", "states", "aggregates")]
-        plain = [c for c in plain if roles.get(c) != "traits"]
-        choices = plain or [c for c in choices if roles.get(c) not in ("regions", "traits")] or choices
+        plain = [c for c in plain if roles.get(c) not in ("traits", "custom")]
+        choices = plain or [c for c in choices if roles.get(c) not in ("regions", "traits", "custom")] or choices
         made = {((c.get("run") or {}).get("effective") or {}).get("label") for c in document.get("cells") or []}
         if not made & set(choices):
             # Nothing named here yet: of the file's own columns, one named for cell types before a condition or a site.
@@ -4748,6 +4756,8 @@ def own_outputs(cell) -> set:
         label = (each.get("effective") or {}).get("label")
         if label:
             out.add(label)
+        if (cell or {}).get("tool") == "python":
+            out |= {s[4:] for s in (each.get("effective") or {}).get("writes_columns") or () if s.startswith("obs:")}
     # The columns its earlier settings wrote, still in the file beside the current one.
     out |= set(((cell or {}).get("names") or {}).values())
     return out
@@ -6003,8 +6013,8 @@ def _mixed_model(p, roles, work, document, source, label, image, inputs):
     nested = prefill.get("replicate")
     patient = patient or (nested if nested and nested != image and nested != by else None)
     if patient is None:
-        raise ValueError("Mixed model needs a patient column: a sample column naming the patient each image comes "
-                         "from. Add it in Sample details.")
+        raise ValueError("Mixed model needs several images per patient, and a sample column naming each image's "
+                         "patient (add it in Sample details). With one image per patient, use Compare groups.")
     by = by or (prefill.get("by") if prefill.get("by") != patient else None)
     if by is None:
         raise ValueError("Mixed model needs a sample column with two groups or more, such as condition; add it in "
@@ -6574,3 +6584,7 @@ functionstep.install()
 from plexora.plugins.scimap.server import plotstep  # noqa: E402
 
 plotstep.install()
+
+from plexora.plugins.scimap.server import pystep  # noqa: E402
+
+pystep.install()

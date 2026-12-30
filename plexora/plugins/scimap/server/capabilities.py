@@ -461,6 +461,7 @@ def assistant_specs(Base, common):
     from pydantic import Field
 
     from plexora.plugins.scimap.server import agentsteps, asked, functionstep, lookups, notebooks, notes, registry, store, tasks
+    from plexora.plugins.scimap.server import usage
 
     class Between(Base):
         by: str = Field(description="The sample column that holds the groups, e.g. a condition or response.")
@@ -493,9 +494,9 @@ def assistant_specs(Base, common):
                               "{\"cmap\": \"magma\", \"orderXAxis\": [\"B cell\", \"T cell\"]}. Left out: the tool's own.")
         between: Between | None = Field(None, description="Also compare the result between groups of samples: "
                                                           "a second step, testing across samples.")
-        only: dict[str, list[str]] | None = Field(
+        only: dict[str, list[str] | dict[str, Any]] | None = Field(
             None, description='Run it on these cells only: a column and the values to keep, such as {"cell_type": '
-                              '["Macrophage"]}.')
+                              '["Macrophage"]}. Samples are values of the image column.')
         cell_id: str | None = Field(None, description="Change and rerun this step instead of adding one.")
         after: str | None = Field(None, description="Put the new step after this cell_id. Left out: at the end.")
         role: Literal["result", "check"] = Field("result", description='"check": supporting work, folded away on '
@@ -537,12 +538,13 @@ def assistant_specs(Base, common):
 
     class ChangeInput(Base):
         notebook_id: str
-        cell_id: str | None = Field(None, description="The step. Left out only for action title.")
+        cell_id: str | None = Field(None, description="The step. Left out only for actions title and data.")
         action: Literal["show", "views", "colors", "version", "open", "close", "remove", "restore", "move", "keep",
-                        "stop", "title"] = Field(
+                        "stop", "title", "data"] = Field(
             description="show: bring the page to the step. views: the plots it shows and how they look. colors: its "
                         "groups' colors. version: list its earlier results, or with `version` put one back. open and "
-                        "close: unfold and fold it. keep: accept a result marked outdated. title: rename the notebook.")
+                        "close: unfold and fold it. keep: accept a result marked outdated. title: rename the notebook. data: "
+                        "which data new steps start on.")
         views: list[str | dict[str, Any]] | None = Field(
             None, description="For action views: the plots to show, by id or {view, settings, arguments}. settings are "
                               "the plot's own; arguments are anything else its SCIMAP Pro function takes (cmap, "
@@ -554,6 +556,7 @@ def assistant_specs(Base, common):
         version: int | None = Field(None, ge=0)
         position: int | None = Field(None, ge=1, description="For action move: the step number it should have.")
         title: str | None = None
+        data: str | None = Field(None, description="For action data: a subset's name, or All cells.")
 
     class LookInput(Base):
         notebook_id: str
@@ -576,7 +579,7 @@ def assistant_specs(Base, common):
     class TestInput(Base):
         tool: str = Field(description="The analysis that would show it.")
         params: dict[str, Any] = Field(default_factory=dict)
-        only: dict[str, list[str]] | None = Field(None, description="As in scimap_analyze: the cells it is about.")
+        only: dict[str, list[str] | dict[str, Any]] | None = Field(None, description="As in scimap_analyze: the cells it is about.")
         between: Between | None = Field(None, description="The groups to compare. Left out only for a tool that "
                                                           "tests by itself (interaction: against chance).")
         row: list[str] = Field(description="What the hypothesis is about, as named in the data: one cell type or "
@@ -634,8 +637,9 @@ def assistant_specs(Base, common):
         from plexora.plugins.scimap.server import questions
 
         data = _data(inp)
-        return questions.test(data["notebook_id"], data["hypothesis"], after=data.get("after"),
-                              by=author(call, "result"), on_step=_heard(call))
+        return agentsteps.telling(data["notebook_id"], lambda: questions.test(
+            data["notebook_id"], data["hypothesis"], after=data.get("after"), by=author(call, "result"),
+            on_step=_heard(call)))
 
     def read_questions(call, inp):
         from plexora.plugins.scimap.server import questions
@@ -657,9 +661,17 @@ def assistant_specs(Base, common):
 
     def analyze(call, inp):
         data = _data(inp)
+        usage.asked_for(data.get("tool"))
+        return agentsteps.telling(data["notebook_id"], lambda: _asked_analysis(call, data), data.get("tool"))
+
+    def _asked_analysis(call, data):
+        data = agentsteps.placed_right(data.get("tool"), data)
         between = data.get("between")
+        if between is not None and not isinstance(between, dict):
+            between = {"by": str(between)}
         if between:
-            between = {k: v for k, v in {**(between.pop("settings", None) or {}), **between}.items() if v is not None}
+            between = {k: v for k, v in {**(between.get("settings") or {}), **between}.items()
+                       if v is not None and k != "settings"}
         expected = None
         tool = data.get("tool") or next((c["tool"] for c in store.load(data["notebook_id"])["cells"]
                                          if c["id"] == data.get("cell_id")), None)
@@ -694,10 +706,12 @@ def assistant_specs(Base, common):
         from plexora.plugins.scimap.server import autogates
 
         data = _data(inp)
+        usage.asked_for("gate")
         who = getattr(getattr(call, "session", None), "conversation", None) or {}
-        return autogates.gate(data["notebook_id"], data["markers"], data.get("method"), again=bool(data.get("again")),
-                              after=data.get("after"), by=author(call, "result"), on_step=_heard(call), on_look=who.get("on_look"), call=call,
-                              credits_left=who.get("credits_left"), clean=not data.get("skip_quality"))
+        return agentsteps.telling(data["notebook_id"], lambda: autogates.gate(
+            data["notebook_id"], data["markers"], data.get("method"), again=bool(data.get("again")),
+            after=data.get("after"), by=author(call, "result"), on_step=_heard(call), on_look=who.get("on_look"), call=call,
+            credits_left=who.get("credits_left"), clean=not data.get("skip_quality")))
 
     def panel(call, inp):
         from plexora.plugins.scimap.server import panelcheck
@@ -734,7 +748,8 @@ def assistant_specs(Base, common):
         who = getattr(getattr(call, "session", None), "conversation", None) or {}
         return agentsteps.change(data["notebook_id"], data.get("cell_id"), data["action"],
                                  on_show=who.get("on_show"), **{k: data.get(k) for k in (
-                                     "views", "position", "colors", "column", "version", "title")})
+                                     "views", "position", "colors", "column", "version", "title",
+                                     "data")})
 
     def look(call, inp):
         data = _data(inp)

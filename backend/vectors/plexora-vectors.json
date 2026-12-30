@@ -1195,7 +1195,7 @@
     "f": {
      "id": {
       "max": 16,
-      "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
+      "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|scimappro|ai|bridge|ext:[0-9a-f]{8})",
       "t": "pattern"
      },
      "version": {
@@ -1272,6 +1272,182 @@
   ">12h"
  ],
  "events": {
+  "agent.refusal": {
+   "keys": {
+    "ended": {
+     "agg": "count",
+     "dims": {
+      "how": {
+       "m": "anonymous",
+       "t": "enum",
+       "v": [
+        "recovered",
+        "stuck"
+       ]
+      },
+      "name": {
+       "m": "anonymous",
+       "max": 80,
+       "re": "(?:[a-z][a-z0-9_]{0,31}(?:\\.[a-z][A-Za-z0-9_]{0,47}){1,2}|ext:[0-9a-f]{8})",
+       "t": "pattern"
+      }
+     },
+     "m": "anonymous"
+    },
+    "n": {
+     "agg": "count",
+     "dims": {
+      "code": {
+       "m": "anonymous",
+       "t": "enum",
+       "v": [
+        "unknown_project",
+        "unknown_capability",
+        "invalid_input",
+        "precondition_missing",
+        "resource_unavailable",
+        "resource_not_local",
+        "viewer_not_available",
+        "viewer_not_responding",
+        "ambiguous_view",
+        "permission_required",
+        "license_required",
+        "conflict",
+        "capability_unavailable",
+        "unsupported_modality",
+        "too_large",
+        "internal_error",
+        "other",
+        "limit_reached",
+        "not_available",
+        "unavailable",
+        "busy",
+        "validation_blocked",
+        "too_few_samples",
+        "unknown_image",
+        "not_installed",
+        "workflow_locked",
+        "table_spans_images",
+        "non_finite_values",
+        "no_credit",
+        "interrupted",
+        "image_unresolved",
+        "forbidden",
+        "file_unavailable",
+        "not_enough_memory"
+       ]
+      },
+      "kind": {
+       "m": "anonymous",
+       "t": "enum",
+       "v": [
+        "refused",
+        "failed",
+        "partial"
+       ]
+      },
+      "line": {
+       "m": "anonymous",
+       "max": 99999,
+       "t": "int"
+      },
+      "name": {
+       "m": "anonymous",
+       "max": 80,
+       "re": "(?:[a-z][a-z0-9_]{0,31}(?:\\.[a-z][A-Za-z0-9_]{0,47}){1,2}|ext:[0-9a-f]{8})",
+       "t": "pattern"
+      },
+      "place": {
+       "m": "anonymous",
+       "max": 112,
+       "re": "[A-Za-z_][A-Za-z0-9_]{0,47}\\.[A-Za-z_][A-Za-z0-9_]{0,63}|none",
+       "t": "pattern"
+      },
+      "tool": {
+       "m": "anonymous",
+       "max": 52,
+       "re": "(?:io|pp|tl|sc|sp|cl|pl|hl|px)\\.[A-Za-z][A-Za-z0-9_]{0,47}|other",
+       "t": "pattern"
+      },
+      "transport": {
+       "m": "anonymous",
+       "t": "enum",
+       "v": [
+        "stdio",
+        "web",
+        "other"
+       ]
+      },
+      "why": {
+       "m": "anonymous",
+       "t": "enum",
+       "v": [
+        "missing",
+        "extra",
+        "type",
+        "value",
+        "none"
+       ]
+      }
+     },
+     "m": "anonymous"
+    },
+    "repeated": {
+     "agg": "count",
+     "dims": {
+      "code": {
+       "m": "anonymous",
+       "t": "enum",
+       "v": [
+        "unknown_project",
+        "unknown_capability",
+        "invalid_input",
+        "precondition_missing",
+        "resource_unavailable",
+        "resource_not_local",
+        "viewer_not_available",
+        "viewer_not_responding",
+        "ambiguous_view",
+        "permission_required",
+        "license_required",
+        "conflict",
+        "capability_unavailable",
+        "unsupported_modality",
+        "too_large",
+        "internal_error",
+        "other",
+        "limit_reached",
+        "not_available",
+        "unavailable",
+        "busy",
+        "validation_blocked",
+        "too_few_samples",
+        "unknown_image",
+        "not_installed",
+        "workflow_locked",
+        "table_spans_images",
+        "non_finite_values",
+        "no_credit",
+        "interrupted",
+        "image_unresolved",
+        "forbidden",
+        "file_unavailable",
+        "not_enough_memory"
+       ]
+      },
+      "name": {
+       "m": "anonymous",
+       "max": 80,
+       "re": "(?:[a-z][a-z0-9_]{0,31}(?:\\.[a-z][A-Za-z0-9_]{0,47}){1,2}|ext:[0-9a-f]{8})",
+       "t": "pattern"
+      }
+     },
+     "m": "anonymous"
+    }
+   },
+   "kind": "counter",
+   "priority": 4
+  },
   "algorithm.decision": {
    "kind": "record",
    "priority": 4,
@@ -1603,13 +1779,13 @@
       "name": {
        "m": "anonymous",
        "max": 80,
-       "re": "(?:[a-z][a-z0-9_]{0,31}\\.[a-z][a-z0-9_]{0,47}|ext:[0-9a-f]{8})",
+       "re": "(?:[a-z][a-z0-9_]{0,31}(?:\\.[a-z][A-Za-z0-9_]{0,47}){1,2}|ext:[0-9a-f]{8})",
        "t": "pattern"
       },
       "owner": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|scimappro|ai|bridge|ext:[0-9a-f]{8})",
        "t": "pattern"
       },
       "status": {
@@ -1630,13 +1806,13 @@
       "name": {
        "m": "anonymous",
        "max": 80,
-       "re": "(?:[a-z][a-z0-9_]{0,31}\\.[a-z][a-z0-9_]{0,47}|ext:[0-9a-f]{8})",
+       "re": "(?:[a-z][a-z0-9_]{0,31}(?:\\.[a-z][A-Za-z0-9_]{0,47}){1,2}|ext:[0-9a-f]{8})",
        "t": "pattern"
       },
       "owner": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|scimappro|ai|bridge|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -1656,7 +1832,7 @@
       "name": {
        "m": "anonymous",
        "max": 80,
-       "re": "(?:[a-z][a-z0-9_]{0,31}\\.[a-z][a-z0-9_]{0,47}|ext:[0-9a-f]{8})",
+       "re": "(?:[a-z][a-z0-9_]{0,31}(?:\\.[a-z][A-Za-z0-9_]{0,47}){1,2}|ext:[0-9a-f]{8})",
        "t": "pattern"
       },
       "outcome": {
@@ -1686,7 +1862,7 @@
       "owner": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|scimappro|ai|bridge|ext:[0-9a-f]{8})",
        "t": "pattern"
       },
       "permission": {
@@ -1725,13 +1901,13 @@
       "from": {
        "m": "anonymous",
        "max": 80,
-       "re": "(?:[a-z][a-z0-9_]{0,31}\\.[a-z][a-z0-9_]{0,47}|ext:[0-9a-f]{8})",
+       "re": "(?:[a-z][a-z0-9_]{0,31}(?:\\.[a-z][A-Za-z0-9_]{0,47}){1,2}|ext:[0-9a-f]{8})",
        "t": "pattern"
       },
       "to": {
        "m": "anonymous",
        "max": 80,
-       "re": "(?:[a-z][a-z0-9_]{0,31}\\.[a-z][a-z0-9_]{0,47}|ext:[0-9a-f]{8})",
+       "re": "(?:[a-z][a-z0-9_]{0,31}(?:\\.[a-z][A-Za-z0-9_]{0,47}){1,2}|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -2301,7 +2477,7 @@
       "plugin": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|scimappro|ai|bridge|ext:[0-9a-f]{8})",
        "t": "pattern"
       },
       "route": {
@@ -2843,7 +3019,7 @@
       "plugin": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|scimappro|ai|bridge|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -4958,7 +5134,7 @@
      "max": 64,
      "of": {
       "max": 16,
-      "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
+      "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|scimappro|ai|bridge|ext:[0-9a-f]{8})",
       "t": "pattern"
      },
      "t": "list"
@@ -5101,7 +5277,7 @@
       "tool": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|scimappro|ai|bridge|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -5113,7 +5289,7 @@
       "tool": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|scimappro|ai|bridge|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -5125,7 +5301,7 @@
       "tool": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|scimappro|ai|bridge|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -5137,7 +5313,7 @@
       "tool": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|scimappro|ai|bridge|ext:[0-9a-f]{8})",
        "t": "pattern"
       },
       "why": {
@@ -5160,7 +5336,7 @@
       "tool": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|scimappro|ai|bridge|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -5172,7 +5348,7 @@
       "tool": {
        "m": "anonymous",
        "max": 16,
-       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|ext:[0-9a-f]{8})",
+       "re": "(?:core|cell_explorer|figure_builder|gating|qc|roi|segmentation|transcripts|video_studio|visium_hd|rotate|depth|scimap|segquant|scimappro|ai|bridge|ext:[0-9a-f]{8})",
        "t": "pattern"
       }
      },
@@ -5205,7 +5381,7 @@
   "rotate",
   "flip"
  ],
- "fingerprint": "5e31508595cf89df",
+ "fingerprint": "b3a0b77bd006386e",
  "first_party": [
   "core",
   "cell_explorer",
@@ -5220,7 +5396,10 @@
   "rotate",
   "depth",
   "scimap",
-  "segquant"
+  "segquant",
+  "scimappro",
+  "ai",
+  "bridge"
  ],
  "hist_bins": 9,
  "modes": [

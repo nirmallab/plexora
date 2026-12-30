@@ -2634,7 +2634,7 @@ def _fold_change(tool_id, view_id, body, opts, entry, mode):
 
 
 def _custom_plot(tool_id, view_id, body, opts, entry, mode):
-    """A plot drawn by the step's code: it can be anything, so nothing is read from it here."""
+    """A plot or anything else made by the step's code: it can be anything, so nothing is read from it here."""
     return []
 
 
@@ -2665,7 +2665,8 @@ _FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression
              "polarization": _polarization,
              "aggregates": _aggregates, "hotspots": _hotspots, "gradients": _gradients, "boundary": _boundary,
              "mixed_model": _mixed_model, "fold_change": _fold_change, "batch": _batch,
-             "function": _function, "custom_plot": _custom_plot}
+             "function": _function, "custom_plot": _custom_plot,
+             "python": _custom_plot}
 _TOOLS = {"region_expression": _regions}
 
 

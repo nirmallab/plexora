@@ -959,6 +959,42 @@
    "rows": [
     {
      "d": {
+      "code": "unknown_capability",
+      "kind": "failed",
+      "line": 3,
+      "name": "gating.auto",
+      "place": "agentsteps.analyze",
+      "tool": "tl.cluster",
+      "transport": "web",
+      "why": "extra"
+     },
+     "k": "n",
+     "n": 12
+    },
+    {
+     "d": {
+      "code": "unknown_capability",
+      "name": "gating.auto"
+     },
+     "k": "repeated",
+     "n": 12
+    },
+    {
+     "d": {
+      "how": "stuck",
+      "name": "gating.auto"
+     },
+     "k": "ended",
+     "n": 12
+    }
+   ],
+   "type": "agent.refusal",
+   "window": "2026-09-27T14"
+  },
+  {
+   "rows": [
+    {
+     "d": {
       "tool": "gating"
      },
      "k": "open",

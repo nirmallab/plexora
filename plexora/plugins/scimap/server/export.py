@@ -65,11 +65,13 @@ def _slug(title):
 
 
 def _step_name(cell) -> str:
-    """A step's name; a Custom plot goes by its title."""
-    from plexora.plugins.scimap.server import functionstep, plotstep
+    """A step's name; a Custom plot and a Python step go by their title."""
+    from plexora.plugins.scimap.server import functionstep, plotstep, pystep
 
     if cell.get("tool") == plotstep.TOOL:
         return plotstep.title(cell.get("params"))
+    if cell.get("tool") == pystep.TOOL:
+        return pystep.title(cell.get("params"))
     if cell.get("tool") == functionstep.TOOL and (cell.get("params") or {}).get("function"):
         return functionstep.title(cell["params"]["function"])
     return tools.TOOLS.get(cell["tool"], {}).get("name", cell["tool"])
@@ -80,10 +82,10 @@ def _call_lines(cell, run, work, document=None):
     tool_id = cell["tool"]
     effective = run.get("effective") or {}
     if effective.get("code"):
-        from plexora.plugins.scimap.server import plotstep
+        from plexora.plugins.scimap.server import plotstep, pystep
 
         tables = plotstep._tables(document["id"], effective, document) if document else {}  # noqa: SLF001
-        return plotstep.script(effective, work, {
+        return (pystep if tool_id == pystep.TOOL else plotstep).script(effective, work, {
             step: {"rows": t.astype(object).where(t.notna(), None).values.tolist(), "columns": list(t.columns)}
             for step, t in tables.items()})
     key = effective.get("key")
@@ -752,8 +754,10 @@ def _pictures(document, work):
         try:
             _, _, there, effective, display = notebooks._figure_inputs(document["id"], cell["id"])  # noqa: SLF001
             own = registry.added(cell["tool"])
-            shown = ([{"name": "picture", "title": _step_name(cell)}] if own is not None and own.export is not None
-                     else figures.plan(cell["tool"], effective, there, display, plotted))
+            drew = own is not None and own.export is not None and (own.make is None or effective.get("drew"))
+            shown = [{"name": "picture", "title": _step_name(cell), "view": "picture"}] if drew else []
+            if own is None or own.export is None or own.make is not None:
+                shown += [s for s in figures.plan(cell["tool"], effective, there, display, plotted) if s.get("view") != "picture"]
         except Exception:  # noqa: BLE001 -- the numbers stand without the plot
             return ""
         made, drawn = [], set()

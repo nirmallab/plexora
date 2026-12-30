@@ -1443,6 +1443,10 @@ def _cell_view(cell, document, work, roles):
         from plexora.plugins.scimap.server import plotstep
 
         out["named"] = plotstep.title(cell.get("params"))
+    if cell["tool"] == "python":
+        from plexora.plugins.scimap.server import pystep
+
+        out["named"] = pystep.title(cell.get("params"))
     if cell["tool"] == "subset":
         # By what it holds: a list of steps all called "Subset" did not say which was the tumor.
         made = data_object(document, f"d_{cell['id']}")
@@ -2016,11 +2020,16 @@ def _apply(document, op):
         kept = {k: v for k, v in cell.items() if k not in ("state", "job", "chips", "choices", "stale_view")}
         document["deleted"] = ([d for d in document.get("deleted") or [] if d["cell"]["id"] != cell["id"]]
                                + [{"cell": kept, "index": index, "at": time.time(),
-                                   "dropped": bool(label and op.get("drop_column"))}])[-DELETED_KEPT:]
+                                   "dropped": bool((label or cell["tool"] == "python") and op.get("drop_column"))}])[-DELETED_KEPT:]
+        shown = lineage.shown_run(cell)
+        for made in sorted(lineage.columns_made(shown) - {label}) if cell["tool"] == "python" else ():
+            _mark_dependents(document, made, f"{tools.TOOLS[cell['tool']]['name']} was deleted.")
         if label:
             _mark_dependents(document, label, f"{tools.TOOLS[cell['tool']]['name']} was deleted.")
-            if op.get("drop_column"):
-                _drop_column(document, cell, label)
+        if op.get("drop_column") and cell["tool"] == "python":
+            _drop_made(document, cell, shown)
+        elif label and op.get("drop_column"):
+            _drop_column(document, cell, label)
     elif kind == "restore_deleted":
         # C8: the lasting Undo -- the step kept at its delete (the latest, or
         # `id`) comes back where it was.
@@ -2594,6 +2603,25 @@ def _drop_column(document, cell, label):
             return {"dropped": [] if label in added else drop_result(work["path"], label)}
 
     runner.submit(runner.Job("drop", go, notebook_id=document["id"], label=f"Removing {label}"))
+
+
+def _drop_made(document, cell, run):
+    """A deleted Python step's columns, layers and the rest go from the data; a column something still reads stays."""
+    from plexora.plugins.scimap.server import adapter, pystep, sharing
+
+    work = work_for(document, cell)
+    read = {v for c in document["cells"] for v in ((((c.get("run") or {}).get("effective") or {}).get("inputs") or {}).values())}
+    gone = [s for s in pystep.made_by(run) if s.partition(":")[2] not in read] if work.get("exists") else []
+    gone = [s for s in gone if not s.startswith("obs:") or not (
+        sharing.readers_elsewhere(document, [s[4:]], work["path"]) or sharing.writers_elsewhere(document, s[4:], work["path"]))]
+    if not gone:
+        return
+
+    def go(job):
+        with working.writing(work["path"]), commit.committed(work["path"], (), what="drop"):
+            return {"dropped": adapter.drop_elements(work["path"], gone)}
+
+    runner.submit(runner.Job("drop", go, notebook_id=document["id"], label=f"Removing what {pystep.title(cell.get('params'))} made"))
 
 
 # -- runs -----------------------------------------------------------------
@@ -3191,9 +3219,7 @@ def cancel_cell(notebook_id, cell_id) -> bool:
 
 def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
     """On the runner thread: run one step and record what happened."""
-    from plexora.plugins.scimap.server import adapter
-
-    from plexora.plugins.scimap.server import facets
+    from plexora.plugins.scimap.server import adapter, facets, registry
 
     started = time.time()
     document = store.load(notebook_id)
@@ -3276,7 +3302,13 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
         elif effective.get("key"):
             document = store.load(notebook_id)
             work = work_for(document, cell_id)
+            own = registry.added(tool_id)
             with working.writing(work["path"]):
+                if own is not None and own.make is not None:
+                    # Worked out first, on a copy (a Python step): what it will write is known before the write begins,
+                    # and a script that fails has touched nothing.
+                    own.make(notebook_id, effective, document, work,
+                             _version_dir(notebook_id, _find(document, cell_id), record["version"]), job)
                 # Two-phase commit (proposal A3): keep the result about to be
                 # replaced, mark the step writing in the bridge for all its
                 # calls, and end the mark after the last one. A run that
@@ -3310,7 +3342,7 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
 
                         used = effective.get("regions") or {}
                         regionstep.keep_originals(work["path"], used.get("added") or (), used.get("left") or ())
-                    outcome, _receipts = _calls(work, effective, document, run_id, job, calls_made)
+                    outcome, _receipts = _calls(work, effective, document, run_id, job, calls_made, own, record)
                     if tool_id == "subset":
                         # Written from the data it subsets, and carrying its bridge id: a file of its own from the
                         # start, before a page reads it (ARCHITECT-R4-04).
@@ -3332,8 +3364,6 @@ def _execute(notebook_id, cell_id, run_id, tool_id, effective, job, stamp=None):
                 if writing is not None:
                     writing.commit()
         else:
-            from plexora.plugins.scimap.server import registry
-
             entry = registry.added(tool_id)
             if entry is not None and entry.run is not None:
                 # A tool that keeps files of its own (Custom plot): made here, so what goes wrong fails the run.
@@ -3496,7 +3526,7 @@ def _gated_reuse(path, effective, document):
     return None
 
 
-def _calls(work, effective, document, run_id, job, calls_made):
+def _calls(work, effective, document, run_id, job, calls_made, own=None, record=None):
     """On the runner thread, inside the step's pending write: every call the
     step makes, in order. Returns `(outcome of the main call, receipts)`."""
     from plexora.plugins.scimap.server import adapter
@@ -3561,10 +3591,15 @@ def _calls(work, effective, document, run_id, job, calls_made):
     index += 1
     job.quality_check = effective.get("check")
     with _progress_step(effective["key"], index, calls):
-        outcome = adapter.execute(work["path"], effective["key"], effective["kwargs"],
-                                  label=effective.get("label"), say=job.say, run_id=run_id,
-                                  memory=document.get("memory") or "auto",
-                                  derives=bool(effective.get("derives")))
+        if own is not None and own.write is not None:
+            # A step that worked its result out itself (a Python step) writes it here, under the same pending write.
+            outcome = own.write(document["id"], effective, document, work, run_id,
+                                _version_dir(document["id"], _find(document, record["cell_id"]), record["version"]), job)
+        else:
+            outcome = adapter.execute(work["path"], effective["key"], effective["kwargs"],
+                                      label=effective.get("label"), say=job.say, run_id=run_id,
+                                      memory=document.get("memory") or "auto",
+                                      derives=bool(effective.get("derives")))
     calls_made.append(({"key": effective["key"], "kwargs": effective["kwargs"],
                         "label": effective.get("label")}, outcome))
     # Calls on what the step wrote (Check quality folds its other
@@ -3665,8 +3700,7 @@ def _declared(cell, effective) -> list:
                 out.add(f"uns:{label}_null")  # the label-shuffle expectation (A7)
         for spec in call.get("writes") or ():
             out.add(lineage.section(spec))
-    if effective.get("regions"):
-        out |= {lineage.section(spec) for spec in effective.get("writes_columns") or ()}
+    out |= {lineage.section(spec) for spec in effective.get("writes_columns") or ()}
     return sorted(s for s in out if s)
 
 
@@ -4210,7 +4244,7 @@ def delete_notebooks(ids, data=False) -> dict:
     are never touched. `{deleted, removed, kept, library: {removed, kept}}`."""
     import shutil
 
-    from plexora.plugins.scimap.server import assistant, sharing, study
+    from plexora.plugins.scimap.server import assistant, commands, sharing, study
 
     documents = {}
     for notebook_id in dict.fromkeys(str(i) for i in ids):
@@ -4242,6 +4276,7 @@ def delete_notebooks(ids, data=False) -> dict:
     for notebook_id in documents:
         shutil.rmtree(store.cache_dir(notebook_id), ignore_errors=True)
         assistant.forget(notebook_id)
+        commands.forget(notebook_id)
         study.left(notebook_id)
         store.delete(notebook_id)
         deleted.append(notebook_id)
@@ -5059,7 +5094,7 @@ def _own_files(notebook_id, cell, run, effective) -> None:
     from plexora.plugins.scimap.server import registry
 
     entry = registry.added(cell["tool"])
-    if entry is not None and entry.run is not None and run.get("version"):
+    if entry is not None and (entry.run or entry.make) is not None and run.get("version"):
         effective["files"] = str(_version_dir(notebook_id, cell, run["version"]))
 
 
@@ -5560,7 +5595,7 @@ def show_in_viewer(notebook_id, cell_id, *, focus=None, selection=False, project
             column = f"{column}_zone"
     elif tool_id in ("umap", "pca"):
         column = _umap_color(cell, document, work)
-    elif tool_id == "quality":
+    elif tool_id in ("quality", "python"):
         column = effective.get("label")
     if chosen_column is not None:
         column = chosen_column
@@ -5874,11 +5909,14 @@ def _keep_current(notebook_id, cell, path, job=None):
     The file must still hold what that run wrote: when a content stamp moved
     (another notebook, the viewer, a tool), the version is recorded as "not
     restorable - changed by ..." and nothing is copied (ARCHITECT-R4-06)."""
+    from plexora.plugins.scimap.server import registry
+
     current = cell.get("run") or {}
     if current.get("status") != "done":
         current = current.get("previous") or {}
     label = (current.get("effective") or {}).get("label")
-    if current.get("status") != "done" or not label or not (current.get("effective") or {}).get("key"):
+    if current.get("status") != "done" or not (label or registry.makes(cell["tool"])) \
+            or not (current.get("effective") or {}).get("key"):
         return None
     version = current.get("version") or _version_of(_versions(notebook_id, cell["id"]), current["run_id"])
     dest = _version_dir(notebook_id, cell, version)
@@ -5903,7 +5941,12 @@ def _keep_current(notebook_id, cell, path, job=None):
 
 
 def _regions_left(cell, was, now, path) -> None:
-    """A kept version of the ROIs step went back: a column of the data only the other version labeled goes back too."""
+    """A kept version went back: of the ROIs step, a column of the data only the other version labeled goes back too;
+    of a Python step, what only the other version made goes."""
+    from plexora.plugins.scimap.server import registry
+
+    if registry.makes(cell.get("tool")):
+        registry.added(cell["tool"]).left(path, was, now)
     if cell.get("tool") == "regions":
         from plexora.plugins.scimap.server import regionstep
 
@@ -5990,6 +6033,8 @@ def _call_text(effective) -> str:
     key = effective.get("key")
     if not key:
         return ""
+    if effective.get("code"):
+        return effective["code"]  # the step's own script (Python), not a call
     def short(v):
         if isinstance(v, dict) and "__frame__" in v:
             return "<table>"

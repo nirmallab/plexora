@@ -108,6 +108,7 @@ def test_an_answer_names_its_papers_and_is_held_to_them(world, wire, monkeypatch
 def test_every_lookup_is_one_of_the_assistants_tools_and_only_reads():
     from plexora.agent import registry
 
+    registry.discover(["scimap"])    # another test's cleaned registry is no reason to fail
     for name in ("scimap.lookup.search", "scimap.lookup.marker", "scimap.lookup.read"):
         assert name in assistant.OWN and registry.get(name).permission == "read"
 

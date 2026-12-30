@@ -132,26 +132,33 @@ def reads(tree, document, work, cell_id=None) -> dict:
 def plan(params, work, document, cell_id) -> dict:
     """The step's settings as its run keeps them: the code and what it reads. It makes no SCIMAP Pro call."""
     from plexora import _work
-    from plexora.plugins.scimap.server import lineage, tools
+    from plexora.plugins.scimap.server import tools
 
     p = params or {}
     if _work.mode() == "cooperative":
         raise ValueError("A custom plot runs in Plexora on your computer.")
     code = str(p.get("code") or "")
     found = reads(check(code), document, work, cell_id)
-    sections = []
-    for step in found["steps"]:
-        made = next(c for c in document["cells"] if c["id"] == step)
-        label = ((lineage.shown_run(made) or {}).get("effective") or {}).get("label")
-        if label:
-            sections += [f"uns:{label}", f"obs:{label}"]
     read = tools.expression_layer(work, p.get("layer")) if found["markers"] else {}
     return {"key": None, "kwargs": {}, "label": None, "title": title(p), "code": code,
             "columns": found["columns"], "markers": found["markers"], "steps": found["steps"],
             "matrix": {"layer": read.get("layer"), "log": bool(read.get("log"))} if found["markers"] else None,
             "inputs": {f"column:{c}": c for c in found["columns"]} or
                       {"column:image": work.get("image_column") or "imageid"},
-            "reads_sections": sections}
+            "reads_sections": sections_of(found["steps"], document)}
+
+
+def sections_of(steps, document) -> list:
+    """What the tables of `steps` are in the file: a step reading them goes out of date with them."""
+    from plexora.plugins.scimap.server import lineage
+
+    out = []
+    for step in steps:
+        made = next(c for c in document["cells"] if c["id"] == step)
+        label = ((lineage.shown_run(made) or {}).get("effective") or {}).get("label")
+        if label:
+            out += [f"uns:{label}", f"obs:{label}"]
+    return out
 
 
 def title(params) -> str:

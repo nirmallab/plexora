@@ -41,7 +41,7 @@ from plexora.plugins.scimap.server.adapter import RunError
 log = logging.getLogger("plexora.scimap.assistant")
 
 #: What one turn may use before it has to stop and report. The person changes these in the message box's menu.
-LIMITS = {"steps": 12, "plots": 6, "credits": 0, "minutes": 10}
+LIMITS = {"steps": 40, "plots": 6, "credits": 0, "minutes": 30}
 #: The most each limit can be set to; 0 credits is "no limit of its own" (the wallet's still holds).
 LIMIT_RANGE = {"steps": (1, 60), "plots": (0, 40), "credits": (0, 2000), "minutes": (1, 120)}
 MODES = ("auto", "cowork", "manual", "plan")
@@ -140,6 +140,12 @@ RULES = (
     "Where no step's plot, setting or argument can show what was asked, draw it with `custom_plot` (scimap_describe_tool says "
     "what its code is given). Look at it once before you answer, correct it in place (`cell_id`), and say it is drawn by code "
     "of yours. It describes: a claim between groups still comes from a step that tests.",
+    "What is asked can nearly always be done, in this order: a notebook analysis; any other SCIMAP Pro function (`function`); "
+    "your own Python as a `python` step, for what neither gives (CD8 T cells within 20 µm of a tumor cell, another package's "
+    "method, named in `packages`). What it makes is used as any other column or table: `source`, `only`, a `subset`. For what "
+    "lies around the analysis (downloading a file, another program) use the computer.* tools, where the catalog has them: "
+    "they start in the notebook's files folder, which a `python` step reads through `files`. Never change the notebook's "
+    "data with a command, and never answer that something cannot be done before trying this.",
     "A claim about groups rests on samples or patients, never on cells. Before comparing, read the outline's `samples` (how "
     "many stand behind each group) and `design` (what is wrong with them); when the answer rests on a comparison `design` "
     "warns about, say that first. A result with a `strength` is a trend: call it one, say which way it goes and in how many "
@@ -348,6 +354,24 @@ def _backend_class():
             self.cid = conversation_id
             #: What each gating call may spend: the price its permission was read with, None for a free one.
             self._agreed: dict = {}
+            self._computer = None
+
+        @property
+        def computer(self):
+            """Commands on this computer (commands.py); None where they are not offered or were switched off."""
+            from plexora.plugins.scimap.server import commands
+
+            if self.chat is None or not self.chat.settings()["commands"]:
+                return None
+            if self._computer is None:
+                self._computer = commands.tools_for(
+                    self.chat.notebook_id, self.cid,
+                    stopped=lambda: bool(self.chat.store.control(self.cid).get("stopped")))
+            return self._computer
+
+        def _there(self, tool):
+            """The computer's tools when `tool` is one of them."""
+            return self.computer if str(tool).startswith("computer.") else None
 
         # -- what it is given
 
@@ -365,13 +389,16 @@ def _backend_class():
                                     "purpose": IN_SHORT.get(cap.tool_name, cap.purpose),
                                     "permission": "reversible_write" if cap.permission == "source_file_write"
                                     else cap.permission})
-            return entries
+            return entries + (self.computer.catalog(policy) if self.computer else [])
 
         def definition(self, tool):
             """The capability's definition without what the conversation settles: which notebook, and that the person
             asked (the approval, or the mode they chose, is that)."""
             from plexora.mcp.tools import PERMISSION_NOTES
 
+            there = self._there(tool)
+            if there:
+                return there.definition(tool)
             said = super().definition(tool)
             # Written for a client outside the notebook, whose flags mean nothing here.
             words = said["description"].replace(PERMISSION_NOTES["source_file_write"], STEP_WRITES + (
@@ -386,6 +413,9 @@ def _backend_class():
         def permission(self, tool, arguments):
             """Running a step writes into the working file: Plexora's own copy of the data unless the person chose to
             work in their file, or another notebook works in it too."""
+            there = self._there(tool)
+            if there:
+                return there.permission(tool, arguments)
             said = super().permission(tool, arguments)
             paid = self._on_images(tool, arguments)
             if paid and paid.get("replaces"):
@@ -412,6 +442,8 @@ def _backend_class():
             from plexora.plugins.scimap.server import agentsteps, autogates
 
             given = dict(arguments or {})
+            if self._there(tool):
+                return str(given.get("description") or "") or self._there(tool).purpose(tool)
             names = tool == GATE or (given.get("tool") in agentsteps.NAMES_CELLS and not given.get("cell_id"))
             first = "Checks quality first. " if names and not given.get("skip_quality") and agentsteps.quality_due(
                 self.chat.notebook_id, {"kind": "assistant"}) else ""
@@ -437,6 +469,10 @@ def _backend_class():
                 return {**{k: v for k, v in dict(arguments or {}).items() if k != "again"}, "method": "values"}
             return None
 
+        def purpose(self, tool):
+            there = self._there(tool)
+            return there.purpose(tool) if there else super().purpose(tool)
+
         def cacheable(self, tool, arguments):
             return False
 
@@ -446,7 +482,11 @@ def _backend_class():
             from spatialagents.policy import elevated
 
             from plexora.agent import registry
+            from plexora.plugins.scimap.server import usage
 
+            there = self._there(tool)
+            if there:
+                return self.chat.turn(self.cid).again(tool, there.invoke(tool, arguments, policy=policy, approved=approved))
             cap = self._capability(tool)
             agreed = self._agreed.pop(_key(arguments), None)
             arguments = {k: v for k, v in dict(arguments or {}).items() if k not in ("notebook_id", "confirm")}
@@ -469,6 +509,7 @@ def _backend_class():
             if cap.name in ("scimap.analyze", "scimap.gate", "scimap.questions.test"):
                 refused = turn.refusal()
                 if refused:
+                    usage.limited(cap.name)
                     return {"ok": False, "error": {"code": "limit_reached", "message": refused, "detail": None,
                                                    "retryable": False}}
                 arguments = arguments if cap.name == "scimap.questions.test" else turn.placed(arguments)
@@ -487,7 +528,9 @@ def _backend_class():
             if cap.name == "scimap.gate":
                 turn.looked(outcome, time.monotonic() - began)
             turn.settle(outcome)
-            return outcome
+            told = turn.again(tool, outcome)
+            usage.answered(turn, cap.name, outcome, again=told is not outcome)
+            return told
 
         def _waited(self, outcome):
             """A job's own result: this conversation has nothing to do until it has one. Stop ends the step."""
@@ -546,6 +589,8 @@ class Turn:
         self.anchor, self.limits = anchor, limits
         self.started = time.monotonic()
         self.steps, self.plots, self.charged = [], 0, 0
+        self.refused = {}  # {(tool, what it said): how often}
+        self.troubled = {}  # {a tool that failed: whether its last call worked}, for usage.py
         self.call = 0  # what the last model call cost
         self.running = None
         self.stop_at = None
@@ -608,8 +653,30 @@ class Turn:
             if cell_id not in self.steps:
                 self._narrate(cell_id)
                 self.steps.append(cell_id)
+        elif stage == "failed" and cell_id in self.steps and not self._there(cell_id):
+            # Refused before it ran and taken off the page: no step of this turn.
+            self.steps.remove(cell_id)
+            stage = "refused"
         self.chat.store.append_event(self.cid, {"event": "step", "cell_id": cell_id, "stage": stage,
                                                 "turn": self.number})
+
+    def _there(self, cell_id) -> bool:
+        from plexora.plugins.scimap.server import store
+
+        return any(c["id"] == cell_id for c in store.load(self.chat.notebook_id)["cells"])
+
+    def again(self, tool, outcome):
+        """The same refusal a second time in a turn says so: another spelling of the same call is not another way."""
+        error = outcome.get("error") if isinstance(outcome, dict) and not outcome.get("ok") else None
+        if not isinstance(error, dict) or not error.get("message"):
+            return outcome
+        key = (tool, error["message"])
+        self.refused[key] = self.refused.get(key, 0) + 1
+        if self.refused[key] < 2:
+            return outcome
+        return {**outcome, "error": {**error, "message": error["message"] + (
+            f" (Refused {self.refused[key]} times in this turn for this reason. Do not send it again: read the settings with "
+            "scimap_describe_tool, take another way, or tell the person what stopped you and what is in the notebook now.)")}}
 
     def watched(self, cell_id, stage, projects):
         """The images of `projects` are being gated in the viewer: the page shows it under the step while it goes on."""
@@ -822,6 +889,10 @@ def _service_class():
             if event.get("event") == "turn_finished":
                 self._over.add(cid)
                 held = self._turns.get(cid)
+                if held is not None:
+                    from plexora.plugins.scimap.server import usage
+
+                    usage.turn_ended(held)
                 if held is not None and held.stop_at:
                     self.store.append_event(cid, {"event": "limit", "reached": held.stop_at, "turn": held.number})
                     held.stop_at = None
@@ -899,6 +970,7 @@ def _service_class():
             usual = "auto" if self.own_copy() else "cowork"
             return {"mode": kept.get("mode") if kept.get("mode") in MODES else usual,
                     "limits": {**LIMITS, **{k: v for k, v in (kept.get("limits") or {}).items() if k in LIMITS}},
+                    "commands": kept.get("commands") is not False,
                     "instructions": str(kept.get("instructions") or ""), "current": kept.get("current")}
 
         def _remember(self, **fields):
@@ -914,6 +986,8 @@ def _service_class():
                 fields["mode"] = given["mode"]
             if "instructions" in given:
                 fields["instructions"] = str(given["instructions"] or "")[:4000]
+            if "commands" in given:
+                fields["commands"] = bool(given["commands"])
             if "lookups" in given:
                 from plexora.plugins.scimap.server import lookups
 

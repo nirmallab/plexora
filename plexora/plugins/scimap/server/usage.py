@@ -28,7 +28,7 @@ import logging
 import threading
 import time
 
-from plexora.telemetry import schema
+from plexora.telemetry import agent_hooks, schema
 from plexora.telemetry.client import telemetry
 
 _log = logging.getLogger(__name__)
@@ -36,7 +36,7 @@ _log = logging.getLogger(__name__)
 #: A page gone for this long is not coming back: the visit is over.
 GRACE = 30 * 60
 #: The runs a person or an agent asked for; the rest follow another run.
-ASKED = frozenset({"viewer", "agent"})
+ASKED = frozenset({"viewer", "agent", "assistant"})
 #: A phenotyping step is told as a phenotyping run, every other as a step's.
 RUN_ID = {"celltypes": "notebook.workflow.run"}
 #: Refusals: the run was turned away before or instead of being computed.
@@ -146,6 +146,53 @@ def _tool(tool_id, run):
     return named if schema.STEP_TOOL.check(named) else "other"
 
 
+@_quiet
+def asked_for(tool_id):
+    """The analysis an agent's call names, told only when it is one there is: a made-up name is the model's words."""
+    from plexora.plugins.scimap.server import registry, tools
+
+    known = tool_id in tools.TOOLS or registry.added(tool_id) is not None
+    agent_hooks.about(_tool(tool_id, None) if known else "other")
+
+
+@_quiet
+def answered(turn, tool, outcome, again=False):
+    """One call of an assistant's turn. `again`: it had met this same refusal in the turn before."""
+    from plexora.agent import registry
+
+    name = agent_hooks.names(registry.get(tool))[0]
+    result = outcome.get("result") if isinstance(outcome.get("result"), dict) else {}
+    worked = bool(outcome.get("ok")) and result.get("status") != "failed"
+    if not worked or name in turn.troubled:
+        turn.troubled[name] = worked
+    code = (outcome.get("error") or {}).get("code")
+    if again:
+        telemetry.count("agent.refusal", "repeated", name=name,
+                        code=code if code in schema.REFUSAL_CODES else "other")
+
+
+@_quiet
+def limited(tool):
+    """An analysis asked for past what one turn may do."""
+    from plexora.agent import registry
+
+    agent_hooks.refusal("refused", "limit_reached", call=(agent_hooks.names(registry.get(tool))[0], "other", "web"))
+
+
+@_quiet
+def turn_ended(turn):
+    """Whether each tool that turned the assistant away in this turn did what it was asked in the end."""
+    troubled, turn.troubled = turn.troubled, {}
+    for name, worked in troubled.items():
+        telemetry.count("agent.refusal", "ended", name=name, how="recovered" if worked else "stuck")
+
+
+def _step_tool(notebook_id, cell_id):
+    from plexora.plugins.scimap.server import store
+
+    return next((_tool(c["tool"], None) for c in store.load(notebook_id).get("cells") or [] if c["id"] == cell_id), None)
+
+
 def changed_settings(cell) -> int:
     """How many of a step's settings are not its defaults. One the run filled in itself (`pinned`) is a default."""
     from plexora.plugins.scimap.server import tools
@@ -183,12 +230,17 @@ def run_of(job, document, cell, *, initiated_by, auto):
 
     who, before = telemetry.driver.get(), bool(lineage.shown_run(cell))
     notebook_id, cell_id = document["id"], cell["id"]
-    job.ended = lambda j: _ended(j, notebook_id, cell_id, who, before)
+    call = agent_hooks.under_way() if who == "agent" else None
+    job.ended = lambda j: _ended(j, notebook_id, cell_id, who, before, call)
 
 
 @_quiet
-def _ended(job, notebook_id, cell_id, who, before):
+def _ended(job, notebook_id, cell_id, who, before, call=None):
     from plexora.plugins.scimap.server import store
+
+    if call and job.status == "failed":  # an agent's own step: where it failed, never what it said
+        agent_hooks.refusal("failed", (job.error or {}).get("code"), job.failed_at,
+                            call=(call[0], _step_tool(notebook_id, cell_id) or call[1], call[2]))
 
     document = store.load(notebook_id)
     cell = next((c for c in document.get("cells") or [] if c["id"] == cell_id), None)

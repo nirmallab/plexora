@@ -117,6 +117,8 @@ def refusal(key) -> str | None:
     """Why `key` cannot be a function step, or None when it can."""
     from plexora.plugins.scimap.server import catalog, tools
 
+    from plexora.plugins.scimap.server import agentsteps
+
     known = catalog.offered()
     if key not in known:
         return f"SCIMAP Pro has no function {key!r}. Search the functions by what you want to learn."
@@ -126,7 +128,8 @@ def refusal(key) -> str | None:
         return CHANGES_DATA[key]
     card = _cards().get(key)
     if card:
-        return f"{tools.TOOLS[card]['name']} runs this: add that step instead."
+        return (f"{tools.TOOLS[card]['name']} runs this: use tool {card!r}, not a function."
+                + (f" {agentsteps.SUBSET_TAKES}" if card == "subset" else ""))
     if known[key].get("derives"):
         return "This makes a new data file. Use a Subset step to work on part of the cells."
     return None

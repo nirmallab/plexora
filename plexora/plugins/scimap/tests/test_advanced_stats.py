@@ -105,7 +105,7 @@ def _run(path, eff):
 
 def test_the_two_steps_close_advanced():
     cats = {c["id"]: c for c in tools.describe()}
-    assert [t["id"] for t in cats["advanced"]["tools"]][-4:] == ["mixed_model", "fold_change", "function", "custom_plot"]
+    assert [t["id"] for t in cats["advanced"]["tools"]][-5:] == ["mixed_model", "fold_change", "function", "custom_plot", "python"]
     assert tools.TOOLS["mixed_model"]["call"] == "tl.mixedModel"
     assert tools.TOOLS["fold_change"]["call"] == "tl.foldChange"
     assert "each patient's kept together" in tools.TOOLS["mixed_model"]["summary"]

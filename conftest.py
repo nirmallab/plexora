@@ -14,6 +14,11 @@ import pytest
 # SCIMAP runner (which forces Agg on its own thread) otherwise opens a Tk window, on Windows TkAgg.
 os.environ.setdefault("MPLBACKEND", "Agg")
 
+# A module's or the session's own fixture runs before `plexora_data_root` below, so what keeps a test off the
+# developer's own projects and queue holds from here: one that asked for "the largest dataset" was handed a real one,
+# and made its notebook there (2026-12-29).
+os.environ.update(PLEXORA_LIBRARY_PATH="", PLEXORA_TELEMETRY="off")
+
 # Bound now: a test may stand a fake in for `plexora` in sys.modules (test_cli).
 from plexora import _work, paths
 from plexora.server.models import data_model

@@ -61,7 +61,11 @@ class Registration:
     facets its answer depends on (facets.py). A tool that makes no SCIMAP Pro call
     and keeps files of its own with each version has three more (plotstep.py):
     `run(notebook_id, eff, document, work, folder, job)`, and `draw(eff, view)` and
-    `export(eff, fmt)`, which show what it kept (`eff["files"]`)."""
+    `export(eff, fmt)`, which show what it kept (`eff["files"]`). One that works its own result
+    out and puts it into the data (pystep.py) has `make(notebook_id, eff, document, work, folder, job)`, which works it
+    out without touching the data and says in `eff["writes_columns"]` what it will write, then
+    `write(notebook_id, eff, document, work, run_id, folder, job)` in place of a SCIMAP Pro call, inside the pending
+    write, answering what `adapter.execute` does; and `left(path, was, now)`, after another version was put back."""
 
     id: str
     form: dict
@@ -78,6 +82,9 @@ class Registration:
     run: Callable | None = None
     draw: Callable | None = None
     export: Callable | None = None
+    make: Callable | None = None
+    write: Callable | None = None
+    left: Callable | None = None
     reads: tuple = ()
     limits: dict = field(default_factory=dict)
 
@@ -124,6 +131,12 @@ def register(entry: Registration) -> Registration:
 def added(tool_id) -> Registration | None:
     """The registration of a tool that arrived through `register`, else None."""
     return _ADDED.get(tool_id)
+
+
+def makes(tool_id) -> bool:
+    """Whether a step works its own result out and puts it into the data (a Python step), under names only its run tells."""
+    entry = _ADDED.get(tool_id)
+    return entry is not None and entry.make is not None
 
 
 # -- one tool, described ---------------------------------------------------------------
@@ -227,7 +240,7 @@ def _statistics(tool_id, record) -> dict:
 @functools.lru_cache(maxsize=None)
 def record(tool_id) -> dict:
     """The whole description of a tool; KeyError for a name that is not one."""
-    from plexora.plugins.scimap.server import graph, tools
+    from plexora.plugins.scimap.server import agentsteps, graph, tools
 
     form = tools.TOOLS[tool_id]
     edges = graph.tool(tool_id)
@@ -243,6 +256,7 @@ def record(tool_id) -> dict:
         "not_when": [e["reason"] for e in edges["not_for"] if e.get("reason")] + list(own.get("not_when") or [])[:3],
         "needs": _needs(edges),
         "parameters": [_parameter(f, defaults) for f in form["fields"] if tools._taken(f)],
+        **({"how": agentsteps.SUBSET_TAKES} if tool_id == "subset" else {}),
         "views": _views(tool_id),
         "statistics": _statistics(tool_id, edges),
         "gives": [{"slot": g["slot"], "what": g["role"]} for g in edges["gives"]],

@@ -157,6 +157,15 @@ window.ScimapDiagrams = (function () {
             [[26, 40], [38, 34], [48, 44], [62, 36], [74, 48], [84, 30], [96, 40]].forEach((p) => { out += dot(p, "sm-dg-ink", 2.2); });
             return out + dot([58, 24], "sm-dg-acc", 3.2);
         },
+        // The cells' table, and what a script of one's own adds to it.
+        python() {
+            let out = `<rect class="sm-dg-zone" x="82" y="8" width="26" height="56" rx="4"/><path class="sm-dg-rule" d="M12 21h96"/>`;
+            [14, 29, 41, 53].forEach((y, i) => {
+                [14, 38, 60].forEach((x, k) => { out += `<rect class="${i ? "sm-dg-faint" : "sm-dg-ink-bar"}" x="${x}" y="${y - 2.5}" width="${[16, 14, 15][k] - (i * (k + 2)) % 5}" height="5" rx="1.5"/>`; });
+                out += i ? dot([95, y], i === 2 ? "sm-dg-ink" : "sm-dg-acc", 3.4) : `<rect class="sm-dg-acc" x="87" y="${y - 2.5}" width="16" height="5" rx="1.5"/>`;
+            });
+            return out;
+        },
         fold_change() {
             let out = `<path class="sm-dg-rule" d="M56 4v64"/>`;
             [[11, 40], [22, 22], [33, -14], [44, 8], [55, -30]].forEach(([y, v]) => {
@@ -212,6 +221,7 @@ window.ScimapDiagrams = (function () {
         fold_change: "#3d7fb8",
         functions: "#4d6485",
         custom_plot: "#7a5c9e",
+        python: "#2f7f86",
         polarization: "#c0566e",
     };
     const FALLBACK = "#5c6b82";

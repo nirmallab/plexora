@@ -159,3 +159,19 @@ say([T.plans(go("Plan mode: only reading runs.","I would compare the arms.").tur
 say(T.plans(go("No such column","It has 12 images.").turns[0]));
 """)
     assert line == [False, False, True] and plan == [True, True] and answer is False
+
+
+def test_a_command_is_shown_as_it_is():
+    ran, asked, other = run(
+        'const S=T.reduce(T.blank(),[{seq:1,event:"anchor",after:"a",turn:1},{seq:2,event:"tool_call",tool:"computer.run_command",'
+        'tool_use_id:"x",arguments:{command:"ls files",description:"List the files"}}]);'
+        'const w=S.turns[0].items.find(i=>i.kind==="work");say([T.workWords(w),w.calls[0].on.says,w.calls[0].on.what]);'
+        'say(T.onComputer("computer.edit_file",{path:"/a/b.txt"}));say(T.onComputer("scimap_gate",{}))')
+    waiting, decided = run(
+        'const S=T.reduce(T.blank(),[{seq:1,event:"anchor",after:"a",turn:1},{seq:2,event:"tool_call",tool:"computer.run_command",'
+        'tool_use_id:"x",arguments:{command:"rm x"}},{seq:3,event:"approval_requested",approval_id:"p",tool:"computer.run_command",'
+        'arguments:{command:"rm x"}}]);const w=S.turns[0].items.find(i=>i.kind==="work");say(T.workWords(w));'
+        'T.reduce(S,[{seq:4,event:"approval_decided",approval_id:"p",status:"approved"}]);say(T.workWords(w));')
+    assert waiting == "" and decided == "Ran a command"
+    assert ran == ["Ran a command", "List the files", "ls files"]
+    assert asked["title"] == "Change this file?" and asked["what"] == "/a/b.txt" and other is None

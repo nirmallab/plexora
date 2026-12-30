@@ -5,6 +5,7 @@ import { addDays, dayOf, type Env } from '../../src/env';
 import { tick } from '../../src/telemetry/cron';
 import { FACT_TABLES } from '../../src/telemetry/facts';
 import { binsOf, percentile } from '../../src/telemetry/hist';
+import { refusals } from '../../src/telemetry/queries';
 import { ROLLUP_TABLES } from '../../src/telemetry/rollup';
 import { hexId, sampleBatch, seconds, tokenFor, upload } from './helpers';
 
@@ -101,6 +102,36 @@ describe('the fold', () => {
     ]);
     // A refused browser runs no session.
     expect(await one(`SELECT SUM(sessions) AS sessions FROM fact_install_day WHERE day = ?`, today)).toMatchObject({ sessions: 0 });
+    await env.TELEMETRY_DB.prepare('DELETE FROM batches').run();
+    await env.TELEMETRY_DB.prepare('DELETE FROM maintenance_log').run();
+    for (const table of ROLLUP_TABLES) await env.TELEMETRY_DB.prepare(`DELETE FROM ${table}`).run();
+  });
+
+  it('counts agent calls that failed by the line that turned them away', async () => {
+    const today = dayOf(seconds());
+    await env.TELEMETRY_DB.prepare('DELETE FROM batches').run();
+    await env.TELEMETRY_DB.prepare('DELETE FROM maintenance_log').run();
+    const client = { os: 'mac', runtime: 'desktop', launch_mode: 'terminal', deployment: 'local', install_kind: 'pip',
+                     mode: 'anonymous', plexora_version: '0.0.61' };
+    const at = { name: 'scimap.analyze', tool: 'px.subset', kind: 'refused', code: 'invalid_input',
+                 place: 'agentsteps._subset_asked', line: 1210, why: 'none', transport: 'web' };
+    const id = hexId('d1');
+    const batch = { schema: 1, batch_id: hexId('bd'), client: { install_id: id, ...client },
+                    events: [{ type: 'agent.refusal', window: new Date(seconds() * 1000).toISOString().slice(0, 13), rows: [
+                      { k: 'n', d: at, n: 9 }, { k: 'n', d: { ...at, transport: 'stdio' }, n: 1 },
+                      { k: 'repeated', d: { name: at.name, code: at.code }, n: 8 },
+                      { k: 'ended', d: { name: at.name, how: 'stuck' }, n: 2 },
+                    ] }] };
+    const response = await upload(batch, await tokenFor(id), { gzip: false });
+    expect(await response.json()).toMatchObject({ accepted: 1, rejected: 0, unknown: 0 });
+    await foldToDone(env, today, seconds() + DAY);
+    const rows = (await env.TELEMETRY_DB.prepare(
+      `SELECT version, metric, dims_key, n FROM rollup_perf_day WHERE day = ? AND metric LIKE 'agent.refusal.%' ORDER BY metric`,
+    ).bind(today).all()).results as Record<string, any>[];
+    const { refusals: failed, refusal_ends: ends } = refusals(rows);
+    expect(failed).toEqual([{ name: at.name, tool: at.tool, kind: at.kind, code: at.code, place: at.place, line: '1210',
+                              why: 'none', version: '0.0.61', n: 10 }]);
+    expect(ends).toEqual([{ name: at.name, recovered: 0, stuck: 2, repeated: 8 }]);
     await env.TELEMETRY_DB.prepare('DELETE FROM batches').run();
     await env.TELEMETRY_DB.prepare('DELETE FROM maintenance_log').run();
     for (const table of ROLLUP_TABLES) await env.TELEMETRY_DB.prepare(`DELETE FROM ${table}`).run();

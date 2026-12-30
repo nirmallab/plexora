@@ -100,6 +100,12 @@ that still contains a path, URL, address, long hex run or one of this user's
 own names. `tests/test_telemetry_privacy.py` runs a session full of personal
 strings and asserts none of them reaches the upload.
 
+An agent's call that fails is counted by the tool, a reason code, and the
+line of Plexora's own source that turned it away (`agent.refusal`), with
+whether the assistant's later calls worked. The sentence it was given, and
+everything it had sent, stay on your computer: a column, sample or setting
+name an agent wrote is counted as `other`.
+
 Third-party plugin, capability and route names are reported as
 `ext:<8 hex of sha256(name)>`: the name is theirs to publish, not ours.
 

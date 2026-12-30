@@ -445,6 +445,9 @@ def _invoke(session, name, arguments=None, *, policy=None, audit=None, link=None
             result = result.model_dump(mode="json")
         return {"ok": True, "result": result, "operation_id": op_id}
     except Exception as exc:
+        from plexora.telemetry import agent_hooks
+
+        agent_hooks.went_wrong(exc, capability)
         error = as_agent_error(exc)
         if error.code == "internal_error":
             # A bug, not an answer to give back: the traceback goes to the

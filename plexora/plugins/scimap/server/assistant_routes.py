@@ -110,12 +110,16 @@ def assistant_state(notebook_id):
         return _ok(available=False, message=why)
     chat = _chat(notebook_id)
     settings = chat.settings()
-    from plexora.plugins.scimap.server import lookups
+    from plexora.plugins.scimap.server import commands, lookups
 
-    return _ok(available=True, lookups=lookups.state(), entitled=assistant._GATEWAY is not None or credits.payer() is not None,  # noqa: SLF001
-               settings={k: settings[k] for k in ("mode", "limits", "instructions")},
+    return _ok(available=True, lookups=lookups.state(), can_command=commands.available(), entitled=assistant._GATEWAY is not None or credits.payer() is not None,  # noqa: SLF001
+               settings={k: settings[k] for k in SETTINGS},
                ranges=assistant.LIMIT_RANGE, current=chat.current(), conversations=chat.listing(),
                starters=_starters(notebook_id), disclosure=assistant.DISCLOSURE)
+
+
+#: What the page is told of a notebook's settings.
+SETTINGS = ("mode", "limits", "instructions", "commands")
 
 
 def _starters(notebook_id) -> list:
@@ -132,7 +136,7 @@ def assistant_settings(notebook_id):
     from plexora.plugins.scimap.server import lookups
 
     settings = _chat(notebook_id).configure(_body())
-    return _ok(lookups=lookups.state(), settings={k: settings[k] for k in ("mode", "limits", "instructions")})
+    return _ok(lookups=lookups.state(), settings={k: settings[k] for k in SETTINGS})
 
 
 @_route("/credits", methods=["GET"])

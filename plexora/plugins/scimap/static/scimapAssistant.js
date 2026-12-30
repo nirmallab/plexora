@@ -585,7 +585,7 @@ window.ScimapAssistant = (function () {
                     h("button.sm-as-fold", { type: "button", "aria-expanded": String(open), onclick: () => this.toggle(key) },
                         icon(open ? "chevD" : "chevR", "xs"), h("span", null, Talk.workWords(item))),
                     open ? h("ul.sm-as-calls", null, item.calls.filter((c) => !c.held && (!c.step || c.ok === false)).map((c) => h("li", { class: c.ok === false ? "is-bad" : null },
-                        c.purpose || Talk.words(c.tool), c.why ? h("span", null, " · " + c.why) : null))) : null) };
+                        c.on && c.on.what ? [c.on.says || Talk.words(c.tool), " ", h("code", null, c.on.what)] : c.purpose || Talk.words(c.tool), c.why ? h("span", null, " · " + c.why) : null))) : null) };
             }
             if (p.kind === "approval") return this.approval(p, item);
             if (p.kind === "paused") return this.paused(p, item);
@@ -610,6 +610,17 @@ window.ScimapAssistant = (function () {
 
         approval(p, item) {
             const args = item.args || {};
+            const live = item.status === "pending" && this.pending.some((a) => a.approval_id === item.approval);
+            const on = Talk.onComputer(item.tool, args);
+            if (on) {
+                return { sig: JSON.stringify([item.status, live]), draw: () => (item.status === "pending" && (live || this.running)
+                    ? h("section.sm-as-card", { role: "group", "aria-label": on.title },
+                        h("div.sm-as-card-head", null, h("strong", null, on.title), h("span.sm-as-wait", null, "Waiting for you")),
+                        on.says ? h("p", null, on.says) : null, on.what ? h("pre.sm-as-command", null, on.what) : null,
+                        h("div.sm-as-actions", null, button("Allow", { kind: "primary", onclick: () => this.answer(item, true) }),
+                            button("Skip", { onclick: () => this.answer(item, false) })))
+                    : h("div.sm-as-line", null, h("span", null, item.status === "approved" ? "You allowed " : "Not allowed: ", h("code", null, on.what), "."))) };
+            }
             const tool = this.ws.tools[args.tool];
             const gate = item.tool === "scimap_gate";
             const name = gate ? "Gate " + (args.markers || []).join(", ").replace(/, ([^,]*)$/, " and $1") : tool ? tool.name : Talk.words(item.tool);
@@ -619,7 +630,6 @@ window.ScimapAssistant = (function () {
             const params = Object.entries(args.params || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) =>
                 k.replace(/_/g, " ") + " " + (typeof v === "object" ? JSON.stringify(v) : v)).slice(0, 4).join(" · ");
             const between = args.between ? "Compared by " + args.between.by + (args.between.replicate ? ", one sample is one " + args.between.replicate : "") : "";
-            const live = item.status === "pending" && this.pending.some((a) => a.approval_id === item.approval);
             return { sig: JSON.stringify([item.status, live]), draw: () => (item.status === "pending" && (live || this.running)
                 ? h("section.sm-as-card", { role: "group", "aria-label": title },
                     h("div.sm-as-card-head", null, h("strong", null, title), h("span.sm-as-wait", null, "Waiting for you")),
@@ -1238,9 +1248,8 @@ window.ScimapAssistant = (function () {
             const doing = this.doing();
             const seconds = Math.round((Date.now() - (this.since || Date.now())) / 1000);
             const made = turn ? turn.cells.length : 0;
-            const limits = ((this.state || {}).settings || {}).limits || {};
             const parts = [h("span.sm-as-doing", null, h("span.sm-as-pulse", { "aria-hidden": "true" }), doing)];
-            if (made) parts.push(h("span", null, made + (limits.steps ? " of " + limits.steps : "") + " steps"));
+            if (made) parts.push(h("span", null, made + (made === 1 ? " step" : " steps")));
             if (seconds > 4) parts.push(h("span", null, window.ScimapDom.clock(seconds)));
             if (this.queued) {
                 parts.push(h("span.sm-as-queued", null, "Next: " + this.queued), iconButton("x", "Take it back", () => {
@@ -1438,6 +1447,7 @@ window.ScimapAssistant = (function () {
             words.value = s.instructions || "";
             const look = this.state.lookups || {};
             const online = h("input", { type: "checkbox", checked: look.on || null, disabled: look.can_change ? null : true });
+            const commands = h("input", { type: "checkbox", checked: s.commands || null });
             this.ws.dialog((close) => [
                 h("div.sm-dialog-head", null, h("div", null, h("h1", null, "Limits and instructions"), h("p", null, "For this notebook.")), iconButton("x", "Close", close)),
                 h("div.sm-dialog-body", null, h("strong.sm-as-set-title", null, "One message may use"),
@@ -1445,12 +1455,14 @@ window.ScimapAssistant = (function () {
                     h("strong.sm-as-set-title", null, "Always keep in mind"), words,
                     h("label.sm-as-online", null, online, h("span", null, h("strong", null, "Look things up online"),
                         h("small", null, look.can_change || look.on ? "Papers, markers and web pages, for every notebook. Search words are sent, never your data."
-                            : (look.why || "Not available") + ".")))),
+                            : (look.why || "Not available") + "."))),
+                    this.state.can_command ? h("label.sm-as-online", null, commands, h("span", null, h("strong", null, "Use this computer"),
+                        h("small", null, "Commands and files, for this notebook. It asks before anything risky. Commands cannot be undone."))) : null),
                 h("div.sm-dialog-foot", null, button("Cancel", { onclick: close }), button("Save", { kind: "primary", onclick: async () => {
                     const limits = {};
                     Object.entries(inputs).forEach(([k, node]) => { limits[k] = Number(node.value) || 0; });
                     close();
-                    await this.configure({ limits, instructions: words.value, ...(online.checked !== Boolean(look.on) ? { lookups: online.checked } : {}) });
+                    await this.configure({ limits, instructions: words.value, commands: commands.checked, ...(online.checked !== Boolean(look.on) ? { lookups: online.checked } : {}) });
                 } })),
             ], { width: 520 });
         }

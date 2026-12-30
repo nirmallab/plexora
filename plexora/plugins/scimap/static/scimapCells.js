@@ -653,6 +653,7 @@ window.ScimapCells = (function () {
     /** The example code on this data's own labels: the cell types, names or clusters made last on the data the step reads. */
     function exampleFor(field, cell, ctx) {
         const text = field.placeholder || "";
+        if (!text.includes('"phenotype"')) return { text, runs: !!text };
         const made = ((ctx.nb || {}).cells || []).filter((c) => ["celltypes", "name_groups", "cluster"].includes(c.tool)
             && (c.data_id || "main") === (cell.data_id || "main")).map((c) => ((shownRun(c) || {}).effective || {}).label).filter(Boolean);
         return made.length ? { text: text.replaceAll('"phenotype"', JSON.stringify(made[made.length - 1])), runs: true } : { text, runs: false };
@@ -1066,7 +1067,7 @@ window.ScimapCells = (function () {
         };
         local.recheck = () => blocked(window.ScimapAdvanced ? window.ScimapAdvanced.blockedText(cell, ctx) : null);
         // Code has every argument already.
-        const adv = window.ScimapAdvanced && cell.tool !== "custom_plot" ? window.ScimapAdvanced.box(cell, ctx, blocked) : null;
+        const adv = window.ScimapAdvanced && !["custom_plot", "python"].includes(cell.tool) ? window.ScimapAdvanced.box(cell, ctx, blocked) : null;
         if (window.ScimapAdvanced) setTimeout(() => blocked(window.ScimapAdvanced.blockedText(cell, ctx)), 0);
         else if ((cell.invalid || []).length || needs(cell, ctx)) blocked(null);
         // Owner, 2026-12-06: More settings, Advanced and Reset defaults on one line, the reset a quiet text action

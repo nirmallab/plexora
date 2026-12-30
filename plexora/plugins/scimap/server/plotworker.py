@@ -34,12 +34,18 @@ _CODE = (".py", ".pyc", ".so", ".pyd", ".dll", ".dylib", ".json", ".txt", ".mpls
 _FONTS = (".ttf", ".otf", ".ttc", ".afm", ".pfb", ".dfont")
 
 
-def fence(folder):
-    """Refuse what a plot has no need of, for the rest of this process."""
+def fence(folder, reads=(), writes=(), libraries=False, said=None):
+    """Refuse what a plot has no need of, for the rest of this process. The Python step (pyworker.py) also reads the
+    files and folders in `reads`, writes in those in `writes`, lets its libraries (`libraries`) talk to the compiled
+    code they come with, and says what it refuses in its own words (`said`: files, everything else)."""
+    said = said or (READS, "The code of a plot only draws: it starts no programs and reaches no network.")
+    refused = tuple(e for e in _REFUSED if not (libraries and e in ("ctypes.", "signal.", "resource.", "syslog.")))
+
     def real(path):
         return os.path.normcase(os.path.realpath(path))
 
-    own = real(folder) + os.sep
+    own = tuple(real(p) + os.sep for p in (folder, *writes))
+    given = tuple(real(p) + os.sep for p in reads)
     homes = tuple({real(p) + os.sep for p in (sys.prefix, sys.base_prefix, sys.exec_prefix)})
     paths = tuple({real(p) + os.sep for p in sys.path if p and os.path.isdir(p)})
     inside = set()  # threads asking the fence itself: realpath reads folders
@@ -53,7 +59,7 @@ def fence(folder):
             return True
         if writes:
             return at == real(os.devnull)
-        if at.startswith(homes) or "site-packages" in at or "dist-packages" in at or at.lower().endswith(_FONTS):
+        if (at + os.sep).startswith(given) or at.startswith(homes) or "site-packages" in at or "dist-packages" in at or at.lower().endswith(_FONTS):
             return True
         return (at + os.sep).startswith(paths) and (os.path.isdir(at) or at.lower().endswith(_CODE))
 
@@ -62,7 +68,7 @@ def fence(folder):
             return
         if event == "ctypes.dlopen" and args and args[0] is None:
             return
-        if not (event == "open" or event.startswith("os.") or event in _READS or event.startswith(_REFUSED)):
+        if not (event == "open" or event.startswith("os.") or event in _READS or event.startswith(refused)):
             return
         inside.add(me())
         try:
@@ -80,8 +86,7 @@ def fence(folder):
                     return
             elif event in ("os.putenv", "os.unsetenv", "os.add_dll_directory"):
                 return
-            raise PermissionError(READS if event == "open" or event in _READS else
-                                  "The code of a plot only draws: it starts no programs and reaches no network.")
+            raise PermissionError(said[0] if event == "open" or event in _READS else said[1])
         finally:
             inside.discard(me())
 
@@ -185,6 +190,34 @@ def _legends_beside(figure) -> None:
             key.set_bbox_to_anchor((1.02, 1.0), transform=ax.transAxes)
 
 
+def drawn(space, plt):
+    """The figure the code left as `fig`, or the last one it drew; None without one that holds anything."""
+    figure = space.get("fig")
+    if not hasattr(figure, "savefig"):
+        figure = plt.figure(plt.get_fignums()[-1]) if plt.get_fignums() else None
+    return figure if figure is not None and (figure.axes or figure.texts or figure.images) else None
+
+
+def keep(figure, folder):
+    """The figure as the three files a plot is downloaded as."""
+    wide, high = figure.get_size_inches()
+    if max(wide, high) > 30:
+        figure.set_size_inches(wide * 30 / max(wide, high), high * 30 / max(wide, high))
+    _legends_beside(figure)
+    figure.savefig(os.path.join(folder, "plot.png"), bbox_inches="tight", pad_inches=0.12, facecolor="white",
+                   dpi=min(170, PIXELS / max(*figure.get_size_inches(), 1)))
+    for ax in figure.axes:
+        for layer in ax.collections:
+            if len(layer.get_offsets()) > MANY:
+                layer.set_rasterized(True)
+        for line in ax.lines:
+            if len(line.get_xdata(orig=False)) > MANY:
+                line.set_rasterized(True)
+    for kind in ("svg", "pdf"):
+        figure.savefig(os.path.join(folder, f"plot.{kind}"), bbox_inches="tight", pad_inches=0.12,
+                       facecolor="white", dpi=300)
+
+
 def main(folder):
     with open(os.path.join(folder, "job.json"), encoding="utf-8") as f:
         job = json.load(f)
@@ -236,28 +269,11 @@ def main(folder):
     fence(folder)
     try:
         exec(code, space)  # noqa: S102 -- read by plotstep.check, behind the fence
-        figure = space.get("fig")
-        if not hasattr(figure, "savefig"):
-            figure = plt.figure(plt.get_fignums()[-1]) if plt.get_fignums() else None
-        if figure is None or not (figure.axes or figure.texts or figure.images):
+        figure = drawn(space, plt)
+        if figure is None:
             raise ValueError("nothing was drawn: draw with plt, or leave the figure as fig")
         out["numbers"] = rows_of(space.get("numbers"), pd)
-        wide, high = figure.get_size_inches()
-        if max(wide, high) > 30:
-            figure.set_size_inches(wide * 30 / max(wide, high), high * 30 / max(wide, high))
-        _legends_beside(figure)
-        figure.savefig(os.path.join(folder, "plot.png"), bbox_inches="tight", pad_inches=0.12, facecolor="white",
-                       dpi=min(170, PIXELS / max(*figure.get_size_inches(), 1)))
-        for ax in figure.axes:
-            for layer in ax.collections:
-                if len(layer.get_offsets()) > MANY:
-                    layer.set_rasterized(True)
-            for line in ax.lines:
-                if len(line.get_xdata(orig=False)) > MANY:
-                    line.set_rasterized(True)
-        for kind in ("svg", "pdf"):
-            figure.savefig(os.path.join(folder, f"plot.{kind}"), bbox_inches="tight", pad_inches=0.12,
-                           facecolor="white", dpi=300)
+        keep(figure, folder)
     except BaseException as problem:  # noqa: BLE001 -- said on the step, with its line
         line = line_of(problem)
         out = {"error": (f"Line {line}: " if line else "") + words(problem, names)}

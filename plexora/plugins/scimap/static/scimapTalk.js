@@ -34,7 +34,26 @@ window.ScimapTalk = (function () {
         list_rois: "read the ROIs",
         get_qc_results: "read the quality checks",
         scimap_ask_person: "left you a task",
+        "computer.environments": "looked at this computer",
+        "computer.run_command": "ran a command",
+        "computer.jobs": "looked at a running command",
+        "computer.command_output": "looked at a running command",
+        "computer.stop_command": "stopped a command",
+        "computer.read_file": "read a file",
+        "computer.list_files": "looked through files",
+        "computer.search_files": "looked through files",
+        "computer.write_file": "wrote a file",
+        "computer.edit_file": "changed a file",
     };
+    /** What a call on this computer does, as it is: the command itself, or the file. Null for any other call. */
+    function onComputer(tool, args) {
+        if (!String(tool || "").startsWith("computer.")) return null;
+        const a = args || {};
+        const what = String(a.command || a.path || "");
+        const title = { "computer.run_command": "Run this command?", "computer.write_file": "Write this file?",
+            "computer.edit_file": "Change this file?", "computer.read_file": "Read this file?" }[tool] || "Allow this?";
+        return { title, what, says: String(a.description || "") };
+    }
     // The step is what these show; bookkeeping shows nothing.
     const MAKES_STEP = new Set(["scimap_analyze", "scimap_gate", "scimap_test_question"]);
     const SILENT = new Set(["load_tool", "call_tool", "server_info", "todo", "update_checklist"]);
@@ -141,6 +160,7 @@ window.ScimapTalk = (function () {
         case "tool_call": {
             if (SILENT.has(e.tool)) break;
             const call = { id: e.tool_use_id, tool: e.tool, purpose: (e.arguments || {}).purpose || null, ok: null, why: null,
+                on: onComputer(e.tool, e.arguments),
                 step: MAKES_STEP.has(e.tool) };
             if (last && last.kind === "work" && last.after === turn.last) last.calls.push(call);
             else add({ kind: "work", calls: [call] });
@@ -162,6 +182,13 @@ window.ScimapTalk = (function () {
                 if (!used.cells.includes(e.cell_id)) used.cells.push(e.cell_id);
                 break;
             }
+            if (e.stage === "refused") {
+                // It never ran and is off the page.
+                turn.cells = turn.cells.filter((c) => c !== e.cell_id);
+                turn.last = turn.cells[turn.cells.length - 1] || null;
+                turn.doing = null;
+                break;
+            }
             if (!turn.cells.includes(e.cell_id)) turn.cells.push(e.cell_id);
             turn.last = e.cell_id;
             turn.doing = e.stage === "started" ? e.cell_id : null;
@@ -179,10 +206,15 @@ window.ScimapTalk = (function () {
             else add({ kind: "live", cell: e.cell_id, projects: e.projects || [], open: true });
             break;
         }
-        case "approval_requested":
+        case "approval_requested": {
+            // Not done yet: the card asks, and the line about it waits for the answer.
+            const waits = turn.items.flatMap((i) => i.kind === "work" ? i.calls : []).reverse().find((c) => c.tool === e.tool && c.ok === null);
+            if (waits) waits.held = "asked";
             add({ kind: "approval", approval: e.approval_id, tool: e.tool, purpose: e.purpose || "", args: e.arguments || {}, status: "pending" });
             break;
+        }
         case "approval_decided":
+            turn.items.forEach((i) => i.kind === "work" && i.calls.forEach((c) => { if (c.held === "asked") c.held = null; }));
             turn.items.forEach((i) => { if (i.kind === "approval" && i.approval === e.approval_id) i.status = e.status; });
             break;
         case "paused":
@@ -406,5 +438,5 @@ window.ScimapTalk = (function () {
         };
     }
 
-    return { blank, reduce, cut, placed, plans, checks, words, workWords, blocks, inline, statements };
+    return { blank, reduce, onComputer, cut, placed, plans, checks, words, workWords, blocks, inline, statements };
 })();

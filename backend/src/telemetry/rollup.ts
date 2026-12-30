@@ -72,10 +72,13 @@ export const PERF_DIMS: Record<string, string[]> = {
  * Counter events with only `count` keys, folded into rollup_perf_day as
  * counts (n, ok = n, no bins), split by these dims: the website's loader
  * counting the browsers it asks to update (`site.summary`.`refused`), shown
- * on the Performance page by browser, version and OS.
+ * on the Performance page by browser, version and OS; and the agent calls that
+ * were turned away (`agent.refusal`), shown on the Features page by where in
+ * the source. A key without one of the dims leaves it out.
  */
 export const COUNT_DIMS: Record<string, string[]> = {
   'site.summary': ['browser', 'major', 'os'],
+  'agent.refusal': ['name', 'tool', 'kind', 'code', 'place', 'line', 'why', 'how'],
 };
 
 /** Record props with this dim subset, for band-valued (ms_labels) props. */

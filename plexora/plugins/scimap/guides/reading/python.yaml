@@ -1,0 +1,63 @@
+# How to read this: what a script left (server/pystep.py). It can hold anything, so the words say what holds for
+# all of them.
+family: python
+line: null
+views:
+  picture:
+    question: What does the script draw?
+    patterns:
+    - see: A difference between groups or images.
+      may_mean: What the script measures differs between them.
+      or: Few {units}, or one {sample}, stand behind it.
+    cannot_conclude: A difference between conditions; nothing is tested here.
+    mistakes: Reading the plot without the script that drew it.
+    next: Compare groups to test a difference across {sample}s.
+  overlay:
+    question: Do the {units} the script marked look as expected in the image?
+    note:
+      observed: Each {unit} filled by its value of the column, over the image.
+      hypothesis: A value on the wrong {units} points at the script, or at how the {units} were outlined.
+    patterns:
+    - see: The marked {units} sit where the image shows what the script asks for.
+      may_mean: The script finds what it is meant to find.
+      or: The script reads the same stain that is shown.
+    cannot_conclude: That every {unit} is right; look in more than one place.
+    mistakes: Reading a blank {unit} as a No.
+    next: Subset to keep the {units} of one value.
+  tissue:
+    question: Which {units} did the script give each value?
+    patterns:
+    - see: One value gathers in one place.
+      may_mean: What the script measures differs across the tissue.
+      or: The script depends on where a {unit} is, such as a distance.
+    cannot_conclude: That the values are right; read the script for what it counts and leaves out.
+    mistakes: Reading a blank {unit} as a No.
+    next: Subset to keep the {units} of one value.
+  perimage:
+    question: How do the values differ between {sample}s?
+    patterns:
+    - see: One {sample} holds more of a value than the others.
+      may_mean: What the script measures differs in that {sample}.
+      or: That {sample} is stained, segmented or cut differently.
+    cannot_conclude: A difference between conditions; nothing is tested here.
+    mistakes: Comparing shares where a {sample} has few {units}.
+    next: Compare groups to test the shares across {sample}s.
+  spread:
+    question: How do the values spread in each {sample}?
+    patterns:
+    - see: One {sample} is shifted from the others.
+      may_mean: What the script measures differs in that {sample}.
+      or: That {sample} is stained, segmented or cut differently.
+    cannot_conclude: A difference between conditions; nothing is tested here.
+    mistakes: Reading the widest part as the mean.
+    next: Subset to keep the {units} in a range of values.
+  table:
+    question: How many {units} have each value?
+    patterns:
+    - see: Very few {units} with a value.
+      may_mean: They are rare.
+      or: The script asks for more than it should, or misses a name spelled another way.
+    cannot_conclude: Anything about {sample}s not in this notebook.
+    mistakes: Leaving out the {units} without a value.
+    next: The step's script, for how each value was made.
+look_next: 'Use the column: color, group or subset the {units} by it.'

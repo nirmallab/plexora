@@ -72,7 +72,12 @@ describe('admin pages', () => {
     expect(features.features.find((f: any) => f.feature === 'gating.gate.adjust')).toMatchObject({ n: 24, installs: 2, label: expect.any(String) });
     expect(features.unused).toContain('roi.region.create');
     expect(features.unused).not.toContain('gating.gate.adjust');
+    expect(features.refusals[0]).toMatchObject({ name: 'gating.auto', place: 'agentsteps.analyze', n: 24 });
+    const page = await (await admin('/admin/features', { headers: { Accept: 'text/html' } })).text();
+    expect(page).toContain('Agent calls that failed');
+    expect(page).toContain('agentsteps.analyze');
     const perf = (await (await admin('/admin/performance?axis=browser')).json()) as Record<string, any>;
+    expect(perf.metrics.some((m: any) => m.metric.startsWith('agent.refusal'))).toBe(false);
     expect(perf.metrics.find((m: any) => m.metric === 'render.summary.tile_ms').value).toBe('firefox');
     const errors = (await (await admin('/admin/errors')).json()) as Record<string, any>;
     expect(errors.errors[0]).toMatchObject({ fp: '0123456789abcdef', count: 24, installs: 2, exception: 'KeyError' });

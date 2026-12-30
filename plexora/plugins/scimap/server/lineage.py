@@ -119,6 +119,9 @@ def columns_made(run) -> set:
     if (run or {}).get("tool") == "regions" or effective.get("regions"):
         made |= {str(s).partition(":")[2] for s in (run or {}).get("outputs") or [] if str(s).startswith("obs:")}
         made |= {str(s).partition(":")[2] for s in effective.get("writes_columns") or []}
+    elif effective.get("writes_columns"):
+        # A Python step (pystep.py): every column its script left, of which its label is the first.
+        made |= {str(s).partition(":")[2] for s in effective["writes_columns"] if str(s).startswith("obs:")}
     return made
 
 
@@ -185,14 +188,15 @@ def after_run(document, cell, run, previous, name) -> None:
         # A failed attempt between two good runs replaced nothing: what this run replaced is the result shown.
         previous = shown_run({"run": previous}) or previous or {}
         same = run.get("result_of") and run.get("result_of") == previous.get("result_of", previous.get("run_id"))
-        if label and previous.get("status") == "done" and not same:
+        if (label or columns_made(previous)) and previous.get("status") == "done" and not same:
             stamp = time.strftime("%H:%M", time.localtime(run["finished_at"]))
             # Only readers on this step's data object (ARCHITECTURE-R2-01);
             # those with read tokens derive it from the content stamps, a
             # reuse included: a kept version goes back through the bridge with
             # the stamps it wrote (WP07), so a reader whose input is back to
             # what it read is Done again (ARCHITECTURE-R5-04).
-            mark_readers(document, columns_made(run) | {label}, f"{name} was rerun at {stamp}.", skip=cell["id"],
+            gone = columns_made(previous) if cell["tool"] == "python" else set()  # a column this run no longer makes
+            mark_readers(document, columns_made(run) | gone | {label}, f"{name} was rerun at {stamp}.", skip=cell["id"],
                          data_id=None if cell["tool"] == "regions" else cell.get("data_id") or MAIN,
                          untracked=True)
 
@@ -205,7 +209,8 @@ def after_make_current(document, cell, run, previous, name) -> None:
     clear(cell)
     label = label_of(run)
     old_label = label_of(previous)
-    mark_readers(document, {label, old_label}, f"{name} v{run['version']} was made current.",
+    several = columns_made(run) | columns_made(previous) if cell["tool"] == "python" else set()
+    mark_readers(document, {label, old_label} | several, f"{name} v{run['version']} was made current.",
                  skip=cell["id"], input=label, untracked=True)
 
 
@@ -256,7 +261,8 @@ def producer(document, label, data_id=None):
         # The result on show: a failed or cancelled rerun leaves it in the
         # file, so it still produces its column (ARCHITECTURE-R5-02).
         run = shown_run(cell) or {}
-        if label and run.get("status") == "done" and label_of(run) == label:
+        if label and run.get("status") == "done" and (label_of(run) == label or (
+                cell.get("tool") == "python" and label in columns_made(run))):
             if data_id is None or (cell.get("data_id") or MAIN) == data_id:
                 return cell, run
             found.append((cell, run))

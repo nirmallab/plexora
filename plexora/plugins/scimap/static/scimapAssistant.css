@@ -484,6 +484,22 @@ a.sm-as-cite.is-source:hover { background: #eef2f7; }
 .sm-as-fold:hover, .sm-as-checks:hover { color: var(--sm-ink); }
 .sm-as-calls { color: var(--text-secondary); font-size: 12.5px; line-height: 20px; list-style: none; margin: 4px 0 0; padding: 0 0 0 24px; }
 .sm-as-calls li.is-bad { color: var(--sm-warn-ink); }
+/* A command, or a file's path: as it is, on one line; the card that asks shows all of it. */
+.sm-as-calls code, .sm-as-line code { font-family: var(--sm-mono); font-size: 11.5px; overflow-wrap: anywhere; }
+.sm-as-calls code { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-as-command {
+    background: var(--surface-2);
+    border-radius: var(--radius-md, 8px);
+    font-family: var(--sm-mono);
+    font-size: 12px;
+    line-height: 18px;
+    margin: 0;
+    max-height: 180px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    padding: 8px 10px;
+    white-space: pre-wrap;
+}
 
 .sm-as-checks {
     border: 1px dashed var(--border-strong);

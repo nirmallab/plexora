@@ -514,8 +514,8 @@ def draw(tool_id, eff, path, work, view_id, opts=None, display=None, data=None) 
     c = views.context(tool_id, eff, work, display)
     view = views.find(tool_id, view_id, c)
     own = registry.added(tool_id)
-    if view is not None and own is not None and own.draw is not None:
-        return own.draw(eff, view)  # a picture the run made and kept (Custom plot)
+    if view is not None and own is not None and own.draw is not None and (own.make is None or view.kind == "image"):
+        return own.draw(eff, view)  # a picture the run made and kept (Custom plot, a Python step's figure)
     if view is None:
         return {"view": view_id, "title": "", "kind": "plot",
                 "error": "This step does not offer that view."}
@@ -1566,7 +1566,7 @@ def export(tool_id, eff, path, work, name, fmt, display=None, cell=None, view=No
     if fmt not in FORMATS:
         raise ValueError(f"Unknown format {fmt!r}.")
     own = registry.added(tool_id)
-    if own is not None and own.export is not None:
+    if own is not None and own.export is not None and (own.make is None or "picture" in (view, name)):
         return own.export(eff, fmt)
     c = views.context(tool_id, eff, work, display)
     if view:

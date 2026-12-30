@@ -237,6 +237,12 @@ export async function features(meter: Meter, f: Filters) {
   const transitions = await run(
     `SELECT from_cap, to_cap, SUM(n) AS n FROM rollup_transition_day WHERE ${range} GROUP BY 1, 2 ORDER BY n DESC LIMIT 30`,
   );
+  const turnedAway = refusals(
+    await run(
+      `SELECT version, metric, dims_key, SUM(n) AS n FROM rollup_perf_day
+       WHERE ${range} AND metric IN ('agent.refusal.n', 'agent.refusal.repeated', 'agent.refusal.ended') GROUP BY 1, 2, 3`,
+    ),
+  );
   // Friction alone (a lock shown, say) is not a use.
   const usedIds = new Set(used.filter((row) => row.n > 0).map((row) => row.feature));
   return {
@@ -247,6 +253,46 @@ export async function features(meter: Meter, f: Filters) {
     functions: functions.map(withPercentiles),
     capabilities: capabilities.map(withPercentiles),
     transitions,
+    ...turnedAway,
+  };
+}
+
+const dimsOf = (key: unknown): Record<string, string> =>
+  Object.fromEntries(
+    String(key)
+      .split(';')
+      .filter(Boolean)
+      .map((pair) => pair.split('=') as [string, string]),
+  );
+
+/**
+ * Agent calls that did not do what they were asked, one row per line of the
+ * source and version (a line moves between versions), most first; and per
+ * capability how the turns that met one ended.
+ */
+export function refusals(rows: Record<string, any>[]) {
+  const places = new Map<string, Record<string, any>>();
+  const ends = new Map<string, { name: string; recovered: number; stuck: number; repeated: number }>();
+  for (const row of rows) {
+    const d = dimsOf(row.dims_key);
+    const name = d.name ?? '';
+    if (row.metric === 'agent.refusal.n') {
+      const { tool, kind, code, place, line, why } = d;
+      const key = `${row.version}|${row.dims_key}`;
+      const held = places.get(key) ?? { name, tool, kind, code, place, line, why, version: row.version, n: 0 };
+      held.n += Number(row.n);
+      places.set(key, held);
+      continue;
+    }
+    const end = ends.get(name) ?? { name, recovered: 0, stuck: 0, repeated: 0 };
+    if (row.metric === 'agent.refusal.repeated') end.repeated += Number(row.n);
+    else if (d.how === 'recovered') end.recovered += Number(row.n);
+    else end.stuck += Number(row.n);
+    ends.set(name, end);
+  }
+  return {
+    refusals: [...places.values()].sort((a, b) => b.n - a.n).slice(0, 200),
+    refusal_ends: [...ends.values()].sort((a, b) => b.stuck - a.stuck || b.repeated - a.repeated),
   };
 }
 
@@ -263,12 +309,8 @@ export async function performance(meter: Meter, f: Filters, axis: string) {
   const safeAxis = PERF_AXES.includes(axis) ? axis : 'none';
   const groups = new Map<string, { metric: string; value: string; n: number; ok: number; err: number; max: number | null; bins: number[] }>();
   for (const row of rows) {
-    const dims = Object.fromEntries(
-      String(row.dims_key)
-        .split(';')
-        .filter(Boolean)
-        .map((pair) => pair.split('=') as [string, string]),
-    );
+    if (String(row.metric).startsWith('agent.refusal')) continue; // no timing: on the Features page
+    const dims = dimsOf(row.dims_key);
     const value = safeAxis === 'none' ? '' : dims[safeAxis] ?? '(none)';
     const key = `${row.metric}|${value}`;
     const group = groups.get(key) ?? { metric: row.metric, value, n: 0, ok: 0, err: 0, max: null, bins: new Array(VECTORS.hist_bins).fill(0) };

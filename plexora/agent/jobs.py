@@ -183,6 +183,8 @@ class JobStore:
     # -- running ---------------------------------------------------------
 
     def submit(self, call, inp) -> dict:
+        from plexora.telemetry.agent_hooks import carried
+
         capability = call.capability
         job_id = new_job_id()
         record = {
@@ -193,7 +195,7 @@ class JobStore:
             "submitted_at": now_iso(), "started_at": None, "finished_at": None,
             "result": None, "error": None, "pid": os.getpid(),
             "_cancel": threading.Event(), "_done": threading.Event(),
-            "_folder": self.folder, "_last_persist": 0.0,
+            "_folder": self.folder, "_last_persist": 0.0, "_told": carried(),
         }
         call.job = record
         call.store = self
@@ -232,12 +234,15 @@ class JobStore:
     def _run(self, record, call, inp):
         from time import perf_counter
 
+        from plexora.telemetry.agent_hooks import job_left, job_started
+
         started = perf_counter()
         record["status"] = "running"
         record["started_at"] = now_iso()
         record["progress"] = {**record["progress"], "message": "running"}
         self._persist(record)
         handed_on = False
+        job_started(call.capability, record.pop("_told", (None, None)))
         try:
             if cancel_requested(record):
                 raise JobCancelled()
@@ -257,6 +262,7 @@ class JobStore:
         except (JobCancelled, Exception) as exc:
             self._ended(record, call, exc)
         finally:
+            job_left()
             if not handed_on:
                 self._finished(record, call, started)
 
@@ -337,7 +343,10 @@ class JobStore:
                                    "capability": capability.name,
                                    "project": call.project_name, "job_id": record["job_id"]})
             return
+        from plexora.telemetry.agent_hooks import job_failed
+
         error = as_agent_error(exc)
+        job_failed(capability, exc, error.code)
         record["status"] = "failed"
         record["error"] = error.to_problem()
         if capability.permission != "read" and not call.receipted:

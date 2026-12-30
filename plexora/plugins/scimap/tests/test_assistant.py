@@ -513,6 +513,73 @@ def test_a_refusal_reads_as_one_and_a_wrong_table_name_says_what_there_is(world)
     assert said["ok"] and "rows" in json.dumps(said)
 
 
+def test_what_goes_wrong_is_counted_by_its_place_and_never_by_its_words(world, telemetry_enabled):
+    """The assistant's failed calls, as telemetry tells them: a made-up tool, column or value is the model's words."""
+    from plexora.telemetry import schema
+
+    t, _fake = telemetry_enabled
+    conversation = world.ask("what is in here?")
+    world.settled(conversation)
+    t.start(None, "terminal", upload=False)
+    service = assistant.service(world.id)
+    backend, policy = service._backend_of(conversation), service.policy()
+
+    def call(**arguments):
+        return backend.invoke("scimap_analyze", arguments, policy=policy)
+
+    for _ in range(3):
+        assert not call(tool="composition", params={"patient_29384": "x"})["ok"]
+    assert not call(tool="patient_29384")["ok"]
+    assert not call(tool="subset", only={"imageid": ["patient_29384"]})["ok"]
+    assert not call(tool="composition", views="patient_29384")["ok"]    # a field that does not validate
+    said = service.turn(conversation)
+    assert said.troubled == {"scimap.analyze": False}
+    assert call(tool="composition", params={})["ok"]
+    service._heard(conversation, {"event": "turn_finished"})
+    assert said.troubled == {}
+
+    t.sync()
+    rows = [(r[2], json.loads(r[3]), r[5]) for r in t.queue.snapshot(limit=10000)[0] if r[1] == "agent.refusal"]
+    told = [(d, n) for key, d, n in rows if key == "n"]
+    assert sum(n for _d, n in told) == 6 and {d["name"] for d, _n in told} == {"scimap.analyze"}
+    assert {d["tool"] for d, _n in told} == {"px.composition", "px.subset", "other"}
+    assert all(d["place"] != "none" and (d["line"] > 0 or d["place"].startswith("input.")) for d, _n in told), told
+    assert any(d["place"] == "input.views" for d, _n in told)
+    assert [(d, n) for key, d, n in rows if key == "repeated"] == [({"name": "scimap.analyze", "code": "invalid_input"}, 2)]
+    assert [(d, n) for key, d, n in rows if key == "ended"] == [({"name": "scimap.analyze", "how": "recovered"}, 1)]
+    assert "29384" not in json.dumps(rows)
+    for key, dims, _n in rows:
+        spec = schema.EVENTS["agent.refusal"].keys[key].dims
+        assert set(dims) == set(spec) and all(spec[k].type.check(v) for k, v in dims.items())
+
+
+def test_a_step_that_fails_as_it_runs_is_counted_where_it_failed(world, telemetry_enabled, monkeypatch):
+    from plexora.plugins.scimap.server import adapter
+
+    t, _fake = telemetry_enabled
+    conversation = world.ask("what is in here?")
+    world.settled(conversation)
+    t.start(None, "terminal", upload=False)
+
+    def broken(*a, **k):
+        raise ValueError("patient_29384")
+
+    monkeypatch.setattr(adapter, "function_for", broken)
+    service = assistant.service(world.id)
+    said = service._backend_of(conversation).invoke("scimap_analyze", {"tool": "cluster", "params": {}, "skip_quality": True},
+                                                    policy=service.policy())
+    t.sync()
+    rows = [json.loads(r[3]) for r in t.queue.snapshot(limit=10000)[0] if r[1] == "agent.refusal" and r[2] == "n"]
+    assert "29384" not in json.dumps(rows)
+    rows = [d for d in rows if d["kind"] == "failed"]    # the queue is the folder's: the test above left its refusals
+    assert [(d["kind"], d["tool"], d["name"]) for d in rows] == [("failed", "px.cluster", "scimap.analyze")], (said, rows)
+    assert rows[0]["place"] != "none" and rows[0]["line"] > 0
+    # The step's run is counted as any other, as an agent's.
+    runs = [json.loads(r[-2]) for r in t.queue.snapshot(limit=10000)[1] if r[-3] == "feature.run"]
+    assert ("agent", "refused") in [(d["driver"], d["outcome"]) for d in runs if d["feature"] == "notebook.step.run"]
+    assert all(d["driver"] == "agent" for d in runs if d["feature"] == "notebook.step.run")
+
+
 def test_a_plot_is_opened_as_asked_on_a_new_step_and_on_one_already_there(world):
     pair = {"view": "byimage", "settings": {"image_group": "arm", "from": "B cell", "to": ["CD4 T cell"]}}
     made = agentsteps.analyze(world.id, "interaction", {}, views=["matrix"], confirm=True)

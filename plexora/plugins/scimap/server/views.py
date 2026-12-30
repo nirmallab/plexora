@@ -36,6 +36,10 @@ MANY_FEATURES = 40
 TOP_EACH = 5
 
 
+#: A Python step's columns (pystep.py), as its plots choose among them: any, those of groups, those of numbers.
+MADE = ("made_column", "made_group", "made_number")
+
+
 @dataclass(frozen=True)
 class View:
     id: str
@@ -134,6 +138,9 @@ class Ctx:
     color: str | None = None
     group: str | None = None
     splits: list = field(default_factory=list)
+    #: A Python step: each column its script left, `{holds, groups}`, and whether it drew a figure.
+    made: dict = field(default_factory=dict)
+    drew: bool = False
     #: The kind of data (`lexicon` mode: imaging, st-cell, st-spot, st-bin).
     mode: str | None = None
     #: The coordinates' unit as printed: "µm" or "px".
@@ -344,6 +351,11 @@ class Ctx:
     @property
     def many(self) -> bool:
         return len(self.images) > 1
+
+    def left(self, control) -> list:
+        """The columns a Python step's script left that `control` (one of `MADE`) chooses among."""
+        numbers = {"made_number": True, "made_group": False}.get(control)
+        return [k for k, v in self.made.items() if numbers is None or (v["holds"] == "number") is numbers]
 
     def categories(self, column) -> list:
         return list((self.columns.get(column) or {}).get("categories") or [])
@@ -705,6 +717,11 @@ def context(tool_id, eff, work, display=None) -> Ctx:
         c.function = eff.get("key")
         c.on_cells = {col["name"]: col.get("kind") for col in work.get("columns") or []}
         c.group = c.group or (eff.get("display") or {}).get("group")
+    if tool_id == "python":
+        # The columns its script left, each with what it holds, and whether it drew (pystep.py).
+        there = {col["name"] for col in work.get("columns") or []}  # `columns` holds the groups alone
+        c.made = {k: v for k, v in (eff.get("made") or {}).items() if k in there}
+        c.drew = bool(eff.get("drew"))
     if tool_id == "fold_change":
         ref = [str(v) for v in (eff.get("kwargs") or {}).get("fromGroup") or ()]
         c.path = work.get("path")
@@ -1081,6 +1098,8 @@ def controls(c: Ctx) -> dict:
     return {
         "images": {"label": "Images", "section": "data", "type": "multi", "choices": c.images, "noun": "images"},
         "image": {"label": "Image", "section": "data", "type": "one", "choices": c.images},
+        # A Python step (pystep.py): which of the columns its script left.
+        **{k: {"label": "Column", "section": "data", "type": "one", "choices": c.left(k)} for k in MADE},
         "groups": {"label": group_noun.capitalize() if group_noun != "kinds" else "Cell kinds",
                    "section": "data", "type": "multi", "choices": c.groups, "noun": group_noun},
         "from": {"label": "From", "section": "data", "type": "multi", "choices": c.kinds, "noun": "kinds"},
@@ -4504,7 +4523,7 @@ _KEYS = {"length_unit", "images", "image", "groups", "from", "to", "target", "ma
          "groupby", "averaged", "scale", "standard", "dotscale", "bars", "prevalence", "order",
          "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer",
          "significant", "pval", "heat", "cmap", "compare", "basis", "sample", "target_cells", "measured",
-         "display", "floor", "sort", "values", "density",
+         "display", "floor", "sort", "values", "density", *MADE,
          # Related clusters (`RELATED`): its markers and tree, and what the page keeps of its cut -- where the tree
          # is cut (0 to 100), the clusters kept apart, those added to another's group, the names typed for groups,
          # and the names a merge replaced (for its undo).
@@ -4845,7 +4864,7 @@ def _roles(c: Ctx) -> dict:
 #: (owner, 2026-12-28); how it is drawn and what it leaves out stay in the sidebar. In the order they are read; one is
 #: on the plot of a view that has it among its `quick`, an image wherever there are several.
 SUBJECTS = ("pair_from", "pair_to", "from", "to", "area_pair", "feature", "markerA", "markerB", "markers", "marker_group",
-            "polar_marker", "polar_group", "polar_toward", "within", "region", "edge_types", "polar_image")
+            "polar_marker", "polar_group", "polar_toward", "within", "region", "edge_types", "polar_image", *MADE)
 IMAGE_KEYS = ("image", "images")
 
 
@@ -4881,6 +4900,7 @@ def catalogue(tool_id, c: Ctx) -> dict:
                  # cells that touch, Toward only after the test.
                  and (k != "within" or len(c.within) > 1) and (k != "image_group" or c.image_groups)
                  and (k != "region" or len((c.contrast or {}).get("regions") or ()) > 1)
+                 and (k not in MADE or len(c.left(k)) > 1)
                  and (k != "polar_group" or c.polar_groups) and (k != "polar_contacts" or c.contact)
                  and (k != "polar_toward" or c.towards)]
         if v.kind == "embedding" and v.fn in SCATTER_FNS:

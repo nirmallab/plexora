@@ -95,6 +95,8 @@ def _next(cell, *, first) -> str:
             else f"{lead} compare the groups."
     if tool == "custom_plot":
         return f"{lead} draw this plot: {agentsteps.step_name(cell)}."
+    if tool == "python":
+        return f"{lead} run a script for this: {agentsteps.step_name(cell)}."
     name = _lower(agentsteps.step_name(cell))
     return f"I'll run {name} as a check." if check else f"{lead} run {name}."
 
