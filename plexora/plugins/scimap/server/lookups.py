@@ -31,7 +31,7 @@ CITED = re.compile(r"\bsrc_[0-9a-f]{6,}\b")
 UNFOUNDED = ("unknown_source", "unreturned_paper")
 _URL = re.compile(r"https?://[^\s<>\"')\]]+")
 
-OFF = "Looking things up is switched off. The person can turn it on in the message box's menu, under Limits and " \
+OFF = "Looking things up is switched off. The person can turn it on in the BioCognia Intelligence menu, under Limits and " \
       "instructions. Say what you know from outside the data as not looked up."
 NOTE = "Cite one as [its id] right after the sentence it supports. A source is background, never evidence for a result."
 WEB_NOTE = "Web pages are the weakest source: say it is a web page, and prefer a paper. " + NOTE
@@ -185,12 +185,30 @@ def search(notebook_id, query, *, where="papers", limit=6, since=None) -> dict:
 
 
 def marker(notebook_id, name, *, organism="human") -> dict:
-    """What a protein is and where it is found, from UniProt."""
-    from plexora.plugins.scimap.server import ideas
+    """What a marker is: BioCognia's marker graph on what its stain means in tissue, then UniProt on the protein. UniProt
+    is asked by the graph's gene: by the stain's name it answers about another protein (2026-12-30: Pan-CK was PAN3,
+    Hoechst ABCG2). A cocktail and a dye have none."""
+    from plexora.plugins.scimap.server import ideas, naming
 
-    found = _ready()
-    said = _asked(found.lookupMarker, ideas._session(notebook_id), _checked(notebook_id, name),  # noqa: SLF001
-                  organism=organism)
+    node = naming._node(str(name or "").strip())  # noqa: SLF001
+    known = {k: v for k, v in {
+        "marker": node.get("canonical"), "found": True, "genes": node.get("gene") or None, "marks": node.get("lineage_text"),
+        "expression": node.get("expression"), "where_in_the_cell": node.get("compartment"), "caveats": node.get("caveats"),
+        "note": node.get("note")}.items() if v} if node else {}
+    genes = [str(g) for g in node.get("gene") or ()]
+    if node and not genes:
+        return {**known, "protein": "A stain of several proteins or of none: UniProt has no one entry for it."}
+    try:
+        found = _ready()
+        said = _asked(found.lookupMarker, ideas._session(notebook_id),  # noqa: SLF001
+                      genes[0] if genes else _checked(notebook_id, name), organism=organism)
+    except RunError as exc:
+        if not known:
+            raise
+        return {**known, "protein": f"Not looked up: {exc.message}"}
+    if known:
+        return {**known, "protein": {"gene": said["gene"], "source": _shown(said["source"]), "text": said["text"],
+                                     "keywords": said.get("keywords")} if said.get("found") else said.get("note"), "cite": NOTE}
     if not said.get("found"):
         return {"marker": said.get("marker"), "found": False, "note": said.get("note")}
     return {"marker": said["marker"], "gene": said["gene"], "found": True, "source": _shown(said["source"]),
@@ -306,8 +324,8 @@ def specs(Base, common) -> list:
          "input_model": SearchInput, "handler": lambda call, inp: search(
              inp.notebook_id, inp.query, where=inp.where, limit=inp.limit, since=inp.since)},
         {**common, "name": "scimap.lookup.marker", "tool_name": "scimap_look_up_marker",
-         "purpose": "What a marker is: the protein's function, where it is found, and the papers behind it (UniProt). "
-                    "Free.",
+         "purpose": "What a marker is: which cells its stain marks and what to beware of (BioCognia's marker graph), the "
+                    "protein's function and the papers behind it (UniProt). Free.",
          "input_model": MarkerInput, "handler": lambda call, inp: marker(
              inp.notebook_id, inp.marker, organism=inp.organism)},
         {**common, "name": "scimap.lookup.read", "tool_name": "scimap_read_source",

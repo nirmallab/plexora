@@ -98,6 +98,10 @@ window.ScimapAssistant = (function () {
                 this.state = { available: false };
             }
             if (this.gone) return;
+            if (this.state.summaries && this.ws.view) {
+                this.ws.view.notebook.summaries = this.state.summaries;
+                this.ws.paintColumn();
+            }
             // Notebook AI held back from this licence: nothing of the assistant is shown, the notebook is as it was.
             this.held = Boolean(this.state.held);
             if (this.held) return;
@@ -453,11 +457,21 @@ window.ScimapAssistant = (function () {
             const live = turn && turn.items.some((i) => i.kind === "live" && i.open && i.cell === turn.doing);
             if (next && next.state === "idle" && next.by && next.by.kind === "assistant") Object.assign(next, live ? { state: "running", live: true } : { state: "queued" });
             this.plan = new Map();
-            Talk.placed(this.talk, ids).forEach((p) => {
-                const at = p.after || "";
-                if (!this.plan.has(at)) this.plan.set(at, []);
-                this.plan.get(at).push(p);
+            const add = (at, p) => { if (!this.plan.has(at || "")) this.plan.set(at || "", []); this.plan.get(at || "").push(p); };
+            const kept = this.summaries();
+            const parts = Talk.placed(this.talk, ids).map((p) => {
+                const s = p.kind === "text" && p.item === Talk.closing(p.turn)
+                    ? kept.find((x) => x.conversation && x.conversation === this.conversation && x.turn === p.turn.n) : null;
+                if (!s) return p;
+                const key = "sum:" + s.id;
+                // The answer turns into its cell where it stands.
+                if (!this.nodes.has(key) && this.nodes.has(p.key)) { this.nodes.set(key, this.nodes.get(p.key)); this.nodes.delete(p.key); }
+                return Object.assign({}, p, { kind: "summary", key, summary: s });
             });
+            // The summaries of other conversations are cells of the notebook all the same.
+            kept.filter((s) => !s.removed && !parts.some((p) => p.summary === s))
+                .forEach((s) => add(s.after, { kind: "summary", key: "sum:" + s.id, summary: s, after: s.after }));
+            parts.filter((p) => !(p.summary && p.summary.removed)).forEach((p) => add(p.after, p));
             this.groups = new Map();
             Talk.checks(this.cells()).forEach((g) => g.cells.forEach((id) => this.groups.set(id, g)));
             this.used = new Set();
@@ -484,6 +498,8 @@ window.ScimapAssistant = (function () {
             return Boolean(g && !this.open.has("checks:" + g.key));
         }
 
+        summaries() { return (this.ws.view && this.ws.view.notebook.summaries) || []; }
+
         /** Whether anything was said after `id`. */
         follows(id) { return Boolean(this.plan && (this.plan.get(id) || []).length); }
 
@@ -491,17 +507,20 @@ window.ScimapAssistant = (function () {
         place(id, anchor) {
             (this.plan.get(id) || []).forEach((p) => {
                 const said = this.entry(p);
-                if (said) anchor = this.put(p.key, said.sig, said.draw, anchor);
+                if (said) anchor = this.put(p.key, said.sig, said.draw, anchor, said.slide);
                 if (said && anchor.smLive) anchor.smLive.show(p.item.projects);
             });
             return anchor;
         }
 
-        put(key, sig, draw, anchor) {
+        put(key, sig, draw, anchor, slide) {
             let held = this.nodes.get(key);
             if (!held || held.sig !== sig) {
                 const node = draw();
+                const from = slide && held && held.node.isConnected ? held.node.getBoundingClientRect().height : null;
+                if (held && slide && !held.node.classList.contains("sm-cell")) node.classList.add("is-made");
                 if (held) held.node.replaceWith(node);
+                if (from !== null) window.ScimapDom.slide(node, from);
                 else if (this.fresh) node.classList.add("is-in");
                 held = { sig, node };
                 this.nodes.set(key, held);
@@ -537,6 +556,58 @@ window.ScimapAssistant = (function () {
             if (held) held.node.scrollIntoView({ behavior: "smooth", block: "center" });
         }
 
+        // -- summary cells (server/summaries.py) --------------------------------------------------
+
+        /** A finished answer as a cell of the notebook: a step's own head, without a number (nothing reads it). */
+        summary(s) {
+            const open = !s.collapsed;
+            const lead = Talk.lead(s.text);
+            return { sig: JSON.stringify([open, s.text, this.citeKey(s)]), slide: true, draw: () => {
+                const node = h("section.sm-cell.sm-as-summary" + (open ? ".is-open" : ".is-folded"), { "aria-label": "Summary", "data-summary": s.id },
+                    h("div.sm-cell-head.is-toggle", null, icon("summary"), h("h2.sm-cell-title", null, "Summary"),
+                        h("span.sm-cell-sub", null, open ? "" : lead),
+                        iconButton(open ? "chevD" : "chevR", open ? "Collapse summary" : "Expand summary", () => this.foldSummary(s, open)),
+                        iconButton("dots", "Summary menu", (e) => this.ws.menu(e.currentTarget, [
+                            { label: "Copy text", icon: "copy", onSelect: () => this.copySummary(s) },
+                            { label: open ? "Collapse" : "Expand", icon: open ? "collapse" : "expand", onSelect: () => this.foldSummary(s, open) },
+                            { sep: true }, { label: "Delete summary", icon: "trash", onSelect: () => this.dropSummary(s) }])),
+                        h("button.sm-icon-btn.sm-cell-x", { type: "button", "aria-label": "Delete summary", "data-tooltip": "Delete summary",
+                            onclick: () => this.dropSummary(s) }, icon("x"))),
+                    open ? h("div.sm-as-text", null, this.prose(s)) : null);
+                node.addEventListener("click", (e) => {
+                    if (e.target.closest("button, a") || (open && !e.target.closest(".sm-cell-head"))) return;
+                    if (window.getSelection && String(window.getSelection()).length) return;
+                    this.foldSummary(s, open);
+                });
+                return node;
+            } };
+        }
+
+        /** At once, before the server answers, as a step folds. */
+        foldSummary(s, collapsed) {
+            // The view was read again since it was drawn.
+            (this.summaries().find((x) => x.id === s.id) || s).collapsed = collapsed;
+            this.ws.paintColumn();
+            this.ws.op({ op: "fold_summary", id: s.id, collapsed });
+        }
+
+        async dropSummary(s) {
+            if (!(await this.ws.op({ op: "remove_summary", id: s.id }))) return;
+            this.ws.toast("Summary deleted.", { label: "Undo", ms: 9000, run: () => this.ws.op({ op: "restore_summary", id: s.id }) });
+        }
+
+        /** Its words, with the steps' numbers as they are now. */
+        async copySummary(s) {
+            const text = s.text.replace(/\[steps?\s+([\d,\s\u2013and-]+)\]/gi, (all, said) => {
+                const now = [...new Set((said.match(/\d+/g) || []).map((k) => this.number((s.cites || {})[k])).filter(Boolean))];
+                return now.length ? "[step" + (now.length > 1 ? "s " : " ") + now.join(", ") + "]" : "";
+            }).replace(/\s*\[src_[^\]]*\]/gi, "");
+            try {
+                await navigator.clipboard.writeText(text);
+                this.ws.toast("Summary copied.");
+            } catch (err) { this.ws.toast("The text could not be copied."); }
+        }
+
         toggle(key) {
             if (this.open.has(key)) this.open.delete(key);
             else this.open.add(key);
@@ -565,6 +636,7 @@ window.ScimapAssistant = (function () {
                 return { sig: JSON.stringify([turn.text, about && this.number(about)]), draw: () => h("div.sm-as-asked", { "data-turn": turn.n },
                     about ? this.stepLink(about, "sm-as-about") : null, h("div.sm-as-bubble", null, turn.text)) };
             }
+            if (p.kind === "summary") return this.summary(p.summary);
             if (p.kind === "text") {
                 return { sig: JSON.stringify([item.live ? "live" : item.text, this.citeKey(item)]),
                     draw: () => h("div.sm-as-text", { "aria-live": item.live ? "polite" : null }, this.prose(item)) };
@@ -572,6 +644,21 @@ window.ScimapAssistant = (function () {
             // One view for as long as it goes on: drawing it again would load the viewer again.
             if (p.kind === "live") return this.running ? { sig: "live", draw: () => window.ScimapLive.view(this.ws, item) } : null;
             if (p.kind === "say") return { sig: item.text, draw: () => h("p.sm-as-say", null, item.text) };
+            if (p.kind === "file") {
+                const href = window.ScimapApi.fileUrl(this.id, item.name);
+                const line = () => h("div.sm-as-file", null, icon("file", "xs"),
+                    h("span", { title: item.name }, item.name), h("small", null, Talk.size(item.size)),
+                    item.figure ? h("a.sm-btn.sm-btn-sm", { href: this.ws.figurePage(item.figure), target: "_blank", rel: "noopener" }, icon("figure", "xs"), "Open in Figure Builder") : null,
+                    h("a.sm-btn.sm-btn-sm", { href, download: item.name }, icon("download", "xs"), "Download"));
+                return { sig: item.name + item.size, draw: () => /\.png$/i.test(item.name) ? h("figure.sm-as-picture", null,
+                    h("img", { src: href + "?view=1", alt: item.name, loading: "lazy" }), line()) : line() };
+            }
+            if (p.kind === "viewer") {
+                if (item.cell && !this.cell(item.cell)) return null;
+                return { sig: JSON.stringify([item.title, item.cell, item.asked]), draw: () => h("div.sm-as-file", null, icon("image", "xs"),
+                    h("span", { title: item.title }, item.title || "Image viewer"),
+                    h("button.sm-btn.sm-btn-sm", { type: "button", onclick: () => this.ws.openMapInViewer(item.cell, item.asked) }, "View in tissue")) };
+            }
             if (p.kind === "used") {
                 const cells = item.cells.filter((id) => this.cell(id));
                 return { sig: JSON.stringify(cells.map((id) => this.number(id))), draw: () => h("p.sm-as-used", null,
@@ -624,9 +711,12 @@ window.ScimapAssistant = (function () {
             const tool = this.ws.tools[args.tool];
             const gate = item.tool === "scimap_gate";
             const name = gate ? "Gate " + (args.markers || []).join(", ").replace(/, ([^,]*)$/, " and $1") : tool ? tool.name : Talk.words(item.tool);
-            // Skipping a gate on the images fits it to the values: the card says so, and then the line does.
-            const instead = gate && /skip/.test(item.purpose);
-            const title = gate ? name + "?" : "Run " + name + "?";
+            // Gating has two ways, and the free one is as much an answer as the paid one: both are named.
+            const fits = gate && /Fitted to the data/.test(item.purpose);
+            const keeps = gate && /keep them as they are/.test(item.purpose);
+            const paid = gate && /credits/.test(item.purpose);
+            const [yes, no] = paid ? ["Gate on the images", fits ? "Fit to the data" : keeps ? "Keep them" : "Skip"] : [gate ? "Gate" : "Run", "Skip"];
+            const title = fits ? name.replace(/^Gate /, "How should ") + " be gated?" : gate ? name + "?" : "Run " + name + "?";
             const params = Object.entries(args.params || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) =>
                 k.replace(/_/g, " ") + " " + (typeof v === "object" ? JSON.stringify(v) : v)).slice(0, 4).join(" · ");
             const between = args.between ? "Compared by " + args.between.by + (args.between.replicate ? ", one sample is one " + args.between.replicate : "") : "";
@@ -634,10 +724,10 @@ window.ScimapAssistant = (function () {
                 ? h("section.sm-as-card", { role: "group", "aria-label": title },
                     h("div.sm-as-card-head", null, h("strong", null, title), h("span.sm-as-wait", null, "Waiting for you")),
                     gate ? h("p", null, item.purpose) : params || between ? h("p", null, [params, between].filter(Boolean).join(". ")) : null,
-                    h("div.sm-as-actions", null, button(gate ? "Gate" : "Run", { kind: "primary", onclick: () => this.answer(item, true) }),
-                        button("Skip", { onclick: () => this.answer(item, false) })))
-                : h("div.sm-as-line", null, h("span", null, item.status === "approved" ? "You agreed to " + (gate ? name.replace(/^G/, "g") : name) + "."
-                    : instead ? "Not on the images: gates fitted to the values." : "Not run: " + name + "."))) };
+                    h("div.sm-as-actions", null, button(yes, { kind: "primary", onclick: () => this.answer(item, true) }),
+                        button(no, { onclick: () => this.answer(item, false) })))
+                : h("div.sm-as-line", null, h("span", null, item.status === "approved" ? "You agreed to " + (gate ? name.replace(/^G/, "g") + (paid ? " on the images" : "") : name) + "."
+                    : fits ? "You chose to fit the gates to the data." : keeps ? "The gates stay as they are." : "Not run: " + name + "."))) };
         }
 
         paused(p, item) {
@@ -909,7 +999,7 @@ window.ScimapAssistant = (function () {
             this.brand = h("button.sm-as-brand", { type: "button", hidden: true, "aria-haspopup": "dialog", "aria-label": "How to use " + NAME,
                 "data-tooltip": "How to use it", onclick: () => this.howTo() }, window.ScimapIcons.intelligence(), h("span", null, NAME));
             this.box = h("div.sm-as-box", { onclick: (e) => { if (e.target === e.currentTarget || e.target.classList.contains("sm-as-row")) this.input.focus(); } },
-                this.input, this.tab, iconButton("chevD", "Close the message box", () => this.fold(true, { chosen: true }), "sm-as-close"),
+                this.input, this.tab, iconButton("chevD", "Close " + NAME, () => this.fold(true, { chosen: true }), "sm-as-close"),
                 this.money,
                 h("div.sm-as-row", null, this.addButton, this.slash, this.viewers[0] || null, this.chip, h("span.sm-spacer"), this.brand, this.top, this.ring, this.mode, this.go));
             this.foot = h("p.sm-as-foot", { hidden: true });
@@ -922,7 +1012,7 @@ window.ScimapAssistant = (function () {
                 } });
             this.rest = h("div.sm-as-rest", { hidden: true }, this.viewers[1] || null, this.strip);
             this.inner = h("div.sm-as-inner", null, this.body, this.rest);
-            this.dock = h("div.sm-as-dock", { hidden: true, role: "region", "aria-label": "Message box" }, this.inner);
+            this.dock = h("div.sm-as-dock", { hidden: true, role: "region", "aria-label": NAME }, this.inner);
             this.folded = false;
         }
 
@@ -999,7 +1089,7 @@ window.ScimapAssistant = (function () {
             const words = this.running ? this.doing() : this.locked() ? this.credits.short || NAME : this.usable() ? "Ask " + NAME : "Find an analysis";
             const seconds = this.running ? Math.round((Date.now() - (this.since || Date.now())) / 1000) : 0;
             this.strip.classList.toggle("is-asking", Boolean(asks));
-            this.strip.setAttribute("aria-label", words + ". Open the message box");
+            this.strip.setAttribute("aria-label", words.includes(NAME) ? words : words + ". Open " + NAME);
             this.strip.replaceChildren(this.running ? h("span.sm-as-pulse", { "aria-hidden": "true" }) : this.usable() ? window.ScimapIcons.intelligence() : icon("search", "xs"),
                 h("span.sm-as-strip-words", null, words), ...(seconds > 4 && !asks ? [h("span.sm-as-strip-time", null, window.ScimapDom.clock(seconds))] : []), icon("chevD", "xs"));
         }
@@ -1381,7 +1471,7 @@ window.ScimapAssistant = (function () {
             const cid = this.conversation;
             this.ws.dialog((close) => [
                 h("div.sm-dialog-head", null, h("div", null, h("h1", null, "Delete this conversation?"))),
-                h("div.sm-dialog-body", null, h("p", null, "Its messages are deleted. The steps it added stay in the notebook.")),
+                h("div.sm-dialog-body", null, h("p", null, "Its messages are deleted. The steps and summaries it added stay in the notebook.")),
                 h("div.sm-dialog-foot", null, button("Cancel", { onclick: close }), button("Delete", { kind: "danger", onclick: async () => {
                     close();
                     try {
@@ -1481,7 +1571,7 @@ window.ScimapAssistant = (function () {
     /** The notebook menu's row: the message box, or its strip. */
     function menuItem(ws) {
         const folded = ws.assistant.folded;
-        return { label: folded ? "Open the message box" : "Close the message box", icon: folded ? "eye" : "eyeOff",
+        return { label: (folded ? "Show " : "Hide ") + NAME, icon: folded ? "eye" : "eyeOff",
             onSelect: () => ws.assistant.fold(!folded, { chosen: true }) };
     }
 

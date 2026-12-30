@@ -78,6 +78,21 @@ window.ScimapDiagrams = (function () {
             });
             return out;
         },
+        // Two structures, each inside a drawn line; the odd chosen cell outside belongs to neither.
+        outline() {
+            const cells = tissue(31);
+            const spots = [[40, 34, 21, 17], [90, 40, 14, 12]];
+            const inside = (p) => spots.some((s) => ((p[0] - s[0]) / s[2]) ** 2 + ((p[1] - s[1]) / s[3]) ** 2 < 0.92);
+            let out = `<path class="sm-dg-zone" d="M20 32c1-11 10-15 21-15 12 0 21 7 20 18-1 10-9 16-21 16-13 0-21-8-20-19z"/>` +
+                `<path class="sm-dg-acc-s sm-dg-thick" d="M20 32c1-11 10-15 21-15 12 0 21 7 20 18-1 10-9 16-21 16-13 0-21-8-20-19z"/>` +
+                `<path class="sm-dg-zone" d="M76 40c0-8 6-12 14-12s14 5 14 12-6 12-14 12-14-4-14-12z"/>` +
+                `<path class="sm-dg-acc-s sm-dg-thick" d="M76 40c0-8 6-12 14-12s14 5 14 12-6 12-14 12-14-4-14-12z"/>`;
+            cells.forEach((p) => {
+                const on = inside(p) ? p[2] < 0.8 : p[2] < 0.06;
+                out += dot(p, on ? "sm-dg-acc" : "sm-dg-faint", on ? 2 : 1.5);
+            });
+            return out;
+        },
         // Concentrated here, sparse there.
         hotspots() {
             const cells = tissue(37);
@@ -214,6 +229,7 @@ window.ScimapDiagrams = (function () {
     const ACCENT = {
         proximity: "#3a9a8c",
         aggregates: "#5560b0",
+        outline: "#a8583a",
         hotspots: "#c0566e",
         gradients: "#b07d1e",
         boundary: "#2f8a4f",

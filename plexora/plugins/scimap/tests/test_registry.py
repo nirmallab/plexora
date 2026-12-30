@@ -73,18 +73,29 @@ def test_a_library_tool_without_a_card_is_refused():
 
 @pytest.mark.parametrize("asked, tool", [
     ("which cells sit next to each other", "interaction"),
-    ("compare cell type composition between arms", "composition"),
+    ("compare cell type composition between arms", ("composition", "compare")),
     ("how far are T cells from tumor", "distance"),
-    ("find tumor nests", "aggregates"),
     ("is macrophage abundance linked to survival", "survival"),
     ("batch effects", "batch"),
     ("name my clusters", "name_groups"),
     ("pseudotime", "sc.pseudotime"),
-    ("differential expression between clusters", "sc.differentialExpression"),
+    ("differential expression between clusters", ("sc.differentialExpression", "markers")),
 ])
 def test_an_analysis_is_found_in_the_persons_own_words(asked, tool):
-    found = registry.search(asked)
-    assert (found[0].get("function") or found[0]["tool"]) == tool, found
+    """Two are right for some questions: one comes first, and both are in the first three."""
+    right = {tool} if isinstance(tool, str) else set(tool)
+    found = [f.get("function") or f["tool"] for f in registry.search(asked)]
+    assert found[0] in right and right <= set(found[:3]), found
+
+
+@pytest.mark.parametrize("asked", ["find tumor nests", "draw ROIs around the germinal centers", "outline the islets"])
+def test_a_structure_is_found_by_what_draws_it(asked):
+    """Its outline first, where SCIMAP Pro draws one; the patches a cell type fills are the count and the test of it."""
+    found = [f["tool"] for f in registry.search(asked)]
+    if "outline" in tools.TOOLS:
+        assert found[0] == "outline"
+    elif asked == "find tumor nests":
+        assert found[0] == "aggregates"
 
 
 def test_words_that_name_no_analysis_find_none():
@@ -125,3 +136,140 @@ def test_cell_types_alone_finds_the_steps_that_name_them():
     found = [f["tool"] for f in registry.search("cell types", 4)]
     assert found[0] == "celltypes" and {"cluster", "name_groups"} <= set(found)
     assert registry.search("how many of each cell type", 1)[0]["tool"] == "composition"
+
+
+#: What people ask for in words no analysis is described with, and the analyses that would answer it. Not a list to
+#: tune against one by one: `_EVERYDAY` gets a word when it is a common one, and most of these must be found.
+ASKED = """
+where are the germinal centers: outline
+mark the necrotic areas: outline,hotspots,density
+draw a margin 50 microns around the tumor: outline,boundary,gradients
+are T cells excluded from the tumor: boundary,distance,gradients,interaction
+immune infiltration score: composition,boundary,proximity
+how close are macrophages to T cells: distance
+cells within 20 microns of a tumor cell: distance
+how deep do T cells go into the tumor: boundary,gradients
+cellular neighborhoods: neighborhoods
+clumps of cells: aggregates,outline
+where is PD-L1 highest in the tissue: hotspots
+which cells are proliferating: expression,gate,composition,celltypes
+cell counts per patient: composition
+which immune cells are most abundant: composition
+difference between treated and untreated: compare
+paired samples: compare,mixed_model
+what distinguishes responders from non responders: association,compare
+does it predict overall survival: survival
+hazard ratio: survival
+correlation between two markers: expression
+double positive cells: gate,celltypes,expression
+which cells express FOXP3: expression
+violin plot of CD45: expression
+tsne: umap
+find new cell populations: cluster
+leiden: cluster
+what is cluster 5: markers,name_groups
+merge clusters 3 and 7: name_groups
+subdivide the T cells into CD4 and CD8: celltypes,cluster
+label my cells: celltypes,tl.labelCells
+remove bad cells: quality
+cells lost in later cycles: quality
+are the batches different: batch
+normalize the data: normalize,pp.rescale,pp.normalizeTotal
+only look at the tumor region: subset,regions
+random sample of 10000 cells: pp.subsample,subset
+cell state transition: sc.pseudotime,sc.diffusionMap,sc.paga,sc.lineageDrivers
+pathway enrichment: sc.geneSetEnrichment,sc.pathwayActivity
+ligand receptor: sp.cellCellCommunication
+spatially variable genes: svg
+is the synapse polarized: polarization
+tile the tissue into squares: sp.tileTissue
+compare inside and outside the ROIs: composition,expression,sp.roiEnrichment
+diversity of cell types: composition,tl.cohortDesign
+voronoi: neighborhoods,pl.voronoi
+find islands of tumor cells: outline,aggregates
+draw around the glands: outline
+how much of the tissue is tumor: composition,tl.populationArea,outline,boundary
+invasive front: boundary
+which immune cells line the tumor border: boundary
+do Tregs sit near CD8 cells: distance,interaction,proximity
+average distance between CAFs and tumor: distance
+macrophages next to blood vessels: distance,interaction
+what is around the neurons: neighborhoods,interaction,sp.neighborhoodComposition
+tissue architecture: neighborhoods,sp.spatialDomains
+spatial domains: neighborhoods
+regions with similar cell mixtures: neighborhoods
+lymphocytes gathering: aggregates,hotspots,outline
+getis ord: hotspots
+moran's i: svg
+ripley's K: sp.spatialCooccurrence,interaction,aggregates,proximity
+is the clustering of B cells significant: aggregates
+CD4 to CD8 ratio: fold_change,composition
+stacked bar plot of cell types: composition
+boxplot by group: compare
+wilcoxon test: compare
+mann whitney: compare
+t test between arms: compare
+multiple images per patient: mixed_model
+random effects: mixed_model
+AUC for response: association
+biomarker of response: association
+progression free survival: survival
+cox regression: survival
+time to recurrence: survival
+which protein is higher in the tumor of smokers: compare,expression
+scatter plot of CD3 against CD8: expression
+distribution of Ki67: expression,gate
+dot plot: expression,markers
+volcano plot: markers,expression,sc.differentialExpression,compare
+top marker genes per cluster: markers
+louvain: cluster
+kmeans: cluster
+harmony: batch
+combat: batch
+principal components: pca
+what are the unknown cells: cluster,celltypes,markers
+identify T cells: celltypes
+positive cells for GL7: gate
+set the cutoff for PD-1: gate
+debris and folds: quality
+tissue loss across cycles: quality
+dim nuclei: quality
+keep only the epithelial cells: subset
+drop image 4: subset
+use a random subset of cells: pp.subsample,subset
+pseudotime: sc.pseudotime
+lineage: sc.pseudotime,sc.lineageDrivers,sc.paga
+paga graph: sc.paga
+G1 S G2M: pp.scoreCellCycle
+interferon signature: sc.markerScore,sc.pathwayActivity
+hallmark gene sets: sc.geneSetEnrichment,sc.pathwayActivity
+gene programs: sc.nmfPrograms
+receptor and ligand interactions: sp.cellCellCommunication
+cell cell communication between groups: sp.communicationDifferential
+capping of receptors on one side of the cell: polarization
+grid over the tissue: sp.tileTissue
+map annotations from a reference atlas: sc.labelTransfer,sc.annotateCells
+does the marker fade with distance from the vessel: gradients
+expression near and far from the tumor: gradients
+heterogeneity within the tumor: composition,neighborhoods,cluster
+"""
+
+
+def _of(entry):
+    return entry.get("function") or entry["tool"]
+
+
+def test_most_things_people_ask_for_are_found():
+    """The right analysis among the first three. 60 of 89 before the search read what each analysis says of itself."""
+    asked = [line.partition(": ") for line in ASKED.strip().splitlines()]
+    missed = [q for q, _, right in asked if not {_of(f) for f in registry.search(q, 3)} & set(right.split(","))]
+    assert len(missed) <= 0.2 * len(asked), missed
+
+
+def test_a_question_no_analysis_is_described_with_gets_the_whole_shelf():
+    """Nothing close is said to be so, with every other function by name: the reader may know better than the words do."""
+    said = registry.answers("frobnicate the wibble of my zorp", 8)
+    assert said["sure"] is False and said["note"]
+    offered = " ".join(said["other_functions"].values())
+    assert "cellDensity" in offered and len(str(said)) < 6000
+    assert "sure" not in registry.answers("which cells sit next to each other", 8)

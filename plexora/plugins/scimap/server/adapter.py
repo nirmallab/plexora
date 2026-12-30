@@ -105,7 +105,7 @@ def _offer_this_plexora():
     def factory():
         from plexora import api
         from plexora.agent import registry
-        from plexora.agent.bridge_provider import PlexoraProvider
+        from plexora.plugins.scimap.server import markernames
 
         # The catalogue is filled the first time an agent route is used; a
         # notebook may ask before any has been (the gating plugin's tools
@@ -123,7 +123,7 @@ def _offer_this_plexora():
 
                 app = plexora.app
             registry.discover_installed(app)
-        return PlexoraProvider(notify=api.notify_viewers, origin=None)
+        return markernames.provider(notify=api.notify_viewers, origin=None)
 
     client.register_inprocess("plexora", factory)
 
@@ -180,7 +180,8 @@ def _missing(record, adata_or_handle, kwargs):
             if _unquote(parameter.get("default")) == name and kwargs.get(parameter["name"]):
                 actual = kwargs[parameter["name"]]
         if isinstance(actual, str) and actual not in columns:
-            missing.append(actual)
+            # "imageid::near": each value of the one in each value of the other, as SCIMAP Pro names a unit of two columns.
+            missing += [part for part in actual.split("::") if part not in columns]
     return missing
 
 

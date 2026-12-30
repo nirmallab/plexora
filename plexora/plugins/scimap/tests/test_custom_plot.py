@@ -122,6 +122,13 @@ def test_code_that_reaches_out_is_refused_before_it_runs(code):
         plotstep.check(code)
 
 
+def test_a_plot_written_for_the_whole_data_is_told_what_it_is_given():
+    """`adata` is a script's, and a plot's code met a bare NameError (2026-12-30)."""
+    with pytest.raises(ValueError, match="Line 2: .*`cells`.*not adata"):
+        plotstep.check("a = 1\nplt.hist(adata.obs['x'])")
+    plotstep.check("adata = cells\nplt.hist(adata['x'])")
+
+
 @pytest.fixture(scope="module")
 def cells():
     rng = np.random.default_rng(0)

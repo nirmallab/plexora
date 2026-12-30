@@ -99,10 +99,11 @@ def test_a_marker_on_one_cell_type_is_compared_on_those_cells(notebook):
     assert json.dumps(agentsteps.outline(notebook)["data"]["groupings"]).count("Fibroblast") == 1
 
 
-def test_two_cell_types_are_two_comparisons_and_a_wrong_name_says_what_there_is(notebook):
+def test_two_cell_types_are_one_corrected_test_and_a_wrong_name_says_what_there_is(notebook):
     rows = [{"text": "a", "row": [t, "PDL1"], "expect": "more", "group": "treated"} for t in ("Macrophage", "Treg")]
-    with pytest.raises(RunError, match="one cell type at a time"):
-        agentsteps.on_one_type(notebook, "expression", {}, BETWEEN, None, rows)
+    between = dict(BETWEEN)
+    assert agentsteps.on_one_type(notebook, "expression", {}, between, None, rows)[2] == rows
+    assert between["each"] == "phenotype", "each type is compared, all of them corrected together (acrosstypes.py)"
     with pytest.raises(RunError, match="Macrophage"):
         agentsteps.analyze(notebook, "expression", {}, only={"phenotype": ["Macrofage"]}, confirm=True)
     with pytest.raises(RunError, match="phenotype"):
@@ -110,10 +111,11 @@ def test_two_cell_types_are_two_comparisons_and_a_wrong_name_says_what_there_is(
 
 
 def test_two_groups_of_samples_are_not_places_in_the_tissue(notebook):
+    asked = {"source": "treatment", "target": "treated", "reference": "control"}
+    params, between = agentsteps._compares_samples(notebook, "expression", asked, None)  # noqa: SLF001
+    assert params == {} and between == {"by": "treatment", "groups": ["treated", "control"], "reference": "control"}
     with pytest.raises(RunError, match="between"):
-        agentsteps.analyze(notebook, "expression", {"source": "treatment", "target": "treated", "reference": "control"},
-                           confirm=True)
-    assert len(notebooks.view(notebook)["notebook"]["cells"]) == 1
+        agentsteps._compares_samples(notebook, "expression", {**asked, "source": "nope"}, None)  # noqa: SLF001
 
 
 def test_groups_that_are_not_batches_carry_no_caution(notebook):

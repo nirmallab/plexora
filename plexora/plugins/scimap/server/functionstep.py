@@ -80,6 +80,8 @@ _OPTIONS = {"knn": "Nearest cells", "ttest": "t-test", "gsea": "GSEA", "dpt": "D
 
 def title(key) -> str:
     """A function's name as a step's title."""
+    if key in _IN_WORDS:
+        return _IN_WORDS[key][0]
     name = str(key or "").split(".", 1)[-1]
     return _NAMES.get(name) or (words(name) if name else "SCIMAP Pro function")
 
@@ -113,6 +115,30 @@ def _cards() -> dict:
     return {key: moved.get(tool, tool) for key, tool in out.items() if tool in tools.TOOLS}
 
 
+def named(key) -> str:
+    """The function meant by `key`: its own name, or the one function of that name however it was written
+    (`cohort.sample_size` for `tl.sampleSize`)."""
+    from plexora.plugins.scimap.server import catalog
+
+    known = catalog.offered()
+    if key in known:
+        return key
+
+    def plain(name):
+        return re.sub(r"[^a-z0-9]", "", str(name).split(".")[-1].lower())
+
+    meant = [k for k in known if plain(k) == plain(key)]
+    same = [k for k in meant if k.split(".")[0] == str(key).split(".")[0]] or [k for k in meant if not k.startswith("pl.")]
+    return same[0] if len(same) == 1 else key
+
+
+def its_card(key) -> str | None:
+    """The analysis of its own that runs this function, where a step made of the function is refused for it."""
+    from plexora.plugins.scimap.server import catalog
+
+    return _cards().get(key) if key in catalog.offered() and key not in BESIDE_CARD and key not in CHANGES_DATA else None
+
+
 def refusal(key) -> str | None:
     """Why `key` cannot be a function step, or None when it can."""
     from plexora.plugins.scimap.server import catalog, tools
@@ -120,14 +146,16 @@ def refusal(key) -> str | None:
     from plexora.plugins.scimap.server import agentsteps
 
     known = catalog.offered()
+    if key not in known and key in tools.TOOLS:
+        return f"{key} is a tool of its own, not a function: call it as `tool` {key!r}, with its settings in `params`."
     if key not in known:
-        return f"SCIMAP Pro has no function {key!r}. Search the functions by what you want to learn."
+        return f"SCIMAP Pro has no function {key!r}. scimap_find_tool finds one by what you want to learn."
     if key.startswith("pl."):
         return "A plot is a view of a step's result: open it from the step that made the numbers."
     if key in CHANGES_DATA:
         return CHANGES_DATA[key]
     card = _cards().get(key)
-    if card:
+    if card and key not in BESIDE_CARD:
         return (f"{tools.TOOLS[card]['name']} runs this: use tool {card!r}, not a function."
                 + (f" {agentsteps.SUBSET_TAKES}" if card == "subset" else ""))
     if known[key].get("derives"):
@@ -143,6 +171,17 @@ def offered() -> dict:
     return {key: rec for key, rec in catalog.offered().items() if refusal(key) is None}
 
 
+#: Functions a tool runs for one thing they do, and that answer another question by themselves: `(name, what for)`.
+BESIDE_CARD = {
+    "sp.spatialQcMetrics": ("Tissue edge", "Marks the cells within a chosen distance (edgeDistance) of the outer edge of the "
+                            "tissue, its rim or border: to compare edge with interior, or to leave the outer part out with a subset."),
+}
+#: The functions named and described here for what they answer, where SCIMAP Pro's own name says how.
+_IN_WORDS = {**BESIDE_CARD, "tl.cohortDesign": (
+    "Compare patient details", "Whether two groups of patients or samples are alike or differ in their other details (age, sex, "
+                               "site, batch), each tested: a study's first table, and what could confound a comparison.")}
+
+
 def listing(work=None) -> list:
     """The functions for the picker: `{key, name, summary, group, evidence}`, those that read this kind of data
     first asked for by the registry's `modalities`."""
@@ -153,7 +192,7 @@ def listing(work=None) -> list:
         fits = rec.get("modalities") or []
         if kind and fits and kind not in fits:
             continue
-        out.append({"key": key, "name": title(key), "summary": _sentence(rec.get("summary")),
+        out.append({"key": key, "name": title(key), "summary": _IN_WORDS[key][1] if key in _IN_WORDS else _sentence(rec.get("summary")),
                     "group": rec.get("section") or rec.get("group") or "",
                     "tests": rec.get("evidence") == "cohort",
                     "find": " ".join([key, *(rec.get("synonyms") or []), *(rec.get("use_when") or [])]).lower()[:600]})
@@ -208,6 +247,59 @@ def _kind(param, record) -> tuple:
     return "text", {}
 
 
+def _result_of(param, record) -> list:
+    """The functions whose stored result this argument names (`values="compareGroups"`), [] when it names none."""
+    from plexora.plugins.scimap.server import catalog
+
+    default = _literal(param.get("default"))
+    if not isinstance(default, str) or not default:
+        return []
+    needs = [n for n in (record.get("requires") or {}).get("uns") or [] if n == default or n.startswith(f"{default}_")]
+    made = catalog.load().get("producers") or {}
+    # An embedding another function makes (`useRep="X_diffmap"`), and not one of the notebook's own steps.
+    found = {key for n in needs for key in made.get(f"uns:{n}") or []} or \
+        {key for key in made.get(f"obsm:{default}") or [] if key not in _MADE_BY}
+    return sorted(found) if all(k in catalog.offered() for k in found) else []
+
+
+def stored(field, document, cell_id=None) -> list:
+    """The results a `result_of` setting can read, latest last: `[(step id, its name in the data)]`."""
+    from plexora.plugins.scimap.server import notebooks
+
+    out = []
+    for cell in (document or {}).get("cells") or []:
+        if cell["id"] == cell_id:
+            break
+        eff = (notebooks._shown_run(cell) or {}).get("effective") or {}  # noqa: SLF001
+        if eff.get("key") in field["result_of"] and eff.get("label"):
+            out.append((cell["id"], eff["label"]))
+    return out
+
+
+def _stored(field, value, document, cell_id, work) -> str:
+    """The stored result a setting reads: the one named, by its step's id or its name; else the latest above."""
+    from plexora.plugins.scimap.server import tools
+
+    held = stored(field, document, cell_id)
+    if value:
+        named = dict(held).get(str(value), str(value))
+        kept = {str(k) for slot in ("uns", "obsm") for k in work.get(slot) or []}
+        if named in dict(held).values() or {named, f"{named}_params"} & kept:
+            return named
+    makes = " or ".join(title(k) for k in field["result_of"])
+    if value and held:
+        raise ValueError(f"{field['label']}: no result is called {value!r}. There is "
+                         + ", ".join(f"{name} (step {cid})" for cid, name in held) + ".")
+    if not held:
+        said = f"{field['label']} is the result of {makes}: run that first."
+        only = field["result_of"][0] if len(field["result_of"]) == 1 else None
+        if only and refusal(only) is None and not _tests(only) and not any(f["required"] for f in fields(only)):
+            # It needs nothing chosen: an assistant's step has it run first.
+            raise tools.StepFirst(TOOL, said, {"function": only})
+        raise ValueError(said)
+    return held[-1][1]
+
+
 #: The setting the notebook's own pixel size answers.
 MICRONS = "micronsPerUnit"
 
@@ -231,10 +323,18 @@ def fields(key) -> tuple:
         if name in _OWN or param.get("plumbing") or not name.isidentifier() or param.get("group") == "output":
             continue
         kind, extra = _kind(param, record)
+        if kind == "markers" and any(_result_of(p, record) for p in record.get("params") or []):
+            kind = "literal"    # the rows of another step's result, not markers of the data
         default = _literal(param.get("default"))
         field = {"name": name, "label": words(name), "kind": kind, "help": _sentence(param.get("description")),
                  "default": list(default) if isinstance(default, tuple) else default,
                  "required": bool(param.get("required")) and default is None, **extra}
+        if kind in ("number", "literal") and _LENGTH.search(str(param.get("description") or "")):
+            field["length"] = True
+        made_by = _result_of(param, record) if kind == "text" else []
+        if made_by:
+            field.update(result_of=made_by, default=None,
+                         placeholder=f"The latest {' or '.join(title(k) for k in made_by)}")
         if field["required"]:
             # The step waits for it, and says so before Run (scimapCells.js `needs`).
             typed = kind in ("text", "literal", "number")
@@ -256,10 +356,11 @@ def describe(key) -> dict:
     if record is None:
         return {}
     unit = record.get("experimental_unit") or {}
-    return {"function": key, "name": title(key), "summary": _sentence(record.get("summary")),
+    return {"function": key, "name": title(key), "summary": _IN_WORDS[key][1] if key in _IN_WORDS else _sentence(record.get("summary")),
             "use_when": list(record.get("use_when") or [])[:3], "not_when": list(record.get("not_when") or [])[:3],
             "evidence": record.get("evidence"), "unit": unit.get("kind"),
-            "settings": [{**{k: v for k, v in f.items() if k not in ("need", "need_text")}, **({"required": False, "help": "Left out: the notebook's pixel size."}
+            "settings": [{**{k: v for k, v in f.items() if k not in ("need", "need_text", "length")},
+                          **({"unit": 'px, or written with its unit: "10 µm"'} if f.get("length") else {}), **({"required": False, "help": "Left out: the notebook's pixel size."}
                                   if f["name"] == MICRONS else {})} for f in fields(key)],
             "writes": [o["spec"] for o in record.get("outputs") or [] if not o["spec"].endswith("_params}")],
             "views": [v["view"] for v in _plots(record)], "next": list(record.get("next") or [])}
@@ -268,10 +369,35 @@ def describe(key) -> dict:
 # -- the settings as a call -----------------------------------------------------------------
 
 
-def _coerce(field, value):
-    """A value typed or sent as text, as the type its argument takes."""
+#: How SCIMAP Pro says that an argument is a length on the tissue.
+_LENGTH = re.compile(r"in\s+the\s+units\s+of\s+the\s+coordinate\s+columns")
+
+
+def _measured(field, value, per):
+    """A length written with its unit ("100 µm", or a list of them) in the unit of the positions, `per` µm each."""
+    from plexora.plugins.scimap.server import units
+
+    if isinstance(value, (list, tuple)):
+        return [_measured(field, v, per) for v in value]
+    if isinstance(value, str) and "," in value:
+        return [_measured(field, v.strip(" []()"), per) for v in value.split(",") if v.strip(" []()")]
+    given = units.with_unit(value)
+    if given is None:
+        return value
+    number, unit = given
+    if unit == "um" and not per:
+        raise ValueError(f"The pixel size is not known, so {field['label'].lower()} cannot be set in µm.")
+    if unit == "px" and per == 1.0:
+        raise ValueError(f"The positions are in µm: set {field['label'].lower()} in µm.")
+    return units.kept(number, per) if unit == "um" else number
+
+
+def _coerce(field, value, per=None):
+    """A value typed or sent as text, as the type its argument takes. `per`: µm in a unit of the positions."""
     if value in (None, "", [], {}):
         return None
+    if field.get("length"):
+        value = _measured(field, value, per)
     kind = field["kind"]
     if kind == "toggle":
         return value if isinstance(value, bool) else str(value).strip().lower() in ("true", "1", "yes", "on")
@@ -392,7 +518,7 @@ def _tests(key) -> bool:
 
 def plan(params, work, document, cell_id) -> dict:
     """The step's call: `{key, kwargs, label, inputs}`, with every setting it was left to fill said in it."""
-    from plexora.plugins.scimap.server import catalog, pieces, tools, units
+    from plexora.plugins.scimap.server import alike, catalog, pieces, tools, units
 
     key = str((params or {}).get("function") or "")
     if not key:
@@ -408,11 +534,20 @@ def plan(params, work, document, cell_id) -> dict:
         raise ValueError(f"{title(key)} has no setting {', '.join(map(repr, unknown))}. "
                          f"It has: {', '.join(form) or 'none'}.")
     roles = tools.column_roles(document, work)
-    kwargs = {n: v for n, v in ((n, _coerce(form[n], v)) for n, v in given.items()) if v is not None}
+    per = _microns(document, work) if any(form[n].get("length") for n in given) else None
+    kwargs = {n: v for n, v in ((n, _coerce(form[n], v, per)) for n, v in given.items()) if v is not None}
     for name, column in column_defaults(key, document, work, roles, cell_id).items():
         kwargs.setdefault(name, column)
+    if key == alike.FUNCTION and "candidateColumns" not in kwargs:
+        found = alike.details(document, work, {v for v in kwargs.values() if isinstance(v, str)})
+        if found:
+            kwargs["candidateColumns"] = found
     if MICRONS in form and MICRONS not in kwargs and _microns(document, work):
         kwargs[MICRONS] = _microns(document, work)
+    for name, f in form.items():
+        if f.get("result_of"):
+            kwargs[name] = _stored(f, kwargs.get(name), document, cell_id, work)
+    _made_first(record, form, kwargs, work)
     missing = [form[n]["label"] for n in form if form[n]["required"] and n not in kwargs]
     if missing:
         raise ValueError(f"Set {' and '.join(missing)} first.")
@@ -429,9 +564,14 @@ def plan(params, work, document, cell_id) -> dict:
         if chosen is None and _COUNTS.search(str(layer.get("description") or "")):
             chosen = "raw" if "raw" in (work.get("layers") or ["raw"]) else None
             read = {"layer": chosen}
+        elif chosen is None and "aggregate" in takes and tools._rna(work) \
+                and kwargs.get("aggregate", "sum") == "sum":  # noqa: SLF001
+            read = {"layer": tools.counts_layer(work)}    # a sum over cells is of counts, never of their logs
         else:
             read, before = tools.matrix_for(work, chosen, takes_log="log" in takes)
-        kwargs = {**kwargs, **{k: v for k, v in read.items() if k in takes and k not in given}}
+        kwargs = {**kwargs, **{k: v for k, v in read.items() if k in takes and (k == "layer" or k not in given)}}
+        if "aggregate" in takes and "aggregate" not in given and not tools._rna(work):  # noqa: SLF001
+            kwargs["aggregate"] = "mean"    # intensities have no library to sum
     if "imageId" in takes:
         # Neighbor graphs are kept inside a piece of tissue; anything counted per sample is counted per image.
         kwargs["imageId"] = pieces.spatial_key(work) if "xCoordinate" in takes else \
@@ -460,6 +600,28 @@ def plan(params, work, document, cell_id) -> dict:
     return out
 
 
+#: What a function reads that is made by one routine step on counts: the function making it, and that step.
+_MADE_BY = {"pp.pca": "pca", "pp.neighbors": "pca"}
+
+
+def _made_first(record, form, kwargs, work) -> None:
+    """Refuses, naming the step to run, what a function reads and the data does not hold yet (components, a graph)."""
+    from plexora.plugins.scimap.server import catalog, tools
+
+    if not tools._rna(work):  # noqa: SLF001
+        return
+    made = catalog.load().get("producers") or {}
+    for slot in ("obsm", "obsp"):
+        held = set(map(str, work.get(slot) or []))
+        for source in ("requires", "optional_reads"):
+            for name in (record.get(source) or {}).get(slot) or []:
+                field = next((f for f in form.values() if f["default"] == name), None)
+                wanted = kwargs.get(field["name"], name) if field else name
+                step = next((_MADE_BY[k] for k in made.get(f"{slot}:{wanted}") or [] if k in _MADE_BY), None)
+                if step and wanted not in held:
+                    raise tools.StepFirst(step, "Run PCA & neighbors first: this function reads what it makes.")
+
+
 def _label(key, params, takes, work, document, cell_id):
     from plexora.plugins.scimap.server import tools
 
@@ -478,6 +640,19 @@ def _label(key, params, takes, work, document, cell_id):
 
 
 # -- its result ------------------------------------------------------------------------------
+
+
+def per_sample(eff, work) -> bool:
+    """Whether what a function wrote holds values Compare groups can read: a table over the cells (gene programs,
+    pathway scores), averaged in each sample, or one row per sample. A test's own table holds neither."""
+    from plexora.plugins.scimap.server import catalog
+
+    key, label = (eff or {}).get("key"), (eff or {}).get("label")
+    if not label or _tests(key):
+        return False
+    wrote = {str(o["spec"]) for o in (catalog.offered().get(key) or {}).get("outputs") or []}
+    held = {str(k) for slot in ("uns", "obsm") for k in (work or {}).get(slot) or []}
+    return "result:{label}" in wrote and label in held or f"{label}_samples" in held
 
 
 def _outputs(eff) -> list:
@@ -510,6 +685,10 @@ def _cell(value):
     return str(value)
 
 
+#: The columns a table shows; and, of one with a column per gene, how many genes each row names.
+WIDE, TOP_OF_ROW = 40, 20
+
+
 def _as_table(frame, name) -> dict | None:
     """A stored table as the page's `{columns, rows}`; its named index is a column too."""
     import pandas as pd
@@ -522,15 +701,21 @@ def _as_table(frame, name) -> dict | None:
     if not plain:
         frame = frame.rename_axis(frame.index.name if frame.index.name not in (None, "index", "_index") else "name")
         frame = frame.reset_index()
+    numbers = [c for c in frame.columns if is_numeric_dtype(frame[c]) and not is_bool_dtype(frame[c])]
+    if len(frame.columns) > WIDE and len(numbers) > WIDE:
+        # A column per gene: what each row is highest in, never the first genes of the alphabet.
+        top = [", ".join(f"{c} {_cell(v)}" for c, v in row.nlargest(TOP_OF_ROW).items() if v > 0)
+               for _, row in frame[numbers].astype(float).iterrows()]
+        frame = frame.drop(columns=numbers).assign(**{f"highest of {len(numbers):,} columns": top})
     rank = next((c for c in ("pval_adj", "p_adj", "pval", "p_val", "p") if c in frame.columns), None)
     if rank:
         frame = frame.sort_values(rank, kind="stable")
     kept = frame.head(ROWS)
     columns = [{"key": str(c), "label": words(c) if re.fullmatch(r"[A-Za-z0-9_]+", str(c)) and str(c)[:1].islower()
                 else str(c), **({"num": True} if is_numeric_dtype(frame[c]) and not is_bool_dtype(frame[c]) else {})}
-               for c in frame.columns[:40]]
+               for c in frame.columns[:WIDE]]
     return {"name": name, "columns": columns, "total": len(frame),
-            "rows": [[_cell(v) for v in row] for row in kept.iloc[:, :40].itertuples(index=False, name=None)]}
+            "rows": [[_cell(v) for v in row] for row in kept.iloc[:, :WIDE].itertuples(index=False, name=None)]}
 
 
 def _read_table(path, slot, name):
@@ -550,7 +735,31 @@ def _read_table(path, slot, name):
         if not flat:
             return None
         value = pd.DataFrame({"name": list(flat), "value": [_cell(v) for v in flat.values()]})
+        return {**_as_table(value, name), "facts": True}
     return _as_table(value, name)
+
+
+def _cells_table(path, name, group):
+    """A table over the cells (gene programs, pathway scores): the mean of each of its columns in each group of cells."""
+    import numpy as np
+    import pandas as pd
+
+    from plexora.plugins.scimap.server import results
+
+    with results._open(path) as f:  # noqa: SLF001
+        slot = next((s for s in ("obsm", "uns") if s in f and name in f[s]), None)
+        if slot is None:
+            return None
+        frame = results._read(f[slot], name)  # noqa: SLF001
+    labels = np.asarray(results.obs_column(path, group)).astype(str)
+    if not isinstance(frame, pd.DataFrame) or len(frame) != len(labels):
+        return None
+    numbers = frame.select_dtypes("number")
+    if numbers.empty:
+        return None
+    made = numbers.groupby(labels).mean().rename_axis(group)
+    made.insert(0, "cells", pd.Series(labels).value_counts().reindex(made.index).to_numpy())
+    return {**(_as_table(made, f"{name}_by_group") or {}), "means": True}
 
 
 def _column_table(path, name, work):
@@ -561,6 +770,17 @@ def _column_table(path, name, work):
     from plexora.plugins.scimap.server import results
 
     values = pd.Series(results.obs_column(path, name))
+    if values.dtype.kind in "fiu" and values.nunique(dropna=True) > 2:
+        image = work.get("image_column") or "imageid"
+        each = values.astype(float).groupby(pd.Series(results.obs_column(path, image)).astype(str).values)
+        parts = int(each.nunique().max())
+        if each.ngroups > 1 and parts in (2, 3) and values.dtype.kind == "f" and values.nunique() > each.ngroups:
+            made = each.agg(["min", "max"])    # one number for each part of an image, such as near and far
+            return _as_table(made.rename_axis("image"), name), {"mean": float(made.mean(axis=None)), "per_part": [float(made["min"].min()), float(made["max"].max())]}
+        if each.ngroups > 1 and parts == 1:    # one number an image, written on all its cells
+            made = each.first()
+            table = pd.DataFrame({"image": made.index, "cells": each.size().to_numpy(), "value": [round(v, 2 if abs(v) >= 0.2 else 4) for v in made]})
+            return _as_table(table, name), {"mean": float(made.mean()), "medians": made.to_dict(), "per_image": True}
     if values.dtype.kind in "fiu" and values.nunique(dropna=True) > 12:
         image = work.get("image_column") or "imageid"
         by = pd.Series(results.obs_column(path, image)).astype(str) if image else pd.Series(["all"] * len(values))
@@ -576,15 +796,55 @@ def _column_table(path, name, work):
     return _as_table(made, name), {"groups": int(len(counts))}
 
 
+#: More kinds of cells than this in one table are read by nobody.
+_KINDS = 60
+
+
+def _by_kind(path, name, group, work) -> tuple:
+    """`(table, what it says)` of a number a function gave every cell, for each cell type over the images: each image counts
+    once, so a large one does not stand for all. (2026-12-30: fourteen steps, a subset and the function again for each type.)"""
+    import numpy as np
+    import pandas as pd
+
+    from plexora.plugins.scimap.server import results
+
+    image = work.get("image_column") or "imageid"
+    values = pd.Series(np.asarray(results.obs_column(path, name)))
+    if not group or group == image or values.dtype.kind not in "fiu" or values.nunique(dropna=True) <= 12:
+        return None, ""
+    kinds = pd.Series(results.obs_column(path, group)).astype(object)
+    kinds = kinds.where(kinds.notna(), None)
+    if not 2 <= kinds.nunique() <= _KINDS:
+        return None, ""
+    cells = pd.DataFrame({"kind": kinds.astype(str).where(kinds.notna(), None).to_numpy(), "value": values.astype(float).replace([np.inf, -np.inf], np.nan).to_numpy(),
+                          "image": pd.Series(results.obs_column(path, image)).astype(str).to_numpy()}).dropna()
+    each = cells.groupby(["kind", "image"])["value"].agg(["size", "median"])
+    each = each[each["size"] >= 10]["median"].unstack("image")    # fewer cells give no median worth holding against another
+    if len(each) < 2:
+        return None, ""
+    places = 2 if np.nanmax(each.to_numpy()) - np.nanmin(each.to_numpy()) >= 0.2 else 4
+    made = pd.DataFrame({"cells": cells.groupby("kind").size().reindex(each.index), "images": each.notna().sum(axis=1),
+                         "median": each.median(axis=1).round(places), "lowest image": each.min(axis=1).round(places),
+                         "highest image": each.max(axis=1).round(places), "highest in": each.idxmax(axis=1)})
+    made = made.sort_values("median", ascending=False).rename_axis("cell type")
+    table = _as_table(made, "each cell type")
+    top = ", ".join(f"{k} ({v:g})" for k, v in made["median"].head(3).items())
+    return table, f" By {str(group).replace('_', ' ')}, highest in {top}, lowest in {made.index[-1]} ({made['median'].iloc[-1]:g}): the median of each image's median."
+
+
 def summarize(eff, path, work) -> dict:
     """The step's result: its main table, the other tables it wrote, and one line saying what is there. Nothing
     is read into the numbers: a function without a card has no reading written for it, and says so."""
+    from plexora.plugins.scimap.server import acrosstypes, alike, bynumber, units
+
     key = eff.get("key")
     tables, facts, lead_facts = [], {}, None
     for slot, name in _outputs(eff):
         try:
             if slot == "obs":
                 table, facts = _column_table(path, name, work)
+            elif slot == "result":
+                table = _cells_table(path, name, (eff.get("display") or {}).get("group") or work.get("image_column") or "imageid")
             else:
                 table = _read_table(path, slot, name)
         except (KeyError, ValueError, TypeError):
@@ -592,6 +852,10 @@ def summarize(eff, path, work) -> dict:
         if table:
             lead_facts = facts if lead_facts is None else lead_facts
             tables.append(table)
+    # What the call noted of itself never stands before what it found.
+    if tables and tables[0].get("facts"):
+        lead_facts = facts or lead_facts
+        tables.sort(key=lambda t: bool(t.get("facts")))
     body = {"function": key, "function_name": title(key), "tables": tables[1:6]}
     if tables:
         lead = tables[0]
@@ -599,10 +863,33 @@ def summarize(eff, path, work) -> dict:
         body["headline"] = _headline(lead, key, eff, lead_facts)
     else:
         body["headline"] = {"strong": f"{title(key)} ran", "rest": ". Its result is stored with the cells.", "plain": True}
+    group = (eff.get("display") or {}).get("group")
+    on_cells = next((name for slot, name in _outputs(eff) if slot == "obs"), None)
+    if on_cells and group:
+        try:
+            each, said = _by_kind(path, on_cells, group, work)
+        except (KeyError, ValueError, TypeError):    # what is on the cells stands without it
+            each, said = None, ""
+        if each:
+            body["tables"] = [each, *body["tables"]][:6]
+            body["headline"]["rest"] = (body["headline"].get("rest") or "").rstrip() + said
+    if key == bynumber.FUNCTION and tables:
+        bynumber.read(body, eff)
+    if key == acrosstypes.FUNCTION and tables:
+        acrosstypes.read(body, eff)
     tested = _tests(key)
     body["contract"] = {"function": key, "tested": tested, "p_read": tested, "describes": not tested}
     if not tested:
-        body["notes"] = [{"kind": "caveat", "text": "Describes these cells. It tests nothing between patients."}]
+        # Made from another step's result, it is about that step's samples: the registry says what to make of it.
+        reads = next((offered().get(key, {}).get("experimental_unit") or {} for f in fields(key) if f.get("result_of")), {})
+        body["notes"] = [{"kind": "caveat", "text": reads.get("note") and reads["note"].split(". ", 1)[-1]
+                          or "Describes these cells. It tests nothing between patients."}]
+    if key == alike.FUNCTION and tables:
+        alike.read(body, eff)
+    used = [f for f in fields(key) if f.get("length") and (eff.get("kwargs") or {}).get(f["name"]) is not None]
+    per = units.per_px(work) if used else None
+    if per:
+        body["notes"] = [*body.get("notes", ()), {"kind": "caveat", "text": f"Distances in this table are in pixels: 1 px is {per:g} µm."}]
     return body
 
 
@@ -616,6 +903,18 @@ def _headline(table, key, eff, facts=None) -> dict:
         more = "at least " if low == len(table["rows"]) < table["total"] else ""
         return {"strong": f"{more}{low:,} of {total} rows".capitalize() if more else f"{low:,} of {total} rows",
                 "rest": " have an adjusted p-value under 0.05."}
+    if key == "tl.sampleSize":
+        return _sizes(table, keys, eff)
+    if key == "sp.spatialQcMetrics" and {"edgeCells", "nCells"} <= set(keys):
+        edge, of = (sum(int(r[keys.index(k)] or 0) for r in table["rows"]) for k in ("edgeCells", "nCells"))
+        return {"strong": f"{100 * edge / max(1, of):.0f}% of cells", "rest": " are at the edge of the tissue; the rest are its interior."}
+    if table.get("means") and len(table["rows"]) > 1:
+        # Where each value is strongest, over the groups of cells.
+        rows = [r for r in table["rows"] if isinstance(r[1], (int, float)) and r[1] >= 20] or table["rows"]
+        top = [(keys[i], max(rows, key=lambda r, i=i: r[i] if isinstance(r[i], (int, float)) else float("-inf"))[0])
+               for i in range(2, min(len(keys), 5))]
+        return {"strong": f"{title(key)} by {str(keys[0]).replace('_', ' ')}",
+                "rest": ": " + ", ".join(f"{n} is highest in {g}" for n, g in top) + "."}
     if keys[:3] == ["value", "cells", "percent"]:
         top = table["rows"][0]
         return {"strong": f"{total} group{'s' if table['total'] != 1 else ''}",
@@ -629,6 +928,24 @@ def _headline(table, key, eff, facts=None) -> dict:
                 "rest": f" (median {medians[high]:g}) and lowest in {low} ({medians[low]:g})."}
     return {"strong": f"{total} row{'s' if table['total'] != 1 else ''}", "rest": f" from {title(key)}.",
             "plain": True}  # a count of rows is no finding (workflow._headline_line)
+
+
+def _sizes(table, keys, eff) -> dict:
+    """Sample size: what the clearest difference needs, and the hardest to show."""
+    rows = [r for r in (dict(zip(keys, row)) for row in table["rows"]) if r.get("nPerGroup")]
+    if not rows:
+        return {"strong": "No number of samples can be given", "rest": ": the groups overlap completely."}
+    power = f"{100 * float((eff.get('kwargs') or {}).get('power') or .8):.0f}%"
+
+    def need(r):
+        top = f" to {r['nPerGroupHigh']:,.0f}" if r.get("nPerGroupHigh") else " or more"
+        return f"{r['nPerGroup']:,.0f} samples per group (range {r['nPerGroupLow']:,.0f}{top})"
+
+    rows.sort(key=lambda r: r["nPerGroup"])
+    first, last = rows[0], rows[-1]
+    return {"strong": f"{first['feature']} needs {need(first)}",
+            "rest": f" to show the difference seen here {power} of the time."
+                    + (f" {last['feature']} needs the most: {need(last)}." if last is not first else "")}
 
 
 def chips(eff, work) -> list:

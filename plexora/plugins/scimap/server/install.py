@@ -264,6 +264,16 @@ def markers_across() -> bool:
             and has_function("tl.summarizeSamples"))
 
 
+def gradients_in_batches() -> bool:
+    """Whether Distance gradients reads a large panel a batch of genes at a time (2026-12-30)."""
+    import importlib
+
+    try:
+        return hasattr(importlib.import_module("scimappro.sp.spatialGradients"), "_featureBatches")
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def has_kind(key: str, kind: str) -> bool:
     """Whether the installed SCIMAP Pro's plot `ns.fn` draws the view `kind` (its module's `KINDS`): a view added to
     a function that was already there, which no argument of it tells."""

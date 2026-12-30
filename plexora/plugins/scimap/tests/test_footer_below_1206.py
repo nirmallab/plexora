@@ -123,7 +123,7 @@ def test_view_in_tissue_reads_the_same_everywhere():
     assert "height: 28px" in rule and "border-radius: 8px" in rule and "border-color: var(--border-strong)" in rule
     embed = _js("scimapEmbed.js")
     # The embedding's bar and a pinned cell's card: the same class and the image mark, not the external arrow.
-    assert 'h("button.sm-emb-btn.sm-view-tissue"' in embed and 'icon("image", 14), "View in tissue"' in embed
+    assert 'h("button.sm-emb-btn.sm-view-tissue"' in embed and 'icon("image", 14), h("span.sm-emb-view-word", null, "View in tissue")' in embed
     assert 'h("button.sm-emb-inspect-open.sm-view-tissue"' in embed and 'icon("image", 13)' in embed
     ecss = _js("scimapEmbed.css")
     assert ".sm-emb-btn.sm-view-tissue," in ecss and "height: 28px" in ecss[ecss.index(".sm-emb-btn.sm-view-tissue,"):]

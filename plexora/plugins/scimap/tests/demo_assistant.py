@@ -164,7 +164,8 @@ class Brain:
 def settings(root) -> None:
     """The environment of a data root of its own, set before Plexora is imported."""
     os.environ.update(PLEXORA_DATA_PATH=str(root), PLEXORA_LIBRARY_PATH="", PLEXORA_TELEMETRY="off",
-                      PLEXORA_FEATURES_URL="off", BIOCOGNIA_MARKER_GRAPH=str(Path(root) / "_mg"))
+                      PLEXORA_FEATURES_URL="off", BIOCOGNIA_MARKER_GRAPH=str(Path(root) / "_mg"),
+                      SPATIAL_WORKSPACE_DIR=str(Path(root) / "_ws"))
 
 
 def main(argv=None):

@@ -150,7 +150,8 @@ def test_biologist_r5_08_the_cell_types_headline_and_check_these_read_the_new_la
     assert alone.sum() > 400
     assert set(out.obs.loc[alone, LABEL].astype(str)) == {"Smooth muscle cell"}
     assert groups["Smooth muscle cell"] == int((out.obs[LABEL].astype(str) == "Smooth muscle cell").sum())
-    assert body["headline"]["strong"] == f"{len(groups)} cell types"
+    named = [g for g in groups if g != "Unknown"]    # the cells with no type are not a type
+    assert body["headline"]["strong"] == f"{len(named)} cell types"
     # The "(likely)" types with no own marker on the panel are the ones SCIMAP Pro still writes.
     lone = next(line["text"] for line in body["check_these"] if "none of" in line["text"])
     assert "Smooth muscle" not in lone and "Fibroblast" not in lone

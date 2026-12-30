@@ -474,7 +474,7 @@ def _check_guide(raw, name, modules, broken, pending=frozenset()):
 #: Tools a module may teach before this Plexora has them: a module for one of these is left out quietly
 #: while the tool is missing (no error), and a stage or option made of it drops out of every guide, so the
 #: guide gains that route by itself when the tool lands. A tool here that is installed is checked as usual.
-PENDING_TOOLS = frozenset({"gate"})
+PENDING_TOOLS = frozenset({"gate", "outline"})
 
 
 class _Catalogue:

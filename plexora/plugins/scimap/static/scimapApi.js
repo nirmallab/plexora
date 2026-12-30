@@ -36,7 +36,7 @@ window.ScimapApi = (function () {
     // thin moving bar under the top bar, so a slow read never looks like a
     // stall. Background polls (QUIET) never show it.
     const BUSY_AFTER = 400;
-    const QUIET = /^\/api\/(stamp|status|licence|overlay)\b|\/pieces\/early\b/;
+    const QUIET = /^\/api\/(stamp|status|licence|overlay)\b|\/pieces\/early\b|\/noticed\b/;
     let pending = 0;
     let busyTimer = 0;
     let busyNode = null;
@@ -213,9 +213,13 @@ window.ScimapApi = (function () {
         result: (id, cid, refresh) => request("GET", cell(id, cid) + "/result" + (refresh ? "?refresh=1" : "")),
         // An interaction or distance step's per-image grids, as a CSV download (server: routes.cell_grids_csv).
         gridsCsvUrl: (id, cid) => url(cell(id, cid) + "/grids.csv"),
+        // A file saved in the notebook (server: handson.save_file).
+        fileUrl: (id, name) => url(nb(id) + "/files/" + encodeURIComponent(name)),
         colors: (id, cid, column) => request("GET", cell(id, cid) + "/colors?column=" + encodeURIComponent(column)),
         setColor: (id, column, category, color) => request("POST", nb(id) + "/colors", { column, category, color }),
         stability: (id, cid, compute) => request(compute ? "POST" : "GET", cell(id, cid) + "/stability", compute ? {} : undefined),
+        // What does not fit in the gates and cell types the steps rest on (server: secondlook.py).
+        noticed: (id) => request("GET", nb(id) + "/noticed"),
         // Check quality's QC review (server: qcreview.py).
         review: (id, cid) => request("GET", cell(id, cid) + "/review"),
         qualityPlan: (id, cid) => request("GET", cell(id, cid) + "/quality_plan"),

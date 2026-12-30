@@ -148,7 +148,7 @@ _BY_STATUS = {
 }
 
 
-def record_written(receipts, fitted=()) -> None:
+def record_written(receipts, fitted=(), document=None) -> None:
     """After the viewer took the step's gates: say in its record how each was set. The write goes through
     the viewer's agent tool, whose own row reads "Set by agent"; a gate the person set on the step's plot
     is theirs (`manual`), and one Auto gate filled is `gmm` (2026-12-22: hand gates read "Set by agent",
@@ -157,6 +157,7 @@ def record_written(receipts, fitted=()) -> None:
     try:
         from plexora import api
         from plexora.plugins.gating.server import provenance
+        from plexora.plugins.scimap.server import markernames
     except Exception:  # noqa: BLE001 -- a gating plugin without provenance
         return
     for r in receipts:
@@ -166,7 +167,7 @@ def record_written(receipts, fitted=()) -> None:
             name = api.project_data(r["project"]).name
             value = float(r.get("thresholdViewer"))
             gmm = (str(r.get("image")), str(r.get("marker"))) in fitted
-            provenance.record(name, str(r["marker"]), method="gmm" if gmm else "manual", principal="user",
+            provenance.record(name, markernames.own(document, r["project"], str(r["marker"])), method="gmm" if gmm else "manual", principal="user",
                               value_low=value, written_low=value, operation_id=r.get("operationId") or None,
                               detail={"from": "Gate step"})
         except Exception:  # noqa: BLE001 -- provenance records a write; it never undoes one
@@ -214,13 +215,14 @@ def _images(document, work) -> list[dict]:
     return regions.images_of(document, work)
 
 
-def _viewer_state(project) -> dict:
+def _viewer_state(project, document=None) -> dict:
     """`{status: {marker: locked|approved}, revision}` from the store."""
     from plexora import api
     from plexora.plugins.gating.server import model, provenance
+    from plexora.plugins.scimap.server import markernames
 
-    ds = api.project_data(project)
-    return {"status": provenance.protected(ds.name), "revision": model.revision(ds)}
+    ds, here = api.project_data(project), markernames.shown(document, project)
+    return {"status": {here.get(m, m): how for m, how in provenance.protected(ds.name).items()}, "revision": model.revision(ds)}
 
 
 #: How the page says a gate was set, from gating's provenance `method`: "auto" is a mixture's fit, which Auto
@@ -232,18 +234,13 @@ _SET_AS = {"gmm": "auto", "ai_accepted": "ai", "ai_refined": "ai", "ai_condition
 def set_by(document, images, stored) -> dict:
     """`{marker: {image: "auto"|"ai"}}` for the viewer's gates in `stored` that no person set. Read from the
     gating store's own record of each gate; a gate it says nothing of is the person's, and is left out."""
-    from plexora.plugins.scimap.server import gates
+    from plexora.plugins.scimap.server import gates, markernames
 
-    try:
-        from plexora import api
-        from plexora.plugins.gating.server import provenance
-    except Exception:  # noqa: BLE001 -- a gating plugin without provenance
-        return {}
     fitted = gates.gmm_drafted(document)
     out = {}
     for project, names in viewer_groups(images).items():
         try:
-            rows = provenance.read(api.project_data(project).name)
+            rows = markernames.provenance(document, project)
         except Exception:  # noqa: BLE001 -- who set them is a note; the gates stand without it
             continue
         for marker, row in rows.items():
@@ -438,7 +435,7 @@ def setup(notebook_id, layer=None, log=None, cell_id=None) -> dict:
     """What the Gate step's page draws, on the data the step works on (`cell_id`): a step on a subset sees only
     the subset's images and cells, the ones Apply saves (2026-12-11: a piece whose every cell failed quality
     was offered and GMM-gated on All cells, then dropped by the save, and stayed "not applied yet")."""
-    from plexora.plugins.scimap.server import notebooks
+    from plexora.plugins.scimap.server import markernames, notebooks
 
     document, work = notebooks._embedding_work(notebook_id, cell_id)
     layers = list(work.get("layers") or ["X"])
@@ -453,7 +450,7 @@ def setup(notebook_id, layer=None, log=None, cell_id=None) -> dict:
     status, revision, refused = {}, {}, ""
     for image in images:
         try:
-            state = _viewer_state(image["project"])
+            state = _viewer_state(image["project"], document)
         except Exception as exc:  # noqa: BLE001
             refused = f"{image['project']} could not be read in the viewer: {exc}"
             continue
@@ -468,7 +465,7 @@ def setup(notebook_id, layer=None, log=None, cell_id=None) -> dict:
         # SCIMAP Pro's sync reads the working file again: under its lock (WP18 lock audit). The GMM lock
         # is never held while the file's is taken, so the order cannot deadlock.
         scale = scale_data(document, work)
-        with notebooks._reading(work["path"]), _GMM_LOCK:  # the same copy tl.gmmGate works on
+        with notebooks._reading(work["path"]), _GMM_LOCK, markernames.running(document):  # the same copy tl.gmmGate works on
             got, reason = _stored(adata, images, at_layer, at_log, image_column, scale)
         if reason and ok and not got:
             ok, because = False, reason

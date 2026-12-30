@@ -60,7 +60,7 @@ def placed(path, c):
 
     work = {"image_column": c.image, "x_column": c.x, "y_column": c.y}
     d = c.density
-    return _held(path, f"density\0{c.image}\0{c.source}\0{c.x}\0{d['microns']}\0{d.get('bin')}",
+    return _held(path, f"density\0{c.image}\0{c.source}\0{c.x}\0{d['microns']}\0{d.get('bin')}\0{d.get('tissue')}",
                  lambda: results.density_counts(path, c.source, work, d))
 
 
@@ -295,7 +295,70 @@ def by_image(spec, path, c, word) -> dict:
     return {"figure": out, "shows": {"markers": markers}, "sampled": facts, "note": note}
 
 
-DRAWN = {"density": density, "by_image": by_image}
+#: The color of an average, from the lowest shown to the highest.
+RISING = [[0.0, "#f7f7f7"], [0.5, "#ef8a62"], [1.0, "#b2182b"]]
+
+
+def type_means(path, c, layer, log) -> tuple:
+    """`(every marker's mean in each cell type of each image, the cells behind each)`: SCIMAP Pro's own table of the
+    groups, in one pass over the cells. Raw intensities are averaged as they are, and the average is logged."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server.adapter import scimappro
+
+    def make():
+        import pandas as pd
+
+        sm = scimappro()
+        made = sm.tl.pseudobulk(str(path), groupBy=[c.image, c.group], layer=None if layer in (None, "X") else layer,
+                                aggregate="mean", minCells=FEWEST, verbose=False, progress=False)
+        values = made.X.toarray() if hasattr(made.X, "toarray") else np.asarray(made.X)
+        index = pd.MultiIndex.from_arrays([made.obs[c.group].astype(str), made.obs[c.image].astype(str)])
+        frame = pd.DataFrame(np.log1p(np.clip(values, 0, None)) if log else values, index=index,
+                             columns=[str(m) for m in made.var_names], dtype="float32")
+        return frame, pd.Series(made.obs["n_cells"].to_numpy(), index=index)
+
+    return _held(path, f"types\0{c.image}\0{c.group}\0{layer}\0{log}", make)
+
+
+def by_type(spec, path, c, word) -> dict:
+    """One marker in every cell type (rows) of every image (columns): whether the same cells carry it everywhere."""
+    from plexora.plugins.scimap.server.results import natural
+
+    kw = spec["kwargs"]
+    marker = kw["markers"][0]
+    frame, n = type_means(path, c, kw.get("layer"), kw.get("log"))
+    if marker not in frame.columns or frame.empty:
+        raise ValueError(f"No image holds {FEWEST} cells of a type.")
+    held = frame[marker].unstack()
+    kinds = [k for k in natural(c.groups) if k in held.index]
+    groups = groups_of(path, c, kw.get("by"), {i: [i] for i in held.columns})
+    names = ordered(held.columns, groups, None)
+    held, cells = held.loc[kinds, names], n.unstack().reindex(index=kinds, columns=names)
+    top = float(held.max().max())
+    low = float(held.min().min())    # intensities never start at none: from 0, every type looked alike
+    hover = [[f"{_said(i, groups)}<br><b>{marker}</b> in {k}<br>" + (
+        f"Mean {held.at[k, i]:.2f}<br>{int(cells.at[k, i]):,} cells" if held.at[k, i] == held.at[k, i]
+        else f"Fewer than {FEWEST} cells") for i in names] for k in kinds]
+    data = [{"type": "heatmap", "x": names, "y": kinds, "zmin": low, "zmax": top if top > low else low + 1, "colorscale": RISING,
+             "z": [[None if v != v else round(float(v), 3) for v in row] for row in held.to_numpy()], "customdata": hover,
+             "hovertemplate": "%{customdata}<extra></extra>", "hoverongaps": False, "xgap": 1 if len(names) <= NAMED else 0,
+             "ygap": 1, "colorbar": {"title": {"text": f"Mean {marker}", "side": "right"}, "x": 1.01}}]
+    notes, lines = _marks(names, groups)
+    raw = {"data": data, "layout": {
+        "annotations": notes, "shapes": [{**s, "line": {"color": "#ffffff", "width": 5}} for s in lines],
+        "xaxis": {**_column_names(names, groups), "title": {"text": "Image"}},
+        "yaxis": {"type": "category", "categoryorder": "array", "categoryarray": kinds, "autorange": "reversed"}}}
+    note = f"Reads {kw['reads']} · mean of the cells"
+    if held.isna().any().any():
+        note += f" · blank: fewer than {FEWEST} cells of that type"
+    leads = held.idxmax().dropna()
+    first = leads.value_counts()
+    facts = {"n": len(names), "marker": marker, "first": str(first.index[0]), "in": int(first.iloc[0])} if len(first) else {}
+    return {"figure": _finish(raw, spec), "shows": {"markers": [marker]}, "sampled": facts, "note": note}
+
+
+DRAWN = {"density": density, "by_image": by_image, "by_type": by_type}
 
 
 def entry(spec, path, c) -> dict:
@@ -307,6 +370,9 @@ def entry(spec, path, c) -> dict:
         call = (f"sm.tl.cellDensity(adata, phenotype={c.source!r}, imageId={c.image!r}, xCoordinate={c.x!r}, "
                 f"yCoordinate={c.y!r}, micronsPerUnit={(c.density or {}).get('microns')!r}, "
                 f"binSize={float((c.density or {}).get('bin') or 50)!r})")
+    elif kw["draw"] == "by_type":
+        call = (f"sm.tl.pseudobulk(adata, groupBy=[{c.image!r}, {c.group!r}], layer={kw.get('layer')!r}, aggregate='mean', "
+                f"minCells={FEWEST})[:, {kw['markers'][0]!r}]")
     else:
         of = f"adata[adata.obs[{c.group!r}] == {kw['within']!r}]" if kw.get("within") else "adata"
         call = f"sm.pl.heatmap({of}, groupBy={c.image!r}, layer={kw.get('layer')!r}, returnData=True)"
@@ -332,12 +398,12 @@ def export(spec, path, c, fmt, hidden=()) -> bytes:
         z = np.array([[np.nan if v is None else v for v in row] for row in t["z"]], dtype=float)
         plot = Figure(figsize=(wide, max(2.4, min(24, 1.6 + 0.22 * len(t["y"])))))
         ax = plot.subplots()
-        cmap = LinearSegmentedColormap.from_list("brightness", [(a, b) for a, b in SCALE])
-        drawn = ax.imshow(np.ma.masked_invalid(z), cmap=cmap, vmin=-LIMIT, vmax=LIMIT, aspect="auto",
+        cmap = LinearSegmentedColormap.from_list("brightness", [(a, b) for a, b in t["colorscale"]])
+        drawn = ax.imshow(np.ma.masked_invalid(z), cmap=cmap, vmin=t["zmin"], vmax=t["zmax"], aspect="auto",
                           interpolation="nearest")
         ax.set_yticks(range(len(t["y"])), t["y"], fontsize=8)
         bar = plot.colorbar(drawn, ax=ax, fraction=0.03, pad=0.02)
-        bar.set_label("Against the other images (SD)", fontsize=8)
+        bar.set_label(t["colorbar"]["title"]["text"], fontsize=8)
         bar.ax.tick_params(labelsize=8)
         bar.outline.set_visible(False)
     else:

@@ -82,7 +82,9 @@ def as_agent_error(exc: BaseException) -> AgentError:
                                                ResourceUnavailable)
 
     if isinstance(exc, ValidationError):
-        return AgentError("invalid_input", "the arguments did not validate",
+        # The first few in the message as well: a caller that shows one line (a script's error) shows what was wrong.
+        wrong = "; ".join(f"{'.'.join(str(p) for p in e.get('loc', ())) or 'input'}: {e.get('msg')}" for e in exc.errors()[:3])
+        return AgentError("invalid_input", f"the arguments did not validate: {wrong}",
                           detail=[{"loc": list(e.get("loc", ())), "msg": e.get("msg")}
                                   for e in exc.errors()])
     if isinstance(exc, RemoteUnreachable):

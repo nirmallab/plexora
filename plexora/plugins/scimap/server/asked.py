@@ -176,7 +176,8 @@ class Expected:
             return
         for one in hypotheses or ():
             test = {"tool": tool, "params": self.params, "between": between, "only": only, "expect": one.get("expect"),
-                    "group": one.get("group"), "row": as_named(notebook_id, one.get("row") or [])}
+                    "group": one.get("group"), "row": as_named(notebook_id, one.get("row") or []),
+                    "than": as_named(notebook_id, one.get("than") or [])}
             try:
                 self.ids.append(self._declare(questions, one, test, by))
             except RunError as exc:
@@ -202,7 +203,8 @@ class Expected:
         def on_step(cell_id, stage):
             if self.ids and stage in ("started", "reused"):
                 cell = next((c for c in store.load(self.notebook_id)["cells"] if c["id"] == cell_id), {})
-                if cell.get("tool") == self.tool or self.cells and cell.get("tool") in questions._COMPARING:  # noqa: SLF001
+                if cell.get("tool") == self.tool or questions.compares(cell) \
+                        and (self.cells or self.tool in questions._COMPARING):  # noqa: SLF001
                     self.cells.append(cell_id)
                     questions.ran(self.notebook_id, self.ids, self.cells, self.params)
             if then:

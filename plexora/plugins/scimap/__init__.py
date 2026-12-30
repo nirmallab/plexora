@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261230_guide_icons"
+VERSION = "20261230_human117_guide_icons"
 
 
 def _blueprint():

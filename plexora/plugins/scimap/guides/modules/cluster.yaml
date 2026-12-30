@@ -64,17 +64,18 @@ steps:
         set the number of **Clusters** directly.
       more: >-
         Ask for somewhat more groups than the cell types you expect. A type split over two clusters
-        is joined again by giving both the same name in Name groups; two types merged into one
-        cluster cannot be separated by naming. Cluster numbers are not comparable between runs or
-        settings.
+        is joined again by giving both the same name in Name groups. Two types merged into one
+        cluster are divided with **Split further**, under **More settings**: choose the clusters
+        there, and every other cell keeps its cluster. Cluster numbers are not comparable between
+        runs or settings.
     variants:
       - when: {mode: [st-spot, st-bin]}
         text:
           more: >-
             Ask for somewhat more groups than the tissue regions you expect. Two clusters that turn
             out to be one region are joined by giving both the same name in Name groups; one cluster
-            that covers two regions cannot be split by naming. Cluster numbers are not comparable
-            between runs or settings.
+            that covers two regions is divided with **Split further**, under **More settings**.
+            Cluster numbers are not comparable between runs or settings.
     advance: manual
   - id: run
     title: Run the clustering

@@ -347,6 +347,22 @@ window.ScimapRegions = (function () {
         return false;
     }
 
+    /** An Outline regions step's outlines, kept as ROIs; `leaveOut`: [{image, region}] that are not the structure. */
+    async function keepOutlines(ws, cellId, leaveOut) {
+        const answer = await json("/api/notebooks/" + encodeURIComponent(ws.notebookId) + "/cells/" + encodeURIComponent(cellId)
+            + "/keep-rois", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ leave_out: leaveOut || [] }) });
+        reset();
+        ws.apply(answer.view);
+        if (ws.markRois) ws.markRois();
+        const kept = Object.values(answer.kept || {}).reduce((s, x) => s + x, 0);
+        ws.toast((kept ? plural(kept, "ROI") + " kept as " + answer.category + "." : "No new ROI.")
+            + (answer.already ? " " + answer.already + " already there." : "")
+            + ((answer.not_linked || []).length ? " Not linked to an image: " + answer.not_linked.join(", ") + "." : "")
+            + (answer.ran && answer.ran.error ? " " + answer.ran.error : ""), { label: "Undo", run: () => undoSave(ws) });
+        return answer;
+    }
+
     /** The toast's Undo after a save: the regions as they were, where nobody has changed them since. */
     async function undoSave(ws) {
         try {
@@ -361,5 +377,5 @@ window.ScimapRegions = (function () {
         }
     }
 
-    return { form, summary, editButton, pendingBanner, menu, drawInViewer, afterViewer, keepSheet, forgetSheet, reopenSheet, undoSave, reset };
+    return { form, summary, editButton, pendingBanner, menu, drawInViewer, afterViewer, keepSheet, forgetSheet, reopenSheet, undoSave, keepOutlines, reset };
 })();

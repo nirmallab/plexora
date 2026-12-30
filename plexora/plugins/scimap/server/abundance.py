@@ -155,18 +155,16 @@ def _positive(adata, gates, layer, log, codes, names, marker):
     return hit
 
 
-def _gmm_images(images) -> dict:
+def _gmm_images(document, images) -> dict:
     """`{marker: [image]}` whose gate the viewer records as fitted by GMM."""
-    try:
-        from plexora.plugins.gating.server import provenance
-    except ImportError:
-        return {}
+    from plexora.plugins.scimap.server import markernames
+
     out, read = {}, {}
     for image in images:
         project = image["project"]
         if project not in read:
             try:
-                read[project] = provenance.read(project) or {}
+                read[project] = markernames.provenance(document, project)
             except Exception:  # noqa: BLE001 -- no provenance, nothing marked
                 read[project] = {}
         for marker, row in read[project].items():
@@ -178,7 +176,7 @@ def _gmm_images(images) -> dict:
 def _entry(document, data_id):
     """What every read of this data, these gates and this scale shares, made once: the cells' images, the
     viewer's gates on the data's values, and the page's description of them (`head`)."""
-    from plexora.plugins.scimap.server import embedding, gatestep, notebooks
+    from plexora.plugins.scimap.server import embedding, gatestep, markernames, notebooks
 
     work, layer, log = _context(document, data_id)
     stamp = revision(document, data_id)
@@ -193,14 +191,14 @@ def _entry(document, data_id):
     with notebooks._reading(work["path"]):
         adata = gatestep._copy(work["path"], layer, image_column)
     scale = gatestep.scale_data(document, work)
-    with notebooks._reading(work["path"]), gatestep._GMM_LOCK:   # the shared copy, as the Gate step reads it
+    with notebooks._reading(work["path"]), gatestep._GMM_LOCK, markernames.running(document):   # the shared copy, as the Gate step reads it
         stored, reason = gatestep._stored(adata, listed, layer, log, image_column, scale)
     stored = {m: v for m, v in stored.items() if m in markers and v}
     if adata.n_obs != codes.size:
         raise RunError("busy", "The data changed while it was read; open the tab again.")
     sample, cell, replicate = _columns(document, work, names, codes)
     counts = np.bincount(codes[codes != embedding.MISSING], minlength=len(names))
-    gmm = _gmm_images(listed)
+    gmm = _gmm_images(document, listed)
     project_of = {i["name"]: i["project"] for i in listed}
     meta = {
         "revision": stamp,
@@ -292,7 +290,7 @@ def gmm(document, data_id, wanted) -> dict:
     from plexora import api
     from plexora.agent import AgentSession, registry
     from plexora.plugins.gating.server import model, provenance
-    from plexora.plugins.scimap.server import dataview, gatestep
+    from plexora.plugins.scimap.server import dataview, gatestep, markernames
 
     work = dataview._work(document, data_id)
     known = set(work.get("markers") or [])
@@ -323,25 +321,25 @@ def gmm(document, data_id, wanted) -> dict:
             row["failed"] = (loose[0] if len(loose) == 1 else f"{len(loose)} images") + " " + NO_PROJECT
         for project, names in projects.items():
             try:
-                ds = api.project_data(project)
-                if provenance.status_of(ds.name, marker) in provenance.PROTECTED:
+                ds, own = api.project_data(project), markernames.own(document, project, marker)
+                if provenance.status_of(ds.name, own) in provenance.PROTECTED:
                     row["failed"] = f"its gate on {project} is locked or approved"
                     continue
-                fit = model.fit_for(ds, marker)
+                fit = model.fit_for(ds, own)
                 gate = None if fit is None else fit.get("gate")
                 if gate is None:
                     row["failed"] = NO_FIT
                     continue
-                current = model.get_gate(ds, marker)
+                current = model.get_gate(ds, own)
                 if current is None:
                     row["failed"] = f"{marker} is not a marker of {project}"
                     continue
                 low, high = model.snap_to_grid(float(gate), float(current["high"]),
-                                               model._description(ds).get(marker) or {})
+                                               model._description(ds).get(own) or {})
                 if not low < high:
                     row["failed"] = NO_FIT
                     continue
-                answer = registry.invoke(session, "set_gate", {"project": project, "marker": marker,
+                answer = registry.invoke(session, "set_gate", {"project": project, "marker": own,
                                                                "low": low, "high": high}, notify=notify)
             except Exception as exc:  # noqa: BLE001 -- one project's refusal is said, the rest go on
                 row["failed"] = str(exc).splitlines()[0][:200] if str(exc) else type(exc).__name__
@@ -352,7 +350,7 @@ def gmm(document, data_id, wanted) -> dict:
                 row["failed"] = message or "the viewer did not take the gate"
                 continue
             try:   # after set_gate's own row (`agent_set`): this gate was fitted, and the gating view says so
-                provenance.record(ds.name, marker, status="accepted", method="gmm", value_low=low, value_high=high,
+                provenance.record(ds.name, own, status="accepted", method="gmm", value_low=low, value_high=high,
                                   written_low=low, written_high=high, operation_id=answer.get("operation_id"),
                                   state=None, confidence=None, principal="user",
                                   detail={"review": None, "from": "View data > Abundance"})

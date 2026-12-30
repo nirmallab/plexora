@@ -2300,6 +2300,76 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
     margin: 5px 0;
 }
 
+/* The notebook's menu, behind the top bar's cog (owner's design, 2026-12-30): what it is, the others on its data, the
+   two main actions, then the rest in the order they are used. */
+.sm-menu.sm-nbm { border-radius: 14px; font-size: 13px; overflow: hidden auto; padding: 0; scrollbar-width: thin; width: 376px; }
+.sm-nbm-head { align-items: center; display: flex; gap: 11px; padding: 14px; }
+.sm-nbm-head > div { flex: 1; min-width: 0; }
+.sm-nbm-head strong, .sm-nbm-head small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-nbm-head strong { color: var(--sm-ink); font-size: 14px; font-weight: 600; line-height: 19px; }
+.sm-nbm-head small { color: var(--text-muted); font-size: 12px; line-height: 17px; }
+.sm-nbm-tile { background: var(--surface-2); border: 1px solid var(--border-subtle); border-radius: 8px; display: grid; flex: none; height: 34px; place-items: center; width: 34px; }
+.sm-nbm-tile .sm-ic { color: var(--sm-icon-ink); height: 18px; width: 18px; }
+.sm-nbm-count { color: var(--text-muted); flex: none; font-size: 12px; font-variant-numeric: tabular-nums; margin-left: auto; }
+.sm-nbm-part { border-top: 1px solid var(--sm-rule); padding: 6px; }
+.sm-nbm-item {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    color: var(--text-primary);
+    cursor: pointer;
+    display: flex;
+    font: inherit;
+    gap: 10px;
+    height: 34px;
+    padding: 0 10px;
+    text-align: left;
+    width: 100%;
+}
+.sm-nbm-item > span:not(.sm-ic, .sm-nbm-count, .sm-nbm-chev, .sm-nbm-tick) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-nbm-item > .sm-ic, .sm-nbm-btn > .sm-ic { color: var(--sm-icon-ink); flex: none; height: 16px; width: 16px; }
+.sm-nbm-item:hover, .sm-nbm-btn:hover:not(:disabled, .is-primary) { background: var(--sm-hover); }
+.sm-nbm-item:active { background: var(--sm-press); }
+.sm-nbm :is(.sm-nbm-item, .sm-nbm-btn):focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
+.sm-nbm-item.is-danger, .sm-nbm-item.is-danger > .sm-ic { color: var(--accent-danger); }
+.sm-nbm-item.is-quiet, .sm-nbm-item.is-quiet > .sm-ic { color: var(--text-secondary); }
+.sm-nbm-chev { color: var(--text-muted); display: inline-flex; flex: none; transition: transform 200ms cubic-bezier(0.2, 0, 0, 1); }
+[aria-expanded="true"] > .sm-nbm-chev { transform: rotate(90deg); }
+.sm-nbm-two { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
+.sm-nbm-btn {
+    align-items: center;
+    background: var(--surface-1);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    color: var(--sm-ink);
+    cursor: pointer;
+    display: flex;
+    font: inherit;
+    font-weight: 600;
+    gap: 9px;
+    height: 36px;
+    justify-content: center;
+}
+.sm-nbm-btn.is-primary { background: var(--sm-primary); border-color: var(--sm-primary); color: #fff; }
+.sm-nbm-btn.is-primary > .sm-ic { color: inherit; }
+.sm-nbm-btn.is-primary:hover:not(:disabled) { background: var(--sm-primary-hover); }
+.sm-nbm-btn:disabled { cursor: default; opacity: 0.45; }
+.sm-nbm-part.is-three { display: grid; gap: 4px; grid-template-columns: repeat(3, 1fr); }
+.sm-nbm-part.is-three > .sm-nbm-item { gap: 8px; justify-content: center; padding: 0 6px; }
+.sm-nbm-part.is-files { display: grid; grid-template-columns: 1fr 1fr; }
+.sm-nbm-item.is-wide { grid-column: 1 / -1; }
+/* A row's list opens under it, on a quiet ground behind a rule; long ones scroll. */
+.sm-nbm-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 220ms cubic-bezier(0.2, 0, 0, 1); }
+.sm-nbm-fold.is-open { grid-template-rows: 1fr; }
+.sm-nbm-fold-in { min-height: 0; overflow: hidden; }
+.sm-nbm-list { background: var(--surface-0); border-left: 1px solid var(--border-subtle); margin: 4px 4px 4px 17px; max-height: 212px; overflow: auto; padding: 3px; scrollbar-width: thin; }
+.sm-nbm-item.is-current { background: var(--sm-hover); color: var(--sm-ink); font-weight: 600; }
+.sm-nbm-item.is-current > .sm-nbm-count { color: inherit; font-weight: 500; }
+.sm-nbm-tick { display: inline-flex; flex: none; width: 14px; }
+.sm-nbm-none { color: var(--text-muted); font-size: 12px; margin: 0; padding: 6px 10px; }
+@media (prefers-reduced-motion: reduce) { .sm-nbm-fold, .sm-nbm-chev { transition: none; } }
+
 .sm-popover {
     animation: sm-pop-in var(--sm-fast) var(--sm-ease);
     background: var(--surface-1);
@@ -3641,6 +3711,24 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
 
 .sm-emb-twin.is-after::before {
     background: var(--sm-ok-dot);
+}
+
+/* Half a row wide, a UMAP's bar is one line: both maps are the step's own, and View in tissue is its mark (its words
+   stay for a screen reader). */
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-bar .sm-emb-keyfield {
+    display: none;
+}
+
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-bar {
+    gap: 6px;
+}
+
+.sm-view.is-twin .sm-emb.is-light:not(.is-full) .sm-emb-view-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
 }
 
 /* The pair's plot: the cells take the whole width; the legend sits under them, its groups in columns. */

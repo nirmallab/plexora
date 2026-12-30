@@ -115,6 +115,17 @@ def spatial_key(work) -> str:
     return image
 
 
+def images_of(work) -> dict:
+    """`{piece: image}` where the spatial steps keep one row per piece (`spatial_key`), else {}."""
+    from plexora.plugins.scimap.server import working
+
+    image, key = (work or {}).get("image_column") or "imageid", spatial_key(work)
+    if key == image:
+        return {}
+    held = working.obs_columns(work["path"], [key, image]).drop_duplicates()
+    return {str(p): str(i) for p, i in zip(held[key], held[image])}
+
+
 def columns(label) -> tuple[str, str]:
     """`(pieces, parts)`: Check quality's columns of each cell's piece, and of its connected part (a fragment is
     a part under `UNDER` cells)."""

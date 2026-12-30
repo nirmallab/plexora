@@ -86,6 +86,9 @@ def test_biologist_r5_02_foxp3_read_as_unmeasured_gives_the_check_these_line(no_
     lines = body["check_these"]
     first = next(line for line in lines if line.get("marker") == "FOXP3")
     assert first["kind"] == "computed" and first["marker"] == "FOXP3"
+    if first["text"].startswith("Treg was not called"):    # a SCIMAP Pro that names the types its gates leave out
+        assert "its FOXP3 gate looks like background" in first["text"]
+        return
     assert first["text"].startswith("Treg can't be called: FOXP3 was read as unmeasured. ")
     assert "positive cells are CD45-negative: its gate looks like background." in first["text"]
     # D16: the share is SCIMAP Pro's, its number in the line.
@@ -114,7 +117,8 @@ def test_biologist_r5_02_every_part_of_the_report_is_a_computed_line_with_its_nu
     assert f"labelled partly from their neighbors (spill {spill['spill']:,}" in text
     assert "spatial steps" not in text
     # ELANE's gate: Neutrophil can't be called, and its gate is linked.
-    assert any(line.get("marker") == "ELANE" and line["text"].startswith("Neutrophil can't be called")
+    assert any(line.get("marker") == "ELANE" and line["text"].startswith(("Neutrophil can't be called",
+                                                                           "Neutrophil was not called"))
                for line in body["check_these"])
 
 

@@ -212,7 +212,7 @@ def test_computational_r4_14_clusters_that_follow_images_are_said_without_an_int
     assert "integrat" not in note["text"].lower() and "batch correct" not in note["text"].lower()
     mixed = pd.DataFrame({"0": [100, 100, 100], "1": [100, 110, 90], "2": [90, 2, 1]}, index=["a", "b", "c"])
     note = results.follows_images(mixed, {})
-    assert note["kind"] == "composition" and "1 of 3 clusters come mostly from one image" in note["text"]
+    assert note["kind"] == "composition" and "1 of 3 clusters comes mostly from one image" in note["text"]
     assert "cluster 2: 96.8% from a" in note["text"]
     shared = pd.DataFrame({"0": [100, 100], "1": [100, 110]}, index=["a", "b"])
     assert results.follows_images(shared, {})["kind"] == "shared"

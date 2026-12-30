@@ -175,3 +175,13 @@ def test_a_command_is_shown_as_it_is():
     assert waiting == "" and decided == "Ran a command"
     assert ran == ["Ran a command", "List the files", "ls files"]
     assert asked["title"] == "Change this file?" and asked["what"] == "/a/b.txt" and other is None
+
+
+def test_a_saved_file_is_the_line_about_it():
+    """Its card says it; the folded line only where it could not be saved."""
+    kinds, words, sizes = run(TURN + 'const R=T.reduce(S,[{seq:20,event:"anchor",after:"b",turn:2},{seq:21,event:"tool_call",tool:"scimap_save_file",tool_use_id:"f",arguments:{}},'
+                '{seq:22,event:"file",name:"a.csv",size:1200},{seq:23,event:"tool_result",tool_use_id:"f",ok:true},'
+                '{seq:24,event:"tool_call",tool:"scimap_save_file",tool_use_id:"g",arguments:{}},{seq:25,event:"tool_result",tool_use_id:"g",ok:false}]);'
+                'const t=R.turns[1];say(t.items.map(i=>i.kind));say(t.items.filter(i=>i.kind==="work").map(T.workWords));say([T.size(1200),T.size(22e6),T.size(3.4e9)])')
+    assert kinds == ["work", "file", "work"] and words == ["", "A file was not saved"]
+    assert sizes == ["1 KB", "22 MB", "3.4 GB"]

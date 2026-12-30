@@ -442,7 +442,7 @@ def test_it_works_on_its_own_and_is_told_to_answer_briefly(world):
     system = json.dumps(assistant.prefix(""))
     assert "HOW TO ANSWER" in system and "At most 80 words" in system
     # A settled question leads on to another trend, offered; one still open comes first (owner, 2026-12-28).
-    assert "First judge whether their question is settled" in system and "point out one other thing worth following" in system
+    assert "First judge whether their question is settled" in system and "point out one other thing seen in this data" in system
     # SCIMAP Pro's guide is a template for a written report: only its rules on what a result supports are taken.
     assert "Statistical unit" in system and "Interpretation boundaries" in system and "five" not in \
         assistant._limits_of_claims().lower()[:200]
@@ -450,6 +450,43 @@ def test_it_works_on_its_own_and_is_told_to_answer_briefly(world):
     world.settled(conversation)
     sent = json.dumps(assistant.service(world.id).store.load_messages(conversation))
     assert "Answer in plain words, at most 80" in sent
+
+
+def _backend(world):
+    conversation = world.ask("what is in here?")
+    world.settled(conversation)
+    chat = assistant.service(world.id)
+    return chat._backend_of(conversation), chat.policy()  # noqa: SLF001
+
+
+def test_a_script_comes_after_the_analyses_that_could_do_it(world):
+    """The first way taken to "draw ROIs around the germinal centers" was a script, with an analysis for it in the list
+    (2026-12-29). The first try is answered with the closest analyses; naming one and what it lacks lets it through."""
+    backend, policy = _backend(world)
+    asked = {"tool": "python", "params": {"title": "Patches packed with one cell type",
+                                          "code": "numbers = cells.groupby('image', observed=True).size().reset_index(name='n')"}}
+    before = len(world.cells())
+    said = backend.invoke("scimap_analyze", asked, policy=policy)
+    assert not said["ok"] and "aggregates:" in said["error"]["message"] and "why_script" in said["error"]["message"]
+    assert len(world.cells()) == before
+    # A reason that names none of them is no reason.
+    said = backend.invoke("scimap_analyze", {**asked, "why_script": "a script is quicker"}, policy=policy)
+    assert not said["ok"]
+    said = backend.invoke("scimap_analyze", {**asked, "why_script": "aggregates counts patches, not cells"}, policy=policy)
+    assert said["ok"] and said["result"]["status"] == "done", said
+    # Correcting its own script is not a new one.
+    again = backend.invoke("scimap_analyze", {"cell_id": said["result"]["cell_id"], "params": {
+        "code": "numbers = cells.groupby('image', observed=True).size().reset_index(name='cells')"}}, policy=policy)
+    assert again["ok"], again
+
+
+def test_the_way_from_a_question_to_rois_is_in_view(world):
+    from plexora.plugins.scimap.server import tools
+
+    said = "\n".join(b["text"] for b in assistant.prefix(""))
+    assert "what the person should end up with" in said and "ROIs are ROIs in the viewer" in said
+    if "outline" in tools.TOOLS:
+        assert "scimap_draw_rois" in said and "\noutline: " in said
 
 
 def test_what_goes_with_every_call_stays_short(world):
@@ -505,8 +542,8 @@ def test_a_refusal_reads_as_one_and_a_wrong_table_name_says_what_there_is(world)
     world.settled(conversation)
     backend = assistant.service(world.id)._backend_of(conversation)
     policy = assistant.service(world.id).policy()
-    said = backend.invoke("scimap_analyze", {"tool": "composition", "params": {"group_by": "arm"}}, policy=policy)
-    assert said["error"]["code"] == "invalid_input" and "no setting 'group_by'" in said["error"]["message"]
+    said = backend.invoke("scimap_analyze", {"tool": "composition", "params": {"zebra_width": "arm"}}, policy=policy)
+    assert said["error"]["code"] == "invalid_input" and "no setting 'zebra_width'" in said["error"]["message"]
     said = backend.invoke("scimap_read_notebook", {"cell_id": made["cell_id"], "table": "nothing"}, policy=policy)
     assert not said["ok"] and "no table 'nothing'" in said["error"]["message"]
     said = backend.invoke("scimap_read_notebook", {"cell_id": made["cell_id"], "table": "table"}, policy=policy)
@@ -639,3 +676,23 @@ def test_credits_are_said_in_the_box_with_the_way_to_get_them(monkeypatch):
     assert 'const NAME = "BioCognia Intelligence";' in page and "this.brand.hidden = !this.usable();" in page
     # The name opens how to use it, with or without credits.
     assert "onclick: () => this.howTo()" in page
+
+
+def test_a_conversation_begun_before_an_update_gets_the_tools_of_now(world):
+    """A conversation keeps the catalog it began with: after an update it never heard of a new tool."""
+    conversation = world.ask("what is in here?")
+    world.settled(conversation)
+    chat = assistant.service(world.id)
+    held = chat.store.load(conversation)
+    now, old = held["catalog"], [e for e in held["catalog"] if e["tool"] != "scimap_edit_data"]
+    chat.mark(conversation, catalog=old, system=[{"text": "old"}], loaded=["scimap_analyze"])
+    assistant.forget_all()  # Plexora is started again
+    chat = assistant.service(world.id)
+    world.settled(world.ask("and now?", conversation=conversation))
+    held = chat.store.load(conversation)
+    assert held["catalog"] == now and "HOW TO ANSWER" in json.dumps(held["system"])
+    said = json.dumps(chat.store.load_messages(conversation))
+    assert said.count("Plexora was updated since this conversation began") == 1
+    # Told once: the next message goes on with the same bytes.
+    world.settled(world.ask("and then?", conversation=conversation))
+    assert json.dumps(chat.store.load_messages(conversation)).count("Plexora was updated since") == 1

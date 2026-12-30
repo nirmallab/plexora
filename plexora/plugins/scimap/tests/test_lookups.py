@@ -67,10 +67,13 @@ def test_only_an_address_the_person_gave_or_a_search_returned_is_opened(world, w
 def test_switched_off_nothing_leaves_and_the_ideas_stop_too(world, wire, monkeypatch):  # noqa: F811
     monkeypatch.delenv(_lookup.ENV_SWITCH)
     assert world.client.patch(world.base + "/assistant", json={"lookups": False}).json["lookups"]["on"] is False
-    for work in (lambda: lookups.search(world.id, "beta cell"), lambda: lookups.marker(world.id, "INS"),
+    for work in (lambda: lookups.search(world.id, "beta cell"), lambda: lookups.marker(world.id, "Unheard1"),
                  lambda: lookups.read(world.id, source=PAPER["id"])):
         with pytest.raises(RunError, match="switched off"):
             work()
+    # The marker graph is on this computer: it still answers, and says the protein was not looked up.
+    said = lookups.marker(world.id, "INS")
+    assert said["found"] and "switched off" in said["protein"]
     assert ideas.searching()[0] is False and wire == []
     assert world.client.patch(world.base + "/assistant", json={"lookups": True}).json["lookups"]["on"] is True
 

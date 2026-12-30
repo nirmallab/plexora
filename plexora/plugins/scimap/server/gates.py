@@ -169,6 +169,17 @@ def _gates_of(project) -> dict:
     return found
 
 
+def _named(document, project) -> dict:
+    """`_gates_of`, its markers named as the notebook has them (markernames.py)."""
+    from plexora.plugins.scimap.server import markernames
+
+    found, here = _gates_of(project), markernames.shown(document, project)
+    if not here:
+        return found
+    return {**found, "active": {here.get(m, m): gate for m, gate in found["active"].items()},
+            **({"markers": [here.get(m, m) for m in found["markers"]]} if "markers" in found else {})}
+
+
 def _rows_of(project):
     """`(rows, logged, revision)` for one project, read from the store only."""
     found = _gates_of(project)
@@ -194,28 +205,35 @@ def gmm_drafted(document) -> set:
             and any(isinstance(e, dict) and e.get("gmm") for e in per.values())}
 
 
+def _rows_here(project, document):
+    """`_rows_of`, its markers named as the notebook has them (markernames.py)."""
+    from plexora.plugins.scimap.server import markernames
+
+    rows, logged, revision = _rows_of(project)
+    here = markernames.shown(document, project)
+    return [{**r, "channel": here.get(r["channel"], r["channel"])} for r in rows] if here else rows, logged, revision
+
+
 def marker_status(document, work=None) -> dict:
     """Each marker's gates across the notebook's projects: `{marker: {gated: [project], missing: [project],
     low, by, status}}` -- the threshold, how it was set and its review status from the first project that has
     one. A marker with a gate in no project has `gated: []`. Only the store is read (BEGINNER-22)."""
-    try:
-        from plexora.plugins.gating.server import provenance
-    except Exception:                                   # a gating plugin without provenance
-        provenance = None
+    from plexora.plugins.scimap.server import markernames
+
     out = {}
     gate_step = any(c.get("tool") == "gate" and (c.get("run") or {}).get("status") == "done" for c in (document or {}).get("cells") or [])
     fitted = gmm_drafted(document)
     for project in _projects(document, work):
         try:
-            found = _gates_of(project)
+            found = _named(document, project)
             if "markers_error" in found:
                 raise found["markers_error"]
             active, markers = found["active"], found["markers"]
         except Exception:
             continue
         try:
-            made = provenance.read(project) if provenance else {}
-        except Exception:
+            made = markernames.provenance(document, project)
+        except Exception:                               # a gating plugin without provenance
             made = {}
         for marker in markers:
             row = out.setdefault(marker, {"gated": [], "missing": [], "low": None, "by": None, "status": None,
@@ -307,7 +325,7 @@ def sources(document, work) -> dict:
     flags = set()
     for image, project in mapping.items():
         try:
-            rows, logged, _rev = _rows_of(project)
+            rows, logged, _rev = _rows_here(project, document)
         except Exception as exc:  # noqa: BLE001
             raise ValueError(f"Could not read the gates of {project}: {exc}") from exc
         out["projects"][image] = project
@@ -416,7 +434,7 @@ def thresholds(document, markers=None) -> dict:
     out = {}
     for project in _projects(document):
         try:
-            active = _gates_of(project)["active"]
+            active = _named(document, project)["active"]
         except Exception:  # noqa: BLE001 -- a project that cannot be read has none
             continue
         out[project] = {str(m): [float(lo), float(hi)] for m, (lo, hi) in active.items()
@@ -483,7 +501,7 @@ def state(document) -> dict:
     out = {}
     for project in _projects(document):
         try:
-            rows, _logged, _rev = _rows_of(project)
+            rows, _logged, _rev = _rows_here(project, document)
         except Exception:  # noqa: BLE001
             continue
         for row in rows:

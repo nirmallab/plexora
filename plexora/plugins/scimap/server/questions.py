@@ -103,7 +103,8 @@ def put_carried(notebook_id, book) -> bool:
             _text(h["text"], "hypothesis")
             test, ran = h.get("test"), h.get("ran")
             whole = (test is None or (isinstance(test["row"], list) and isinstance(test["params"], dict)
-                                      and isinstance(test["tool"], str) and test["expect"] and test["declared_at"] >= 0))
+                                      and isinstance(test["tool"], str) and isinstance(test.get("than") or [], list)
+                                      and test["expect"] and test["declared_at"] >= 0))
             if hid != h["id"] or hid not in held or h["role"] not in ROLES or not whole \
                     or not (ran is None or isinstance(ran, dict)):
                 return False
@@ -134,7 +135,7 @@ def _hypothesis(book, hypothesis_id) -> dict:
 
 def _declared(notebook_id, given) -> dict | None:
     """`given` checked: a tool that tests something, the row it is about and the way it should go."""
-    from plexora.plugins.scimap.server import agentsteps, registry
+    from plexora.plugins.scimap.server import agentsteps, bynumber, registry
 
     if not given:
         return None
@@ -152,14 +153,37 @@ def _declared(notebook_id, given) -> dict | None:
     if expect not in (*MORE, *LESS):
         raise RunError("invalid_input", f"The expectation is one of {', '.join((*MORE, *LESS))}.")
     between = given.get("between") if isinstance(given.get("between"), dict) and given["between"].get("by") else None
-    if not between and not _tests_alone(tool):
+    if between:    # places in the same images: that tool's own paired test
+        tool, params, between = agentsteps._compares_parts(notebook_id, tool, params, between)  # noqa: SLF001
+    than = given.get("than")
+    than = [str(r) for r in (than if isinstance(than, (list, tuple)) else [than]) if str(r or "").strip()][:3]
+    if than:
+        # Two rows inside the same images: every sample is its own control, whatever groups are compared beside it.
+        return {"tool": tool, "params": params, "between": None,
+                **({"only": given["only"]} if isinstance(given.get("only"), dict) and given["only"] else {}),
+                "row": row[:3], "than": than, "expect": expect, "group": None,
+                "why": " ".join(str(given.get("why") or "").split())[:300] or None}
+    places = not between and _in_places(tool, params)
+    if places and not given.get("group"):
+        raise RunError("invalid_input", "Name the place that should be higher or lower, as `group`.")
+    if not between and not places and not _tests_alone(tool):
         said = registry.record(tool)["name"]
         raise RunError("invalid_input", f"{said} describes the samples and tests nothing by itself: add `between`, "
-                                        "the groups to compare.")
+                                        "the groups to compare, or what it should follow from patient to patient (\"share of "
+                                        "Macrophage\", age).")
     if between and not (registry.record(tool).get("statistics") or {}).get("between_groups"):
         raise RunError("invalid_input", f"The result of {registry.record(tool)['name']} is not compared between "
                                         "groups.")
     group = str(given.get("group") or "") or None
+    if between and not group and _tests_alone(tool):
+        between = None    # said of the result itself ("next to each other more than by chance"), which this step tests
+    if between and bynumber.follows(notebook_id, between["by"]):
+        # A number of each patient has no groups: more of it goes with more of the row, or with less.
+        if (group or "").casefold().startswith("low"):
+            expect = {**dict(zip(MORE, LESS)), **dict(zip(LESS, MORE))}[expect]
+        return {"tool": tool, "params": params, "between": between, "number": True, "row": row[:3], "expect": expect, "group": None,
+                **({"only": given["only"]} if isinstance(given.get("only"), dict) and given["only"] else {}),
+                "why": " ".join(str(given.get("why") or "").split())[:300] or None}
     if between and not group:
         raise RunError("invalid_input", "Name the group that should be higher or lower.")
     only = given.get("only") if isinstance(given.get("only"), dict) and given["only"] else None
@@ -191,6 +215,10 @@ def _seen(notebook_id, declared, before=None) -> str | None:
         elif cell["tool"] != declared["tool"]:
             continue
         body = store.get_result(notebook_id, run["run_id"])
+        if declared.get("than"):
+            if body and _within(notebook_id, cell, body, declared)[0]:
+                return cell["id"]
+            continue
         if body and find_row(tested_rows(cell["tool"], body), declared["row"]):
             return cell["id"]
     return None
@@ -199,12 +227,43 @@ def _seen(notebook_id, declared, before=None) -> str | None:
 _COMPARING = ("compare", "association", "survival", "mixed_model")
 
 
+def compares(cell) -> bool:
+    """Whether a step tests between samples: a test of the notebook's own, or one that follows a number of theirs or
+    reads every cell type at once (both run as a function)."""
+    from plexora.plugins.scimap.server import acrosstypes, bynumber
+
+    return cell.get("tool") in _COMPARING or cell.get("tool") == "function" \
+        and (cell.get("params") or {}).get("function") in (acrosstypes.FUNCTION, bynumber.FUNCTION)
+
+
+def _within(notebook_id, cell, body, declared) -> tuple:
+    """`(row, why not)` of a test of two rows inside the same images (withinimage.py)."""
+    from plexora.plugins.scimap.server import withinimage
+
+    try:
+        return withinimage.row(notebook_id, cell, body, declared["row"], declared["than"]), None
+    except RunError as exc:
+        return None, exc.message
+    except Exception as exc:  # noqa: BLE001 -- a result that cannot be read is no verdict
+        return None, f"The two could not be compared: {exc}"
+
+
 def _tests_alone(tool) -> bool:
     """Whether the step's own result is a test over samples: the statistics steps, and interaction (against
     chance, across images)."""
     from plexora.plugins.scimap.server import tools
 
     return tool in tools.STAT_TOOLS or tool == "interaction"
+
+
+def _in_places(tool, params) -> str | None:
+    """What one place of an image is held against, when a step compares two inside every image (each its own control)."""
+    params = params or {}
+    if tool == "composition" and params.get("split_by") and params.get("against") not in (None, "", []):
+        return str(params["against"])
+    if tool == "expression" and params.get("target") not in (None, "", []) and params.get("reference") not in (None, "", []):
+        return str(params["reference"])
+    return None
 
 
 def expectation(test) -> str | None:
@@ -220,9 +279,18 @@ def expectation(test) -> str | None:
         what += " in " + ", ".join(v for values in test["only"].values() for v in values)
     way = {"more": "more", "less": "less", "higher": "higher", "lower": "lower", "closer_together": "closer together",
            "farther_apart": "farther apart"}[test["expect"]]
+    if test.get("than"):
+        return f"{what}: {way} than {' and '.join(test['than'])} in the same images, by " \
+               f"{registry.record(test['tool'])['name'].lower()}"
+    if test.get("number"):
+        return f"{what}: {way} where {test['between']['by']} is higher, by {registry.record(test['tool'])['name'].lower()}"
     if test.get("between"):
         return f"{what}: {way} in {test['group']}, by {registry.record(test['tool'])['name'].lower()}, compared " \
                f"between {test['between']['by']} groups"
+    against = _in_places(test["tool"], test.get("params"))
+    if against:
+        return f"{what}: {way} in {test['group']}" + (f" than in {against}" if against != test["group"] else "") \
+            + f" of the same images, by {registry.record(test['tool'])['name'].lower()}"
     return f"{what}: {way} than chance, by {registry.record(test['tool'])['name'].lower()}"
 
 
@@ -469,10 +537,35 @@ def tested_rows(tool, body) -> list:
                  "n": r.get("n_replicates") or across.get("n") or r.get("images"), "smallest": across.get("n"),
                  "of": "chance", "unit": across.get("unit") or "image", "scale": "score"}
                 for r in body.get("pairs") or [] if r.get("effect") is not None]
+    unit = (body.get("unit") or {}).get("unit") or contract.get("unit") or "sample"
+    if tool == "composition":
+        # One place against another in the same images (an ROI, a half), or against the rest of the image.
+        held = [r for r in body.get("regions") or [] if r.get("log_ratio") is not None and r.get("p") is not None]
+        one = len({r["region"] for r in held}) < 2
+        return [{"label": r["type"] if one else f"{r['type']} in {r['region']}", "effect": r["log_ratio"], "lo": r.get("low"),
+                 "hi": r.get("high"), "p": r["p"], "q": r.get("p_adjusted"), "n": r["n"], "smallest": r["n"], "unit": unit,
+                 "of": r["region"], "place": r["region"], "against": contract.get("reference") or "the whole image",
+                 "scale": "log2"} for r in held]
     table = body.get("table") or {}
     at = {c["key"]: i for i, c in enumerate(table.get("columns") or [])}
+    if tool == "expression" and contract.get("target") and {"logFC", "pval", "nPairs"} <= set(at):
+        inside = contract.get("within")
+        return [{"label": f"{r[0]} in {r[at[inside]]}" if inside in at else str(r[0]), "effect": r[at["logFC"]], "p": r[at["pval"]],
+                 "q": r[at["pval_adj"]] if "pval_adj" in at else None, "n": r[at["nPairs"]], "smallest": r[at["nPairs"]], "unit": unit,
+                 "of": contract["target"], "place": contract["target"], "against": contract["reference"], "scale": "difference"}
+                for r in table.get("rows") or [] if r[at["logFC"]] is not None and r[at["pval"]] is not None]
+    if body.get("within"):
+        held = body["within"]
+        return [{"label": f"{r[0]} in {r[at[held['column']]]}", "effect": r[at["logFC"]], "p": r[at["pval"]], "q": r[at["pval_adj"]],
+                 "n": (r[at["nReference"]] or 0) + (r[at["nTarget"]] or 0), "smallest": min(r[at["nReference"]] or 0, r[at["nTarget"]] or 0),
+                 "unit": (body.get("unit") or {}).get("unit") or "sample", "of": held["target"], "against": held["reference"],
+                 "scale": held["scale"], "groups": 2} for r in table.get("rows") or [] if r[at["logFC"]] is not None]
+    if body.get("follows"):
+        return [{"label": str(r[0]), "effect": r[at["statistic"]], "p": r[at["pval"]], "q": r[at["pval_adj"]],
+                 "n": r[at["nSamples"]], "smallest": r[at["nSamples"]], "unit": (body.get("unit") or {}).get("unit") or "sample",
+                 "of": None, "size": f"rank correlation {r[at['statistic']]:+.2f} with {body['follows']}"}
+                for r in table.get("rows") or [] if r[at["statistic"]] is not None]
     groups = contract.get("groups") or []
-    unit = (body.get("unit") or {}).get("unit") or contract.get("unit") or "sample"
     out = []
     for r in table.get("rows") or []:
         def value(key, r=r):
@@ -530,6 +623,18 @@ def find_row(rows, names) -> dict | None:
     return best[1] if best else None
 
 
+def _no_row(body, names) -> str:
+    """Why a hypothesis has no verdict: its row is there and was not tested, or it is not there."""
+    from plexora.plugins.scimap.server import agentsteps
+
+    held = agentsteps.found_rows(body, names)
+    said = " and ".join(names)
+    if not held["rows"]:
+        return f"The result has no row for {said}."
+    row = "; ".join(f"{c}: {v}" for c, v in zip(held["columns"], held["rows"][0]) if v not in (None, ""))
+    return f"{said} is in the result and was not tested: too few samples have a value for it. Its row: {row[:400]}."
+
+
 def _verdicts(notebook_id, book, cells) -> dict:
     """Every hypothesis's verdict, with the correction of each question's family."""
     from scimappro.ai._harness import verdict as rules
@@ -563,16 +668,26 @@ def _verdicts(notebook_id, book, cells) -> dict:
             said.update(status="outdated" if found["state"] == "outdated" else "too_few",
                         why=found["why"], described=_described(found, declared["row"]))
             continue
-        rows = tested_rows(found["cell"]["tool"], found["body"])
-        row = find_row(rows, declared["row"])
+        if declared.get("than"):
+            of = next((c for c in _cells_of(notebook_id) if c["id"] == ran.get("cell")), found["cell"])
+            body = found["body"] if of["id"] == found["cell"]["id"] else (_answer(notebook_id, of["id"], cells) or {}).get("body")
+            row, why = _within(notebook_id, of, body or {}, declared)
+            rows = [row]
+            if row is None:
+                said.update(status="failed", why=why)
+                continue
+        else:
+            rows = tested_rows(found["cell"]["tool"], found["body"])
+            here = [r for r in rows if r.get("place") and r["place"] == declared.get("group")]
+            row = find_row(here or rows, declared["row"])
         if row is not None and len(rows) > 1:
             row = {**row, "rows": len(rows)}
         if row is None:
-            said.update(status="failed", why=f"The result has no row for {' and '.join(declared['row'])}.")
+            said.update(status="failed", why=_no_row(found["body"], declared["row"]))
             continue
         sign = 1 if declared["expect"] in MORE else -1
-        if declared["expect"] in ("closer_together", "farther_apart"):
-            sign = -sign  # a distance: closer is less of it
+        if declared["expect"] in ("closer_together", "farther_apart") and _is_distance(declared, found):
+            sign = -sign  # closer is less of it; neighbors, or a share within reach, are more
         if declared.get("group") and row.get("of") and declared["group"] != row["of"]:
             sign = -sign
         said.update(row=row, sign=sign, state=found["state"], why=found["why"], tool=found["cell"]["tool"],
@@ -606,6 +721,18 @@ def _verdicts(notebook_id, book, cells) -> dict:
                 status = "outdated"
             said.update(status=status, q=adjusted.get(hid), family=len(held))
     return out
+
+
+def _is_distance(declared, found) -> bool:
+    """Whether a row's effect is of a distance, which is lower where two types are closer."""
+    read = (found.get("effective") or {}).get("kwargs") or {}
+    return declared["tool"] == "distance" and not str(read.get("values") or "").endswith("_within")
+
+
+def _cells_of(notebook_id) -> list:
+    from plexora.plugins.scimap.server import store
+
+    return store.load(notebook_id)["cells"]
 
 
 def _described(found, names) -> str:
@@ -725,6 +852,8 @@ def _said(h, v) -> str:
 
 
 def _size(row) -> str:
+    if row.get("size"):
+        return row["size"]
     effect, of = row["effect"], row.get("of")
     if row.get("scale") == "log2":
         times = 2 ** effect

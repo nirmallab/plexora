@@ -14,11 +14,12 @@ A gate that is there is used as it is, however it was set (owner, 2026-12-28): g
 the data, and a person may have built on one that was only fitted. What such a gate has going against it is said with
 the result: that it can be checked on the images and for how many credits (`check_on_images`), or why it cannot
 (`cell["not_on_images"]`, for the step's card and for the answer). Only `again`, which the person asks for, sets the
-fitted ones again; on the images that is asked about in every mode, with its price.
+fitted ones again. Gating on the images is asked about in every mode, with its price and the free way beside it.
 """
 
 from __future__ import annotations
 
+import collections
 import json
 import logging
 import re
@@ -37,7 +38,7 @@ FRESH_S = 60
 #: decided and fits the rest.
 _WAITING = "waiting for an answer in the viewer"
 #: How a gate is said to have been set.
-ON_IMAGE, FITTED = "set on the image", "fitted to the values"
+ON_IMAGE, FITTED, BY_HAND = "set on the image", "fitted to the values", "set by the person"
 #: Why the images are not used when a project holds only its table: the page offers to add them.
 NOT_HERE = "the images are not in Plexora"
 #: Gate the markers with a channel; where the project does not settle what is needed, stop rather than ask.
@@ -85,13 +86,11 @@ def channels(work, markers) -> list:
 def _set_by(document, listed, have) -> dict:
     """`gatestep.set_by`, with a gate that a session in the viewer left (a mixture's it checked on the staining and
     kept, a stain it found failed) said as the session's ("ai"): its record names the session."""
-    from plexora import api
-    from plexora.plugins.gating.server import provenance
-    from plexora.plugins.scimap.server import gatestep
+    from plexora.plugins.scimap.server import gatestep, markernames
 
     how = gatestep.set_by(document, listed, have)
     for project, names in gatestep.viewer_groups(listed).items():
-        for marker, row in provenance.read(api.project_data(project).name).items():
+        for marker, row in markernames.provenance(document, project).items():
             if row.get("session_id"):
                 for name in names:
                     if (how.get(marker) or {}).get(name) == "auto":
@@ -101,15 +100,14 @@ def _set_by(document, listed, have) -> dict:
     return how
 
 
-def _to_review(listed, markers) -> dict:
+def _to_review(document, listed, markers) -> dict:
     """`{marker: [image]}`: the gates a look at the images set without being sure, which a person should check."""
-    from plexora import api
     from plexora.plugins.gating.server import provenance
-    from plexora.plugins.scimap.server import gatestep
+    from plexora.plugins.scimap.server import gatestep, markernames
 
     out: dict = {}
     for project, names in gatestep.viewer_groups(listed).items():
-        rows = provenance.read(api.project_data(project).name)
+        rows = markernames.provenance(document, project)
         for marker in markers:
             row = rows.get(marker) or {}
             if row.get("status") not in provenance.PROTECTED and (
@@ -138,7 +136,7 @@ def _gated_here(document, markers) -> bool:
 
 def _open(document, work, markers, again) -> dict:
     """`{marker: [image]}`: where a gate is still to be set. `again`: also where one was fitted, not set by hand."""
-    from plexora.plugins.scimap.server import gates
+    from plexora.plugins.scimap.server import gates, tools
 
     source_of = gates.sources(document, work)
     if not source_of["gated"]:
@@ -148,7 +146,13 @@ def _open(document, work, markers, again) -> dict:
     if again:
         for marker, images in _fitted(document, work, markers, source_of["gated"]).items():
             need[marker] = sorted(set(need.get(marker) or []) | set(images))
-    return {m: need[m] for m in markers if need.get(m)}
+    need = {m: need[m] for m in markers if need.get(m)}
+    if need and tools._rna(work):  # noqa: SLF001
+        # Two minutes of fitting, then "the viewer's image has no such marker" of each of nine images (2026-12-30).
+        raise RunError("invalid_input", "This data counts genes; a gate is for a stain. A cell expresses a gene when it holds a "
+                                        f"count of it: in a script, positive(\"{next(iter(need))}\") says which cells do. Cell "
+                                        "types come from Clustering, Find markers and Name groups.")
+    return need
 
 
 def route(notebook_id, markers, method=None, *, again=False, credits_left=None, session=None) -> dict:
@@ -173,7 +177,7 @@ def route(notebook_id, markers, method=None, *, again=False, credits_left=None, 
 
 def _priced(notebook_id, document, work, want, session=None) -> dict:
     """`_on_images` for the gates of `want` (`{marker: [image]}`), asked again only after a while."""
-    from plexora.plugins.scimap.server import gates
+    from plexora.plugins.scimap.server import gates, markernames
 
     of = gates.sources(document, work)["projects"]
     # Each project with the markers open in it: a marker gated there already is not gated again.
@@ -187,7 +191,7 @@ def _priced(notebook_id, document, work, want, session=None) -> dict:
     with _LOCK:
         held = _ROUTES.get(key)
     if held is None or time.monotonic() - held[0] > FRESH_S:
-        held = (time.monotonic(), _on_images(session or _session(), per))
+        held = (time.monotonic(), _on_images(session or _session(), per, markernames.names(document)))
         with _LOCK:
             _ROUTES.clear()
             _ROUTES[key] = held
@@ -229,7 +233,17 @@ def _cell_ids(projects) -> dict:
     return out
 
 
-def _on_images(session, per) -> dict:
+def keepable(notebook_id) -> None:
+    """The images' tables name their cells, so the viewer can keep a gate for them."""
+    from plexora import api
+    from plexora.plugins.scimap.server import gates
+
+    document, work = _data(notebook_id)
+    for project, column in _cell_ids(dict.fromkeys(gates.sources(document, work)["projects"].values())).items():
+        api.update_project(project, roles={"cell_id": column})
+
+
+def _on_images(session, per, names=None) -> dict:
     """`{credits, by_value, runs}` when Auto Gating can run on `per` (`{project: [marker]}`), else `{why}`. `runs`:
     the arguments of each session it takes."""
     from plexora.agent import registry
@@ -240,23 +254,28 @@ def _on_images(session, per) -> dict:
     markers = list(dict.fromkeys(m for held in per.values() for m in held))
     if images_missing(projects):
         return {"why": NOT_HERE}
+
+    def own(project) -> dict:
+        return {shown: name for name, shown in ((names or {}).get(project) or {}).items()}
+
     try:
         gaps = gating.setup_needs(session, projects, confirmations=False)
         if gaps and (set(gaps["keys"]) != {CELL_ID} or len(_cell_ids(projects)) < len(gaps["projects"])):
             return {"why": f"the images' tables do not say their {_names(gaps['labels']).lower()}"}
-        match = gating.channel_match(SimpleNamespace(session=session), projects, markers)
+        # Each project is asked by its own table's names (markernames.py), and answers in the notebook's.
+        lacks = {p: _unseen(gating, session, p, held, own(p)) for p, held in per.items()}
     except Exception:  # noqa: BLE001 -- an image that cannot be read: the values still can
         log.debug("the images could not be read for gating", exc_info=True)
         return {"why": "the images could not be read"}
     # One gate a marker and image, so a marker missing from any image is fitted rather than gated two ways.
-    lacking = sorted({m for names in match["unmatched"].values() for m in names})
+    lacking = sorted({m for held in lacks.values() for m in held})
     seen = [m for m in markers if m not in lacking]
     if not seen:
         return {"why": "the images have no channel named after these markers"}
-    alike = all(set(held) == set(markers) for held in per.values())
+    alike = all(set(held) == set(markers) for held in per.values()) and not any(own(p) for p in projects)
     group = _dataset_of(projects) if alike else None
     runs = [{"dataset": group, "project": projects[0], "markers": seen}] if group else \
-        [{"project": p, "markers": [m for m in per[p] if m in seen]} for p in projects if set(per[p]) & set(seen)]
+        [{"project": p, "markers": [own(p).get(m, m) for m in per[p] if m in seen]} for p in projects if set(per[p]) & set(seen)]
     total = 0
     for run in runs:
         said = registry.invoke(session, "ai.balance", {"kind": "gating", **run})
@@ -269,6 +288,13 @@ def _on_images(session, per) -> dict:
         if total > float(said["result"].get("available_credits") or 0):
             return {"why": f"gating on the images may take {total} credits, more than are left"}
     return {"credits": total, "by_value": lacking, "runs": runs}
+
+
+def _unseen(gating, session, project, markers, own) -> list:
+    """The markers of `markers` no channel of the project's image shows."""
+    asked = {own.get(m, m): m for m in markers}
+    match = gating.channel_match(SimpleNamespace(session=session), [project], list(asked))
+    return [asked.get(n, n) for held in match["unmatched"].values() for n in held]
 
 
 def _because(outcome) -> str:
@@ -313,8 +339,7 @@ def gate(notebook_id, markers, method=None, *, again=False, after=None, by=None,
     cells are positive (`{cell_id, step, set_on, why_not_images, check_on_images, gates, both, credits}`).
     `on_look(cell_id, stage, projects)` hears the images being gated in the viewer start and end, so the page can
     show it live."""
-    from plexora import api
-    from plexora.plugins.scimap.server import agentsteps, gates, notebooks
+    from plexora.plugins.scimap.server import agentsteps, notebooks
 
     session = getattr(call, "session", None)
     session = getattr(session, "_session", session) or _session()
@@ -350,9 +375,7 @@ def gate(notebook_id, markers, method=None, *, again=False, after=None, by=None,
 
     spent, why = 0.0, way.get("why") or fitted.get("why")
     try:
-        document, work = _data(notebook_id)
-        for project, column in _cell_ids(dict.fromkeys(gates.sources(document, work)["projects"].values())).items():
-            api.update_project(project, roles={"cell_id": column})
+        keepable(notebook_id)
         if way["method"] == IMAGES:
             looked = _look(call, session, way, (lambda *a: on_look(cell_id, *a)) if on_look else None)
             spent, why = looked["credits"], looked["why"] or why
@@ -525,12 +548,12 @@ def _counted(notebook_id, cell_id, markers) -> bool:
 
 
 def _share(rows, field) -> str:
-    """A share of the cells over the images: the middle image, and the range when there is one."""
+    """A share of all the cells, as a cell type step counts them, then the middle image and the range when there are several."""
     from statistics import median
 
-    part = [100.0 * float(r[field]) for r in rows]
-    said = f"{median(part):.1f}% of cells"
-    return said if len(part) == 1 else f"{said} (images {min(part):.1f} to {max(part):.1f}%)"
+    part, cells = [100.0 * float(r[field]) for r in rows], [float(r.get("cells") or 1) for r in rows]
+    said = f"{sum(p * n for p, n in zip(part, cells)) / sum(cells):.1f}% of cells"
+    return said if len(part) == 1 else f"{said} (median image {median(part):.1f}%, from {min(part):.1f} to {max(part):.1f}%)"
 
 
 #: Statistics, not biology: a share this small or large is a gate with nothing on one side, and an image whose odds
@@ -595,8 +618,10 @@ def _said(notebook_id, cell_id, markers) -> dict:
     out = {"step": agentsteps._number(document, cell_id), "images": len(listed), "gates": []}  # noqa: SLF001
     for m in markers:
         mine = [r for r in rows if str(r.get("marker")) == m]
-        by = sorted({words.get((how.get(m) or {}).get(i["name"]), "set by the person") for i in listed})
-        out["gates"].append({"marker": m, "positive": _share(mine, "fraction"), "gate": ", ".join(by)} if mine
+        by = collections.Counter(words.get((how.get(m) or {}).get(i["name"]), BY_HAND) for i in listed)
+        said = next(iter(by)) if len(by) == 1 else ", ".join(
+            f"{way} in {n} image{'s' if n != 1 else ''}" for way, n in sorted(by.items()))
+        out["gates"].append({"marker": m, "positive": _share(mine, "fraction"), "gate": said} if mine
                             else {"marker": m, "positive": None})
     pair = [r for r in _table(notebook_id, cell_id, "gateSummary_pairs")
             if [str(r.get("xMarker")), str(r.get("yMarker"))] == markers[:2]] if len(markers) > 1 else []
@@ -610,7 +635,7 @@ def _said(notebook_id, cell_id, markers) -> dict:
         out["doubt"] = {"gates": doubts[:6], "meaning": "The tissue differs, or the staining or the gate failed. " + (
             "Naming the cells sets clusters against the types where this could matter: read its `in_doubt`." if many else
             "This panel is too small for clusters to settle it: say it in the answer when it could change it.")}
-    unsure = _to_review(listed, markers)
+    unsure = _to_review(document, listed, markers)
     if unsure:
         out["to_review"] = {"gates": unsure, "of": len(listed) * len(markers),
                             "meaning": "The staining did not settle these gates. The answer says how many a person "

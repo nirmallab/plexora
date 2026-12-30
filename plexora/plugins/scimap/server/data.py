@@ -464,6 +464,21 @@ def _common_markers(rows) -> list:
     return [m for m in markers[0] if all(m in other for other in markers[1:])] if markers else []
 
 
+def names_as_joined(document) -> tuple:
+    """`(renames kept in Prepare, [{name in a table: name in the notebook}])`, one map for each table."""
+    from plexora.plugins.scimap.server import panel
+
+    params = _prepare_params(document)
+    strip = str(params.get("strip") or "")
+    held = {str(k): str(v) for k, v in (params.get("rename") or {}).items()}
+    tables = {p: list(map(str, _row(p).get("marker_names") or ())) for p in document["context"]["projects"]}
+    tables = {p: names for p, names in tables.items() if names}
+    joined = panel.plan(tables, rename={**held, **(params.get("match") or {})}, keep_apart=params.get("keep_apart"),
+                        strip=strip or None, suggest=False)["renames"]
+    return held, [{n: (joined.get(p) or {}).get(n) or (n.replace(strip, "") if strip else n) for n in names}
+                  for p, names in tables.items()]
+
+
 def _panel(projects) -> list | None:
     """The full panel (`uns["all_markers"]`) the tables were made with, when
     every one is a local .h5ad that keeps one and they agree; else None."""
@@ -549,11 +564,15 @@ def apply_marker_rename(notebook_id, mapping) -> dict:
 
     document = store.load(notebook_id)
     projects = document["context"]["projects"]
-    markers = _common_markers([_row(name) for name in projects])
+    tables = [r.get("marker_names") or [] for r in map(_row, projects) if r.get("has_table")]
     mapping = {str(k): str(v).strip() for k, v in (mapping or {}).items()
                if str(v).strip() and str(k) != str(v).strip()}
     try:
-        marker_names.check_mapping(markers, mapping)
+        # Table by table: "CD3" in one and "cd3" in another are one marker, and take one name.
+        everywhere = {m for names in tables for m in names}
+        marker_names.check_mapping(tables[0] if tables else [], {k: v for k, v in mapping.items() if k not in everywhere})
+        for names in tables:
+            marker_names.check_mapping(names, {k: v for k, v in mapping.items() if k in names})
     except marker_names.RenameError as exc:
         raise RunError("invalid_input", str(exc)) from exc
     targets = _rename_targets(projects)
@@ -578,12 +597,11 @@ def apply_marker_rename(notebook_id, mapping) -> dict:
             if cell["tool"] != "prepare":
                 continue
             params = dict(cell.get("params") or {})
+            before = params.pop("rename", None)
             if kept:
                 params["rename"] = kept
-            else:
-                params.pop("rename", None)
             cell["params"] = params
-            if written:
+            if written or (kept or None) != (before or None):
                 lineage.mark_done([cell], "The marker names were changed in the table.")
 
     store.mutate(notebook_id, change)

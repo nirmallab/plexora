@@ -143,7 +143,7 @@ def test_gradients_and_hotspots_wait_for_their_choice():
         ["", []], ["Choose the markers to map", ["Markers"]], ["", []]]
 
 
-def test_genes_are_asked_for_on_counts_and_not_on_an_image():
+def test_gradients_measure_every_gene_or_marker_when_none_is_chosen():
     from plexora.plugins.scimap.server import modes
 
     def fields(mode):
@@ -152,9 +152,9 @@ def test_genes_are_asked_for_on_counts_and_not_on_an_image():
 
     case = [{"params": {"source": "ct", "reference": ["Tumor"]}, "choices": {"source": ["ct"]}}]
     assert _needs("gradients", case, fields("imaging")) == [["", []]]
-    assert _needs("gradients", case, fields("st-cell")) == [["Choose the genes to measure", ["Genes"]]]
+    assert _needs("gradients", case, fields("st-cell")) == [["", []]]
     genes = next(f for f in fields("st-cell") if f["name"] == "markers")
-    assert "need_only" not in genes and "Leave empty" not in genes["help"]
+    assert "need_only" not in genes and "Leave empty for every gene" in genes["help"]
 
 
 def test_every_function_step_waits_for_what_it_requires():

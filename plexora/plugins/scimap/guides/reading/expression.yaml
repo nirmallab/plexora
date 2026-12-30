@@ -88,6 +88,40 @@ views:
     cannot_conclude: A difference between groups of patients; nothing here is a test.
     mistakes: Comparing colors between rows; each {feature} is scaled on its own.
     next: The cells on their image at one contrast; Compare groups on Marker expression.
+  tissue:
+    question: Where in the tissue is one {feature} high, or where are the groups?
+    note:
+      observed: Every {unit} of one {sample}, colored by one {feature} or by its group.
+      hypothesis: A {feature} high in one region may mark the {unit}s or the state found there.
+    patterns:
+    - see: Bright {unit}s gather in one region.
+      may_mean: The {feature} belongs to a structure there.
+      or: Uneven staining or an edge effect (check the image).
+    - see: Bright {unit}s are scattered.
+      may_mean: A dispersed cell type or state.
+      or: Noise around a dim {feature}.
+    cannot_conclude: Statistics; this is one image.
+    mistakes: Comparing colors between {sample}s that were stained apart.
+    next: Hotspots of the {feature}, to measure whether it gathers more than by chance.
+  by_type:
+    question: Which cell types carry one {feature}, and are they the same in every {sample}?
+    note:
+      observed: Color is the mean of the {feature} in each cell type of each {sample}, all on one scale. A square is
+        blank where a {sample} has fewer than 10 of those cells.
+      hypothesis: A row red in every {sample} is a cell type that carries it wherever it was looked for.
+    patterns:
+    - see: The same row is the reddest in every {sample}.
+      may_mean: One cell type carries the {feature} throughout.
+      or: The cell type was named by this {feature}.
+    - see: The reddest row changes from {sample} to {sample}.
+      may_mean: Different cells carry it in different {sample}s.
+      or: A brighter or weaker {sample}; compare its whole column.
+    - see: One {sample} pale in the row that is red elsewhere.
+      may_mean: Those cells carry less of it there.
+      or: The {feature} failed in that {sample}.
+    cannot_conclude: A difference between groups of patients; nothing here is a test.
+    mistakes: Reading a mean as the share of cells that carry it; a few very bright cells raise it too.
+    next: By image, for every {feature} in one cell type; Compare groups on Marker expression.
   violin:
     question: How is one {feature} spread within each group?
     patterns:

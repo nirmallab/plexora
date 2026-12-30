@@ -128,7 +128,7 @@ def _legacy_availability(tool_id, document, work, status) -> dict:
         if not tools.columns_for("event", roles, work):
             return off("Requires an event per sample (1 or 0, dead or alive), in Prepare data", "prepare")
         return {"enabled": True, "reason": "", "link": None}
-    if tool_id == "hotspots":
+    if tool_id in ("hotspots", "outline"):
         # Advanced (added after the graph): a marker needs no cell labels, so none is a need.
         return {"enabled": True, "reason": "", "link": None}
     if tool_id == "polarization":
@@ -331,6 +331,9 @@ def test_plan_4_2_every_scimappro_function_is_classified_once(registry):
     seen += list(raw.get("views") or [])
     for keys in (raw.get("not_offered") or {}).values():
         seen += list(keys)
+    # Outline regions: a step that came through the registry, there only with a SCIMAP Pro that has its function.
+    seen += [k for k, (kind, tool_id) in graph.classification().items() if kind == "step" and tool_id == "outline"
+             and k not in seen]
     doubled = sorted({k for k in seen if seen.count(k) > 1})
     assert not doubled, doubled
     # The graph may name functions newer than the installed SCIMAP Pro, but only among those it does not offer.
@@ -442,7 +445,7 @@ IMAGE_FUNCTIONS = ("im.editMask", "im.exportMask", "im.fineTune", "im.importMask
 
 
 #: Hotspots of several at once, 2026-12-26. Its views are offered only where SCIMAP Pro draws them.
-NEW_FIGURES = ("pl.spatialHotspots", "pl.spatialAggregate", "pl.roiContrast")
+NEW_FIGURES = ("pl.spatialHotspots", "pl.spatialAggregate", "pl.roiContrast", "sp.spatialRegions", "tl.sampleSize")
 
 
 def _expected() -> int:

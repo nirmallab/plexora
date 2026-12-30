@@ -1,0 +1,64 @@
+# How to read this: the Outline regions views (Advanced). `see`, `question`, `cannot_conclude`, `mistakes` and `next`
+# describe the plot (Observed); `may_mean`, `or` are readings of it (Hypothesis).
+family: outline
+line: 'Could mean: each region is one structure, such as a germinal center or a tumor nest. Look at the tissue before calling it that.'
+views:
+  tissue:
+    question: Where does each structure lie?
+    patterns:
+    - see: Round, compact regions of similar size.
+      may_mean: Structures of one kind, such as germinal centers or islets.
+      or: Folds or debris that take up the stain; look at the image.
+    - see: A long, thin region.
+      may_mean: A vessel, a duct or a layer.
+      or: A fold in the tissue.
+    - see: Two structures inside one region.
+      may_mean: They touch at this reach.
+      or: One structure with a gap in its {units}. A smaller reach tells.
+    cannot_conclude: That a region is the structure it is named after; the name is yours, the outline is where the {units} crowd.
+    mistakes: Looking at one {sample} only; a stain or a gate can be off in another.
+    next: Keep them as ROIs; {Unit} composition inside and outside.
+  overlay:
+    question: Do the outlined {units} sit on the structure in the image?
+    note:
+      observed: The step's colors on the cells, over the image they came from. Outlines and fills are the
+        segmentation mask, drawn once cells are large enough on screen to read.
+      hypothesis: Agreement between a color and the staining supports the label; disagreement is a cell to check.
+    patterns:
+    - see: A colored cell's outline sits on a cell bright in the marker that defines its label.
+      may_mean: The label agrees with the image there.
+      or: A neighbor's signal spilled into it (check the cell's own outline).
+    - see: A colored cell sits on dark or empty tissue.
+      may_mean: A segmentation or staining artifact, or a cell called on a dim marker.
+      or: A real dim population (check the channel's contrast before judging).
+    - see: Outlines do not line up with the nuclei.
+      may_mean: The image and the cells are offset (registration or a different image).
+      or: The mask is not the one the cells were measured on.
+    cannot_conclude: Statistics; this is one image, read by eye.
+    mistakes: Judging a marker at the wrong contrast; raise or lower the channel's range before deciding.
+    next: Open a disagreeing cell in the viewer, or re-gate the marker that defines its label.
+  perimage:
+    question: How much of each {sample} is inside a region?
+    patterns:
+    - see: One {sample} with a much larger share.
+      may_mean: Its structures are larger or more numerous.
+      or: Its gate is lower, or it is a different piece of tissue.
+    - see: A {sample} with none.
+      may_mean: The structure is not there.
+      or: The {units} are there, in groups below the smallest region.
+    cannot_conclude: A difference between conditions; nothing is tested here.
+    mistakes: Reading the share as the number of regions; the table has both.
+    next: Compare groups on the share inside, across {sample}s.
+  table:
+    question: How large, how dense and how round is each region?
+    patterns:
+    - see: Look at says thin, or at the edge of the tissue.
+      may_mean: A vessel, a fold or the rim of the tissue, stained without being the structure.
+      or: A real structure cut off by the image or stretched by the section.
+    - see: A region far larger than the others.
+      may_mean: Several structures that touch.
+      or: One large structure.
+    cannot_conclude: How large a structure is where the image cuts it off.
+    mistakes: Counting regions as patients; many regions of one {sample} are still one {sample}.
+    next: Open the ones to look at in the viewer, and leave out those that are not the structure.
+look_next: Keep them as ROIs, then see which {units} each holds and what they express.

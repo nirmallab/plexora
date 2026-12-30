@@ -243,6 +243,8 @@ def render_cell_gallery(session, data, *, cell_ids=None, marker=None, select_how
         raise AgentError("invalid_input", f"no cells match {how!r}",
                          detail={"gate": gate, "selection": how})
 
+    if not channel_names:
+        raise AgentError("invalid_input", "This project has no image to show its cells on. Its cell table is all there is: read the numbers.")
     draw_channels = []
     if channels:
         palette = (TARGET_COLOR, NUCLEAR_COLOR, "#00e5ff")

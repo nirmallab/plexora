@@ -430,6 +430,7 @@ def outlines(project, *, budget=200, ids=None):
             "method": (feature.get("flags") or {}).get("method"),
             "origin": dict(feature["origin"]) if feature.get("origin") else None,
             "locked": bool(feature.get("locked")),
+            "changed": feature.get("updated_at") != feature.get("created_at"),
             "solid": bool(feature.get("solid")),
             "bounds": list(geometry_rules.geometry_bounds(geometry) or []),
             "geometry": _thinned(geometry, budget),

@@ -6,6 +6,21 @@
 family: composition
 line: 'Could mean: a kind whose share differs between {sample}s differs in the tissue, or only in where each {sample} was cut.'
 views:
+  tissue:
+    question: Where in the tissue are the cells of each kind?
+    note:
+      observed: Every {unit} of one {sample}, in the color of its kind. A click in the legend turns a kind off or on.
+      hypothesis: A kind gathered in one place is worth a look in the image.
+    patterns:
+    - see: A kind forms compact patches or bands.
+      may_mean: A tissue compartment (tumor nests, follicles, stroma).
+      or: A staining or segmentation artifact limited to a region (check the image).
+    - see: A kind is scattered evenly.
+      may_mean: A dispersed cell type.
+      or: A label that follows no structure is worth checking.
+    cannot_conclude: Statistics; this is one image.
+    mistakes: Over-reading color overlap at low zoom.
+    next: Cell aggregates or Hotspots, to measure whether a kind gathers more than by chance.
   overlay:
     question: Do the kinds of cell sit where the image shows them?
     note:

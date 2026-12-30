@@ -4,7 +4,7 @@
 # readings of it (Hypothesis). `line` is the one interpretation line on the step. {feature} and
 # the other braces are the lexicon's words for the data's mode.
 family: compare
-line: 'Could mean: a difference between groups comes from the condition. With few {sample}s per group it may be chance.'
+line: 'Could mean: a difference between groups comes from the condition, or from something else that differs between them.'
 views:
   table:
     question: The exact numbers behind the plot.

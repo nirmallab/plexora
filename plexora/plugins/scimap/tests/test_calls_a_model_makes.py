@@ -123,7 +123,7 @@ def test_a_range_of_a_number_column(notebook):
 @pytest.mark.parametrize("call, said", [
     ({"params": {"column": "imageid", "values": ["slide_A_s1"]}}, '"only"|`only`'), ({}, "`only`"),
     ({"only": {"imageid": ["s9"]}}, "slide_A_s1"), ({"only": {"sample": ["S1"]}}, "imageid"),
-    ({"only": {"Area": ["50"]}}, "range"), ({"only": S1, "views": ["table"]}, "view")])
+    ({"only": {"Area": ["50"]}}, "range"), ({"only": {}}, "`only`")])
 def test_a_call_it_cannot_read_says_how_and_adds_nothing(notebook, call, said):
     with pytest.raises(RunError, match=said):
         agentsteps.analyze(notebook, "subset", call.get("params"), only=call.get("only"), views=call.get("views"), by=BY)
@@ -133,7 +133,7 @@ def test_a_call_it_cannot_read_says_how_and_adds_nothing(notebook, call, said):
 
 def test_an_analysis_refused_leaves_no_subset_behind(notebook, monkeypatch):
     with pytest.raises(RunError):
-        agentsteps.analyze(notebook, "composition", {"source": "phenotype"}, only=S1, views=["nope"], by=BY)
+        agentsteps.analyze(notebook, "composition", {"source": "no such column"}, only=S1, by=BY)
     assert not _steps(notebook) and not _subsets(notebook)
     run = agentsteps._run  # noqa: SLF001
 

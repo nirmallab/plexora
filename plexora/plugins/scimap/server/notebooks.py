@@ -24,8 +24,8 @@ import threading
 import time
 
 from plexora.plugins.scimap.server import (
-    commit, context as ctx, edits, figures, install, lexicon, licence, lineage, modes, overlay, pseudo, resultpairs,
-    results, runner, store, tissueshare, tools, units, usage, versions, views, working)
+    commit, context as ctx, edits, figures, install, lexicon, licence, lineage, markernames, modes, overlay, pseudo, resultpairs,
+    results, runner, store, summaries, tissueshare, tools, units, usage, versions, views, working)
 from plexora.plugins.scimap.server.adapter import RunError
 
 
@@ -37,7 +37,7 @@ def _version(name):
 
 
 #: The shape of a cached result summary; a change here recomputes old ones.
-SUMMARY_VERSION = 74  # 48: Cell-cell interaction names two different types first; 47: Check these by cell type, and the types a step counted as 0 whose gate failed; 46: a step's reach is said in µm where the pixel size is known; 45: Cell-cell interaction and Boundaries say in how much of the tissue or the edge, Hotspots, Proximity score and Cell aggregates how much of it their places cover; 44: Normalize says what the cells held before scaling, PCA & neighbors whether a component follows the counts per cell; 43: Batch correction reads its mixing against shuffled images and names the cell type that lost the most; 41: a comparison leads with what passes, Mixed model names only that and says the rest as notes; 38: Cell composition and Marker expression between two regions read across patients; 36: Cell aggregates counts its patches, against chance and across patients; 35: Find markers says which groups' markers hold across patients; 34: Spatially variable genes ranked by strength, counted against the control probes and tested across patients; 33: Proximity score says whether its zone is more than chance; 32: Distance gradients leads with a trend tested across the patients, inside the cells that carry the marker; 31: Hotspots says where several are concentrated together and whether they meet more than by chance; 30: Boundaries around one region say who stands at its edge, tested across patients; 29: small images still name the pair the test across them reads, and a pair left out of some images says so; Spatial distance names two different types, how many images agree, and the pairs its test across images finds; 27: neighborhoods counted by patient when one has several images, and those most of whose cells come from one named in the notes; 25: Cell polarization over several images leads with a pair that passes its test across them, names the markers that point one way whatever the neighbor, and counts the markers that share one direction; 23: over several images the polarization headline leads with a pair tested in the most images, "in 1 of 4 images" when not all, and in how many its adjusted p passed; 22: Cell polarization names the cell types it never tested in its notes (3 named, the rest counted); 21: the share of labels a neighbor decided is said on Cell types only, compact ("32 cells (<0.1%) labelled partly from their neighbors (spill 32)"), never on the spatial steps after it; 20: Find markers carries `hidden` and `prevalence` for the page-drawn Top markers view; 19: distance headline and "In your result" leave out an image's pair under 20 cells of the target kind ("N pairs left out: ..."), its distances written out ("8,780 px", never "8.78e+03"); 18: numbered compare groups said with their column ("dead = 1"); the heatmap tip names the values its means read, in the plot note's words; batch "Image mixing rose: 3.26 → 5.94 (12 = fully mixed)"; a kind with itself "cluster 2 cells next to each other"; SVG says no clear pattern when no feature passes SCIMAP Pro's adjusted p < 0.05; 17: result-text audit -- "In your result" names labels with their column ("cluster 7"), ratios under 1 said as "0.77x", never "1.3x less"; spatially variable features ranked by their median over images; distance says when no pair sits farther than chance; "Looks fine" never under a warning; the top-marker note says its 1.5x rule; 16:headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
+SUMMARY_VERSION = 75  # 75: Cell types from gates says how many cells have no type and why; 48: Cell-cell interaction names two different types first; 47: Check these by cell type, and the types a step counted as 0 whose gate failed; 46: a step's reach is said in µm where the pixel size is known; 45: Cell-cell interaction and Boundaries say in how much of the tissue or the edge, Hotspots, Proximity score and Cell aggregates how much of it their places cover; 44: Normalize says what the cells held before scaling, PCA & neighbors whether a component follows the counts per cell; 43: Batch correction reads its mixing against shuffled images and names the cell type that lost the most; 41: a comparison leads with what passes, Mixed model names only that and says the rest as notes; 38: Cell composition and Marker expression between two regions read across patients; 36: Cell aggregates counts its patches, against chance and across patients; 35: Find markers says which groups' markers hold across patients; 34: Spatially variable genes ranked by strength, counted against the control probes and tested across patients; 33: Proximity score says whether its zone is more than chance; 32: Distance gradients leads with a trend tested across the patients, inside the cells that carry the marker; 31: Hotspots says where several are concentrated together and whether they meet more than by chance; 30: Boundaries around one region say who stands at its edge, tested across patients; 29: small images still name the pair the test across them reads, and a pair left out of some images says so; Spatial distance names two different types, how many images agree, and the pairs its test across images finds; 27: neighborhoods counted by patient when one has several images, and those most of whose cells come from one named in the notes; 25: Cell polarization over several images leads with a pair that passes its test across them, names the markers that point one way whatever the neighbor, and counts the markers that share one direction; 23: over several images the polarization headline leads with a pair tested in the most images, "in 1 of 4 images" when not all, and in how many its adjusted p passed; 22: Cell polarization names the cell types it never tested in its notes (3 named, the rest counted); 21: the share of labels a neighbor decided is said on Cell types only, compact ("32 cells (<0.1%) labelled partly from their neighbors (spill 32)"), never on the spatial steps after it; 20: Find markers carries `hidden` and `prevalence` for the page-drawn Top markers view; 19: distance headline and "In your result" leave out an image's pair under 20 cells of the target kind ("N pairs left out: ..."), its distances written out ("8,780 px", never "8.78e+03"); 18: numbered compare groups said with their column ("dead = 1"); the heatmap tip names the values its means read, in the plot note's words; batch "Image mixing rose: 3.26 → 5.94 (12 = fully mixed)"; a kind with itself "cluster 2 cells next to each other"; SVG says no clear pattern when no feature passes SCIMAP Pro's adjusted p < 0.05; 17: result-text audit -- "In your result" names labels with their column ("cluster 7"), ratios under 1 said as "0.77x", never "1.3x less"; spatially variable features ranked by their median over images; distance says when no pair sits farther than chance; "Looks fine" never under a warning; the top-marker note says its 1.5x rule; 16:headlines name groups by their column ("cluster 7") and never say a column key; hotspots, boundary, aggregates, gradients, proximity, fold change, distance, markers and quality headlines in one or two sentences, method and caveats as notes; readable neighborhood names; 15: interaction headline in one sentence, its caveats as notes; batch says "the Harmony-corrected values", not the key; 14: Check these sums the negative-parent "(likely)" calls by type (WP37e); 13: numbers for "In your result" (PCA, Normalize, UMAP colour groups, region target; WP19); 12: Check these under Cell types, neighbor-decided labels on spatial steps (WP36); 11: compare without a fold against the pseudocount, composition by condition and per mm² (WP33); 10: near duplicates, domain enrichment, SVG within (WP32); 9: distance kinds floor, region bars, pooled names, ranks-only p (WP31); 8: interaction kinds, avoidance, unit (WP25); 7: clustering warnings (QA-R5-08); 6: per-image quality, image check, clusters by image; 5: A7 headlines
 
 
 def software() -> dict:
@@ -836,7 +836,8 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
 
     from plexora.plugins.scimap.server import images as _images, palette
 
-    out = {"notebook": {**document, "cells": cells, "deleted": deleted, "data_pending": pending_data(document)},
+    out = {"notebook": {**document, "cells": cells, "deleted": deleted, "data_pending": pending_data(document),
+                        summaries.KEY: summaries.public(document)},
            "working": _public_work(work),
            # The projects the viewer opens on: a piece's own after Separate samples (images.viewer_projects).
            "viewer_projects": _images.viewer_projects(document, work),
@@ -1297,7 +1298,9 @@ def _cell_view(cell, document, work, roles):
     # run (pinned, no drift), else the latest one made.
     roles_of = {f["name"]: f.get("role") for f in tool.get("fields", [])}
     ran = tools.ran_on(cell)
-    out["choice_defaults"] = {name: ran.get(name) or tools.default_choice(roles_of.get(name), choices, roles,
+    # `no_default`: left empty it reads nothing, so it never names the latest column (Clustering's Split further).
+    unset = {f["name"] for f in tool.get("fields", []) if f.get("no_default")}
+    out["choice_defaults"] = {name: ran.get(name) or None if name in unset else ran.get(name) or tools.default_choice(roles_of.get(name), choices, roles,
                                                                          document, exclude=mine,
                                                                          tool=cell["tool"], cell_id=cell["id"])
                               for name, choices in out["choices"].items()}
@@ -1336,7 +1339,7 @@ def _cell_view(cell, document, work, roles):
     if any(f.get("show_if_area") for f in tool.get("fields", [])):
         # The fields shown only when another field reads ROIs, neighborhoods or aggregates (Marker expression's
         # comparison) read this list.
-        out["areas"] = tools.columns_for("areas", roles, work)
+        out["areas"] = tools.columns_for("parts", roles, work)
     if any(f.get("show_if_chance") for f in tool.get("fields", [])):
         # The distance results that hold each image's distance against chance (Compare groups' Distance setting).
         out["chance"] = [r for r in tools.columns_for("result", roles, work) if resultpairs.has_chance(work, r)]
@@ -1841,7 +1844,8 @@ def reconcile_all() -> int:
 DELETED_KEPT = 20
 
 #: Ops that change only how the page shows a step: never refused as stale.
-_LAYOUT_OPS = frozenset({"set_collapsed", "dismiss_interrupted", "dismiss_failure", "ignore_flags", "show_edit"})
+_LAYOUT_OPS = frozenset({"set_collapsed", "dismiss_interrupted", "dismiss_failure", "ignore_flags", "show_edit",
+                         "fold_summary", "remove_summary", "restore_summary", "settle_doubt"})
 #: Ops that change what a step's next run does: they move its `edited_rev`.
 _SETTINGS_OPS = frozenset({"set_params", "reset_params", "switch", "set_data", "branch"})
 
@@ -1919,6 +1923,13 @@ def _measured(document) -> dict:
 
 def _apply(document, op):
     kind = op.get("op")
+    if summaries.apply(document, op):
+        return
+    if kind == "settle_doubt":
+        from plexora.plugins.scimap.server import secondlook
+
+        secondlook.settle(document, op)
+        return
     if kind == "add_cell":
         tool_id = op.get("tool")
         if tool_id not in tools.TOOLS or tools.TOOLS[tool_id].get("viewer"):
@@ -2003,6 +2014,7 @@ def _apply(document, op):
                 if c["id"] == after:
                     index = i + 1
         document["cells"].insert(index, cell)
+        summaries.moved_on(document)
         op["_created"] = cell["id"]
     elif kind == "remove_cell":
         cell = _find(document, op["id"])
@@ -2015,6 +2027,7 @@ def _apply(document, op):
         label = lineage.label_of(lineage.shown_run(cell) or cell.get("run"))
         index = next(i for i, c in enumerate(document["cells"]) if c["id"] == cell["id"])
         document["cells"] = [c for c in document["cells"] if c["id"] != cell["id"]]
+        summaries.step_removed(document, cell["id"], index)
         # C8: a deleted step is kept with the notebook, so its Undo lasts
         # past a reload (the last DELETED_KEPT of them).
         kept = {k: v for k, v in cell.items() if k not in ("state", "job", "chips", "choices", "stale_view")}
@@ -2051,6 +2064,7 @@ def _apply(document, op):
         cell["job_id"] = None
         at = max(0, min(int(op.get("index", len(document["cells"]))), len(document["cells"])))
         document["cells"].insert(at, cell)
+        summaries.step_restored(document, cell["id"])
         document["deleted"] = [d for d in document.get("deleted") or [] if d["cell"]["id"] != cell["id"]]
         name = tools.TOOLS[cell["tool"]]["name"]
         lineage.unmark(document["cells"], f"{name} was deleted.")
@@ -2094,7 +2108,7 @@ def _apply(document, op):
     elif kind == "set_collapsed":
         cell = _find(document, op["id"]) if op.get("id") else None
         targets = [cell] if cell else document["cells"]
-        for c in targets:
+        for c in targets if cell else [*targets, *(document.get(summaries.KEY) or ())]:
             c["collapsed"] = bool(op.get("collapsed"))
     elif kind == "dismiss_interrupted":
         _find(document, op["id"]).pop("interrupted", None)
@@ -2454,7 +2468,12 @@ def clash(document, cell, work, effective) -> dict | None:
     # question, Overwrite or Keep both (WP08 left, ADVQA-R4-07).
     slot = CLASH_SLOTS.get(tool.get("produces"))
     if slot is None:
-        return None
+        # A table is kept beside the data under its name: one a step of another kind goes by would take that step's
+        # own record (an interaction called `tumor_types`, as the cell types it reads).
+        made, _run = lineage.producer(document, label, data_id_of(document, cell))
+        if made is None or made["tool"] == cell["tool"] or label not in _slot_names(work, "obs"):
+            return None
+        slot = "obs"
     names = _slot_names(work, slot)
     if label not in names:
         return None
@@ -3011,6 +3030,8 @@ def _effective_now(document, cell_id, tool_id, sample=None, *, confirm=False, on
         # Region columns the viewer changed since are rewritten by their own
         # Regions run, queued first by run_cell, never inside this run
         # (ARCHITECTURE-08).
+    except tools.StepFirst as exc:
+        raise RunError("invalid_input", str(exc), {"reason": "first", "first": exc.step, "params": exc.params}) from exc
     except ValueError as exc:
         raise RunError("invalid_input", str(exc)) from exc
     found = clash(document, cell, work, effective)
@@ -3143,19 +3164,21 @@ def _unverified(cell, document) -> bool:
         (lineage.derive(cell, document, {}) or {}).get("state") == "not_verified"
 
 
-def run_all(notebook_id, unverified=False, outdated=False) -> list:
+def run_all(notebook_id, unverified=False, outdated=False, retry=False) -> list:
     """Queue every step that needs a run, in order. The whole chain is
     queued while the working file is reserved for this notebook, so a Run all
     (or a single run) from another notebook on the same file queues behind
     it, never between its steps (BEGINNER-R4-03). `unverified`: "Re-run the
     notebook", which also runs every result an older Plexora made
     (ARCHITECTURE-R5-06). `outdated`: "Update all", only the steps with a result that is out of date, so one never
-    run, or still to be confirmed, holds nothing up."""
+    run, or still to be confirmed, holds nothing up. `retry`: also the steps that had a result, went out of date and
+    then failed on what they read, which may be there again."""
     from plexora.plugins.scimap.server import sharing
 
     document = store.load(notebook_id)
     due_states = ("outdated",) if outdated else ("idle", "failed", "outdated", "cancelled")
-    again = {c["id"] for c in document["cells"] if unverified and _unverified(c, document)}
+    again = {c["id"] for c in document["cells"] if (unverified and _unverified(c, document))
+             or (retry and c.get("stale") and _cell_view(c, document, {}, {})["state"] == "failed")}
     # C8 (WP06 left): what is refused whatever runs before it is said now, every one of them: a Compare groups
     # never confirmed would otherwise fail only when its turn came. The other steps run: nothing reads its result.
     refused = []
@@ -3559,7 +3582,7 @@ def _calls(work, effective, document, run_id, job, calls_made, own=None, record=
         job.say(f"Running {step['key']}")
         job.quality_check = step.get("check")
         try:
-            with _progress_step(step["key"], index, calls):
+            with _progress_step(step["key"], index, calls), markernames.running(document):
                 ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
                                       say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
                                       writes=step.get("writes") or ())
@@ -3581,7 +3604,7 @@ def _calls(work, effective, document, run_id, job, calls_made, own=None, record=
                 if isinstance(r, dict) and r.get("status") not in ("written", "unchanged"):
                     r["why"] = gatestep.plain_reason(r)
                 receipts.append(r)
-            gatestep.record_written(ran.get("returned") or [], step.get("fitted") or ())
+            gatestep.record_written(ran.get("returned") or [], step.get("fitted") or (), document)
         if step.get("viewer_done"):
             # The last write to the viewer: a page waiting to show
             # the gates there goes now (the rest is the notebook's).
@@ -3611,7 +3634,7 @@ def _calls(work, effective, document, run_id, job, calls_made, own=None, record=
         job.say(f"Running {step['key']}")
         job.quality_check = step.get("check")
         try:
-            with _progress_step(step["key"], index, calls):
+            with _progress_step(step["key"], index, calls), markernames.running(document):
                 ran = adapter.execute(work["path"], step["key"], step["kwargs"], label=step.get("label"),
                                       say=job.say, run_id=run_id, memory=document.get("memory") or "auto",
                                       writes=step.get("writes") or ())
@@ -4763,6 +4786,10 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
     if tool in ("cluster", "neighborhoods") and body.get("near_duplicates") and document and not edited:
         # An edited version's merges are made in Related: no Merge offers on the merged groups.
         said, body = _near_duplicates(document, tool, body, said)
+    if tool == "cluster" and document and not edited:
+        split = _split_offer(document, body)
+        if split:
+            body = {**body, "notes": [*(body.get("notes") or ()), split]}
     if niche_said:
         # Which neighborhoods hold up and which to check, by name, in place of "each is a compartment".
         near = said.get("text") if said and body.get("near_duplicates") else None
@@ -4843,6 +4870,22 @@ def _merge_offer(source, members, noun, name=None):
                                      + (f", {name}," if name else ",") + " in a new column; the original column is kept.",
             "offer": {"label": f"Merge {words}" + (f" as {name}" if name else ""), "tool": "name_groups",
                       "params": {"source": source, "names": {str(m): joined for m in members}}}}
+
+
+def _split_offer(document, body):
+    """A Clustering step that divides the clusters whose markers say two kinds of cell, the others kept. None once made."""
+    from plexora.plugins.scimap.server import headlines
+
+    source, found = body.get("column") or body.get("label"), headlines.two_kinds(body)
+    if not source or not found or not tools.install_has("tl.cluster", "collapseLabels") or any(
+            c.get("tool") == "cluster" and (c.get("params") or {}).get("within") == source for c in document.get("cells") or []):
+        return None
+    several = len(found) > 1
+    kinds = "; ".join(said + (f" in {k}" if several else "") for k, said in found.items())
+    words = f"cluster{'s' if several else ''} {headlines.short_names(list(found))}"
+    return {"kind": "split", "text": f"{words[0].upper()}{words[1:]} hold{'' if several else 's'} more than one kind of cell by the markers ({kinds}). "
+                                     f"This adds a Clustering step that divides {'them' if several else 'it'}; every other cell keeps its cluster.",
+            "offer": {"label": f"Split {words}", "tool": "cluster", "params": {"within": source, "parts": list(found)}}}
 
 
 #: Suggestion tiers that name no cell type, so never a merged name.
@@ -5080,7 +5123,7 @@ def _figure_inputs(notebook_id, cell_id):
         roles = tools.column_roles(document, work)
         named = [c for c in tools.columns_for("labels", roles) if roles.get(c) != "regions"]
         if named:
-            display["labels"] = tools.spatial_labels(document, named)
+            display["labels"] = tools.spatial_labels(document, named, roles)
     picked = palette.picked_digest(notebook_id)
     if picked:
         # Colours a person picked: a plot drawn before the pick is drawn again (views read only "color").
@@ -5457,7 +5500,7 @@ def _types_column(document, work, exclude=None):
     choices = [c for c, r in roles.items() if c != exclude and c != image and c not in joined and
                (r == "clusters" or (r == "labels" and not tools._BATCH_NAME.search(str(c))))]  # noqa: SLF001
     if choices:
-        return tools._latest(choices, document)  # noqa: SLF001
+        return tools.default_choice("labels", choices, roles, document)
     present = {c.get("name") for c in (work or {}).get("columns") or []}
     return image if image in present or not present else None
 
@@ -5465,6 +5508,13 @@ def _types_column(document, work, exclude=None):
 def _types_title(types, work) -> str | None:
     """The leave-out's "Flagged by" heading for the image column: "Image"; else None (the column's own words)."""
     return "Image" if types and types == ((work or {}).get("image_column") or "imageid") else None
+
+
+def display_of(notebook_id, cell_id) -> dict:
+    """What a step's plots are drawn with unless a plot says otherwise: a UMAP's color."""
+    document = store.load(notebook_id)
+    cell = _find(document, cell_id)
+    return {"color": _umap_color(cell, document, work_for(document, cell_id))} if cell["tool"] in ("umap", "pca") else {}
 
 
 def _umap_color(cell, document, work):
@@ -5477,7 +5527,7 @@ def _umap_color(cell, document, work):
     # What the cells are (types, clusters), whenever it was made: neighborhoods, aggregates and ROIs say where they sit.
     choices = [c for c in tools.columns_for("labels", roles) if roles[c] in ("labels", "clusters")] \
         or tools.columns_for("labels", roles)
-    return tools._latest(choices, document) if choices else None
+    return tools.default_choice("labels", choices, roles, document)
 
 
 def color_codes(notebook_id, cell_id, column) -> dict:

@@ -43,7 +43,9 @@ def wide(tmp_path_factory):
 
 
 def test_the_samples_table_is_stored_as_a_matrix(wide):
-    assert isinstance(results._uns_frame(wide, "spatialDistance_samples"), dict)
+    with results._open(wide) as f:
+        assert not str(f["uns"]["spatialDistance_samples"].attrs.get("encoding-type")).startswith("dataframe")
+    assert results._uns_frame(wide, "spatialDistance_samples").shape[1] > 256    # read as the table it is
 
 
 def test_distance_reads_the_matrix_form(wide):

@@ -17,7 +17,11 @@ window.ScimapTalk = (function () {
         scimap_find_tool: "searched the analyses",
         scimap_describe_tool: "read an analysis's settings",
         scimap_look_at_plot: "looked at a plot",
+        scimap_show_cells: "looked at cells on the tissue",
         scimap_change_step: "changed a step",
+        scimap_draw_rois: "kept the outlines as ROIs",
+        scimap_edit_data: "changed the data by hand",
+        scimap_save_file: "saved a file",
         scimap_read_questions: "read the questions",
         scimap_record_question: "wrote to Questions",
         scimap_search_papers: "searched for papers",
@@ -54,8 +58,8 @@ window.ScimapTalk = (function () {
             "computer.edit_file": "Change this file?", "computer.read_file": "Read this file?" }[tool] || "Allow this?";
         return { title, what, says: String(a.description || "") };
     }
-    // The step is what these show; bookkeeping shows nothing.
-    const MAKES_STEP = new Set(["scimap_analyze", "scimap_gate", "scimap_test_question"]);
+    // The step (or the file) is what these show; bookkeeping shows nothing.
+    const MAKES_STEP = new Set(["scimap_analyze", "scimap_gate", "scimap_test_question", "scimap_save_file"]);
     const SILENT = new Set(["load_tool", "call_tool", "server_info", "todo", "update_checklist"]);
 
     function words(name) {
@@ -66,6 +70,13 @@ window.ScimapTalk = (function () {
     // answer; while the answer is being written the page leaves it out, from its first bracket on.
     function unsaid(text) {
         return text.replace(/\[src_[^\]]*$/, "").replace(/(^|\n)[ \t>*_`-]*\[(n(e(x(t(\][\s\S]*)?)?)?)?)?$/i, "");
+    }
+
+    /** A file's size in words. */
+    function size(bytes) {
+        const n = Number(bytes) || 0;
+        if (n < 1e6) return Math.max(1, Math.round(n / 1e3)) + " KB";
+        return n < 1e9 ? Math.round(n / 1e6) + " MB" : (n / 1e9).toFixed(1) + " GB";
     }
 
     function blank() {
@@ -198,6 +209,14 @@ window.ScimapTalk = (function () {
             turn.shown = e.cell_id;
             turn.sent = Boolean(e.asked);
             break;
+        case "file":
+            // Saved for the person: its Download button stands where it was made.
+            add({ kind: "file", name: e.name, size: e.size || 0, figure: e.figure || null });
+            break;
+        case "viewer":
+            // The image viewer's cells were colored for the person: the button that opens it so.
+            add({ kind: "viewer", title: e.title || "", cell: e.cell_id || null, asked: e.asked || {} });
+            break;
         case "live": {
             // Gates being set on the images: watched under the step for as long as it goes on.
             const open = [...turn.items].reverse().find((i) => i.kind === "live" && i.cell === e.cell_id && i.open);
@@ -302,7 +321,7 @@ window.ScimapTalk = (function () {
         const said = [];
         item.calls.forEach((c) => {
             if (c.held || (c.step && c.ok !== false)) return;
-            const w = c.step ? "an analysis did not run" : words(c.tool);
+            const w = !c.step ? words(c.tool) : c.tool === "scimap_save_file" ? "a file was not saved" : "an analysis did not run";
             if (!said.includes(w)) said.push(w);
         });
         if (!said.length) return "";
@@ -316,6 +335,18 @@ window.ScimapTalk = (function () {
         const said = [...turn.items].reverse().find((i) => i.kind === "text");
         return Boolean(said) && (turn.items.some((i) => i.kind === "work" && i.calls.some((c) => c.held === "plan"))
             || blocks(said.text).some((b) => b.kind === "ol" && b.items.length > 1));
+    }
+
+    /** The words a turn ended on: the text a summary cell is made of, when the server kept one (summaries.py). */
+    function closing(turn) {
+        return (turn && [...turn.items].reverse().find((i) => i.kind === "text")) || null;
+    }
+
+    /** A summary in one line: its first sentence, plain. */
+    function lead(text) {
+        const first = blocks(text).map((b) => b.kind === "p" ? b.parts : b.items ? b.items[0] : null).find(Boolean) || [];
+        const said = first.filter((p) => p.t !== "step" && p.t !== "src").map((p) => p.s).join("").replace(/\s+([.,;:])/g, "$1").replace(/\s+/g, " ").trim();
+        return (/^.+?[.!?](?=\s+[A-Z0-9]|$)/.exec(said) || [said])[0];
     }
 
     /** Runs of steps made as checks (`by.role`), which the page folds: `[{key, cells}]`. */
@@ -438,5 +469,5 @@ window.ScimapTalk = (function () {
         };
     }
 
-    return { blank, reduce, onComputer, cut, placed, plans, checks, words, workWords, blocks, inline, statements };
+    return { blank, reduce, size, onComputer, cut, placed, closing, lead, plans, checks, words, workWords, blocks, inline, statements };
 })();

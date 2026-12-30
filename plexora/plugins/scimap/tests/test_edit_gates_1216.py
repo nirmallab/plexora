@@ -28,7 +28,7 @@ def test_cell_types_footer_offers_both_ways_to_edit_gates():
 
 def test_the_viewer_opens_on_the_image_and_marker_and_done_recomputes():
     work = _js("scimapWorkspace.js")
-    assert 'marker: o.marker || null, marker_project: o.marker ? o.project || null : null' in work
+    assert 'marker: o.marker ? this.nameInViewer(o.marker, o.project) : null, marker_project: o.marker ? o.project || null : null' in work
     assert "this.afterRegate();" in work and "Cells().recompute(note.cell, this.ctx())" in work
     back = _js("scimapViewerReturn.js")
     assert 'if (gating.marker && gating.marker_project === here) openMarker(gating);' in back

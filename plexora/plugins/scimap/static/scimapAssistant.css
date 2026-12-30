@@ -417,6 +417,13 @@
 .sm-as-about:hover { color: var(--sm-ink); text-decoration: underline; }
 
 .sm-as-text { color: var(--sm-ink); font-size: 14px; line-height: 22px; overflow-wrap: anywhere; padding: 0 4px; }
+/* A finished answer, kept as a cell of the notebook: a step's card and head, its words inside. */
+.sm-as-summary > .sm-as-text { padding: 14px 18px 18px 16px; }
+.sm-as-summary > .sm-cell-head > .sm-ic { margin: 0 1px; }
+.sm-as-summary > .sm-cell-head > .sm-cell-sub { flex: 1 1 auto; }
+.sm-as-summary.is-made { animation: sm-as-made 420ms ease-out; }
+@keyframes sm-as-made { from { background: transparent; border-color: transparent; box-shadow: none; } }
+.sm-as-summary.is-made > .sm-cell-head { animation: sm-as-back 420ms ease-out; }
 /* What was found and what comes next, between two steps: the conversation's own words, a shade quieter. */
 .sm-as-say { color: var(--text-secondary); font-size: 14px; line-height: 21px; margin: 0; padding: 0 4px; }
 /* Gates being set on the images, watched under the step (scimapLive.js): the dark is the viewer's own. */
@@ -430,7 +437,7 @@
 .sm-live-cover.is-gone { opacity: 0; pointer-events: none; visibility: hidden; }
 .sm-live.is-leaving { opacity: 0; transition: height 400ms cubic-bezier(0.2, 0, 0, 1), opacity 240ms ease-out; }
 /* What arrives while it is watched comes in softly. */
-.sm-as-asked.is-in, .sm-as-text.is-in, .sm-as-say.is-in, .sm-as-work.is-in, .sm-as-card.is-in, .sm-as-line.is-in, .sm-live.is-in, .sm-as-checks.is-in { animation: sm-as-in 320ms ease-out; }
+.sm-as-asked.is-in, .sm-as-text.is-in, .sm-as-say.is-in, .sm-as-work.is-in, .sm-as-card.is-in, .sm-as-line.is-in, .sm-live.is-in, .sm-as-checks.is-in, .sm-as-summary.is-in { animation: sm-as-in 320ms ease-out; }
 .sm-cell.is-new { animation: sm-as-in 320ms ease-out; }
 .sm-cell.is-back > :not(:first-child) { animation: sm-as-back 320ms ease-out; }
 @keyframes sm-as-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -849,6 +856,12 @@ button.sm-f-card { cursor: pointer; font: inherit; font-size: 13px; text-align: 
 }
 
 .sm-as-used { color: var(--text-secondary); font-size: 12.5px; margin: 0; padding: 0 4px; }
+.sm-as-file { align-items: center; align-self: flex-start; justify-self: start; width: fit-content; border: 1px solid var(--border-subtle, var(--border)); border-radius: 8px; color: var(--text-secondary); display: inline-flex; gap: 8px; max-width: 100%; padding: 6px 6px 6px 10px; }
+.sm-as-file > span { color: var(--sm-ink); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-as-file > small { color: var(--text-muted); flex: none; font-size: 12px; margin-right: 4px; }
+.sm-as-file > .sm-btn { flex: none; text-decoration: none; }
+.sm-as-picture { align-items: flex-start; display: flex; flex-direction: column; gap: 6px; margin: 0; max-width: 100%; }
+.sm-as-picture > img { background: var(--surface-2, #111); border: 1px solid var(--border-subtle, var(--border)); border-radius: 8px; display: block; height: auto; max-height: 420px; max-width: 100%; }
 
 /* -- Research, a hypothesis's own page, the study's home ------------------------------------------ */
 

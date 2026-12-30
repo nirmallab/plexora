@@ -832,7 +832,7 @@ window.ScimapInspector = (function () {
         /** The panel's own scatter (a tissue map, a PCA), else the UMAP step's; null before it is drawn. */
         embedOf(cur) {
             // The UMAP's own view first: the panel may still hold the tissue map it showed before.
-            return (cur.s.hooks.instance && cur.p.view === "embedding" && cur.s.hooks.instance())
+            return (cur.s.hooks.instance && cur.p.view === "embedding" && cur.s.hooks.instance(cur.p.id))
                 || (window.ScimapViews.scatterOf && window.ScimapViews.scatterOf(cur.s.cell.id, cur.p.id)) || null;
         }
 

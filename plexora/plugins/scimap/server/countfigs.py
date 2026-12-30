@@ -46,6 +46,20 @@ def depth(path, image) -> dict:
     return _held(path, f"depth\0{image}", make)
 
 
+def middle(path, layer="X") -> float:
+    """What the middle cell holds in all of `layer` (raw counts), read a run of cells at a time."""
+    import numpy as np
+
+    from plexora.plugins.scimap.server import pyworker, working
+
+    def make():
+        with working.reading(path):
+            return float(np.median(np.concatenate([np.asarray(part.sum(axis=1)).ravel()
+                                                   for _a, _b, part in pyworker.blocks_of(path)(layer)])))
+
+    return _held(path, f"middle\0{layer}", make)
+
+
 def near(value) -> int:
     """A round total close to `value`: 189 -> 200, 340 -> 300, 1,450 -> 1,500."""
     if not value or value <= 0:

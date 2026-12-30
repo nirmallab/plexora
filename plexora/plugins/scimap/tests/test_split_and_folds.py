@@ -135,7 +135,7 @@ def test_split_by_rois_gives_shares_per_roi_and_runs_roi_enrichment(roles, zoned
     assert eff["inputs"] == {"source": "ct", "split": "ROI", "replicate": "imageid"}
     assert eff["display"]["split_noun"] == "ROI"
     assert tools.chips("composition", eff, work) == ["By ct", "Per ROI", "Against the whole image",
-                                                     "Each imageid once"]
+                                                     "Each image once"]
     _run(zoned, eff)
     body = results.summarize("composition", eff, zoned, work)
     assert body["split"] == "ROI" and body["rows"] == ["Stroma", "Tumour"] and body["categories"] == ["B", "T"]
@@ -199,7 +199,7 @@ def test_expression_grouped_by_rois_compares_two_with_roi_pseudobulk_de(roles, z
     assert eff["key"] == "sp.roiPseudobulkDE" and eff["label"] == "roiPseudobulkDE"
     assert k["roiColumn"] == "ROI" and k["target"] == "Tumour" and k["reference"] == "Stroma"
     assert k["replicateBy"] == "imageid" and k["pairBy"] == "imageid" and k["aggregate"] == "mean"
-    assert tools.chips("expression", eff, work)[:3] == ["By ROI", "Tumour against Stroma", "Each imageid once"]
+    assert tools.chips("expression", eff, work)[:3] == ["By ROI", "Tumour against Stroma", "Each image once"]
     _run(zoned, eff)
     body = results.summarize("expression", eff, zoned, work)
     assert body["headline"]["strong"].startswith("m1: ") and "in Tumour vs Stroma" in body["headline"]["strong"]

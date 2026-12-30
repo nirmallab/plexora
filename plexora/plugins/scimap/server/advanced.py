@@ -51,7 +51,7 @@ FIELD_ARGS = {
     "celltypes": {"phenotype": "rules", "gate": None, "label": "label", "layer": None,
                   "workflow": "rules", "method": None, "imageId": None, "mode": None, "tissue": None},
     "compare": {"groupBy": "by", "what": "what", "values": "source", "replicateBy": "replicate",
-                "reference": "reference", "label": "label", "pairBy": "pair", "strataBy": "strata",
+                "reference": "reference", "label": "label", "pairBy": "pair", "strataBy": "strata", "covariates": "adjust",
                 "layer": "layer", "minReplicates": None},
     "association": {"response": "outcome", "features": "source", "responder": "responder",
                     "replicateBy": "replicate", "label": "label", "minReplicates": None, "minPerArm": None,

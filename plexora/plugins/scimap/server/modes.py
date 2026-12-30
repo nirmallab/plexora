@@ -88,7 +88,7 @@ TEXT = {
     "expression": {"name": "{Feature} expression",
                    "summary": "Mean {feature} expression of each group; between two ROIs, which {features} differ.",
                    "fields": {"markers": {"label": "{Features}"}}},
-    "distance": {"summary": "How far each kind of {unit} is from the nearest {unit} of each other kind.",
+    "distance": {"summary": "How far each kind of {unit} is from the nearest {unit} of each other kind, and the share with one near.",
                  "fields": {"source": {"label": "{Unit} labels"}}},
     "interaction": {"summary": "Which kinds of {unit} are neighbors more, or less, often than by chance.",
                     "fields": {"source": {"label": "{Unit} labels"}}},
@@ -110,7 +110,7 @@ TEXT = {
                                      "{sample} by {sample}.",
                           "fields": {"source": {"label": "{Unit} labels"}}},
     "quality": {"summary": "Flags {units} image QC left out, isolated or crowded {units}, odd sizes, faint "
-                           "nuclei, and nuclei lost in later cycles. Nothing is deleted.",
+                           "nuclei, nuclei lost in later cycles, and stains that failed. Nothing is deleted.",
                 "fields": {"radius": {"help": "How far around each {unit} its neighbors are counted."},
                            "strict": {"help": "How far from its {sample}'s usual crowding, size and stain a "
                                               "{unit} must be to be flagged."},
@@ -140,7 +140,7 @@ TEXT = {
                               "tumor nests or lymphoid aggregates: how many, how large, and whether more than by chance.",
                    "line": "Patches one {identity} fills, and whether more than by chance.",
                    "fields": {"source": {"label": "{Unit} labels"}}},
-    "hotspots": {"summary": "Where {identity}s or {features} are concentrated or sparse, each and together, a p-value "
+    "hotspots": {"summary": "Where {identity}s or {features} are concentrated (hot spots) or missing (cold spots, deserts), each and together, a p-value "
                             "per {unit} (Getis-Ord, per {sample}).",
                  "line": "Where {identity}s or {features} are concentrated, each and together.",
                  "fields": {"source": {"label": "{Unit} labels"},

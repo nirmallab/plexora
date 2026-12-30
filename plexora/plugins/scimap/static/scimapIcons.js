@@ -30,6 +30,11 @@ window.ScimapIcons = (function () {
         chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
         key2: '<circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.2-8.2M17 6l2 2M15 8l2 2"/>',
         book: '<path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10"/>',
+        trayUp: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/>',
+        trayDown: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/>',
+        notebook: '<rect x="5" y="3" width="15" height="18" rx="2"/><path d="M16 3v18M3 7h4M3 12h4M3 17h4"/>',
+        shelf: '<path d="M4 4v16M8.5 7v13M13 4v16M17 5l3.5 15"/>',
+        summary: '<path d="M4 6h16M4 12h16M4 18h9"/>',
         chevD: '<path d="m6 9 6 6 6-6"/>',
         chevR: '<path d="m9 6 6 6-6 6"/>',
         chevL: '<path d="m15 6-6 6 6 6"/>',
@@ -106,6 +111,8 @@ window.ScimapIcons = (function () {
         radii: '<circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="9"/>',
         // Cell aggregates: a patch packed with one kind of cell.
         clump: '<circle cx="12" cy="12" r="9" stroke-dasharray="2.6 2.4"/><circle cx="9.6" cy="10" r="1.8"/><circle cx="14.4" cy="10" r="1.8"/><circle cx="12" cy="14.4" r="1.8"/>',
+        // Outline regions: one structure inside a drawn line.
+        outline: '<path d="M12 3.5c4.6 0 8.5 2.6 8.5 7.6 0 4.6-3 9.4-8 9.4-5.2 0-9-3.6-9-8.6 0-4.8 3.6-8.4 8.5-8.4z"/><circle cx="9.4" cy="10" r="1.5"/><circle cx="14.4" cy="9.6" r="1.5"/><circle cx="12" cy="14.6" r="1.5"/>',
         voronoi: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 11l6-2 3-6M9 9l3 7-9 1M12 16l5-4 4 1M17 12l-2-9M12 16l-1 5"/>',
         // Larger, and back to its size: the Subsets map.
         enlarge: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>',

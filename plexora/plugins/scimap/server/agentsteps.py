@@ -16,6 +16,7 @@ Nothing here knows a tool by name. What a tool is, takes, draws and tests is
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import re
 
@@ -82,15 +83,101 @@ def table(body, name=None, offset=0, limit=TABLE_ROWS) -> dict | None:
         next((t for t in [body.get("table"), *(body.get("tables") or [])] if t and t.get("name") == name), None)
     if not found or not found.get("rows"):
         return None
-    rows = found["rows"]
+    rows = _passed_first(found)
     offset, limit = max(0, int(offset or 0)), max(1, min(int(limit or TABLE_ROWS), 200))
     return {"columns": [c["label"] for c in found["columns"]], "rows": rows[offset:offset + limit],
             "of": found.get("total") or len(rows), **({"from": offset} if offset else {})}
 
 
-def main_table(body, rows=TABLE_ROWS) -> dict | None:
-    """What a step found, as rows: its own table, or the one its groups, pairs or shares make."""
-    return table(body, limit=rows) or _group_rows(body) or _pair_rows(body, rows) or _share_rows(body)
+def _passed_first(found) -> list:
+    """A tested table's rows with those that pass on top: ordered by effect, the one gene of 980 that differs stood below
+    twenty that do not (2026-12-30)."""
+    at = next((i for i, c in enumerate(found["columns"]) if str(c.get("label")).casefold() in ("adjusted p", "fdr")), None)
+    if at is None:
+        return found["rows"]
+
+    def passes(row):
+        return isinstance(row[at], (int, float)) and row[at] < 0.05
+    return sorted(found["rows"], key=lambda r: not passes(r))
+
+
+def saved_as(notebook_id, cell_id) -> str | None:
+    """The name a step's result has in the data."""
+    from plexora.plugins.scimap.server import notebooks
+
+    return ((notebooks._shown_run(notebooks._find(_document(notebook_id), cell_id)) or {}).get("effective") or {}).get("label")  # noqa: SLF001
+
+
+def typical_rows(body) -> dict | None:
+    """A table with a row for each group in each image, longer than what is sent, as one row a group: the median over
+    the images of each share, and in how many images it is above 0. Else the first image's rows stand for the result."""
+    from statistics import median
+
+    whole = body.get("table") or {}
+    columns, rows = whole.get("columns") or [], whole.get("rows") or []
+    at = next((i for i, c in enumerate(columns) if str(c.get("label")).casefold() in ("image", "sample")), None)
+    if at != 1 or len(rows) <= TABLE_ROWS or columns[0].get("num") or whole.get("total", len(rows)) > len(rows):
+        return None
+    groups: dict = {}
+    for row in rows:
+        groups.setdefault(row[0], []).append(row)
+    if len(groups) < 2 or max(map(len, groups.values())) < 2:
+        return None
+    shares = [i for i, c in enumerate(columns) if c.get("num") and "%" in str(c["label"])]
+    if not shares:
+        return None
+    out = []
+    for name, held in groups.items():
+        line = [name, len(held)]
+        for i in shares:
+            values = [float(r[i]) for r in held if isinstance(r[i], (int, float))]
+            line += [round(median(values), 2), sum(v > 0 for v in values)] if values else [None, None]
+        out.append(line)
+    return {"columns": [columns[0]["label"], "images", *(x for i in shares for x in (
+        f"{columns[i]['label']}, median image", f"images with {columns[i]['label'].replace('% ', 'any ', 1)}"))],
+        "rows": out[:2 * TABLE_ROWS], "of": len(out), "each_image": "Rows for one group or image: scimap_read_notebook with `find`."}
+
+
+def main_table(body, rows=TABLE_ROWS, about=None) -> dict | None:
+    """What a step found, as rows: its own table, or the one its groups, pairs or shares make. `about`: the names the
+    question is about, `[[name, ...], ...]`; their rows come first, more of them than `rows` when there are."""
+    held = (body.get("enrichment") or {}).get("table") or {}
+    if held.get("rows") and (body.get("contract") or {}).get("reference") and not body.get("table"):
+        body = {**body, "table": held}    # one place against another in the same images: the ratios and their p, not the shares
+    if not about:
+        return (typical_rows(body) if rows == TABLE_ROWS else None) or table(body, limit=rows) or _group_rows(body) or _pair_rows(body, rows) or _nearest_rows(body, rows) or _share_rows(body)
+    whole = body.get("table") or {}
+    found = {"columns": [c["label"] for c in whole["columns"]], "rows": whole["rows"], "of": whole.get("total") or len(whole["rows"])} \
+        if whole.get("rows") else _group_rows(body) or _pair_rows(body, 100_000) or _nearest_rows(body, 100_000) or _share_rows(body)
+    if not found:
+        return None
+    asked = [r for r in found["rows"] if any(names_all(r, names) for names in about)]
+    rest = [r for r in found["rows"] if r not in asked] if len(found["rows"]) <= 5000 else found["rows"]
+    held = asked[:max(rows, 2 * TABLE_ROWS)]
+    return {**found, "rows": [*held, *rest[:max(0, rows - len(held))]]}
+
+
+def found_rows(body, names) -> dict:
+    """The rows of a result about all of `names`; words of one phrase ("T cell Macrophage") are looked for singly."""
+    whole = main_table(body, 100_000, about=[names]) or {"columns": [], "rows": []}
+    rows = [r for r in whole["rows"] if names_all(r, names)]
+    if not rows:
+        words = {w.casefold() for n in names for w in re.findall(r"\w+", str(n))}
+        rows = [r for r in whole["rows"]
+                if words <= set(re.findall(r"\w+", " ".join(v for v in r if isinstance(v, str)).casefold()))]
+    return {"columns": whole["columns"], "rows": rows[:60], "of": len(rows), "found_by": " + ".join(names)}
+
+
+def names_all(row, names) -> bool:
+    """Whether a row of a table is about all of `names`: each is in one of its words, the longest name matched first
+    ("CD8 T cell" is not "T cell")."""
+    left = "\0".join(str(v) for v in row if isinstance(v, str)).casefold()
+    for name in sorted((str(n).casefold() for n in names), key=len, reverse=True):
+        at = left.find(name)
+        if at < 0:
+            return False
+        left = left[:at] + "\1" + left[at + len(name):]
+    return bool(names)
 
 
 def _group_rows(body) -> dict | None:
@@ -103,8 +190,48 @@ def _group_rows(body) -> dict | None:
              if isinstance(r, dict)}
     rows = [[g.get("name") or g.get("id"), g.get("count"), round(100.0 * float(g.get("count") or 0) / total, 1)]
             + ([names.get(str(g.get("id")))] if names else []) for g in groups]
-    return {"columns": ["group", "cells", "% of cells"] + (["suggested name"] if names else []),
-            "rows": rows[:TABLE_ROWS * 2], "of": len(rows)}
+    columns = ["group", "cells", "% of cells"] + (["suggested name"] if names else [])
+    if names:
+        # Why a cluster has that name, or none: "Cannot separate T cell from B cell" was on the page and never told.
+        high, why = body.get("top_markers") or [], {str(r.get("cluster")): r.get("notes") or [] for r in body["names"] if isinstance(r, dict)}
+        columns += ["highest in it", "what its markers say"]
+        rows = [[*r, ", ".join(map(str, high[i])) if len(high) == len(groups) else None,
+                 "; ".join(why.get(str(g.get("id"))) or [])[:220] or None] for i, (r, g) in enumerate(zip(rows, groups))]
+    return {"columns": columns, "rows": rows[:TABLE_ROWS * (3 if names else 2)], "of": len(rows)}
+
+
+#: How many of a group's markers one line names.
+_LEADERS = 8
+
+
+def _leaders(body) -> dict | None:
+    """Find markers over several groups: each group's leading markers in one line, which its long table (every gene of
+    every group) shows of the first group only."""
+    tops, whole = body.get("tops"), body.get("table") or {}
+    if not isinstance(tops, dict) or len(tops) < 3:
+        return None
+    at = {c.get("key"): i for i, c in enumerate(whole.get("columns") or [])}
+    held: dict = {}
+    if {"group", "marker", "pct", "pctdiff"} <= set(at) and (whole.get("total") or 0) <= len(whole.get("rows") or []):
+        for row in whole["rows"]:
+            mine = held.setdefault(str(row[at["group"]]), [])
+            if len(mine) < _LEADERS and isinstance(row[at["pct"]], (int, float)) and isinstance(row[at["pctdiff"]], (int, float)):
+                mine.append(f"{row[at['marker']]} {row[at['pct']]:.0f}% ({row[at['pct']] - row[at['pctdiff']]:.0f}%)")
+    return {"reads": "The leading markers of each group" + (", and in how many of its cells (of the rest)" if held else "")
+                     + ". All of one group or gene: scimap_read_notebook with `find`.",
+            **{g: ", ".join(held.get(g) or map(str, names)) for g, names in list(tops.items())[:60]}}
+
+
+#: SCIMAP Pro's words for a cluster whose markers name two kinds of cell.
+def _to_split(body) -> str | None:
+    """The clusters that hold more than one kind of cell, by their markers: a broad name for them loses both kinds."""
+    from plexora.plugins.scimap.server import headlines
+
+    found = {k: f"{k} ({kinds})" for k, kinds in headlines.two_kinds(body).items()}
+    return (f"Cluster{'s' if len(found) > 1 else ''} {', '.join(found.values())}: more than one kind of cell, by the markers. Split "
+            f"{'them' if len(found) > 1 else 'it'} before naming: `cluster` with settings within: \"{body.get('column')}\", parts: "
+            f"{json.dumps(list(found))}. The new column holds the parts and every other cluster as it was, so name that one, each part by "
+            "its own markers.") if found else None
 
 
 def _share_rows(body) -> dict | None:
@@ -295,9 +422,28 @@ def _pair_rows(body, limit=TABLE_ROWS) -> dict | None:
                     key=lambda r: (r["p_adjusted"] if r.get("p_adjusted") is not None and not few else 2,
                                    -abs(r["log_ratio"])))
     rows = [[f"{r['from']} next to {r['to']}", round(2 ** r["log_ratio"], 2),
-             f"{r.get('above')} of {r.get('n_images')} images", r.get("p_adjusted")] for r in ranked[:limit]]
+             f"{r.get('above')} of {r.get('n_images')} {'pieces of tissue' if body.get('pieces') else 'images'}", r.get("p_adjusted")] for r in ranked[:limit]]
     columns = ["pair", "times chance", "above chance in", "adjusted p"]
     return {"columns": columns[:3] if few else columns, "of": len(pairs), "rows": [r[:3] for r in rows] if few else rows}
+
+
+def _nearest_rows(body, limit=TABLE_ROWS) -> dict | None:
+    """The distances of Spatial distance as rows, each pair against chance, the clearest first. Only the two ends of them
+    were told, so a question about any other pair was answered from those (2026-12-30)."""
+    pairs = body.get("null")
+    if body.get("table") or not isinstance(pairs, list) or not pairs or not {"from", "to", "observed", "log_ratio"} <= set(pairs[0]):
+        return None
+    few, unit = bool(_few(body)), str(body.get("distance_unit") or "px").replace("um", "µm")
+    per = body.get("pixel_size") if unit == "px" and isinstance(body.get("pixel_size"), (int, float)) else None
+    unit, per = ("µm", per) if per else (unit, 1)
+    ranked = sorted((r for r in pairs if r.get("log_ratio") is not None and not r.get("left_out")),
+                    key=lambda r: (r["p_adjusted"] if r.get("p_adjusted") is not None and not few else 2, -abs(r["log_ratio"])))
+    if not ranked:
+        return None
+    rows = [[f"{r['from']} to the nearest {'other ' if r['from'] == r['to'] else ''}{r['to']}", round(r["observed"] * per, 1), round(r["expected"] * per, 1),
+             round(2 ** r["log_ratio"], 2), f"{r.get('below')} of {r.get('n_images')} images", r.get("p_adjusted")] for r in ranked[:limit]]
+    columns = ["pair", f"median {unit}", f"by chance, {unit}", "times chance (below 1: closer)", "closer in", "adjusted p"]
+    return {"columns": columns[:5] if few else columns, "of": len(ranked), "rows": [r[:5] for r in rows] if few else rows}
 
 
 #: Said with a comparison of shares: its ratio and the two medians are two measures, and may not divide into each other.
@@ -305,10 +451,10 @@ _RATIO = ("The ratio is the typical one over all pairs of samples, not one media
           "the two shares, never one as the other.")
 
 
-def digest(notebook_id, cell_id, *, rows=TABLE_ROWS) -> dict:
+def digest(notebook_id, cell_id, *, rows=TABLE_ROWS, about=None) -> dict:
     """A finished step in the page's own words: what it found, over how many samples, what it cannot say, its
     first rows, and the plots it can open."""
-    from plexora.plugins.scimap.server import notebooks, views
+    from plexora.plugins.scimap.server import cellsets, everyimage, notebooks, views
 
     document = _document(notebook_id)
     cell = notebooks._find(document, cell_id)  # noqa: SLF001
@@ -317,6 +463,8 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS) -> dict:
     said = [n.get("text") for n in body.get("notes") or [] if isinstance(n, dict) and n.get("text")
             and n.get("kind") != "design"]  # `check` says it
     said += [_text(w) for w in body.get("warnings") or []]
+    said = [re.sub(r"^(\S+)(.* hardly ris.*)Look at the tissue to tell which\.$",
+                   r'\1\2Not settled: before you answer, see for yourself with scimap_show_cells, group "brightest \1".', str(n)) for n in said]
     if "the share in" in str(_text(body.get("headline"))):
         said.insert(0, _RATIO)
     out = {
@@ -325,11 +473,17 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS) -> dict:
         "strength": _few(body), "tested_between_samples": bool(contract.get("tested")) or None,
         "reading": _text((body.get("interpretation") or {})) or None,
         "check": _text(body.get("check")) or None,
-        "notes": said[:6], "table": main_table(body, rows),
+        "to_split": _to_split(body), "top_markers": (leaders := _leaders(body)),
+        "notes": said[:6], "table": None if leaders and not about and rows == TABLE_ROWS else main_table(body, rows, about),
         "printed": body.get("printed"), "made": _made(cell),
-        "other_tables": [t["name"] for t in body.get("tables") or [] if t.get("name")],
+        "other_tables": [t["name"] for t in body.get("tables") or [] if t.get("name")]
+        + ([everyimage.NAME] if everyimage.table(notebook_id, body) else []),
         "saved_as": (((notebooks._shown_run(cell) or {}).get("effective") or {}).get("label")),  # noqa: SLF001
     }
+    if cell["tool"] == "regions":
+        out.update(_labeled(notebook_id, cell_id))
+    if cell["tool"] in ("regions", "outline", "aggregates") and out["saved_as"]:
+        out["in_words"] = cellsets.places(notebooks.work_of(document, document.get("data_current")), out["saved_as"])
     shown = {p.get("view"): p.get("opts") or {} for p in cell.get("views") or []}
     family = views.FAMILY.get(cell["tool"])
     try:
@@ -346,12 +500,65 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS) -> dict:
     except Exception:  # noqa: BLE001 -- the numbers are the answer; the plots are listed when they can be
         offered, drawn = views.CATALOGUE.get(family, ()), {}
         display = {}
-    out["plots"] = [{"view": v.id, "name": lexicon.fill(v.name, (document.get("working") or {}).get("data_mode")), **({"open": True} if v.id in shown else {}),
+    mode = (document.get("working") or {}).get("data_mode")
+    out["plots"] = [{"view": v.id, "name": lexicon.fill(v.name, mode), **({"shows": lexicon.fill(v.hint, mode)} if v.hint else {}), **({"open": True} if v.id in shown else {}),
                      **({"colored_by": colored} if v.kind == "embedding" and family == "embedding"
-                        and (colored := (cell.get("params") or {}).get("color") or display.get("color")) else {}),
+                        and (colored := _colors_shown(cell, v, display)) else {}),
                      **({"settings": drawn[v.id]} if drawn.get(v.id) else {})}
                     for v in offered if v.id not in ("overlay", "table")]
     return {k: v for k, v in out.items() if v not in (None, "", [], {})}
+
+
+def read(notebook_id, cell_id, **how) -> dict:
+    """`digest`, and first what does not fit in the data the step rests on (`secondlook`)."""
+    from plexora.plugins.scimap.server import secondlook
+
+    noticed = _also("What the result rests on was not looked over", lambda: secondlook.of(notebook_id, cell_id))
+    unsplit = _also("The named clusters were not looked over", lambda: _unsplit(notebook_id, cell_id))
+    return {**({"noticed": noticed} if isinstance(noticed, list) and noticed else {}),
+            **({"not_finished": unsplit} if isinstance(unsplit, str) else {}), **digest(notebook_id, cell_id, **how)}
+
+
+def _unsplit(notebook_id, cell_id) -> str | None:
+    """After clusters were named: those that hold two kinds of cell and that nobody clustered again."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    document = _document(notebook_id)
+    cell = notebooks._find(document, cell_id)  # noqa: SLF001
+    if cell.get("tool") != "name_groups":
+        return None
+
+    def ran(c):
+        return (notebooks._shown_run(c) or {}).get("effective") or {}  # noqa: SLF001
+
+    source = (ran(cell).get("inputs") or {}).get("source") or (cell.get("params") or {}).get("source")
+    made = next((c for c in document["cells"] if c.get("tool") == "cluster" and ran(c).get("label") == source), None)
+    if made is None or any(source in str(c.get("params") or {}) if c.get("tool") == "subset" else
+                           c.get("tool") == "cluster" and (c.get("params") or {}).get("within") == source for c in document["cells"]):
+        return None
+    # As it was found: once named, the step's own summary is of the named groups.
+    said = _to_split(store.get_result(notebook_id, notebooks._shown_run(made)["run_id"]) or {})  # noqa: SLF001
+    return said and said.replace(" before naming", " now, it needs nobody's yes")
+
+
+def _colors_shown(cell, view, display):
+    """What a UMAP on the page is colored by: a list when it is there more than once."""
+    main = (cell.get("params") or {}).get("color") or display.get("color")
+    each = [(p.get("opts") or {}).get("color") or main for p in cell.get("views") or [] if p.get("view") == view.id]
+    each = [c for c in dict.fromkeys(each) if c]
+    return each if len(each) > 1 else (each or [main])[0]
+
+
+def _labeled(notebook_id, cell_id) -> dict:
+    """What the ROIs step wrote: the cells in each category of each column."""
+    from plexora.plugins.scimap.server import regionstep
+
+    made = regionstep.outcome(notebook_id, cell_id)
+    if not made:
+        return {}
+    rows = [[c["name"], g["label"], g["cells"]] for c in made["columns"] for g in c["groups"]]
+    return {"result": f"{sum(r[2] for r in rows if r[0] == rows[0][0]):,} of {made['cells']:,} cells are in an ROI." if rows
+            else "No cell is in an ROI.", "table": {"columns": ["column", "ROIs", "cells"], "rows": rows[:40], "of": len(rows)}}
 
 
 #: Rows of a plot's numbers a model is sent with a result; `plot` of scimap_read_notebook pages through the rest.
@@ -375,6 +582,54 @@ def _axis_said(layout, trace, which) -> str:
     title = (layout.get(f"{which}axis{name[1:]}") or {}).get("title")
     text = title.get("text") if isinstance(title, dict) else title
     return re.sub(r"<[^>]+>", " ", str(text or "")).strip()
+
+
+def _ticks(layout, trace, which) -> dict:
+    """`{position: name}` of an axis whose groups are drawn at whole numbers (0, 1, 2) with their names as ticks."""
+    from plexora.plugins.scimap.server.figures import _decode
+
+    name = str(trace.get(f"{which}axis") or which)
+    axis = layout.get(f"{which}axis{name[1:]}") or {}
+    at, text = _decode(axis.get("tickvals")), _decode(axis.get("ticktext"))
+    if at is None or text is None or len(at) != len(text):
+        return {}
+    named = {_round(a): _round(t) for a, t in zip(at, text)}
+    # Ticks that write the number itself (10 as "10", 1000 as "1k") name nothing.
+    return named if all(isinstance(t, str) and not re.fullmatch(r"[-+\d.,eEkKM%\s−]*", t) for t in named.values()) else {}
+
+
+def _in_percent(axis) -> bool:
+    """An axis or a color bar that writes the fraction 0.04 as "4%"."""
+    return str((axis or {}).get("tickformat") or "").endswith("%")
+
+
+def _said_as(title, axis):
+    return f"{title} (%)" if _in_percent(axis) and "%" not in str(title) else title
+
+
+def _shown_as(value, axis):
+    """A number as the plot writes it: a share kept as 0.0388 under "% of cells" was read as 0.04%."""
+    return value * 100 if _in_percent(axis) and isinstance(value, (int, float)) and not isinstance(value, bool) else value
+
+
+def _wide(found) -> dict:
+    """A long table of one value per pair (each cell type in each image) as a grid: the same numbers in a third of the
+    room, so that none is cut off."""
+    rows, columns = found["rows"], found["columns"]
+    if len(columns) != 3 or len(rows) < 9:
+        return found
+    down, across = list(dict.fromkeys(r[0] for r in rows)), list(dict.fromkeys(r[1] for r in rows))
+    held = {(r[0], r[1]): r[2] for r in rows}
+    if len(held) < len(rows) or min(len(down), len(across)) < 2 or len(down) * len(across) > 1.6 * len(rows) \
+            or not all(isinstance(v, str) for v in (*down, *across)):
+        return found
+    names = columns[:2]
+    if len(across) > len(down):
+        down, across, names, held = across, down, names[::-1], {(b, a): v for (a, b), v in held.items()}
+    if len(across) > 40:
+        return found
+    return {"value": columns[2], "columns": [names[0], *across], "across": names[1],
+            "rows": [[d, *(held.get((d, a)) for a in across)] for d in down], "of": len(down)}
 
 
 def drawn_table(entry) -> dict | None:
@@ -402,6 +657,11 @@ def drawn_table(entry) -> dict | None:
         x, y = listed(trace.get("x")), listed(trace.get("y"))
         if trace.get("showlegend") and x == [None]:
             continue
+        for which, held in (("x", x), ("y", y)):
+            names = _ticks(layout, trace, which)
+            if names and kind != "heatmap":
+                # A point drawn beside its group's place (spread out so that it can be seen) is the group's.
+                held[:] = [names.get(_round(v), names.get(round(v), v) if isinstance(v, (int, float)) and v == v else v) for v in held]
         if kind == "heatmap":
             z = listed(trace.get("z"))
             if any(trace is t for t in marks):
@@ -409,16 +669,20 @@ def drawn_table(entry) -> dict | None:
                                for i, line in enumerate(z) for j, v in enumerate(line) if v is not None and v == v})
                 continue
             bar = ((trace.get("colorbar") or {}).get("title") or {})
-            said = _round((bar.get("text") if isinstance(bar, dict) else bar) or name or "value")
+            scale = trace.get("colorbar")
+            said = _said_as(_round((bar.get("text") if isinstance(bar, dict) else bar) or name or "value"), scale)
             columns = columns or [_axis_said(layout, trace, "y") or "row", _axis_said(layout, trace, "x") or "column", said]
-            rows += [[_round(y[i] if i < len(y) else i), _round(x[j] if j < len(x) else j), _round(v)]
+            rows += [[_round(y[i] if i < len(y) else i), _round(x[j] if j < len(x) else j), _round(_shown_as(v, scale))]
                      for i, line in enumerate(z) for j, v in enumerate(line) if v is not None and v == v]
         elif kind in ("bar", "scatter", "scattergl", "box", "violin") and not maps:
-            columns = columns or ["series", _axis_said(layout, trace, "x") or "x", _axis_said(layout, trace, "y") or "y"]
+            wide, tall = (layout.get(f"{w}axis{str(trace.get(f'{w}axis') or w)[1:]}") for w in "xy")
+            columns = columns or ["series", _said_as(_axis_said(layout, trace, "x") or "x", wide),
+                                  _said_as(_axis_said(layout, trace, "y") or "y", tall)]
             if kind in ("box", "violin") and len(y) != len(x):
                 x = x or [trace.get("x0") or trace.get("name")] * len(y)
                 y = y or [trace.get("y0") or trace.get("name")] * len(x)
-            rows += [[name, _round(a), _round(b)] for a, b in zip(x, y) if a is not None and b is not None]
+            rows += [[name, _round(_shown_as(a, wide)), _round(_shown_as(b, tall))] for a, b in zip(x, y)
+                     if a is not None and b is not None]
     if marked and columns:
         valued = {(r[0], r[1]) for r in rows}
         rows = [[*r, marked.get((r[0], r[1]))] for r in rows] + [[*pair, None, said] for pair, said in marked.items() if pair not in valued]
@@ -426,8 +690,9 @@ def drawn_table(entry) -> dict | None:
     return {"columns": columns, "rows": rows, "of": len(rows)} if rows else None
 
 
-def plot_numbers(notebook_id, cell_id, view, opts=None, *, offset=0, rows=PLOT_ROWS) -> dict:
-    """What a plot shows, as numbers and in the page's words. The plot is drawn (or read where it was drawn before)."""
+def plot_numbers(notebook_id, cell_id, view, opts=None, *, offset=0, rows=PLOT_ROWS, find=None) -> dict:
+    """What a plot shows, as numbers and in the page's words. The plot is drawn (or read where it was drawn before).
+    `find`: only the rows, or the columns, about these names."""
     from plexora.plugins.scimap.server import notebooks
 
     entry = notebooks.view_for(notebook_id, cell_id, view, opts or {})
@@ -437,6 +702,16 @@ def plot_numbers(notebook_id, cell_id, view, opts=None, *, offset=0, rows=PLOT_R
     out = {"view": view, "title": entry.get("title"), "note": entry.get("note"),
            "says": [s.get("text") for s in entry.get("in_result") or [] if isinstance(s, dict)][:5]}
     if found:
+        found = _wide(found)
+        if find:
+            kept = found_rows({"table": {"columns": [{"label": c} for c in found["columns"]], "rows": found["rows"]}}, find)
+            asked = {str(f).casefold() for f in find}
+            at = [i for i, c in enumerate(found["columns"]) if str(c).casefold() in asked]
+            if not kept["rows"] and at:    # asked for by a column's name: that column, beside what names the rows
+                names = [i for i in range(len(found["columns"])) if any(isinstance(r[i], str) for r in found["rows"][:5])]
+                keep = [*names, *(i for i in at if i not in names)]
+                kept = {"columns": [found["columns"][i] for i in keep], "rows": [[r[i] for i in keep] for r in found["rows"]]}
+            found = {**found, **{k: kept[k] for k in ("columns", "rows")}}
         offset, rows = max(0, int(offset or 0)), max(1, min(int(rows or PLOT_ROWS), 200))
         out["table"] = {**found, "rows": found["rows"][offset:offset + rows], **({"from": offset} if offset else {})}
     elif entry.get("scatter") or entry.get("image"):
@@ -480,9 +755,14 @@ def outline(notebook_id) -> dict:
     nb, work = shown["notebook"], shown["working"]
     groupings, numbers, roles = [], [], shown.get("roles") or {}
     images = {str(i) for i in work.get("images") or []}
+    own = _workings(notebook_id, nb)
     for c in work.get("columns") or []:
+        if c["name"] in own:
+            continue
         if c.get("kind") == "category":
             values = [str(v) for v in c.get("categories") or []]
+            if len(values) < 2 and c["name"] not in _SAYS_IMAGE:
+                continue  # one value everywhere tells nothing apart
             if len(images) > 1 and set(values) == images:
                 continue  # the image's own name again: `image_names` lists them
             if _PIECES.match(c["name"]):
@@ -510,14 +790,15 @@ def outline(notebook_id) -> dict:
              if v.get("enabled") and i in tools.TOOLS and not tools.TOOLS[i].get("viewer")]
     blocked = {i: v.get("reason") for i, v in shown["availability"].items()
                if i in tools.TOOLS and not tools.TOOLS[i].get("retired") and not v.get("enabled") and not v.get("hidden") and v.get("reason")}
-    return {"title": nb["title"],
+    noticed, looked_at = _noticed(notebook_id)
+    return {"title": nb["title"], **({"noticed": noticed} if noticed else {}), **({"looked_at": looked_at} if looked_at else {}),
             "data": {"cells": work.get("n_cells"), "images": len(work.get("images") or []),
                      "image_column": work.get("image_column"),
                      **({"image_names": names[:IMAGES_NAMED] + (["…"] if len(names) > IMAGES_NAMED else [])}
                         if len(names := [str(i) for i in work.get("images") or []]) > 1 else {}),
                      **({"new_steps_on": on} if (on := _new_steps_on(notebook_id)) else {}),
                      "markers": markers[:60] + (["…"] if len(markers) > 60 else []), "n_markers": len(markers),
-                     "groupings": groupings[:40],
+                     "groupings": groupings[:40], **_facts(notebook_id, work),
                      **({"samples": held} if (held := _design(notebook_id)) else {}),
                      **({"design": wrong} if (wrong := _design_warnings(notebook_id)) else {}), "number_columns": numbers[:30], "prepared": bool(work.get("exists"))},
             "steps": lines, "ready": ready, "blocked": blocked,
@@ -525,6 +806,81 @@ def outline(notebook_id) -> dict:
             **({"study": kept} if (kept := _study(notebook_id)) else {}),
             **({"questions": asked} if (asked := _questions(notebook_id, shown)) else {}),
             **({"ideas": offered} if (offered := _ideas(notebook_id)) else {})}
+
+
+def _noticed(notebook_id) -> tuple:
+    """What does not fit in the gates and cell types in use, and what somebody already looked at."""
+    from plexora.plugins.scimap.server import secondlook
+
+    held = secondlook.settled(_document(notebook_id))
+    found = _also("The gates and cell types were not looked over", lambda: secondlook.of(notebook_id))
+    return (found if isinstance(found, list) else [],
+            [f"{d.get('seen') or i} Settled: {d['text']}" for i, d in list(held.items())[-5:]])
+
+
+#: Columns kept in the outline with one value: they name the image.
+_SAYS_IMAGE = ("imageid",)
+#: The endings of the columns a step writes beside its answer, for its own checks and plots.
+_BESIDE_ANSWER = ("_reason", "_faces", "_competing", "_lineage", "_outcome", "_rationale", "_confidence", "_evidence", "_provenance")
+
+
+def _workings(notebook_id, nb) -> set:
+    """Columns a step wrote beside its answer (what else a cell might be, why it was called so): a script can read them,
+    and the outline is about the answers."""
+    from plexora.plugins.scimap.server import notebooks
+
+    labels = {((notebooks._shown_run(c) or {}).get("effective") or {}).get("label") for c in nb["cells"]}  # noqa: SLF001
+    return {f"{label}{end}" for label in labels if label for end in _BESIDE_ANSWER} | _workings_of(
+        [c["name"] for c in notebooks.work_of(_document(notebook_id)).get("columns") or ()])
+
+
+def _workings_of(names) -> set:
+    """The same among columns that came with the data: a column with two or more of these beside it is an answer SCIMAP
+    Pro wrote elsewhere, and they are its workings. One alone (`arm_outcome` beside `arm`) may be the study's own."""
+    held, out = set(names), set()
+    for name in names:
+        beside = {f"{name}{end}" for end in _BESIDE_ANSWER} & held
+        if len(beside) > 1:
+            out |= beside | ({f"{name}_state"} & held)
+    return out
+
+
+def _facts(notebook_id, work) -> dict:
+    """What the page shows around the steps and a question can turn on: how large a pixel is, the ROIs that are drawn,
+    the markers with gates and the templates of cell types saved."""
+    from plexora.plugins.scimap.server import gates, handson, phenostep, units
+
+    out = {}
+    per = units.per_px(work)
+    sizes = {v for v in (work.get("pixel_size") or {}).values() if v} if isinstance(work.get("pixel_size"), dict) else set()
+    out["lengths"] = f"µm (a pixel is {per:g} µm)" if per else "µm, each image by its own pixel size" if len(sizes) > 1 \
+        else "µm" if work.get("coordinates") == "um" or work.get("coordinate_unit") == "µm" else \
+        "pixels: the pixel size is not known, so no result can be in µm or per mm²"
+
+    def rois():
+        kinds: dict = {}
+        for r in handson.rois_of(notebook_id):
+            kinds.setdefault(r["category"] or "(no category)", set()).add((r["image"], r["id"]))
+        return [f"{kind}: {len(held)} in {len({i for i, _r in held})} images" for kind, held in kinds.items()][:12]
+
+    def gated():
+        held = gates.sources(_document(notebook_id), work)["gated"]
+        have = {m: sum(1 for of in held.values() if m in of) for m in work.get("markers") or ()}
+        return [m if n == len(held) else f"{m} (in {n} of {len(held)} images)" for m, n in have.items() if n]
+
+    def finer():
+        from plexora.plugins.scimap.server import panelcheck
+
+        return panelcheck.finer(_document(notebook_id), work, labelled(notebook_id), out.get("gated") or ())
+
+    for name, read in (("rois", rois), ("gated", gated), ("gates_could_also_name", finer), ("cell_type_templates", lambda: [t["name"] for t in phenostep.library()][:20])):
+        try:
+            held = read()
+        except Exception:  # noqa: BLE001 -- the outline stands without it
+            continue
+        if held:
+            out[name] = held
+    return out
 
 
 def _new_steps_on(notebook_id) -> str | None:
@@ -551,7 +907,7 @@ def design(rows) -> list:
     """How many images, and how many patients, stand behind each group of a sample column: what a comparison
     between its groups can rest on. `rows`: `{image: {column: value}}`. With one patient a stage, a difference
     between stages cannot be told from one between patients, and only this says so."""
-    from plexora.plugins.scimap.server import tools
+    from plexora.plugins.scimap.server import headlines, tools
 
     values: dict = {}
     for image, row in (rows or {}).items():
@@ -569,7 +925,8 @@ def design(rows) -> list:
         for group in groups:
             images = [i for i, v in held.items() if v == group]
             who = {values[unit].get(i) for i in images} - {None} if unit else set()
-            parts.append(f"{group} {len(images)} images" + (f" from {len(who)} {unit}" if unit else ""))
+            parts.append(f"{group} {headlines.count(len(images), 'image')}" + (
+                f" from {headlines.count(len(who), str(unit).replace('_', ' '))}" if unit else ""))
         out.append(f"{column}: {', '.join(parts)}")
     return out[:DESIGN_COLUMNS]
 
@@ -667,7 +1024,7 @@ def _checked(tool, params):
         _refuse(" ".join(w if w.endswith((".", "?")) else w + "." for w in wrong[:5]), tool=tool)
 
 
-_RULES_TAKE = '`rules` is a list: [{"name": "T cells", "rule": "CD3+, CD20-"}], with "parent" for a kind of a type above it.'
+_RULES_TAKE = '`rules` is a list: [{"name": "T cells", "rule": "CD3+"}, {"name": "Macrophages", "rule": "(CD68+ or CD163+)"}], with "parent" for a kind of a type above it.'
 
 
 def _rules(given) -> list:
@@ -697,11 +1054,42 @@ def _rules(given) -> list:
             _refuse(_RULES_TAKE)
         if not any(r.get(k) for k in ("rule", "pos", "neg", "any", "may", "ifm")) and not r.get("kb"):
             _refuse(f"{r['name']} has no rule. {_RULES_TAKE}")
-        rows.append({**r, "rule": text(r["rule"])} if r.get("rule") else dict(r))
+        rows.append({**r, "rule": _grouped(text(r["rule"]))} if r.get("rule") else dict(r))
     return rows
 
 
-def _filled(tool, params, by) -> dict:
+def _grouped(rule) -> str:
+    """"A+ or B+, C-" as "(A+ or B+), C-": between commas, `or` can only join its neighbors. "A+ B-" is A+ and B-."""
+    rule = re.sub(r"([+\-)])\s+(?!(?:and|or|not)\b|[,;)&|+\-])(?=\S)", r"\1 and ", rule, flags=re.I)
+    if re.search(r"[()]", rule) or not re.search(r"\sor\s", rule, re.I) or not re.search(r"[,;]|\sand\s", rule, re.I):
+        return rule
+    parts = [p.strip() for p in re.split(r"[,;]|\s+and\s+", rule, flags=re.I) if p.strip()]
+    return ", ".join(f"({p})" if re.search(r"\sor\s", p, re.I) else p for p in parts)
+
+
+#: The one setting of `celltypes` its form does not list: there it is a picker above the table.
+TEMPLATE_TAKES = "`template`: the name of cell types saved from another notebook, instead of `rules`."
+
+
+def _templated(notebook_id, tool, params):
+    """`params` with `template` (cell types the person saved, by name) as the rules and states it holds on this panel."""
+    if tool != "celltypes" or not (params or {}).get("template"):
+        return params
+    from plexora.plugins.scimap.server import naming, notebooks, phenostep
+
+    name, held = params["template"], [t["name"] for t in phenostep.library()]
+    found = naming.one_of(name, held)
+    if found is None:
+        _refuse(f"There is no template {str(name)!r}. " + (f"The templates: {', '.join(held)}." if held else "None is saved yet."))
+    document = _document(notebook_id)
+    try:
+        read = phenostep.load(notebooks.work_of(document, document.get("data_current") or notebooks.MAIN), found)
+    except (KeyError, ValueError) as exc:
+        _refuse(f"The template {found} cannot be used here: {exc}")
+    return {**{k: read[k] for k in ("rules", "states") if read.get(k)}, **{k: v for k, v in params.items() if k != "template"}}
+
+
+def _filled(tool, params, by, notebook_id=None) -> dict:
     """The settings an assistant's step runs with, beyond the ones it named. Cell types: rules on the gates (the
     form's own way of storing them). Quality: the lenient strictness, which flags only what stands far outside, and
     the cells on the tissue's edge kept, which are real cells."""
@@ -711,7 +1099,30 @@ def _filled(tool, params, by) -> dict:
         params.update(rules=rows, engine="strict", route="custom", matches_ok=True)
     if tool == "quality" and (by or {}).get("kind") == "assistant":
         params = {"strict": "lenient", "edge": False, **params}
+    if tool == "normalize" and (by or {}).get("kind") == "assistant" and params.get("target") is None and notebook_id:
+        target = _also_known(lambda: _fitting_total(notebook_id, params.get("counts")))
+        params = {**params, **({"target": target} if target else {})}
     return params
+
+
+def _also_known(work):
+    """`work()`, or None where it cannot be told: a default that fits is a help, never a reason to fail."""
+    try:
+        return work()
+    except Exception:  # noqa: BLE001
+        _log.debug("no fitting default", exc_info=True)
+        return None
+
+
+def _fitting_total(notebook_id, layer=None) -> int | None:
+    """A total to scale counts to that is near what the cells hold, where the usual 10,000 is far above it (a targeted
+    panel); None where 10,000 fits. The middle cell of the data new steps run on."""
+    from plexora.plugins.scimap.server import countfigs, notebooks
+
+    document = _document(notebook_id)
+    work = notebooks.work_of(document, document.get("data_current") or notebooks.MAIN)
+    middle = countfigs.middle(work["path"], layer or ("raw" if "raw" in (work.get("layers") or []) else "X"))
+    return countfigs.near(middle) if middle and 10_000 >= countfigs.FAR * middle else None
 
 
 #: The steps that say what the cells are: quality is checked before the assistant's first one.
@@ -780,8 +1191,26 @@ def _passed(notebook_id, cell_id, *, by, wait, on_step, review=None) -> dict | N
             "note": "Steps added from now on use the cells that passed. The person can change which are left out."}
 
 
-def _run(notebook_id, cell_id, *, confirm=False, on_clash=None, wait=WAIT_SECONDS, by="assistant") -> dict:
-    """Run a step and wait: `{status, ...}`; what it asks a person to settle comes back as `needs`."""
+def _made_ready(notebook_id, cell_id, tool, params=None, *, wait, by, ran_first) -> dict:
+    """The routine step a step reads from (Normalize, PCA & neighbors), added right before it with its defaults and run."""
+    from plexora.plugins.scimap.server import notebooks
+
+    cells = _document(notebook_id)["cells"]
+    at = next(i for i, c in enumerate(cells) if c["id"] == cell_id)
+    op = {"op": "add_cell", "tool": tool, "params": dict(params or {}), "offer": True, "by": {"kind": "assistant", "role": "result"},
+          **({"after": cells[at - 1]["id"]} if at else {}),
+          **({"data_id": cells[at]["data_id"]} if cells[at].get("data_id") else {})}
+    notebooks.apply_ops(notebook_id, [op])
+    ran = _run(notebook_id, op["_created"], confirm=True, on_clash="keep_both", wait=wait, by=by, ran_first=ran_first)
+    made = _ran_as(notebook_id, op["_created"], ran, new=True)
+    document = _document(notebook_id)
+    return {"step": _number(document, made), "cell_id": made, "name": step_name(notebooks._find(document, made)),  # noqa: SLF001
+            **ran}
+
+
+def _run(notebook_id, cell_id, *, confirm=False, on_clash=None, wait=WAIT_SECONDS, by="assistant", ran_first=()) -> dict:
+    """Run a step and wait: `{status, ...}`; what it asks a person to settle comes back as `needs`. A routine step it
+    reads from that has not run runs first (`ran_first`)."""
     from plexora.plugins.scimap.server import notebooks, runner
 
     if confirm:
@@ -797,36 +1226,87 @@ def _run(notebook_id, cell_id, *, confirm=False, on_clash=None, wait=WAIT_SECOND
         queued = notebooks.run_cell(notebook_id, cell_id, initiated_by=by, on_clash=on_clash, confirm=confirm)
     except RunError as exc:
         reason = (exc.detail or {}).get("reason") if isinstance(exc.detail, dict) else None
+        needed = (exc.detail["first"], str(exc.detail.get("params") or "")) if reason == "first" else None
+        if needed and needed not in ran_first:
+            made = _made_ready(notebook_id, cell_id, exc.detail["first"], exc.detail.get("params"), wait=wait, by=by,
+                               ran_first=(*ran_first, needed))
+            if made["status"] != "done":
+                raise
+            again = _run(notebook_id, cell_id, confirm=confirm, on_clash=on_clash, wait=wait, by=by,
+                         ran_first=(*ran_first, needed))
+            return {**again, "ran_first": [*made.pop("ran_first", []), made, *again.get("ran_first", [])]}
         if reason in ("confirm", "clash", "shared"):
             return {"status": "needs_answer", "needs": reason, "question": str(exc),
                     "how": {"confirm": "Say these choices to the person, then call again with agreed: true.",
                             "clash": "Keep both (on_clash: keep_both), unless they asked to replace it (overwrite).",
                             "shared": "Ask first, then call again with agreed: true."}[reason]}
         raise
+    beside = {"ran_as": queued["cell_id"]} if queued.get("kept_both") else {}
     job = runner.wait(queued["job_id"], wait) or {}
     if job.get("status") in ("queued", "running"):
         return {"status": "running", "job_id": queued["job_id"],
-                "how": "It is still running. Read the step again later; do not start it twice."}
+                "how": "It is still running. Read the step again later; do not start it twice.", **beside}
     if job.get("status") != "done":
-        return {"status": job.get("status") or "unknown", "error": (job.get("error") or {}).get("message")}
-    return {"status": "done"}
+        return {"status": job.get("status") or "unknown", "error": (job.get("error") or {}).get("message"), **beside}
+    return {"status": "done", **beside}
+
+
+def _ran_as(notebook_id, cell_id, ran, new) -> str:
+    """The step whose result `ran` (`_run`) is. Keeping both runs a copy beside the step: a `new` one, which never ran,
+    then says nothing and is taken out."""
+    copy = ran.pop("ran_as", None)
+    if not copy:
+        return cell_id
+    if new and _never_ran(notebook_id, cell_id):
+        from plexora.plugins.scimap.server import notebooks
+
+        notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": cell_id}])
+    return copy
 
 
 def _display_of(tool, wanted) -> tuple:
-    """`(views, display)`: the plots asked for, without the settings the step holds for them (a UMAP's `color`)."""
-    from plexora.plugins.scimap.server import tools
+    """`(views, display)`: the plots asked for, without the settings the step holds for them (a UMAP's `color`). One a
+    plot has a control for is that plot's, and so is a second value: two UMAPs side by side, each in its own color."""
+    from plexora.plugins.scimap.server import views
 
-    own = {f["name"] for f in (tools.TOOLS.get(tool) or {}).get("fields") or [] if f.get("display")}
+    own = _held_by_step(tool)
     if not own:
         return wanted, {}
+    takes = {v.id: v.controls for v in views.CATALOGUE.get(views.FAMILY.get(tool), ())}
     kept, display = [], {}
     for v in wanted or []:
         for key in ("settings", "opts"):
             if isinstance(v, dict) and isinstance(v.get(key), dict):
-                display.update({k: x for k, x in v[key].items() if k in own})
-                v = {**v, key: {k: x for k, x in v[key].items() if k not in own}}
+                up = {k: x for k, x in v[key].items() if k in own and k not in takes.get(v.get("view"), ())
+                      and display.get(k, x) == x}
+                display.update(up)
+                v = {**v, key: {k: x for k, x in v[key].items() if k not in up}}
         kept.append(v)
     return kept, display
+
+
+def _held_by_step(tool) -> set:
+    """The plot settings a step keeps for all its plots (`display`)."""
+    from plexora.plugins.scimap.server import tools
+
+    return {f["name"] for f in (tools.TOOLS.get(tool) or {}).get("fields") or [] if f.get("display")}
+
+
+def _beside(notebook_id, cell_id, tool, params, panels, display) -> tuple:
+    """`(panels, display)` for a step that is there and used again: a UMAP asked for in another color is a second plot of
+    it, in that color, and the one on the page stays as it is."""
+    from plexora.plugins.scimap.server import notebooks, views
+
+    cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
+    asked = {**{k: v for k, v in (params or {}).items() if k in _held_by_step(tool) and v}, **display}
+    if not asked:
+        return panels, display
+    held = {**notebooks.display_of(notebook_id, cell_id), **{k: v for k, v in (cell.get("params") or {}).items() if v}}
+    if all(held.get(k) == v for k, v in asked.items()):
+        return panels, {}
+    main = views.CATALOGUE[views.FAMILY[tool]][0].id
+    _display_held(notebook_id, cell_id, asked)
+    return [*[p for p in panels if p["view"] != main or p["opts"]], {"view": main, "opts": asked}], {}
 
 
 def _display_held(notebook_id, cell_id, display) -> None:
@@ -859,9 +1339,10 @@ def _extra(tool, view, arguments) -> str:
     return text
 
 
-def _panels(tool, wanted):
+def _panels(tool, wanted, left_out=None):
     """`views` as the step's plot panels: ids, or `{view, settings, arguments}`, checked against the tool's own views
-    and, for `arguments`, against what the plot's function takes."""
+    and, for `arguments`, against what the plot's function takes. With `left_out` (a list) a plot or a setting the tool
+    does not have is said there and the rest is drawn: a plot's name is no reason not to run the analysis."""
     import json
 
     from plexora.plugins.scimap.server import views
@@ -872,7 +1353,11 @@ def _panels(tool, wanted):
     for v in wanted or []:
         panel = {"view": v} if isinstance(v, str) else dict(v)
         if panel.get("view") not in known:
-            _refuse(f"{tool} has no view {panel.get('view')!r}; it has {', '.join(sorted(known - {'overlay'})) or 'none'}.")
+            why = f"{tool} has no view {panel.get('view')!r}; it has {', '.join(sorted(known - {'overlay'})) or 'none'}."
+            if left_out is None:
+                _refuse(why)
+            left_out.append(why)
+            continue
         more = panel.pop("arguments", None)
         settings = panel.pop("settings", None) or panel.pop("opts", None) or {}
         if isinstance(settings, str):
@@ -880,15 +1365,75 @@ def _panels(tool, wanted):
                 settings = json.loads(settings)
             except ValueError:
                 settings = {settings: None}
-        takes = offered[panel["view"]].controls
+        takes = (*offered[panel["view"]].controls, *(sorted(_held_by_step(tool)) if offered[panel["view"]].kind == "embedding" else ()))
+        settings, more = _placed(offered[panel["view"]], _as_called(settings, takes), more, takes)
+        several = next((k for k in _ONE_EACH if k in takes and isinstance(settings.get(k), (list, tuple))), None)
+        if several and settings[several]:
+            panels += _panels(tool, [{**panel, "settings": {**settings, several: one}, **({"arguments": more} if more else {})}
+                                     for one in settings[several][:4]], left_out)
+            continue
         wrong = [k for k in settings if k not in takes]
         if wrong:
-            _refuse(f"The plot {panel['view']} has no setting {wrong[0]!r}; it has {', '.join(takes) or 'none'}. What its "
-                    "function takes besides goes in `arguments`.")
+            why = (f"The plot {panel['view']} has no setting {wrong[0]!r}; it has {', '.join(takes) or 'none'}. What its "
+                   "function takes besides goes in `arguments`.")
+            if left_out is None:
+                _refuse(why)
+            left_out.append(why)
+            settings = {k: v for k, v in settings.items() if k not in wrong}
         panels.append({**panel, "opts": {**{k: [v] if k in _MANY and isinstance(v, str) else v
                                             for k, v in settings.items()},
                                          **({"extra": _extra(tool, offered[panel["view"]], more)} if more else {})}})
     return panels
+
+
+def _placed(view, settings, more, takes) -> tuple:
+    """`(settings, arguments)`: what the plot's function takes among `arguments` and the plot's own settings among
+    `settings`, wherever each was given. Other capitals (`fontsize`) are no other name."""
+    from plexora.plugins.scimap.server import figures
+
+    if not view.fn or more and not isinstance(more, dict):
+        return settings, more
+    called = {a["name"].casefold(): a["name"] for a in figures.arguments(f"pl.{view.fn}")}
+    kept, extra = {}, {}
+    for given, first in ((settings, True), (more or {}, False)):
+        for key, value in given.items():
+            other = called.get(str(key).casefold().replace("_", ""))
+            if key in takes and (first or not other):
+                kept.setdefault(key, value)
+            elif other:
+                extra[other] = value
+            else:
+                (kept if first else extra)[key] = value
+    return kept, extra
+
+
+#: A plot's settings by what they choose: one plot calls its cell types `groups`, another `feature`.
+_ALIKE = (("marker", "markers", "markerA", "gene", "genes", "polar_marker", "feature", "color"),
+          ("cell_types", "cell_type", "types", "type", "kinds", "kind", "groups", "group", "feature", "row", "rows", "only", "highlight", "subset"),
+          ("image", "images", "sample", "samples", "polar_image"),
+          ("from", "pair_from", "source"), ("to", "pair_to", "target"),
+          ("one_marker", "marker", "feature", "gene", "color"), ("markerA", "x", "x_marker", "marker_x"), ("markerB", "y", "y_marker", "marker_y"),
+          ("image_group", "groupby", "group_by", "by", "images_by"))
+#: Plot settings that hold one of a pair, or one image: several given are a plot each, side by side.
+_ONE_EACH = ("pair_from", "pair_to", "image", "polar_image")
+
+
+def _as_called(settings, takes) -> dict:
+    """A plot's settings under the names it has: another plot's name for the same choice, or other capitals, is the one
+    setting of this plot that chooses it. One that fits none, or two, keeps its name and is refused with those there are."""
+    lower, out = {t.casefold().replace("_", ""): t for t in takes}, {}
+    for key, value in settings.items():
+        name = key if key in takes else lower.get(str(key).casefold().replace("_", ""))
+        if name is None:
+            for alike in _ALIKE:
+                fits = [t for t in alike if t in takes and t not in settings] if key in alike else []
+                if fits:
+                    name = fits[0]
+                    break
+        if name and name != key and isinstance(value, (list, tuple)) and len(value) == 1 and name not in _MANY:
+            value = value[0]
+        out[name or key] = value
+    return out
 
 
 #: Plot settings that hold several values: one given alone is a list of one.
@@ -917,16 +1462,21 @@ _GROUPS_IN = {"compare": "by", "association": "outcome", "survival": "group"}
 def _between(notebook_id, tool, params, between) -> tuple:
     """`(params, between)`, held against the tool and the data before anything runs: a mistake found after the analysis
     made a finished step read as a failed call. On a test itself, `between` is its own settings."""
-    from plexora.plugins.scimap.server import designcheck, notebooks, registry, tools
+    from plexora.plugins.scimap.server import bynumber, designcheck, notebooks, registry, tools
 
     if not between:
         return params, None
     document = _document(notebook_id)
-    by, known = between.get("by"), {c["name"] for c in notebooks.work_of(document, document.get("data_current")).get("columns") or []}
+    work = notebooks.work_of(document, document.get("data_current"))
+    by, known = between.get("by"), {c["name"] for c in work.get("columns") or []}
     rows = designcheck._columns(tools._sample_rows(document))  # noqa: SLF001
     for column in (by, between.get("replicate")):
         if column and str(column) not in known and str(column) not in rows:
             _refuse(f"The data has no column {column!r}. Its sample columns: {', '.join(rows) or 'none yet'}.")
+    if by and str(by) not in rows and any(c["name"] == by and c.get("kind") == "number" for c in work.get("columns") or []) \
+            and not bynumber.follows(notebook_id, by):
+        _refuse(f"{by} is a number of each cell, not of each sample, so samples are not grouped by it. "
+                f"The sample columns: {', '.join(rows) or 'none yet'}.")
     if tool in _GROUPS_IN:
         if between.get("test") not in (None, _AUTO, tool):
             _refuse(f"{registry.record(tool)['name']} is the test itself, so `test` {between['test']!r} is not one of its "
@@ -943,24 +1493,37 @@ def _between(notebook_id, tool, params, between) -> tuple:
 
 def _test_of(tool, between) -> tuple:
     """`(test, settings)`: the statistical step `between` asks for on this tool's result, its groups in its own setting."""
-    from plexora.plugins.scimap.server import registry
+    from plexora.plugins.scimap.server import registry, tools
 
     said = (registry.record(tool).get("statistics") or {}).get("between_groups")
     if not said:
         _refuse(f"The result of {registry.record(tool)['name']} is not compared between samples: leave `between` out.")
-    given = dict(between)
+    given = {k: v for k, v in between.items() if k != "each"}
     test = str(given.pop("test", None) or _AUTO)
+    if test == "association" and test not in said.get("also", ()) and said["tool"] == "compare":
+        test = "compare"    # the same question between the same groups, asked by the test that reads this result
     if test != said["tool"] and test not in said.get("also", ()):
         _refuse(f"{test} does not read this result; use {', '.join([said['tool'], *said.get('also', ())])}."
                 + (f" {test} is also an analysis of its own: tool {test!r}." if test in _GROUPS_IN else ""))
     if "by" in given:
         given[_GROUPS_IN.get(test, "by")] = given.pop("by")
-    return test, given
+    return test, _settings_named(given, [f["name"] for f in tools.TOOLS[test]["fields"]])
+
+
+def _by_number(notebook_id, tool, params, between) -> tuple:
+    """A comparison asked for by itself between the values of a number (`bynumber`): the step that answers it."""
+    from plexora.plugins.scimap.server import bynumber
+
+    column = (params or {}).get(_GROUPS_IN.get(tool)) or (between or {}).get("by") if tool in ("compare", "association") else None
+    if not column or not bynumber.follows(notebook_id, column):
+        return tool, params, between
+    settings = {**{k: v for k, v in (between or {}).items() if k not in ("by", "test")}, **(params or {})}
+    return (*bynumber.step(notebook_id, tool, settings, column), None)
 
 
 def _comparison(notebook_id, cell_id, tool, between) -> tuple:
     """`(tool, params)` of the statistical step that reads this step's result: the pairing the registry states."""
-    from plexora.plugins.scimap.server import notebooks, registry, tools
+    from plexora.plugins.scimap.server import acrosstypes, bynumber, functionstep, notebooks, registry, tools
 
     test, given = _test_of(tool, between)
     said = registry.record(tool)["statistics"]["between_groups"]
@@ -968,9 +1531,34 @@ def _comparison(notebook_id, cell_id, tool, between) -> tuple:
     eff = (notebooks._shown_run(cell) or {}).get("effective") or {}  # noqa: SLF001
     known = {"@label": eff.get("label"), "@source": (eff.get("inputs") or {}).get("source")}
     params = {k: known.get(v, v) if isinstance(v, str) else v for k, v in said["params"].items()}
+    if tool == functionstep.TOOL and test == "compare":
+        params = _of_function(notebook_id, cell, eff)
     fields = {f["name"] for f in tools.TOOLS[test]["fields"]}
-    params = {k: v for k, v in params.items() if k in fields}
-    return test, {**params, **given}
+    params = {**{k: v for k, v in params.items() if k in fields}, **given}
+    column = params.get(_GROUPS_IN.get(test))
+    if tool == "expression" and between.get("each") and test == "compare":
+        across = acrosstypes.step(notebook_id, {**given, "replicate": params.get("replicate")}, between["each"])
+        if across:
+            return across
+    if test != "survival" and bynumber.follows(notebook_id, column):
+        return bynumber.step(notebook_id, test, params, column)
+    return test, params
+
+
+def _of_function(notebook_id, cell, eff) -> dict:
+    """How the samples are compared by what a function without its own card made: its values, its number on the cells or
+    its groups of cells."""
+    from plexora.plugins.scimap.server import functionstep, notebooks
+
+    work = notebooks.work_for(_document(notebook_id), cell)
+    if functionstep.per_sample(eff, work):
+        return {"what": "result", "result": eff["label"]}
+    made = {f"obs:{c['name']}": c for c in work.get("columns") or ()}
+    found = next((made[f"{slot}:{name}"] for slot, name in functionstep._outputs(eff) if f"{slot}:{name}" in made), None)  # noqa: SLF001
+    if found is None:
+        _refuse(f"{functionstep.title(eff.get('key'))} leaves no value per sample to compare: leave `between` out.")
+    return {"what": "composition", "source": found["name"]} if found.get("kind") == "category" else \
+        {"what": "measure", "measure": found["name"]}
 
 
 def _never_ran(notebook_id, cell_id) -> bool:
@@ -994,7 +1582,16 @@ def _already(notebook_id, op) -> str | None:
     from plexora.plugins.scimap.server import notebooks, tools
 
     def call(effective):
-        return (effective.get("key"), {k: v for k, v in (effective.get("kwargs") or {}).items() if k not in ("label", "outputDir")})
+        kwargs = effective.get("kwargs") or {}
+        # A name made from the result's own (a UMAP's graph) is no more a setting than the result's name is.
+        own = str(kwargs.get("label") or "")
+        return (effective.get("key"), effective.get("code"),
+                {k: v.replace(own, "*") if own and isinstance(v, str) else v for k, v in kwargs.items() if k not in ("label", "outputDir")})
+
+    def around(effective):
+        """The calls before and after the step's own, where a setting of the step may be (a UMAP's number of components)."""
+        return {c.get("key"): {k: v for k, v in (c.get("kwargs") or {}).items() if isinstance(v, (int, float, list, type(None)))}
+                for c in [*(effective.get("before") or ()), *(effective.get("after") or ())]}
 
     document = copy.deepcopy(_document(notebook_id))
     like = [c["id"] for c in document["cells"] if c["tool"] == op["tool"]]
@@ -1004,15 +1601,17 @@ def _already(notebook_id, op) -> str | None:
     notebooks._apply(document, trial)  # noqa: SLF001 -- on the copy: the step as it would be made
     made = notebooks._find(document, trial["_created"])  # noqa: SLF001
     try:
-        wanted = call(tools.effective(op["tool"], made["params"], notebooks.work_for(document, made), document,
-                                      made["id"]))
+        planned = tools.effective(op["tool"], made["params"], notebooks.work_for(document, made), document, made["id"])
+        wanted, beside = call(planned), around(planned)
     except Exception:  # noqa: BLE001 -- settings that make no call are refused where they run, with the reason
         return None
     states = {c["id"]: c.get("state") for c in notebooks.view(notebook_id, guide=False)["notebook"]["cells"]}
     for cell in reversed([c for c in document["cells"] if c["id"] in like]):
-        if states.get(cell["id"]) == "done" \
-                and (cell.get("data_id") or notebooks.MAIN) == (made.get("data_id") or notebooks.MAIN) \
-                and call((notebooks._shown_run(cell) or {}).get("effective") or {}) == wanted:  # noqa: SLF001
+        if states.get(cell["id"]) != "done" or (cell.get("data_id") or notebooks.MAIN) != (made.get("data_id") or notebooks.MAIN):
+            continue
+        ran = (notebooks._shown_run(cell) or {}).get("effective") or {}  # noqa: SLF001
+        held = around(ran)
+        if call(ran) == wanted and all(held[k] == beside[k] for k in held.keys() & beside.keys()):
             return cell["id"]
     return None
 
@@ -1043,9 +1642,11 @@ def labelled(notebook_id) -> dict:
 
     shown = notebooks.view(notebook_id, guide=False)
     roles = shown.get("roles") or {}
+    beside = _workings_of([c["name"] for c in shown["working"].get("columns") or []])
     held = {c["name"]: [str(v) for v in c.get("categories") or []] for c in shown["working"].get("columns") or []
-            if c.get("kind") == "category" and roles.get(c["name"]) in LABELLED}
-    return dict(sorted(held.items(), key=lambda kv: LABELLED.index(roles[kv[0]])))
+            if c.get("kind") == "category" and roles.get(c["name"]) in LABELLED and c["name"] not in beside}
+    # A quality check's flags say what is wrong with a cell, not what it is.
+    return dict(sorted(held.items(), key=lambda kv: (kv[0].startswith("quality_"), LABELLED.index(roles[kv[0]]))))
 
 
 #: Sample columns whose name says they are what a study compares.
@@ -1087,21 +1688,148 @@ def _cells_named(only) -> dict:
     return {str(k): [str(x) for x in (v if isinstance(v, (list, tuple)) else [v])] for k, v in only.items()}
 
 
+#: Settings of a plot that name groups of cells.
+_VIEW_GROUPS = ("from", "to", "focus", "types", "groups")
+
+
+def named(notebook_id, tool, given) -> tuple:
+    """`(given, read_as)`: a call with every marker, cell type, column and image written as this data writes it
+    (naming.py), in its settings, the cells it is for, the groups it compares, what it supposes and its plots."""
+    from plexora.plugins.scimap.server import naming, notebooks
+
+    document = _document(notebook_id)
+    cell = next((c for c in document["cells"] if c["id"] == given.get("cell_id")), None)
+    data_id = notebooks.data_id_of(document, cell) if cell else None
+    if not notebooks.work_of(document, data_id or document.get("data_current") or notebooks.MAIN).get("exists"):
+        return given, {}
+    out = dict(given)
+    held = notebooks.data_object(document, data_id) if cell and data_id != notebooks.MAIN and tool != "subset" and not out.get("only") else None
+    if held and held.get("where") and notebooks.data_object(document, held.get("source")):
+        # A step on cells set apart, changed to read a column that was made after them: they are set apart again, with it.
+        needs = _mentioned(notebooks.work_of(document, held["source"]), out.get("params"), out.get("between"), out.get("views"))
+        if not _has(document, data_id, needs):
+            out["only"], data_id = held["where"], held["source"]
+    reader = naming.Reader(notebook_id, data_id)
+    if out.get("only"):
+        out["only"] = reader.only(out["only"])
+    if tool != "subset" and (out.get("params") or out.get("only")) and (not cell or data_id == (document.get("data_current") or notebooks.MAIN)):
+        apart = _set_apart(document, reader, tool, out)
+        if apart:    # cells set apart before: what was made on them (their clusters) is a column there and nowhere else
+            out["only"], read = apart["where"], reader.read
+            reader = naming.Reader(notebook_id, apart["id"])
+            reader.read.update(read)
+    if isinstance(out.get("params"), dict):
+        out["params"] = reader.settings(tool, out["params"], (cell or {}).get("params"))
+    if isinstance(out.get("between"), dict):
+        out["between"] = reader.between(_settings_named(out["between"], ("adjust",)))
+    if out.get("hypotheses"):
+        out["hypotheses"] = [{**h, "row": reader.row(h.get("row")), **(
+            {"than": reader.row(h["than"])} if h.get("than") else {})} if isinstance(h, dict) else h for h in out["hypotheses"]]
+    if out.get("views"):
+        out["views"] = [_view_named(reader, v) for v in out["views"]]
+    return out, reader.read
+
+
+def _set_apart(document, reader, tool, given) -> dict | None:
+    """The cells set apart before (a Subset step's data) a call is about: the ones `only` names, or, without it, the only
+    ones that hold a column its settings name and the notebook's own data does not."""
+    from plexora.plugins.scimap.server import notebooks, subsetstep, tools
+
+    current, only = document.get("data_current") or notebooks.MAIN, given.get("only")
+    subsets = [(subsetstep.data_id(c["id"]), (c.get("params") or {}).get("where"), c.get("data_id") or notebooks.MAIN)
+               for c in document["cells"] if c["tool"] == "subset"]
+    subsets = [(i, where, base) for i, where, base in subsets if where and notebooks.data_object(document, i)]
+    made = [(i, where) for i, where, base in subsets if base == current]
+    if only:
+        needs = _mentioned(notebooks.work_of(document, current), given.get("params"), given.get("between"), given.get("views"))
+        return next(({"id": i, "where": where} for i, where in reversed(made) if where == only and _has(document, i, needs)), None)
+    fields = [f["name"] for f in (tools.TOOLS.get(tool) or {}).get("fields") or () if f["kind"] in ("column", "columns")]
+    asked = [v for n in fields for v in _listed((given.get("params") or {}).get(n)) if isinstance(v, str)]
+    lost = [v for v in asked if reader.lacks(v)]
+    if not lost:
+        return None
+    above, step_up = set(), current
+    while step_up != notebooks.MAIN:    # new steps start on a subset, and the column is on another one beside it
+        step_up = (notebooks.data_object(document, step_up) or {}).get("source") or notebooks.MAIN
+        above.add(step_up)
+    beside = [(i, where) for i, where, base in subsets if base in above and i != current]
+    held = [(i, where) for i, where in [*beside, *made]
+            if set(lost) <= {str(c["name"]) for c in notebooks.work_of(document, i).get("columns") or ()}]
+    return {"id": held[-1][0], "where": held[-1][1]} if held else None
+
+
+def _mentioned(work, *given) -> set:
+    """The columns of the data that the settings of a call name."""
+    held, found = {str(c["name"]) for c in work.get("columns") or ()}, set()
+
+    def walk(value):
+        if isinstance(value, dict):
+            for v in value.values():
+                walk(v)
+        elif isinstance(value, (list, tuple)):
+            for v in value:
+                walk(v)
+        elif isinstance(value, str) and value in held:
+            found.add(value)
+
+    walk(given)
+    return found
+
+
+def _has(document, data_id, names) -> bool:
+    """Whether cells set apart before hold these columns: one made after them is not in their file."""
+    from plexora.plugins.scimap.server import notebooks
+
+    return not names or names <= {str(c["name"]) for c in notebooks.work_of(document, data_id).get("columns") or ()}
+
+
+def _listed(value) -> list:
+    return list(value) if isinstance(value, (list, tuple)) else [] if value is None else [value]
+
+
+def _view_named(reader, view):
+    """One plot asked for, the names in its settings read (`naming.Reader`)."""
+    if not isinstance(view, dict):
+        return view
+    out = dict(view)
+    for key in ("settings", "opts"):
+        if isinstance(out.get(key), dict):
+            held = reader.view(out[key])
+            by = next((k for k in ("group", "groups") if isinstance(held.get(k), str)), None)
+            if by and reader.lacks_group(held[by]) and "groupby" not in held:
+                # `group`: "Response" is the sample column to group by, not one group of that name to show alone.
+                held["groupby"] = reader.column(held.pop(by))
+            for name in _VIEW_GROUPS:
+                value = held.get(name)
+                if isinstance(value, str) and value:
+                    held[name] = reader.row([value])[0]
+                elif isinstance(value, (list, tuple)) and all(isinstance(v, str) for v in value):
+                    held[name] = reader.row(value)
+            out[key] = held
+    return out
+
+
 def on_one_type(notebook_id, tool, params, between, only, hypotheses) -> tuple:
     """`(params, only, hypotheses)` of a marker compared between groups of samples. A hypothesis that names a cell type
     beside the marker ("PD-L1 on macrophages") is about those cells alone, so the comparison runs on them: over every
     cell, it would answer another question. The table's rows are then markers, and the hypothesis is about its marker."""
+    from plexora.plugins.scimap.server import acrosstypes
+
     params, rows = dict(params or {}), [h for h in hypotheses or () if isinstance(h, dict)]
     if tool != "expression" or not between:
         return params, only, hypotheses
+    asked = params.get("labels") or params.get("source")
+    # Grouped by the cell types, as asked for: each type compared, not all the cells of a sample together.
+    each = acrosstypes.column(notebook_id, asked) if not only and (params.get("by_type") or asked in labelled(notebook_id)) else None
     params = {k: v for k, v in params.items() if k not in ("target", "reference", "replicate", "by_type", "labels")}
     if not only:
         types = {v.casefold(): (column, v) for column, values in reversed(labelled(notebook_id).items()) for v in values}
         named = {types[str(r).casefold()] for h in rows for r in h.get("row") or () if str(r).casefold() in types
                  and len(h.get("row") or ()) > 1}
-        if len(named) > 1:
-            _refuse("These hypotheses are about different cell types. Compare one cell type at a time: one call for each, "
-                    'with `only`, such as {"' + next(iter(named))[0] + '": ["' + next(iter(named))[1] + '"]}.')
+        if each or len({value for _column, value in named}) > 1:
+            # Several cell types: one test across all of them, corrected together (`acrosstypes`).
+            between["each"] = each or next(iter(named))[0]
+            return params, only, hypotheses
         only = {column: [value] for column, value in named} or None
     if only:
         held = {v.casefold() for values in _cells_named(only).values() for v in values}
@@ -1205,10 +1933,11 @@ def _start_on(notebook_id, data_id) -> None:
     store.mutate(notebook_id, change)
 
 
-def _cut(notebook_id, only, *, after, by, wait, on_step, step=None) -> dict:
+def _cut(notebook_id, only, *, after, by, wait, on_step, step=None, named=()) -> dict:
     """The cells `only` keeps, as a Subset step: the one that is there, else a new one. The data new steps start on
     stays what it was: the next question is about all cells again. `step`: the step that will use them, which stands
-    after it; cells chosen for it before by the same columns are chosen again, not within those."""
+    after it; cells chosen for it before by the same columns are chosen again, not within those. `named`: the settings it
+    is for; the same cells set apart before a column of theirs was made are set apart again."""
     from plexora.plugins.scimap.server import notebooks, subsetstep
 
     document = _document(notebook_id)
@@ -1219,10 +1948,11 @@ def _cut(notebook_id, only, *, after, by, wait, on_step, step=None) -> dict:
         order = [c["id"] for c in document["cells"]]
         after = order[max(0, order.index(step) - 1)]
     work = notebooks.work_of(document, base)
-    where = _where(notebook_id, work, only)
+    where, needs = _where(notebook_id, work, only), _mentioned(work, *named)
     states = {c["id"]: c.get("state") for c in notebooks.view(notebook_id, guide=False)["notebook"]["cells"]}
     held = next((c["id"] for c in document["cells"] if c["tool"] == "subset" and states.get(c["id"]) == "done"
-                 and (c.get("params") or {}).get("where") == where and (c.get("data_id") or notebooks.MAIN) == base), None)
+                 and (c.get("params") or {}).get("where") == where and (c.get("data_id") or notebooks.MAIN) == base
+                 and _has(document, subsetstep.data_id(c["id"]), needs)), None)
     new = held is None
     name = _cells_called(work, where)
     if new:
@@ -1267,7 +1997,7 @@ def _uncut(notebook_id, cut, on_step=None) -> None:
 
 def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, views=None, between=None,
             only=None, data_id=None, confirm=False, on_clash=None, by=None, wait=WAIT_SECONDS, on_step=None,
-            clean=True) -> dict:
+            clean=True, keep_refused=False, about=None, question=None) -> dict:
     """Make one analysis: the step, its run, its plots and, with `between`, the comparison across samples.
 
     `cell_id` changes and reruns a step that is there (the old result stays as a version) instead of adding one.
@@ -1276,33 +2006,48 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
     `between`: `{by, replicate, ...}`, the settings of the comparison; `test` picks association or survival.
     `only`: `{column: [values]}`, the cells to run it on (`_cut`): one cell type, one cluster.
     `on_step(cell_id, stage)` hears a step start and how it ended, as it happens.
-    `clean=False`: the person said to leave the quality check out (`clean_first`)."""
-    from plexora.plugins.scimap.server import notebooks, subsetstep
+    `clean=False`: the person said to leave the quality check out (`clean_first`).
+    `about`: `[[name, ...], ...]`, what the question is about: those rows of the result are told first.
+    `keep_refused`: a step refused before it ran is left for the caller (`_compared`, which may describe instead)."""
+    from plexora.plugins.scimap.server import functionstep, notebooks, regionstep, subsetstep
 
     first = cut = None
+    if tool == functionstep.TOOL and isinstance((params or {}).get("function"), str):
+        params = {**params, "function": functionstep.named(params["function"])}
+    if tool == "regions" and not cell_id:   # a notebook has one: its ROIs are read again
+        cell_id = (regionstep.step_of(_document(notebook_id)) or {}).get("id")
     if cell_id:
         cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
         if tool and tool != cell["tool"]:
             _refuse(f"That step is {step_name(cell)}, not {tool}. Leave cell_id out to add a new step.")
         tool = cell["tool"]
+        params = _templated(notebook_id, tool, params)
         views, display = _display_of(tool, views)
         if tool == "subset" and (params or only):
             params, only = _subset_asked(notebook_id, params, only, cell_id)[0], None
-        else:
-            _checked(tool, params)
+        else:    # a function step's own function stands where only its plots or its settings are changed
+            _checked(tool, {**({"function": (cell.get("params") or {}).get("function")} if tool == functionstep.TOOL else {}), **(params or {})}
+                     if params or tool != functionstep.TOOL else cell.get("params"))
         params, between = _between(notebook_id, tool, params, between)
         was = copy.deepcopy(cell)
         params = _filled(tool, params, None) if params else params
         ops = [{"op": "set_params", "id": cell_id, "params": params, "agent": True}] if params else []
         if only:
-            _panels(tool, views)
+            _panels(tool, views, [])
             current = _document(notebook_id).get("data_current") or notebooks.MAIN
-            cut = _cut(notebook_id, only, after=after, by=by, wait=wait, on_step=on_step, step=cell_id)
+            cut = _cut(notebook_id, only, after=after, by=by, wait=wait, on_step=on_step, step=cell_id, named=(params, between, views))
             notebooks.apply_ops(notebook_id, [{"op": "set_data", "id": cell_id, "data_id": cut["data_id"]}])
             _start_on(notebook_id, current)
     else:
         if not tool:
             _refuse("Name the tool to use.")
+        params = _templated(notebook_id, tool, params)
+        params, only, views = _within_plot(notebook_id, tool, params, only, views, between)
+        params, between = _compares_samples(notebook_id, tool, params, between)
+        tool, params, between = _compares_parts(notebook_id, tool, params, between)
+        numbered, params, between = _by_number(notebook_id, tool, params, between)
+        if numbered != tool:
+            tool, views = numbered, None    # the plots named are those of the comparison between groups
         views, display = _display_of(tool, views)
         if display:
             _display_held(notebook_id, None, display)
@@ -1312,23 +2057,32 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
         else:
             _checked(tool, params)
         params, between = _between(notebook_id, tool, params, between)
-        _filled(tool, params, by)    # read before anything runs: what cannot be read adds no step
-        _panels(tool, views)
-        _compares_samples(notebook_id, tool, params)
+        params = _filled(tool, params, by, notebook_id)    # read before anything runs: what cannot be read adds no step
+        _panels(tool, views, [])
+        # The groups were named: what `between` runs without asking is not asked here either.
+        confirm = confirm or bool((params or {}).get(_GROUPS_IN.get(tool)))
         if only:
-            cut = _cut(notebook_id, only, after=after, by=by, wait=wait, on_step=on_step)
-            after, data_id = cut["cell_id"], cut["data_id"]
+            cut = _cut(notebook_id, only, after=after, by=by, wait=wait, on_step=on_step, named=(params, between, views))
+            data_id = cut["data_id"]
+            # After what was made on these cells before: a later step reads an earlier one, and stands below it.
+            after = [c["id"] for c in _document(notebook_id)["cells"]
+                     if c["id"] == cut["cell_id"] or c.get("data_id") == data_id][-1]
         first = clean_first(notebook_id, by=by, after=after, wait=wait, on_step=on_step) \
             if clean and not data_id and tool in NAMES_CELLS else None
         after = first["after"] if first else after
-        ops = [{"op": "add_cell", "tool": tool, "params": _filled(tool, params, by), "offer": True,
+        ops = [{"op": "add_cell", "tool": tool, "params": params, "offer": True,
                 **({"after": after} if after else {}), **({"data_id": data_id} if data_id else {}),
                 **({"by": by} if by else {})}]
-    panels = _panels(tool, views)
+    no_plot = []
+    panels = _panels(tool, views, no_plot)
     taken = None
     there = (cell_id if (panels or display) and not params and not cut and _state(notebook_id, cell_id) == "done" else None) if cell_id \
         else _already(notebook_id, ops[0])
+    if no_plot and (there or cell_id and not params and not only):
+        _refuse(no_plot[0])    # nothing would run: the plot was all that was asked for
     if there:
+        if not cell_id:
+            panels, display = _beside(notebook_id, there, tool, params, panels, display)
         ops, cell_id = [], there
     elif not cell_id:
         taken = _taken(notebook_id, ops[0], params, by)
@@ -1357,7 +2111,9 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
             ran = _run(notebook_id, made, confirm=confirm, on_clash=on_clash, wait=wait, by=who)
         except Exception:
             # Refused before it ran: an assistant's own new step says nothing on the page, and it tries again.
-            if not cell_id and who == "assistant" and _never_ran(notebook_id, made):
+            if keep_refused:
+                pass
+            elif not cell_id and who == "assistant" and _never_ran(notebook_id, made):
                 notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": made}])
                 _uncut(notebook_id, cut, on_step)
             elif cell_id:
@@ -1367,12 +2123,15 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
             if on_step:
                 on_step(made, "failed")
             raise
+        made = _ran_as(notebook_id, made, ran, new=not cell_id)
         if on_step:
             on_step(made, ran["status"])
     out = {"cell_id": made, **ran, **({"quality_first": first["said"]} if first else {}),
-           **({"only": cut["words"]} if cut else {})}
+           **({"only": cut["words"]} if cut else {}), **(_on(notebook_id, made) if not cut and tool != "subset" else {})}
     if ran["status"] != "done":
         return out
+    if no_plot:
+        out["plots_left_out"] = no_plot
     if tool == "subset":
         # Asked for by itself, the cells kept are what the next analyses are about, a subset that was there too.
         _start_on(notebook_id, subsetstep.data_id(made))
@@ -1384,9 +2143,15 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
             out["passed_quality"] = passed
     if taken and _adopted(notebook_id, made):
         out["taken_over_from"] = taken["taken"]["notebook"]
-    out.update(digest(notebook_id, made))
+    out.update(read(notebook_id, made, about=about))
     if panels:
         numbers = _also("The plots' numbers could not be read", lambda: _drawn_now(notebook_id, made, panels))
+        if numbers:
+            out["plot_numbers"] = numbers
+    elif tool not in _SIZES_ANSWER and (out.get("table") or {}).get("columns", [])[:3] == ["group", "cells", "% of cells"]:
+        # Its own table is only how many cells a group has: what was asked is in the plot it opens with.
+        numbers = _also("The plot's numbers could not be read", lambda: _drawn_now(notebook_id, made, [
+            {"view": p["view"], "opts": p.get("settings") or {}} for p in out.get("plots") or [] if p.get("open")][:1]))
         if numbers:
             out["plot_numbers"] = numbers
     if tool == "cluster":
@@ -1410,13 +2175,52 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
             test, given = _comparison(notebook_id, made, tool, between)
             settings.update(given)
             _checked(test, given)
-            return _compared(notebook_id, test, given, after=made, by=by, wait=wait, on_step=on_step)
+            # Below the step it compares, and below one made for it (`after`: "share of Treg in T cell") when that step was there.
+            order = [c["id"] for c in _document(notebook_id)["cells"]]
+            below = after if after in order and order.index(after) > order.index(made) else made
+            return _compared(notebook_id, test, given, after=below, by=by, wait=wait, on_step=on_step, about=about)
 
         out["comparison"] = _also("The groups were not compared", compare)
+        if out["comparison"].get("status") == "done" and not (out["comparison"].get("notes") or [""])[0].startswith("Describes"):
+            # The step's own words say it made no test; the test is the comparison's.
+            out["result"] = re.sub(r"\s*No test: [^.]*\(describes only\)\.", "", out.get("result") or "") or None
         caution = _caution(notebook_id, settings) if out["comparison"].get("status") != "failed" else None
         if caution:
             out = {"say_first": caution, **out}
-    return out
+    elif tool in _OF_PATIENTS and _PATIENTS.search(str(question or "")):
+        out["not_tested"] = ("The question is about patients, and nothing above tests that. `between` does, in one call: {\"by\": a group of theirs, or a "
+                             "number of each in words (\"share of Macrophage\")}. Never judge it by eye from the table.")
+    return _noticed_first(out)
+
+
+def _noticed_first(out) -> dict:
+    """What does not fit comes before the result it could change, once: a comparison rests on the same data."""
+    beside = out.get("comparison")
+    told = {d["id"]: d for held in (out, beside if isinstance(beside, dict) else {}) for d in held.get("noticed") or []}
+    if not told:
+        return out
+    if isinstance(beside, dict):
+        out = {**out, "comparison": {k: v for k, v in beside.items() if k != "noticed"}}
+    return {"noticed": list(told.values()), **{k: v for k, v in out.items() if k != "noticed"}}
+
+
+#: Steps with something of each patient to compare, and a question that is about patients.
+_OF_PATIENTS = ("composition", "expression", "distance", "interaction", "neighborhoods", "aggregates", "hotspots", "proximity")
+_PATIENTS = re.compile(r"\b(patients?|donors?|mice|mouse|animals?|people|responders?|cohort|subjects?)\b", re.I)
+
+
+#: Steps whose group sizes are what was asked.
+_SIZES_ANSWER = ("cluster", "celltypes", "name_groups", "quality", "subset", "outline", "regions", "python")
+
+
+def _on(notebook_id, cell_id) -> dict:
+    """`{on}`: the subset a step ran on, when it was not all cells and nobody named them in the call."""
+    from plexora.plugins.scimap.server import notebooks
+
+    document = _document(notebook_id)
+    data_id = notebooks.data_id_of(document, notebooks._find(document, cell_id))  # noqa: SLF001
+    held = notebooks.data_object(document, data_id) if data_id != notebooks.MAIN else None
+    return {"on": f"{held.get('name')}, {held.get('n_cells') or 0:,} cells: not all cells"} if held else {}
 
 
 def _also(what, work):
@@ -1435,6 +2239,27 @@ def _also(what, work):
         return {"status": "failed", "error": f"{what}.", "note": "The analysis itself is done and stays."}
 
 
+#: What a refusal written for the page asks for, and what does it from here: the page's words name its buttons.
+_DOES = ((re.compile(r"no gate", re.I), "scimap_gate sets them."),
+         (re.compile(r"pixel size|different sizes|different units", re.I), "scimap_edit_data sets pixel_size, once the person has said it."),
+         (re.compile(r"[Ss]ample details|sample column|sample sheet|columns? of the samples", re.I),
+          "scimap_edit_data fills in samples, from what the person says or a file they name."),
+         (re.compile(r"\bROIs?\b.*\b(draw|add|none|no)\b|\b(draw|add|no)\b.*\bROIs?\b"),
+          "ROIs: `outline` finds groups of cells and scimap_draw_rois keeps them, or scimap_edit_data reads an ROI file."))
+
+
+def _by_which(tool, exc) -> str:
+    """The assistant's own way to what a refusal asks for, after the page's words. A tool the notebook would run first
+    is named as well (`exc.action`)."""
+    if exc.code == "license_required" or "scimap_" in exc.message:
+        return ""
+    said = [how for wanted, how in _DOES if wanted.search(exc.message)]
+    action = exc.action if isinstance(exc.action, dict) else {}
+    if action.get("kind") == "add_step" and action.get("target"):
+        said.insert(0, f"Run {action['target']} first.")
+    return "".join(f" {s}" for s in said[:2])
+
+
 def telling(notebook_id, work, tool=None):
     """`work()`, where a refusal also names the steps it left in the notebook: a call that adds steps and then fails
     is never reported as one that did nothing. A setting `tool` misses is named as the page's form names it: `detail`
@@ -1449,8 +2274,8 @@ def telling(notebook_id, work, tool=None):
         takes = [f["name"] for f in (tools.TOOLS.get(tool) or {}).get("fields") or [] if tools._taken(f)]  # noqa: SLF001
         if takes and exc.code == "invalid_input" and isinstance(exc.detail, dict):
             exc.detail = {**exc.detail, "settings": takes}
-        if tool == "celltypes" and "no gate" in exc.message:
-            exc.message += " scimap_gate sets them."
+        exc.message = exc.message.rstrip() + _by_which(tool, exc)
+        exc.args = (exc.message,)
         if stay:
             exc.message = (exc.message.rstrip() + " Added before that, and still in the notebook: "
                            + ", ".join(f"step {_number(_document(notebook_id), c['id'])} {step_name(c)} [{c['id']}], {c['state']}"
@@ -1470,22 +2295,328 @@ def placed_right(tool, given) -> dict:
     params = dict(given.get("params") or {})
     fields = {f["name"] for f in (tools.TOOLS.get(tool) or {}).get("fields") or []}
     moved = {k: params.pop(k) for k in _BESIDE if k in params and k not in fields and given.get(k) is None}
-    return {**given, "params": params, **moved} if moved else given
+    column = _GROUPS_IN.get(tool)
+    if column and given.get("notebook_id") and not params.get(column):
+        # {"group": "MMR"} of a comparison: a sample column is what makes the groups, not the name of one.
+        lost = next((k for k in params if (k == "groups" or k not in fields and _GROUP_CALLED.fullmatch(k)) and isinstance(params[k], str)
+                     and _sample_column(given["notebook_id"], params[k])), None)
+        if lost:
+            params[column] = params.pop(lost)
+    read = _settings_named(params, fields)
+    kinds = {**labelled(given["notebook_id"]), **{k: () for k in _made_columns(given["notebook_id"])}} \
+        if given.get("notebook_id") else {}
+    for lost in [k for k, v in read.items() if k not in fields and isinstance(v, str)]:
+        # `group_by: phenotype`: what the column holds says what was meant. One of the samples (an arm) is not this.
+        name = "source" if "source" in fields and "source" not in read and read[lost] in kinds else \
+            "split_by" if "split_by" in fields and "split_by" not in read and _GROUP_CALLED.fullmatch(lost) else lost
+        read = {(name if k == lost else k): v for k, v in read.items()}
+    read = _switched_on(tool, _said_otherwise(tool, _columns_of(tool, read, kinds)))
+    if tool in ("composition", "expression") and read.get("source") and _is_image(given.get("notebook_id"), read["source"]):
+        # `group_by: imageid`: by image is how these are drawn, not a grouping of the cells.
+        read = {k: v for k, v in read.items() if k != "source"}
+        if tool == "expression" and not (given.get("views") or moved.get("views")):
+            given = {**given, "views": ["by_image"]}
+    read, plots = _for_the_plots(tool, read, fields, given.get("views") or moved.get("views"))
+    if plots:
+        given, moved = {**given, "views": plots}, {k: v for k, v in moved.items() if k != "views"}
+    only = given.get("only") or moved.get("only")
+    if tool == "outline" and isinstance(only, str):
+        only = {only: True}
+    if tool == "outline" and isinstance(only, dict) and len(only) == 1 and not (set(read) & {"celltype", "marker"}):
+        # "Outline, on the endothelial cells only": they are what the structure is made of, among all the cells.
+        column, values = next(iter(only.items()))
+        read, moved, given = {**read, "source": column, "celltype": values}, {k: v for k, v in moved.items() if k != "only"}, {
+            k: v for k, v in given.items() if k != "only"}
+    if tool == "outline" and not read.get("celltype"):
+        lost = next((k for k in ("groups", "group", "types", "type", "cell_types", "cells") if k in read and k not in fields), None)
+        if lost:
+            read["celltype"] = read.pop(lost)
+    between = given.get("between") or moved.get("between")
+    if tool in tools.STAT_TOOLS and between:
+        # A comparison is asked to compare: the groups are its own settings, and there is no second step to make.
+        asked = {"by": between} if isinstance(between, str) else {**(between.get("settings") or {}), **between}
+        column = next((f for f in ("by", "outcome") if f in fields), None)
+        for name, value in ((column, asked.get("by")), ("replicate", asked.get("replicate"))):
+            if name in fields and value and not read.get(name):
+                read[name] = value
+        moved.pop("between", None)
+        given = {**given, "between": None}
+    if "source" in fields and "source" not in read and read.get("label") and given.get("notebook_id") \
+            and not given.get("cell_id") and read["label"] in labelled(given["notebook_id"]):
+        # `label` names what the step makes. The name of a column that is there is the one to read.
+        read["source"] = read.pop("label")
+    return {**given, "params": read, **moved} if moved or read != (given.get("params") or {}) or given.get("between") != between else given
 
 
-def _compares_samples(notebook_id, tool, params) -> None:
-    """Marker expression's own two-value test is for places in the tissue. Asked of a sample column it was left out
-    without a word, and the step answered nothing."""
+def _is_image(notebook_id, name) -> bool:
+    from plexora.plugins.scimap.server import notebooks
+
+    if not notebook_id or not isinstance(name, str):
+        return False
+    document = _document(notebook_id)
+    return name.casefold() in ("image", "images", str(notebooks.work_of(document, document.get("data_current")).get("image_column") or "imageid").casefold())
+
+
+def _sample_column(notebook_id, name) -> bool:
+    from plexora.plugins.scimap.server import designcheck, tools
+
+    return str(name) in designcheck._columns(tools._sample_rows(_document(notebook_id)))  # noqa: SLF001
+
+
+def _for_the_plots(tool, params, fields, wanted) -> tuple:
+    """`(params, views)`: a setting of the plots that were asked for, given beside the step's own (`image_group`), is
+    given to those plots. `views` is None when there was none."""
+    from plexora.plugins.scimap.server import views
+
+    offered = {v.id: v.controls or () for v in views.CATALOGUE.get(views.FAMILY.get(tool), ())}
+    asked = [{"view": v} if isinstance(v, str) else dict(v) for v in wanted or []] if isinstance(wanted, (list, tuple)) else []
+    theirs = {k: v for k, v in params.items() if k not in fields and any(k in offered.get(p.get("view"), ()) for p in asked)}
+    if not theirs:
+        return params, None
+    for p in asked:
+        takes = {k: v for k, v in theirs.items() if k in offered.get(p.get("view"), ())}
+        if takes:
+            p["settings"] = {**takes, **(p.get("settings") or {})}
+    return {k: v for k, v in params.items() if k not in theirs}, asked
+
+
+#: Settings as other packages and SCIMAP Pro call them.
+_ALSO = {**dict.fromkeys(("k", "neighbors", "nneighbors", "nneighs", "nearestneighbors"), ("knn",)),
+         **dict.fromkeys(("nperms", "permutations", "shuffles"), ("shuffles", "permutations")), "fdr": ("alpha",),
+         **dict.fromkeys(("within", "radius", "maxdistance", "distance"), ("reach",)), **dict.fromkeys(("purpose", "name", "description"), ("title",))}
+#: Words of a setting's name that say only that it is a number of something.
+_COUNTING = frozenset({"n", "num", "number", "of", "count", "the"})
+
+
+def _said_otherwise(tool, params) -> dict:
+    """`params` with each setting the tool does not have read by its words: `structure` is the setting the page calls
+    Structure, `n_clusters` the one it calls Clusters, `k` the number of neighbors. Only where one unset setting fits and
+    takes the value; anything else keeps its name and is refused with those there are."""
+    from plexora.plugins.scimap.server import registry, tools
+
+    fields = (tools.TOOLS.get(tool) or {}).get("fields") or []
+
+    def words(text):
+        found = re.findall(r"[a-z]+", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(text)).lower())
+        return frozenset(w.rstrip("s") for w in found if w not in _COUNTING)
+
+    out, held = {}, {f["name"] for f in fields}
+    for key, value in params.items():
+        name = key
+        if key not in held:
+            free = [f for f in fields if f["name"] not in params and f["name"] not in out]
+            also = _ALSO.get(re.sub(r"[^a-z]", "", str(key).lower()), ())
+            fits = [f["name"] for f in free if f["name"] in also] or [f["name"] for f in free if words(key) and words(key) == words(f.get("label"))]
+            if len(fits) == 1 and not registry.check(tool, {fits[0]: value}):
+                name = fits[0]
+        out[name] = value
+    return out
+
+
+def _columns_of(tool, params, kinds) -> dict:
+    """`params` where a setting that takes a column of labels was given some of its values ("labels": ["T cell"]): the
+    column that holds them."""
+    from plexora.plugins.scimap.server import tools
+
+    out = dict(params)
+    for f in (tools.TOOLS.get(tool) or {}).get("fields") or []:
+        asked = {str(v).casefold() for v in _listed(out.get(f["name"]))}
+        if f["kind"] != "column" or not asked or asked & {str(k).casefold() for k in kinds}:
+            continue
+        holding = [k for k, values in kinds.items() if asked <= {str(v).casefold() for v in values}]
+        if holding:
+            out[f["name"]] = params["source"] if params.get("source") in holding else holding[0]
+    return out
+
+
+def _switched_on(tool, params) -> dict:
+    """`params` with the choice a given setting belongs to: ten nearest cells are only read when the neighbors are the
+    nearest ones, and the step would run on its radius without a word."""
+    from plexora.plugins.scimap.server import tools
+
+    fields = {f["name"]: f for f in (tools.TOOLS.get(tool) or {}).get("fields") or []}
+    out = dict(params)
+    for name, value in params.items():
+        for key, wanted in ((fields.get(name) or {}).get("show_if") or {}).items():
+            allowed = list(wanted) if isinstance(wanted, (list, tuple)) else [wanted]
+            if value not in (None, "", [], {}) and key in fields and key not in params and allowed \
+                    and fields[key].get("default") not in allowed:
+                out[key] = allowed[0]
+    return out
+
+
+#: How a call names the column a step's result is split by, where the step has a `split_by`.
+_GROUP_CALLED = re.compile(r"(group|split|by|facet)(_?by|_?column)?", re.I)
+
+
+def _made_columns(notebook_id) -> set:
+    """The groupings the notebook's steps made, on any of its data: a subset's clusters are a column there alone."""
+    from plexora.plugins.scimap.server import notebooks
+
+    return {str(e["label"]) for c in _document(notebook_id)["cells"] if c.get("tool") in ("cluster", "celltypes", "name_groups", "neighborhoods")
+            for e in [(notebooks._shown_run(c) or {}).get("effective") or {}] if e.get("label")}  # noqa: SLF001
+
+
+#: What SCIMAP Pro calls the column of cell labels a step reads. Not `groupBy`: that is as often what the images are split by.
+_LABELS_CALLED = frozenset({"labels", "phenotype", "celltypecolumn", "labelcolumn"})
+#: What to hold equal, in a comparison, a mixed model or a survival model.
+_HELD_EQUAL = frozenset({"covariate", "covariates", "adjust", "adjustfor", "adjustedfor", "adjustby", "controlfor", "confounder", "confounders",
+                         "holdequal"})
+
+
+def _settings_named(params, fields) -> dict:
+    """`params` under the tool's own names: `cell_type` for `celltype`, `minCells` for `min_cells`; and the column of
+    labels as `source` (or `labels`) where the tool reads one and the call named it as SCIMAP Pro does (`phenotype`)."""
+    def fold(name):
+        return re.sub(r"[^a-z0-9]", "", str(name).lower())
+
+    own, out = {}, {}
+    for f in fields:
+        own.setdefault(fold(f), f)
+        own.setdefault(fold(f).rstrip("s"), f)
+    for key, value in params.items():
+        name = key if key in fields else own.get(fold(key)) or own.get(fold(key).rstrip("s"))
+        if name is None and fold(key) in _LABELS_CALLED and isinstance(value, str):
+            name = next((f for f in ("source", "labels") if f in fields), None)
+        if name is None and fold(key) in _HELD_EQUAL:
+            name = next((f for f in ("adjust", "covariate") if f in fields), None)
+            value = value[0] if name == "covariate" and isinstance(value, (list, tuple)) and len(value) == 1 else value
+        if name == "adjust" and isinstance(value, str) and value:
+            value = [value]
+        if name is None or name in params and name != key or name in out:
+            name = key
+        out[name] = value
+    return out
+
+
+def _within_plot(notebook_id, tool, params, only, views, between) -> tuple:
+    """`(params, only, views)`. Marker expression's By image is drawn inside one group of the step's own grouping
+    (`within`): asked for that group alone, it is a setting of the plot on one step, not a subset and a step a group."""
     from plexora.plugins.scimap.server import notebooks, tools
+    from plexora.plugins.scimap.server import views as catalogue
+
+    if tool != "expression" or not only or not views or between or len(only) != 1:
+        return params, only, views
+    (column, values), = only.items()
+    if not isinstance(values, (list, tuple)) or len(values) != 1:
+        return params, only, views
+    can = {v.id for v in catalogue.CATALOGUE["expression"] if "within" in (v.controls or ())}
+    named = [v if isinstance(v, dict) else {"view": v} for v in views]
+    if any(v.get("view") not in can for v in named):
+        return params, only, views
+    document = _document(notebook_id)
+    work = notebooks.work_of(document, document.get("data_current"))
+    if (params or {}).get("source", column) != column \
+            or column not in tools.columns_for("labels", tools.column_roles(document, work), work):
+        return params, only, views
+    return {**(params or {}), "source": column}, None, [{**v, "settings": {**(v.get("settings") or {}), "within": str(values[0])}} for v in named]
+
+
+def _compares_samples(notebook_id, tool, params, between) -> tuple:
+    """`(params, between)`. Marker expression's own two-value test (`source`, `target`, `reference`) is for places in the
+    tissue. Asked of a sample column it is the comparison of those two groups, which is `between`'s."""
+    from plexora.plugins.scimap.server import designcheck, notebooks, tools
 
     given = params or {}
     if tool != "expression" or not (given.get("target") or given.get("reference")):
-        return
+        return params, between
     document = _document(notebook_id)
     work = notebooks.work_of(document, document.get("data_current"))
-    if given.get("source") not in tools.columns_for("areas", tools.column_roles(document, work), work):
+    column = given.get("source") or given.get("group_by")
+    if column and str(column) in designcheck._columns(tools._sample_rows(document)):  # noqa: SLF001
+        groups = [str(g) for g in (given.get("target"), given.get("reference")) if isinstance(g, (str, int, float))]
+        asked = {"by": column, **({"groups": groups} if len(groups) == 2 else {}),
+                 **({"reference": groups[-1]} if given.get("reference") else {})}
+        left = {k: v for k, v in given.items() if k not in ("source", "target", "reference") and v != column}
+        return left, {**asked, **(between or {})}
+    if given.get("source") not in tools.columns_for("parts", tools.column_roles(document, work), work):
         _refuse("Two groups of samples are compared with `between`, not with target and reference: "
-                f'"between": {{"by": "{given.get("source") or "a sample column"}"}}. For one cell type, add `only`.')
+                f'"between": {{"by": "{given.get("source") or "a sample column"}"}}. For one cell type, add `only`; '
+                "for every cell type at once, params `by_type`: true.")
+    return params, between
+
+
+#: What Compare groups measures, as the analysis that measures it in two places of the same images.
+_IN_PLACES = {None: "composition", "composition": "composition", "density": "composition", "expression": "expression"}
+
+
+def inside_images(notebook_id, given) -> dict:
+    """A call of SCIMAP Pro's differential expression for two kinds of cells of the same images (near a neutrophil and
+    farther from one) as Marker expression's test, which holds the two against each other inside every image. The function
+    compares groups of samples and refuses it (2026-12-30: five calls, then no answer)."""
+    from plexora.plugins.scimap.server import acrosstypes, cellsets, designcheck, functionstep, notebooks, phenostep, tools
+
+    params = given.get("params") or {}
+    measure, asked = params.get("measure"), given.get("between")
+    held = {**(asked.get("settings") or {}), **asked} if isinstance(asked, dict) else {}
+    if not measure and held.get("measure") and isinstance(held.get("by"), str) and not cellsets._of_samples(_document(notebook_id), held["by"]):  # noqa: SLF001
+        measure = held["measure"]    # a number, held against itself in two places of every image
+    if given.get("tool") in ("composition", "expression") and isinstance(measure, str) and measure not in ("share", "density") and asked:
+        # "The CD8 to Treg ratio, tumor against stroma": one number of each sample, and it is the number that is compared.
+        rest = {k: v for k, v in params.items() if k in ("replicate", "groups", "reference")}
+        asked = {"by": asked} if isinstance(asked, str) else {**(asked.get("settings") or {}), **{k: v for k, v in asked.items() if k not in ("settings", "test")}}
+        return {**given, "tool": "compare", "between": None, "views": None,
+                "params": {**rest, **{k: v for k, v in asked.items() if v is not None}, "measure": measure}}
+    said = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+    by = said.get("groupBy") or said.get("groupby") or said.get("group_by")
+    if given.get("tool") != functionstep.TOOL or not isinstance(by, str) \
+            or functionstep.named(str(params.get("function") or "")) != acrosstypes.FUNCTION:
+        return given
+    document = _document(notebook_id)
+    work = notebooks.work_of(document, document.get("data_current"))
+    if str(by) in designcheck._columns(tools._sample_rows(document)):  # noqa: SLF001
+        return given
+    if by not in tools.columns_for("parts", tools.column_roles(document, work), work) and not cellsets.says_cells(by, phenostep.Names(work)):
+        return given
+    kinds = said.get("cellType") or said.get("cell_type")
+    only = given.get("only")
+    held = labelled(notebook_id)
+    if isinstance(kinds, str) and kinds not in held and not only:    # one type, not the column of them
+        column = next((c for c, values in held.items() if kinds in values), None)
+        only = {column: [kinds]} if column else only
+    return {**given, "tool": "expression", "only": only, "views": None, "params": {
+        "source": by, **{k: said[k] for k in ("target", "reference") if said.get(k)},
+        **({"by_type": True, "labels": kinds} if kinds in held else {"by_type": False} if not only else {})}}
+
+
+def _compares_parts(notebook_id, tool, params, between) -> tuple:
+    """`(tool, params, between)`. Groups that are parts of an image (left and right half, core and margin, an ROI) are no
+    groups of samples: every image holds both, so each is its own control. That is Cell composition's and Marker
+    expression's own paired test (2026-12-30: asked with `between` it failed, and a script ran a Wilcoxon test instead)."""
+    from plexora.plugins.scimap.server import acrosstypes, designcheck, notebooks, tools
+
+    given = dict(params or {})
+    by = (between or {}).get("by") or (given.get("by") if tool == "compare" else None)
+    if not by or tool in ("association", "survival"):
+        return tool, params, between
+    document = _document(notebook_id)
+    work = notebooks.work_of(document, document.get("data_current"))
+    if str(by) in designcheck._columns(tools._sample_rows(document)) \
+            or by not in tools.columns_for("parts", tools.column_roles(document, work), work):  # noqa: SLF001
+        return tool, params, between
+    if tool == "compare" and given.get("what") == "measure":
+        return tool, {**given, "by": by}, None if (between or {}).get("by") else between    # a number of each part, paired inside each image
+    does = _IN_PLACES.get(given.get("what")) if tool == "compare" else tool if tool in ("composition", "expression") else None
+    held = [str(v) for v in tools._category_info(work).get(by) or ()]  # noqa: SLF001
+    if does is None:
+        _refuse(f"{by} is part of each image ({', '.join(held[:6])}), not a group of samples. Cell composition and Marker "
+                f"expression compare such parts, paired inside each image. For another analysis, run it on one part at a time: "
+                f'`only` {{"{by}": ["{held[0] if held else "a value"}"]}}.')
+    asked = {**(between or {}), **given}
+    groups = [str(g) for g in asked.get("groups") or held]
+    reference = asked.get("reference") or (
+        next((g for g in groups if acrosstypes._BASE.search(g.replace("_", " "))), groups[-1]) if len(groups) == 2 else None)  # noqa: SLF001
+    kept = {k: v for k, v in given.items() if k in {f["name"] for f in tools.TOOLS[does]["fields"]}}
+    if asked.get("replicate"):
+        kept["replicate"] = asked["replicate"]
+    if does == "composition":
+        kept.update(split_by=by, **({"against": reference} if reference else {}),
+                    **({"measure": "density"} if given.get("what") == "density" else {}))
+        return does, kept, None
+    if len(groups) != 2:
+        _refuse(f"{by} has {len(groups)} values ({', '.join(groups[:8])}): name the two to compare, as `groups`.")
+    kept.update(source=by, target=next(g for g in groups if g != str(reference)), reference=str(reference))
+    return does, kept, None
 
 
 def _caution(notebook_id, settings) -> str | None:
@@ -1509,7 +2640,7 @@ def _caution(notebook_id, settings) -> str | None:
             f"{other} would settle it.")
 
 
-def _compared(notebook_id, test, settings, *, after, by, wait, on_step) -> dict:
+def _compared(notebook_id, test, settings, *, after, by, wait, on_step, about=None) -> dict:
     """The comparison between groups. With too few samples to test, the groups are described side by side where that
     can be done (`not_tested` says why there is no test), and the analysis itself still stands."""
     from plexora.plugins.scimap.server import notebooks
@@ -1525,9 +2656,11 @@ def _compared(notebook_id, test, settings, *, after, by, wait, on_step) -> dict:
 
     try:
         return analyze(notebook_id, test, settings, after=after, data_id=data_id, confirm=True, by=by, wait=wait,
-                       on_step=heard)
+                       on_step=heard, keep_refused=True, about=about)
     except RunError as exc:
         if (exc.detail or {}).get("reason") != "too_few_samples" or not made:
+            if made and (by or {}).get("kind") == "assistant" and _never_ran(notebook_id, made[-1]):
+                notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": made[-1]}])
             if on_step and made:
                 on_step(made[-1], "failed")
             raise
@@ -1548,7 +2681,7 @@ def _compared(notebook_id, test, settings, *, after, by, wait, on_step) -> dict:
     elif on_step:
         on_step(made[-1], ran["status"])
     out = {"cell_id": made[-1], **ran, "not_tested": why}
-    return {**out, **digest(notebook_id, made[-1])} if ran["status"] == "done" else out
+    return {**out, **digest(notebook_id, made[-1], about=about)} if ran["status"] == "done" else out
 
 
 def _described_already(notebook_id, cell_id) -> str | None:
@@ -1569,11 +2702,45 @@ def _described_already(notebook_id, cell_id) -> str | None:
 
 
 #: The edits `change` makes, as the page's buttons do.
-CHANGES = ("show", "views", "colors", "version", "open", "close", "remove", "restore", "move", "keep", "stop", "title", "data")
+def _checks_of(notebook_id, cell_id) -> list:
+    """The steps the assistant added by itself to check `cell_id` and that nothing else reads (clusters set against its
+    cell types): without it they check nothing. Last first, so that none is removed before the one that reads it."""
+    from plexora.plugins.scimap.server import notebooks
+
+    cells = _document(notebook_id)["cells"]
+
+    def ran(cell):
+        return (notebooks._shown_run(cell) or {}).get("effective") or {}  # noqa: SLF001
+
+    def reads(cell):
+        inputs = ran(cell).get("inputs") or {}
+        return {v for v in inputs.values() if isinstance(v, str)}
+
+    def check(cell):
+        return (cell.get("by") or {}).get("role") == "check" and (cell.get("by") or {}).get("kind") == "assistant"
+
+    at = next((i for i, c in enumerate(cells) if c["id"] == cell_id), None)
+    if at is None:
+        return []
+    mine = ran(cells[at]).get("label")
+    # Made right after the step, in one go: what follows it without a break, and reads it or stands under what does.
+    follow = []
+    for cell in cells[at + 1:]:
+        if not check(cell):
+            break
+        follow.append(cell)
+    if not mine or not any(mine in reads(c) for c in follow):
+        return []
+    keep = {c["id"] for c in follow}
+    outside = {v for c in cells if c["id"] not in keep and c["id"] != cell_id for v in reads(c)}
+    return [c["id"] for c in reversed(follow) if ran(c).get("label") not in outside]
+
+
+CHANGES = ("show", "views", "colors", "version", "open", "close", "remove", "restore", "move", "keep", "stop", "title", "data", "viewer")
 
 
 def change(notebook_id, cell_id, action, *, views=None, position=None, colors=None, column=None, version=None,
-           title=None, data=None, on_show=None, by=None) -> dict:
+           title=None, data=None, groups=None, image=None, on_show=None, on_viewer=None, by=None) -> dict:
     """The edits a person makes on a step's head: go to it (`show`), choose its plots and how they look (`views`), set
     its groups' colors (`colors`), put back an earlier version (`version`), fold and unfold it, remove, restore, move,
     keep and stop it; the notebook's `title`; and the `data` new steps start on. `on_show(cell_id, asked)` brings the page to a step."""
@@ -1593,8 +2760,13 @@ def change(notebook_id, cell_id, action, *, views=None, position=None, colors=No
             _refuse(f"There is no data named {data!r}; there is {', '.join(str(d['name']) for d in held)}.")
         _start_on(notebook_id, found["id"])
         return {"done": action, "new_steps_on": _new_steps_on(notebook_id) or found["name"]}
+    if action == "viewer" and (cell_id or column):
+        return _in_viewer(notebook_id, cell_id, column, groups, image, on_viewer)
+    if action == "colors" and not cell_id:    # a group's color is the notebook's, not one step's
+        cells = _document(notebook_id)["cells"]
+        return {"done": action, **_colored(notebook_id, next((c for c in reversed(cells) if c.get("run")), cells[0]), colors, column)}
     if not cell_id:
-        _refuse("Name the step by its cell_id.")
+        _refuse("Name the step by its cell_id." if action != "viewer" else "Name the step by its cell_id, or a column.")
     if action == "stop":
         return {"cell_id": cell_id, "stopped": bool(notebooks.cancel_cell(notebook_id, cell_id))}
     if action == "restore":
@@ -1620,14 +2792,53 @@ def change(notebook_id, cell_id, action, *, views=None, position=None, colors=No
     if action == "remove":
         if cell.get("tool") == "prepare":
             _refuse("Prepare data stays: every step reads it.")
-        notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": cell_id}])
-        return {"cell_id": cell_id, "done": action, "undo": "restore"}
+        checks = _checks_of(notebook_id, cell_id)
+        notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": c} for c in (*checks, cell_id)])
+        return {"cell_id": cell_id, "done": action, "undo": "restore", **({"removed_with_it": checks} if checks else {})}
     op = {"move": {"op": "move_cell", "id": cell_id, "to": max(0, int(position or 1) - 1)},
           "keep": {"op": "keep", "id": cell_id},
           "open": {"op": "set_collapsed", "id": cell_id, "collapsed": False},
           "close": {"op": "set_collapsed", "id": cell_id, "collapsed": True}}[action]
     notebooks.apply_ops(notebook_id, [op])
     return {**out, "step": _number(_document(notebook_id), cell_id)}
+
+
+def _in_viewer(notebook_id, cell_id, column, groups, image, on_viewer) -> dict:
+    """The image viewer's cells colored by a step's result or a column. `on_viewer(title, cell_id, asked)` offers the
+    person the way there: a chat never takes them off the notebook."""
+    from plexora.plugins.scimap.server import naming, notebooks
+    from plexora.plugins.scimap.server.context import has_image
+
+    document = _document(notebook_id)
+    data_id = notebooks.data_id_of(document, notebooks._find(document, cell_id)) if cell_id else document.get("data_current")  # noqa: SLF001
+    reader = naming.Reader(notebook_id, data_id)
+    if column:
+        named_ = reader.column(column)
+        if named_ is None:
+            _refuse(f"There is no column {column!r}. The cells are named in: {', '.join(labelled(notebook_id)) or 'none yet'}.")
+        column = named_
+    elif groups and cell_id is None:
+        column = reader.saying(groups)
+    if groups:
+        # A step colors by what it made, or by the labels it read.
+        run = (notebooks._shown_run(notebooks._find(document, cell_id)) or {}).get("effective") or {} if cell_id else {}  # noqa: SLF001
+        own = [c for c in (run.get("label"), *(run.get("inputs") or {}).values()) if isinstance(c, str) and c in reader.columns]
+        of = column or next((c for c in own if reader.values(c)), None)
+        groups = [reader.value(g, of) for g in groups] if of else groups
+    image = naming.one_of(image, reader.work.get("images") or ()) or _refuse(
+        f"There is no image {image!r}.") if image else None
+    shown = notebooks.show_in_viewer(notebook_id, cell_id, focus=groups, column=column, image=image, data_id=data_id)
+    held = shown.get("overlay")
+    if not held:
+        _refuse("This step's result does not color cells. Name a `column` that does.")
+    if on_viewer:
+        on_viewer(held.get("title"), cell_id, {k: v for k, v in (("focus", groups), ("column", column), ("image", image),
+                                                                ("data_id", None if cell_id else data_id)) if v})
+    return {"done": "viewer", "colored_by": held.get("column") or column, **({"only": groups} if groups else {}),
+            "opens_on": shown["project"], "note": (
+                f"{shown['project']} has no tissue image linked, so there is nothing to show it on yet: the button in the chat "
+                "asks the person for the image. Say so; the step's own map shows the cells without one."
+                if not has_image(shown["project"]) else "The viewer shows it. The person has a button to it in the chat.")}
 
 
 def _replot(notebook_id, cell, views) -> dict:
@@ -1688,9 +2899,14 @@ def _colored(notebook_id, cell, colors, column) -> dict:
         palette.set_color(notebook_id, held, group, color)
     drawn = [c["id"] for c in _document(notebook_id)["cells"] if c.get("tool") == "custom_plot"
              and held in (((notebooks._shown_run(c) or {}).get("effective") or {}).get("columns") or ())]  # noqa: SLF001
+    # A custom plot keeps the colors it was drawn with until it runs again.
+    again = {c: _also("The plot was not drawn again", lambda c=c: {"status": _run(notebook_id, c, confirm=True, by="assistant")["status"]})
+             for c in drawn}
+    failed = {c: r.get("error") or r["status"] for c, r in again.items() if r["status"] != "done"}
     return {"column": held, "colors": chosen, "meaning": "On every plot, map and download of this notebook.",
-            **({"run_again": drawn, "why": "A custom plot keeps the colors it was drawn with until it runs again."}
-               if drawn else {})}
+            **({"drawn_again": [c for c in drawn if c not in failed], "note": "A custom plot whose code names its own colors keeps "
+                "them: change those in its code (scimap_analyze with its cell_id)."} if drawn else {}),
+            **({"not_drawn_again": failed} if failed else {})}
 
 
 def _put_back(notebook_id, cell, version) -> dict:
@@ -1703,20 +2919,37 @@ def _put_back(notebook_id, cell, version) -> dict:
                               "settings": r.get("params") or {}} for r in runs],
                 "how": "Call again with the version to put back."}
     notebooks.make_current(notebook_id, cell["id"], int(version))
-    return digest(notebook_id, cell["id"])
+    return read(notebook_id, cell["id"])
 
 
 def settings_of(notebook_id, cell_id, view, given=None) -> dict:
     """The settings to draw a plot with: those given, else the ones the step shows it with."""
-    from plexora.plugins.scimap.server import notebooks
+    from plexora.plugins.scimap.server import naming, notebooks
 
-    cell = notebooks._find(_document(notebook_id), cell_id)  # noqa: SLF001
+    document = _document(notebook_id)
+    cell = notebooks._find(document, cell_id)  # noqa: SLF001
+    if given:
+        given = _view_named(naming.Reader(notebook_id, notebooks.data_id_of(document, cell)), {"settings": given})["settings"]
     (wanted,), display = _display_of(cell["tool"], [{"view": view, "settings": given or {}}])
     # A UMAP's color is the step's, a marker's too: the plot is drawn in it.
     color = display.get("color") or ((cell.get("params") or {}).get("color") if cell["tool"] == "umap" else None)
     held = _panels(cell["tool"], [wanted])[0]["opts"] if given else \
         next((p.get("opts") or {} for p in cell.get("views") or [] if p.get("view") == view), {})
-    return {**held, **({"color": color} if color else {})}
+    return {**({"color": color} if color else {}), **held}
+
+
+def open_plot(notebook_id, cell_id) -> str:
+    """The first plot a step shows."""
+    from plexora.plugins.scimap.server import notebooks, views
+
+    document = _document(notebook_id)
+    cell = notebooks._find(document, cell_id)  # noqa: SLF001
+    _run_, work, effective, display = _drawing(notebook_id, document, cell)
+    shown = [p["view"] for p in views.panels_of(cell, views.context(cell["tool"], effective, work, display))
+             if p["view"] != "table"]
+    if not shown:
+        _refuse("This step shows no plot.")
+    return shown[0]
 
 
 def picture(notebook_id, cell_id, view, opts=None) -> dict:
@@ -1727,6 +2960,11 @@ def picture(notebook_id, cell_id, view, opts=None) -> dict:
     entry = notebooks.view_for(notebook_id, cell_id, view, opts or {})
     if entry.get("error") or entry.get("unavailable"):
         _refuse(entry.get("error") or entry["unavailable"])
-    data, name = notebooks.figure_file(notebook_id, cell_id, view, "png", view=view, opts=opts or {})
+    try:
+        data, name = notebooks.figure_file(notebook_id, cell_id, view, "png", view=view, opts=opts or {})
+    except (ValueError, RunError) as exc:
+        if "table of numbers" not in str(exc):
+            raise
+        return {"cell_id": cell_id, **plot_numbers(notebook_id, cell_id, view, opts, rows=PLOT_ROWS)}    # there is nothing to look at but the numbers
     return {"cell_id": cell_id, "step": step_name(cell), "view": view, "title": entry.get("title"),
             "note": entry.get("note"), "_images": [data]}

@@ -110,16 +110,21 @@ def natural(values):
 
 
 def obs_column(path, name):
-    """One obs column as strings (categorical) or floats."""
+    """One obs column as strings (a cell without a value: "nan", as text) or numbers. pandas 3 leaves a missing value a
+    float among the strings, which nothing can sort: a sample sheet with one empty field broke the steps that read it
+    (2026-12-30)."""
     import pandas as pd
 
     with _open(path) as f:
         if name not in f["obs"]:
             raise KeyError(name)
         values = _read(f["obs"], name)
-    if isinstance(values, pd.Categorical):
-        return np.asarray(values.astype(str))
-    return np.asarray(values)
+    held = np.asarray(values.astype(str) if isinstance(values, pd.Categorical) else values)
+    if held.dtype != object:
+        return held
+    if pd.api.types.is_integer_dtype(values) or pd.api.types.is_float_dtype(values):    # whole numbers, some missing
+        return pd.Series(values).astype(float).to_numpy()
+    return np.where(pd.isna(held), "nan", held).astype(str)
 
 
 def _var_names(f):
@@ -315,14 +320,14 @@ def follows_images(table, work=None) -> dict | None:
     first = rows[0] if len(rows) == 1 else max(rows, key=lambda r: r["share"] - r["image_share"])
     example = (f"cluster {first['cluster']}: {first['share']:g}% from {first['image']}, which holds "
                f"{first['image_share']:g}% of the cells")
-    caution = (f"This can be biology (one patient's tumour cells) or staining and focus; compare a population "
+    caution = (f"This can be biology (one patient's tumor cells) or staining and focus; compare a population "
                f"every {image} should share, such as immune cells, across {image}s before naming these.")
     if mostly_own >= max(2, (len(table.index) + 1) // 2):
         return {"kind": "follows", "clusters": rows,
                 "text": f"Clusters follow {image}s: most {image}s' cells sit in clusters of their own ({example}). "
                         + caution}
     return {"kind": "composition", "clusters": rows,
-            "text": f"{len(rows)} of {len(table.columns)} clusters come mostly from one {image} ({example}); "
+            "text": f"{len(rows)} of {len(table.columns)} clusters {'comes' if len(rows) == 1 else 'come'} mostly from one {image} ({example}); "
                     f"the rest are shared, so the {image}s differ in what they hold. " + caution}
 
 
@@ -427,16 +432,29 @@ def stability_check(path, eff, work) -> dict:
 
 
 def _stability(path, eff, work) -> dict:
+    import pandas as pd
+
     from plexora.plugins.scimap.server.adapter import scimappro, stream_mode
 
     sm = scimappro()
     label = eff.get("label")
     image = work.get("image_column") or "imageid"
     n_cells = int(work.get("n_cells") or 0)
-    take = min(n_cells, STABILITY_CELLS + 1) if n_cells else STABILITY_CELLS + 1
+    take = STABILITY_CELLS + 1
+    split = (eff.get("kwargs") or {}).get("subCluster")
+    if split:
+        # Only the cells that were divided are checked, as many of them as of a whole clustering (up to five times the
+        # sample); the others kept a label nothing here found.
+        groups = eff["kwargs"].get("subClusterGroup")
+        held = pd.Series(obs_column(path, split)).astype(str)
+        take = int(take * min(5.0, 1 / max(1e-9, float(held.isin(groups or held.unique()).mean()))))
+    take = min(n_cells, take) if n_cells else take
     sample = sm.pp.subsample(str(path), n=take, method="stratified", groupBy=image, layers=True,
                              streamData=stream_mode(), verbose=False, progress=False)
     kwargs, space = _stability_recipe(sm, sample, eff, work)
+    if split:
+        divided = sample.obs[split].astype(str)
+        sample = sample[divided.isin(groups or divided.unique()).to_numpy()].copy()
     # One fewer than the sample, so the reseeds always draw (and rebuild the
     # neighbor graph on) a sample of their own rather than reuse a graph the
     # sample did not keep.
@@ -664,7 +682,7 @@ def image_values(path, work, column):
     out = {}
     import pandas as pd
 
-    pairs = pd.DataFrame({"image": images, "value": values}).drop_duplicates()
+    pairs = pd.DataFrame({"image": images, "value": values}).drop_duplicates().dropna()
     for image, value in zip(pairs["image"].astype(str), pairs["value"].astype(str)):
         if image not in out and value not in ("", "nan", "None"):
             out[image] = value
@@ -688,6 +706,36 @@ def nested_values(path, label, work_images, feature, nested, by) -> list:
             if i in groups and i in patients and _finite_num(v) is not None]
 
 
+def paired_values(path, label, feature) -> dict:
+    """`{image or patient: {place: value}}` of a comparison of two places of the same images ("img1::Inside")."""
+    try:
+        frame = _samples_frame(path, label)
+    except (KeyError, OSError):
+        return {}
+    column = next((c for c in frame.columns if str(c) == str(feature)), None)
+    out = {}
+    for name, value in zip(map(str, frame.index), frame[column] if column is not None else ()):
+        unit, _, place = name.partition("::")
+        if place and _finite_num(value) is not None:
+            out.setdefault(unit, {})[place] = float(value)
+    return {u: held for u, held in out.items() if len(held) == 2}
+
+
+#: What a cell without a value is counted as by `pl.barplot`.
+_NO_VALUE = ("nan", "None", "", "<NA>")
+
+
+def _with_value(table, pct) -> tuple:
+    """`(counts, shares or None, cells left out)`: the cells whose column is empty taken out, as Compare groups leaves
+    them out. They stood as a type of their own called "nan" (2026-12-30: "The largest share: nan, 95.0% of cells")."""
+    empty = [c for c in table.columns if str(c) in _NO_VALUE]
+    if not empty or len(empty) == len(table.columns):
+        return table, pct, 0
+    left = int(table[empty].to_numpy().sum())
+    table = table.drop(columns=empty)
+    return table, table.div(table.sum(axis=1).replace(0, np.nan), axis=0).fillna(0.0), left
+
+
 def composition(path, column, work, by=None, name_by=None, density=None):
     """Cells of each kind per image (`pl.barplot`, counts and shares). With `by` (the confirmed condition
     column) the images are ordered by it and labelled "P01 · reactive" by `name_by` (BIOLOGIST-R5-11);
@@ -705,10 +753,12 @@ def composition(path, column, work, by=None, name_by=None, density=None):
                          method="percent")
     pct.columns = [str(c) for c in pct.columns]
     pct.index = [str(i) for i in pct.index]
+    table, pct, left = _with_value(table, pct)
+    cats = [c for c in cats if c in table.columns]
     # SCIMAP Pro's shares are fractions of each image.
     pct = pct.reindex(index=rows, columns=cats).fillna(0.0) * 100.0
     pooled = table.sum(axis=0)
-    out = {"column": column, "categories": cats, "images": rows,
+    out = {"column": column, "categories": cats, "images": rows, **({"no_value": left} if left else {}),
            "counts": table.values.tolist(), "pcts": pct.to_numpy(float).tolist(),
            "pooled_counts": pooled.values.tolist(),
            "pooled_pcts": np.round(100.0 * pooled.values / max(1, pooled.sum()), 3).tolist(),
@@ -738,13 +788,16 @@ def composition_split(path, column, work, split, density=None):
     table.index = [str(i) for i in table.index]
     cats = natural(table.columns.tolist())
     rows = natural(table.index.tolist())
+    rows = [r for r in rows if r not in _NO_VALUE] or rows    # cells the split says nothing of are in no part of it
     table = table.loc[rows, cats]
     pct = scimappro_data("barplot", path, xAxis=split, yAxis=column, method="percent")
     pct.columns = [str(c) for c in pct.columns]
     pct.index = [str(i) for i in pct.index]
+    table, pct, left = _with_value(table, pct)
+    cats = [c for c in cats if c in table.columns]
     pct = pct.reindex(index=rows, columns=cats).fillna(0.0) * 100.0
     pooled = table.sum(axis=0)
-    out = {"column": column, "categories": cats, "split": split, "rows": rows,
+    out = {"column": column, "categories": cats, "split": split, "rows": rows, **({"no_value": left} if left else {}),
            "images": [str(i) for i in work.get("images") or []],
            "counts": table.values.tolist(), "pcts": pct.to_numpy(float).tolist(),
            "pooled_counts": pooled.values.tolist(),
@@ -778,7 +831,23 @@ def _measured_density(path, column, work, density):
     scimappro().tl.cellDensity(adata, phenotype=column, imageId=image, xCoordinate=x, yCoordinate=y,
                                micronsPerUnit=density["microns"], binSize=float(density.get("bin") or 50.0),
                                label="density", verbose=False, progress=False)
-    return adata.uns["density"], adata.uns["density_samples"], adata.uns["density_params"], image
+    table, samples, params = adata.uns["density"], _as_frame(adata.uns["density_samples"]), dict(adata.uns["density_params"])
+    if density.get("tissue"):
+        # Some of the cells: counted over the tissue they were found in, not over the squares they happen to sit in.
+        import json
+
+        from plexora.plugins.scimap.server import tissuearea
+
+        whole = tissuearea.areas(density["tissue"], density["microns"], density.get("bin") or 50.0, image, x, y)
+        own = table[image].astype(str).map(whole).astype(float)
+        table = table.assign(cellsPerMm2=table["cells"].to_numpy(float) / own.to_numpy(), tissueAreaMm2=own.to_numpy())
+        held = table.pivot_table(index=image, columns="population", values="cellsPerMm2", aggfunc="first", observed=True)
+        held.index, held.columns = [str(i) for i in held.index], [str(k) for k in held.columns]
+        kinds = [c for c in samples.columns if str(c) in held.columns]
+        samples = samples.copy()
+        samples[kinds] = held.reindex(index=[str(i) for i in samples.index], columns=[str(k) for k in kinds]).to_numpy()
+        params["tissueAreaMm2"] = json.dumps({i: whole[i] for i in map(str, samples.index)})
+    return table, samples, params, image
 
 
 def density_counts(path, column, work, density):
@@ -800,7 +869,7 @@ def cell_density(path, column, work, density):
 
     _table, samples, params, _image = _measured_density(path, column, work, density)
     area = json.loads(params["tissueAreaMm2"]) if isinstance(params.get("tissueAreaMm2"), str) else {}
-    kinds = [c for c in samples.columns if c not in ("nCells",)]
+    kinds = [c for c in samples.columns if c not in ("nCells", *_NO_VALUE)]
     images = [str(i) for i in samples.index]
     return {"kinds": kinds, "images": images,
             # Whole cells per mm²: a decimal would claim a precision the area estimate does not have.
@@ -816,7 +885,16 @@ def _uns_frame(path, key):
         if key not in f["uns"]:
             raise KeyError(key)
         value = _read(f["uns"], key)
-        return value if key.endswith("_samples") else _own_names(f, value)
+        return _as_frame(value) if key.endswith("_samples") else _own_names(f, value)
+
+
+def _as_frame(value):
+    """A table of samples as a DataFrame. SCIMAP Pro keeps one with a slash in a name ("CD8/T"), or with very many
+    columns, as a matrix."""
+    from scimappro._samples import asFrame
+
+    frame = asFrame(value) if isinstance(value, dict) else None
+    return value if frame is None else frame
 
 
 def _own_names(f, value):
@@ -840,10 +918,8 @@ def _own_names(f, value):
 def _samples_frame(path, label):
     """`uns[label_samples]` as a DataFrame. SCIMAP Pro stores a table wider than its `WIDE_COLUMNS` as one
     matrix (a dict), as Spatial distance's is with 17 or more cell types; `asFrame` reads either form."""
-    from scimappro._samples import asFrame
-
-    frame = asFrame(_uns_frame(path, f"{label}_samples"))
-    if frame is None:
+    frame = _uns_frame(path, f"{label}_samples")
+    if not hasattr(frame, "columns"):
         raise KeyError(f"{label}_samples")
     return frame
 
@@ -979,11 +1055,23 @@ def distance(path, label, source, work, floor=None, min_cells=None):
     made = headlines.distance(null or pooled, unit=unit, null=bool(null), hand=_hand(work), kinds=kinds,
                               floor=floor, column=column or None, left_out=len(left_out), min_cells=min_cells,
                               across=across, n_images=len(images))
+    apart = _apart(work, converted, scale)
+    if apart and made.get("notes") is not None:
+        made["notes"].append({"text": f"Distances are between cell centers: neighboring cells are about {apart:.0f} {unit} "
+                                      "apart here, and that is as close as touching gets.", "kind": "caveat"})
     return {**made, "categories": cats, "images": images, "matrices": per, "kinds": kinds, "kind_floor": floor,
             "statistic": params.get("summary", "median"), "distance_unit": "px", "pixel_size": one,
             "unit_scale": scale, "null": null, "min_cells": min_cells, "target_counts": targets,
             "left_out": [list(p) for p in left_out],
             "experimental_unit": interaction_unit(params, across)}
+
+
+def _apart(work, converted, scale) -> float | None:
+    """How far apart neighboring cells' centers are, in the unit a distance is said in."""
+    if converted:
+        return _float(((work or {}).get("spatial_scale") or {}).get("spacing"))
+    median = _float(((work or {}).get("spacing") or {}).get("median"))
+    return median * (scale or 1.0) if median else None
 
 
 def measurable(cells, a, b) -> bool:
@@ -1087,14 +1175,15 @@ def interaction(path, label, source, work, floor=None):
     kinds = _kind_sizes(path, str(params.get("phenotype") or source or ""),
                         str(params.get("imageId") or (work or {}).get("image_column") or "imageid"),
                         images, floor)
+    pieces = params.get("imageId") not in (None, (work or {}).get("image_column") or "imageid")
     made = headlines.interaction(pairs, n_images=len(images), symmetric=symmetric, hand=_hand(work),
                                  across=across, kinds=kinds, floor=floor,
                                  column=str(params.get("phenotype") or source or "") or None,
-                                 pieces=params.get("imageId") not in (None, (work or {}).get("image_column") or "imageid"))
+                                 pieces=pieces)
     perms = params.get("nPerms", params.get("permutation", "?"))
     return {**made, "categories": cats, "images": images, "matrices": per, "statistic": "log_ratio",
             "aggregate": INTERACTION_AGGREGATE,
-            "pairs": pairs, "symmetric": symmetric, "count_floor": headlines.COUNT_FLOOR,
+            "pairs": pairs, "pieces": pieces, "symmetric": symmetric, "count_floor": headlines.COUNT_FLOOR,
             "kinds": kinds, "kind_floor": floor,
             "null_model": f"Labels shuffled over the whole image, positions kept ({perms} label permutations per image)",
             "experimental_unit": interaction_unit(params, across)}
@@ -2128,6 +2217,66 @@ def cycle_panel(path, label, work, checks) -> dict | None:
             "warnings": warnings}
 
 
+#: A marker whose brightest cells (the 99th percentile) are under this many times its dimmest (the 1st) in an image:
+#: fewer than 1 cell in 100 stands out there, so the stain is weak or its cells are rare.
+FLAT_RANGE = 1.5
+
+
+def stain_check(path, checks) -> dict | None:
+    """How each marker's staining reads, image by image: `{table, notes}` from the per-marker table and the flags
+    SCIMAP Pro's `pp.imageQcMetrics` writes with the fold check. None when that check did not run."""
+    import pandas as pd
+
+    from plexora.plugins.scimap.server.gatestep import _names
+
+    column = ((checks or {}).get("artifacts") or {}).get("column")
+    if not column:
+        return None
+    try:
+        each = pd.DataFrame(_uns_frame(path, f"{column}_markers"))
+        flags = pd.DataFrame(_uns_frame(path, f"{column}_flags"))
+    except KeyError:
+        return None
+    if not len(each) or "dynamicRange" not in each:
+        return None
+    odd, brief = {}, {}
+    for _, row in flags.iterrows():
+        marker, image, value = str(row["marker"]), str(row["image"]), float(row["value"])
+        if not marker:
+            continue
+        said = {"medianRatio": f"{image}: the typical cell is {value:.1f} times the other images'",
+                "dynamicRange": f"{image}: positive cells stand out {'less' if row['direction'] == 'low' else 'more'} than elsewhere",
+                "saturation": f"{image}: {100 * value:.1f}% of cells at the detector's limit",
+                "dropout": f"{image}: {100 * value:.0f}% of cells near zero"}.get(str(row["metric"]))
+        if said:
+            odd.setdefault(marker, []).append(said)
+            brief.setdefault(marker, []).append(f"{image} (" + {
+                "medianRatio": f"{value:.1f} times as bright", "saturation": "saturated", "dropout": "many cells near zero",
+                "dynamicRange": f"{'less' if row['direction'] == 'low' else 'more'} contrast"}[str(row["metric"])] + ")")
+    rows, flat = [], []
+    for marker, part in each.groupby("marker", sort=False):
+        reach = part.set_index("image")["dynamicRange"].astype(float).dropna()
+        weak = [str(i) for i in reach.index[reach < FLAT_RANGE]]
+        if len(weak) * 2 > len(reach):
+            flat.append(str(marker))
+        rows.append([str(marker), _num(reach.median(), 2) if len(reach) else None, len(weak), len(reach),
+                     "; ".join(odd.get(str(marker), []))])
+    rows.sort(key=lambda r: (r[0] not in flat, not r[4], r[1] if r[1] is not None else float("inf")))
+    notes = []
+    if odd:
+        notes.append("Stained unlike the other images: " + "; ".join(f"{m} in {', '.join(v)}" for m, v in brief.items()) + ".")
+    if flat:
+        notes.append(f"{_names(flat)} hardly {'rises' if len(flat) == 1 else 'rise'} above background in most images: a weak "
+                     "stain, or rare cells. Look at the tissue to tell which.")
+    return {"notes": notes,
+            "table": {"name": "Stains", "rows": rows,
+                      "columns": [{"key": "marker", "label": "Marker"},
+                                  {"key": "range", "label": "Bright to dim cells, times (typical image)", "num": True},
+                                  {"key": "flat", "label": "Images where it hardly rises above background", "num": True},
+                                  {"key": "images", "label": "Images", "num": True},
+                                  {"key": "odd", "label": "Unlike the other images"}]}}
+
+
 def quality_summary(path, label, work, eff=None):
     """Check quality: how many cells were flagged, and why, per image; which
     images failed as a whole; and, when cell types exist, the share flagged
@@ -2159,6 +2308,8 @@ def quality_summary(path, label, work, eff=None):
              images.get("text") if images.get("text") and not images.get("failed") else None,
              "The flags are a column of their own, for Color by and the leave-out below."]
     checks = eff.get("checks") or {}
+    stains = stain_check(path, checks)
+    notes[:0] = stains["notes"] if stains else []
     slide = None
     if checks.get("slide"):
         try:
@@ -2197,6 +2348,7 @@ def quality_summary(path, label, work, eff=None):
                                for k in kinds if int(table[k].sum())), key=lambda r: -r["n"]),
             "images_failed": [f["image"] for f in images.get("failed") or []],
             "by_type": by_type,
+            **({"tables": [stains["table"]]} if stains else {}),
             "table": {"columns": [{"key": "image", "label": "Image"}, {"key": "n", "label": "Cells", "num": True},
                                   {"key": "flagged", "label": "Flagged", "num": True}]
                       + [{"key": k, "label": _reason_word(k), "num": True} for k in kinds]
@@ -2205,7 +2357,7 @@ def quality_summary(path, label, work, eff=None):
 
 
 #: The effect column's heading for each of SCIMAP Pro's effect measures.
-EFFECT_LABELS = {"log2ShareRatio": "Share ratio (log2)", "hodgesLehmann": "Difference",
+EFFECT_LABELS = {"log2ShareRatio": "Share ratio (log2)", "hodgesLehmann": "Difference", "adjustedDifference": "Adjusted difference",
                  "hodgesLehmannPaired": "Paired difference", "meanPairedDifference": "Mean paired difference"}
 
 
@@ -2373,6 +2525,7 @@ def compare_summary(path, label, work, eff=None):
     pairs = said_as
     if pairs:
         records = [{**r, "feature": resultpairs.name(r["feature"], pairs)} for r in records]
+    records = [{**r, "feature": headlines.without_place(r["feature"], params)} for r in records]
     made = headlines.compare(records, params, hand=hand, noun=noun, sample_word=sample, pairs=pairs,
                              column=str(params.get("values") or "") if what == "proportion" else None)
     # The headline's order: a type absent from one arm first, never a fold against the pseudocount
@@ -2393,6 +2546,11 @@ def compare_summary(path, label, work, eff=None):
                               f"left out: no more patterned than the control probes in {kept['least']} {sample}s or more. "
                               "Values tests the ones you name.", "kind": "caveat"})
     notes = [*_one_apart(path, label, params, [r["feature"] for r in records]), *notes]
+    lacking = int(_finite_num(params.get("nWithoutCovariates")) or 0)
+    if lacking:
+        one, many = headlines._replicate_word(params.get("replicateBy"), sample)  # noqa: SLF001
+        notes.append({"text": f"{lacking} {one if lacking == 1 else many} left out: no {' or '.join(map(str, params.get('covariates')))} is known for "
+                              f"{'it' if lacking == 1 else 'them'}.", "kind": "caveat"})
     if notes:
         made["notes"] = [*(made.get("notes") or ()), *notes]
     follows = "share_rho" in frame.columns
@@ -2409,6 +2567,7 @@ def compare_summary(path, label, work, eff=None):
     told = 2 if kind == "log2ShareRatio" else 4
     percent = what == "proportion"  # the means as the plots and the differences beside them say them
     floors = any(headlines.floored(r) for r in records)
+    plain = "unadjusted_pval" in frame.columns    # with columns held equal: the same row without them, beside it
     # Every pair of groups, tested beside the one test of them all: which ones differ, in a column of its own.
     tested = compare_pairs(path, label) if params.get("pairwise") and not hand else {}
     if tested:
@@ -2423,6 +2582,7 @@ def compare_summary(path, label, work, eff=None):
                     + ([_num(row.get("share_difference"), 2)] if shares else [])
                     # Beside the difference, in view: past the means and counts they were off the table's edge.
                     + ([] if hand else [_num(row.get("pval_adj"), 4), _num(row.get("pval"), 4)])
+                    + ([_num(row.get("unadjusted_effect"), told), _num(row.get("unadjusted_pval"), 4)] if plain else [])
                     + [_num(100 * v if percent and (v := _finite_num(row.get(m))) is not None else row.get(m),
                             2 if percent else 4) for m in means]
                     + [_num(row.get(m), 0) for m in counts]
@@ -2433,11 +2593,14 @@ def compare_summary(path, label, work, eff=None):
     level = _num(params.get("ciLevel"), 2) or 0.95
     reference = str(params.get("reference") or "")
 
+    other = next((said.get(g, g) for g in groups if g != reference), "group") if len(groups) == 2 and reference in groups else "group"
+    arms = {**said, "group": other, "reference": said.get(reference, reference) or "reference"}
+
     def n_label(column):
         if column == "nReference":
             return f"n {reference or 'reference'}"
         if column == "nGroup":
-            return "n group"
+            return f"n {other}"
         return "n " + said.get(str(column)[2:], str(column)[2:])
     first = {"result": resultpairs.noun(pairs, many=False, markers=headlines._words(work).get("features") or "markers"),  # noqa: SLF001
              "expression": headlines._capital(headlines.one_of(headlines._words(work).get("features") or "markers")),  # noqa: SLF001
@@ -2453,7 +2616,9 @@ def compare_summary(path, label, work, eff=None):
                + ([{"key": "points", "label": "Difference (points)", "num": True}] if shares else [])
                + ([] if hand else [{"key": "padj", "label": "Adjusted p", "num": True},
                                    {"key": "p", "label": "p", "num": True}])
-               + [{"key": m, "label": ("Mean % " if percent else "Mean ") + said.get(str(m)[5:], str(m)[5:]), "num": True}
+               + ([{"key": "plain_effect", "label": "Not adjusted: " + EFFECT_LABELS.get(kind, "difference").replace("Adjusted ", "").lower(),
+                    "num": True}, {"key": "plain_p", "label": "Not adjusted: p", "num": True}] if plain else [])
+               + [{"key": m, "label": ("Mean % " if percent else "Mean ") + arms.get(str(m)[5:], str(m)[5:]), "num": True}
                   for m in means]
                + [{"key": m, "label": n_label(m), "num": True} for m in counts]
                + [{"key": "test", "label": "Test"}]
@@ -2563,7 +2728,11 @@ def association_summary(path, label, work, eff):
 
     def median(v):
         return _num(100 * v, 2) if share and (v := _finite_num(v)) is not None else _num(v, 4)
-    rows = [[r["feature"], str(r.get("higherIn") or ""), _num(r.get("auc"), 2), _num(r.get("auc_low"), 2),
+
+    def named(v):
+        text = "" if v is None else str(v)
+        return text[:-2] if text.endswith(".0") else text    # arms written 0 and 1
+    rows = [[r["feature"], named(r.get("higherIn")), _num(r.get("auc"), 2), _num(r.get("auc_low"), 2),
              _num(r.get("auc_high"), 2)]
             + ([] if hand else [_num(r.get("pval_adj"), 4), _num(r.get("pval"), 4)])
             + [median(r.get("medianResponder")), median(r.get("medianNonResponder")),
@@ -3302,6 +3471,64 @@ def hotspots_shared(path, label, work, eff) -> dict | None:
     return out
 
 
+#: How far below the expected count, in standard errors, a neighborhood with none of a type has to be to stand out
+#: among thousands of cells.
+COLD_Z = 3.5
+
+
+def _neighbors_within(path, radius, k, work, cells=400, images=6) -> float:
+    """The other cells within `radius` of a cell, the median over some cells of a few images."""
+    from scipy.spatial import cKDTree
+
+    xy = np.column_stack([np.asarray(obs_column(path, k.get(key) or work.get(held) or usual), dtype=float) for key, held, usual in (
+        ("xCoordinate", "x_column", "X_centroid"), ("yCoordinate", "y_column", "Y_centroid"))])
+    image = np.asarray(obs_column(path, k.get("imageId") or work.get("image_column") or "imageid")).astype(str)
+    names, rng, found = np.unique(image), np.random.default_rng(0), []
+    for name in names[np.unique(np.linspace(0, len(names) - 1, min(images, len(names))).astype(int))]:
+        here = xy[(image == name) & np.isfinite(xy).all(axis=1)]
+        if len(here) > 1:
+            some = here[rng.choice(len(here), min(cells, len(here)), replace=False)]
+            found.append(cKDTree(here).query_ball_point(some, radius, return_length=True) - 1)
+    return float(np.median(np.concatenate(found))) if found else 0.0
+
+
+def cold_unseen(path, names, eff, work, alpha=0.05) -> str | None:
+    """What to say when no cell can be cold for a type: with few neighbors, none of a type that is a small part of the
+    cells is nothing unusual, so an empty map of cold spots says nothing. The radius that would show them is named."""
+    from scipy.stats import norm
+
+    from plexora.plugins.scimap.server import headlines, tools, views
+
+    k = (eff or {}).get("kwargs") or {}
+    radius, source = _finite_num(k.get("radius")), ((eff or {}).get("inputs") or {}).get("source")
+    if not radius or not source:
+        return None
+    try:
+        kinds = np.asarray(obs_column(path, source)).astype(str)
+        neighbors = _neighbors_within(path, radius, k, work)
+    except KeyError:
+        return None
+    if not neighbors or not len(kinds):
+        return None
+    least, unseen = float(norm.isf(alpha / 2)), []
+    for name in names:
+        share = float((kinds == name).mean())
+        if 0 < share < 1 and (neighbors * share / (1 - share)) ** 0.5 < least:
+            unseen.append((share, name))
+    if not unseen:
+        return None
+    share, name = min(unseen)
+    more = radius * (COLD_Z ** 2 * (1 - share) / share / neighbors) ** 0.5
+    um = views._um_per_px(work)  # noqa: SLF001
+    step = 5 / um if um else 5
+    more = float(np.ceil(more / step) * step)
+    who = headlines._and([n for _s, n in sorted(unseen, reverse=True)][:4])  # noqa: SLF001
+    return (f"This radius cannot show cold spots of {who}: a cell has about {neighbors:.0f} neighbors, and none of them "
+            f"being {name} is usual for a type that is {100 * share:.0f}% of the cells. " if share >= 0.005 else
+            f"This radius cannot show cold spots of {who}: they are too few to be missed. ") + (
+            f"About {tools.length_said(more, k, work)} would show them.")
+
+
 def hotspots_summary(path, label, work, eff):
     """Hotspots: SCIMAP Pro's table (`uns[label]`), one row per thing mapped and image: the hot and cold cells
     after the false discovery rate within that image, and their shares."""
@@ -3323,6 +3550,15 @@ def hotspots_summary(path, label, work, eff):
                               reach=_reach(eff, work), marker=marker, shared=shared,
                               column=((eff or {}).get("inputs") or {}).get("source"),
                               sample_word=headlines._words(work).get("sample") or "image")  # noqa: SLF001
+    # Type by type: a common one with cold cells says nothing of a rare one with none, or a stray few.
+    cold, over = {}, {}
+    for r in records:
+        cold[r["feature"]] = cold.get(r["feature"], 0) + (r["cold"] or 0)
+        over[r["feature"]] = over.get(r["feature"], 0) + (r["cells"] or 0)
+    without = sorted(name for name, n in cold.items() if n <= 0.001 * over[name])
+    unseen = cold_unseen(path, without, eff, work) if without and not marker else None
+    if unseen:
+        made["notes"] = [{"text": unseen, "kind": "caveat"}, *(made.get("notes") or ())]
     columns = [{"key": "feature", "label": "Marker" if marker else "Cell type"}, {"key": "image", "label": "Image"},
                {"key": "hot", "label": "Hot cells", "num": True}, {"key": "cold", "label": "Cold cells", "num": True},
                {"key": "pct_hot", "label": "% hot", "num": True}, {"key": "pct_cold", "label": "% cold", "num": True},
@@ -4696,6 +4932,15 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
             except Exception:  # noqa: BLE001 -- the older lines still say it
                 gone = None
             lines = labelbasis.check_these(found, body.get("groups"), n_images, gone)
+            try:
+                bare = labelbasis.unnamed(path, label, kwargs.get("unknown") or "Unknown") if phenostep.is_graph(eff) else None
+            except Exception:  # noqa: BLE001 -- the labels stand without it
+                bare = None
+            if bare and bare["cells"]:
+                body["unnamed"], body["unnamed_as"] = bare, str(kwargs.get("unknown") or "Unknown")
+                body.update(headlines.labels(body, tool_id))
+                if bare["share"] < labelbasis.MANY_UNNAMED:    # more is the check line's
+                    lines = [*lines, {"kind": "computed", "text": labelbasis.unnamed_line(bare)}]
             if lines:
                 body["check_these"] = lines
             fitted = gmm_gate_notes(path, eff)
@@ -4855,7 +5100,8 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     if kept and (body.get("contract") or {}).get("images"):
         read = read or range(int(body["contract"]["images"]))
     body["unit"] = headlines.unit_line(unit, {**work, "images": read} if read else work, n_cells=body.get("n_cells"), tested=tested,
-                                       groups=groups, per_group=per, hand=drawn, kept=kept)
+                                       groups=groups, per_group=per, hand=drawn, kept=kept,
+                                       paired=tool_id == "compare" and headlines.in_pairs(eff.get("kwargs")))
     if isinstance(body.get("enrichment"), dict):
         body["enrichment"]["unit"] = body["unit"]
     contract = body.get("contract")

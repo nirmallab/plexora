@@ -583,6 +583,7 @@ def _program(document, work):
                      f"COLORS = {colors!r}")
     blocks = [(intro, preamble)]
     names = _variables(document)
+    told = set()
     for index, cell, run in done:
         # A hand label goes in before the first step that reads it.
         for entry in [e for e in labels if _reads_column(run, e[0])]:
@@ -599,12 +600,15 @@ def _program(document, work):
             var = names.get(notebooks.data_id_of(document, cell), "adata")
             made = names.get(((run.get("effective") or {}).get("data") or {}).get("id"), "adata_subset")
             lines = [re.sub(r"\badata\b", var, line).replace("__TARGET__", made) for line in lines]
+            lines = [re.sub(r"__DATA_(.+?)__", lambda m: names.get(m[1], "adata"), line) for line in lines]
         if lines and cell["id"] in stale:
             note += (f"\n\nOut of date in the notebook: {str(stale[cell['id']]).rstrip('.')}. "
                      "Not run here; rerun it in Plexora first.")
             lines = [f"# {line}" for line in lines]
         if lines:
             blocks.append((note, "\n".join(lines)))
+        blocks += _summary_blocks(document, told, cell["id"])
+    blocks += _summary_blocks(document, told)
     for entry in labels:  # read by no step
         blocks.append((f"## Label cells: {entry[0]}", "\n".join(_label_lines(document, *entry))))
     saves = ["adata.write_h5ad(ROOT / 'results.h5ad')"]
@@ -613,6 +617,23 @@ def _program(document, work):
             saves.append(f"{var}.write_h5ad(ROOT / '{var[len('adata_'):]}.h5ad')")
     blocks.append(("## Save", "\n".join(saves)))
     return blocks
+
+
+def _until(document, told, cell_id=None) -> list:
+    """The summary cells not written yet that stand after `cell_id` or before it (None: the rest). `told`: written ones."""
+    from plexora.plugins.scimap.server import summaries
+
+    held, order = summaries.between(document), [None, *(c["id"] for c in document.get("cells") or ())]
+    upto = order[:order.index(cell_id) + 1] if cell_id in order[1:] else order
+    now = [s for at in upto for s in held.get(at) or () if s["id"] not in told]
+    told.update(s["id"] for s in now)
+    return now
+
+
+def _summary_blocks(document, told, cell_id=None) -> list:
+    from plexora.plugins.scimap.server import summaries
+
+    return [("## Summary\n\n" + summaries.markdown(document, s), "") for s in _until(document, told, cell_id)]
 
 
 def _variables(document) -> dict:
@@ -638,7 +659,7 @@ def script(document, work) -> str:
     out = []
     for markdown, code in _program(document, work):
         comment = "\n".join(f"# {line}" if line else "#" for line in markdown.splitlines())
-        out.append(f"{comment}\n{code}\n")
+        out.append(f"{comment}\n{code}\n" if code else f"{comment}\n")
     return '"""' + (document.get("title") or "SCIMAP notebook") + ', exported from Plexora."""\n\n' \
         + "\n".join(out)
 
@@ -648,8 +669,9 @@ def ipynb(document, work) -> str:
     for markdown, code in _program(document, work):
         if markdown:
             cells.append({"cell_type": "markdown", "metadata": {}, "source": markdown.splitlines(True)})
-        cells.append({"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [],
-                      "source": code.splitlines(True)})
+        if code:
+            cells.append({"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [],
+                          "source": code.splitlines(True)})
     return json.dumps({"nbformat": 4, "nbformat_minor": 5,
                        "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3",
                                                    "language": "python"},
@@ -780,13 +802,35 @@ def _pictures(document, work):
     return of
 
 
+def _answers_told(document) -> set:
+    """The answers the report's questions already give: `{(conversation, turn)}`."""
+    from plexora.plugins.scimap.server import questions
+
+    try:
+        asked = questions.ledger(document["id"])["questions"]
+    except (KeyError, store.UnknownNotebook):
+        return set()
+    return {(q["answer"].get("conversation"), q["answer"].get("turn")) for q in asked if q.get("answer") and q["answer"].get("conversation")}
+
+
 def report(document, work, pictures=None) -> str:
+    from plexora.plugins.scimap.server import summaries
+
     head = _header(document)
     parts = [f"<h1>{html.escape(head['title'])}</h1>",
              f"<p class='meta'>{html.escape(head['context'])} · exported {head['exported']} · "
              f"{html.escape(', '.join(f'{k} {v}' for k, v in head['versions'].items()))}</p>",
              "<p class='note'>A report to read. To run the analysis again, export the script or the Jupyter notebook.</p>", _questions_html(document)]
-    for index, cell, run in _done_cells(document):
+    told, written = _answers_told(document), set()
+
+    def close(cell_id=None):
+        parts.extend(summaries.as_html(document, s) for s in _until(document, written, cell_id)
+                     if (s.get("conversation"), s.get("turn")) not in told)
+
+    done = _done_cells(document)
+    for index, cell, run in done:
+        if index > 1:
+            close(document["cells"][index - 2]["id"])
         name = _step_name(cell)
         parts.append(f"<section><h2>{index:02d} {html.escape(name)}</h2>")
         chips = tools.chips(cell["tool"], run.get("effective") or {}, work)
@@ -840,6 +884,7 @@ def report(document, work, pictures=None) -> str:
                                                  for v in row]
                                           for c, row in zip(body["categories"], grid)]))
         parts.append("</section>")
+    close()
     style = ("body{font-family:'Source Sans 3','Source Sans Pro',system-ui,sans-serif;color:#344054;"
              "max-width:980px;margin:40px auto;padding:0 24px}h1{font-size:22px;color:#1d2939}"
              "h2{font-size:15px;color:#1d2939;margin:28px 0 6px}.meta{font-size:12px;color:#6b7689}"
@@ -859,9 +904,12 @@ def report(document, work, pictures=None) -> str:
 
 def _public_document(document):
     """The notebook without this computer's paths."""
+    from plexora.plugins.scimap.server import summaries
+
     clean = json.loads(json.dumps(document))
     clean.pop("results_dir", None)
     clean.pop("label_undo", None)
+    clean["summaries"] = summaries.carried(document)
     if clean.get("working"):
         clean["working"] = {k: v for k, v in clean["working"].items() if k not in ("path", "results_dir")}
     for entry in clean.get("data") or []:
@@ -1139,6 +1187,9 @@ def import_native(payload, kind=None, ref=None) -> dict:
     document["__label_history__"] = {p["id"]: history.get(p["id"]) for p in labels
                                      if isinstance(history, dict) and isinstance(history.get(p.get("id")), list)}
     document = _remap_ids(document)
+    from plexora.plugins.scimap.server import summaries as closings
+
+    closings.taken_in(document)
     history = document.pop("__label_history__", None) or {}
     for step in document.get("pseudo") or []:
         # A pseudo-step's folder is made here from its tool and key, never

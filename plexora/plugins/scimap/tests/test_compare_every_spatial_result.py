@@ -97,7 +97,7 @@ def test_every_spatial_step_is_offered(world):
     # markers: its numbers need real clusters, so test_markers_across.py compares them; composition and expression
     # between two regions: test_regions_compared.py
     assert set(STEPS) | {"aggregates", "distance", "interaction", "polarization", "markers", "composition",
-                         "expression"} == set(resultpairs.COMPARED)
+                         "expression", "function"} == set(resultpairs.COMPARED)    # function: test_forgiving_calls.py
 
 
 @pytest.mark.parametrize("tool", list(STEPS))

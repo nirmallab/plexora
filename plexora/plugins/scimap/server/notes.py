@@ -31,7 +31,7 @@ PATIENTS_SAID = {**{v: k for k, v in PATIENTS.items()}, "matched_same_specimen":
 #: Words a quote of the person needs: fewer are found in anything.
 QUOTE_WORDS = 3
 TOLD = 5
-DOES = ("decide", "reverse", "learn", "remember", "forget", "patients")
+DOES = ("decide", "reverse", "learn", "settle", "remember", "forget", "patients")
 
 
 def _person(by) -> bool:
@@ -190,6 +190,8 @@ def say(notebook_id, do, *, text=None, why=None, instead=(), id=None, applies=No
         return _remember(text, title, why)
     if do == "forget":
         return _forget(id)
+    if do == "settle":
+        return _settle(notebook_id, id, _text(text, "what it turned out to be"), by)
     held = _held(notebook_id, make=True)
     if do == "decide":
         return _asked(research.decide, held, _text(text, "what was decided"), why=_text(why, "why it was decided"),
@@ -199,6 +201,17 @@ def say(notebook_id, do, *, text=None, why=None, instead=(), id=None, applies=No
     if do == "learn":
         return _asked(research.learn, held, _text(text, "what did not work"), applies=str(applies or ""), by=_actor(by))
     return _relate(notebook_id, held, notebook, patients)
+
+
+def _settle(notebook_id, id_, text, by) -> dict:
+    """Something noticed in the data, looked at: it is not said again with every result that rests on it."""
+    from plexora.plugins.scimap.server import notebooks, secondlook
+
+    known = {d["id"]: d["seen"] for d in secondlook.everywhere(notebook_id)["doubts"]}
+    if id_ not in known:
+        raise _bad(f"`id` is one of what is noticed now: {', '.join(known)}." if known else "Nothing noticed is open.")
+    notebooks.apply_ops(notebook_id, [{"op": "settle_doubt", "id": id_, "seen": known[id_], "text": text, "by": by or {}}])
+    return {"id": id_, "settled": text}
 
 
 def _remember(text, title, why) -> dict:
@@ -263,16 +276,17 @@ def specs(Base, common, author) -> list:
 
     class NoteInput(Base):
         notebook_id: str
-        do: Literal["decide", "reverse", "learn", "remember", "forget", "patients"] = Field(description=(
+        do: Literal["decide", "reverse", "learn", "settle", "remember", "forget", "patients"] = Field(description=(
             "decide: a choice the work now rests on (a cell type left out, a cutoff), with why. reverse: take a decision "
-            "back (id, why). learn: an approach that did not work, so it is not tried again. remember: how this person "
+            "back (id, why). learn: an approach that did not work, so it is not tried again. settle: something `noticed` that you "
+            "looked at (id), and what it turned out to be. remember: how this person "
             "wants to work, in every notebook. forget: remove such a note (id). patients: whether another notebook of the "
             "study holds the same patients."))
         text: str | None = Field(None, description="What was decided, learned or is to be remembered: one plain sentence.")
         why: str | None = Field(None, description="The reason. Needed to decide and to reverse.")
         instead: list[str] = Field(default_factory=list, description="With decide: what was turned down.")
         applies: str | None = Field(None, description="With learn: when it holds.")
-        id: str | None = Field(None, description="With reverse and forget: the id in the outline.")
+        id: str | None = Field(None, description="With reverse, settle and forget: the id it is told with.")
         notebook: str | None = Field(None, description="With patients: the other notebook, by its title.")
         patients: Literal["same", "some", "different", "sections"] | None = None
         quote: str | None = Field(None, description="Needed for remember and patients: the person's own words from this "

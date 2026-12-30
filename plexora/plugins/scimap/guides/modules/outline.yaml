@@ -1,0 +1,56 @@
+id: outline
+tool: outline
+title: Outline structures and keep them as ROIs
+summary: Draws an outline around each place where chosen {units} crowd together, and keeps it as an ROI.
+done_when: {cell: {tool: outline, is: result}}
+intro:
+  what: >-
+    Finds each structure a {identity} or a {feature} gives away, such as a germinal center, a tumor nest or an islet,
+    and draws a line around it in every {sample}.
+  why: >-
+    A drawn structure can be counted, measured and compared: which {units} sit inside, what they express, how large
+    each one is.
+  how: >-
+    Choose the {units} the structure is made of, press Run, look at the outlines, then keep them as ROIs.
+steps:
+  - id: add
+    title: Where is each structure?
+    target: {anchor: tool, tool: outline}
+    text:
+      why: >-
+        Around each {unit} the share of chosen {units} is counted. Where it is high, and higher than scattered {units}
+        would give, the place becomes a region.
+      how: Open **Advanced analysis** at the end of the tool list, then press **Outline regions** to add the step.
+      more: >-
+        To test whether a {identity} gathers more than by chance across {sample}s, use Cell aggregates instead.
+    complete: {when: {cell: {tool: outline, is: present}}, on: click}
+    bind: {cell: {tool: outline, pick: new}}
+    advance: auto
+  - id: what
+    title: What the structure is made of
+    target: {anchor: cell.field, cell: "@add", field: what}
+    text:
+      how: |-
+        - **Cell types**: the {identity}s of a label column, such as B cells for a follicle.
+        - **Marker**: the {units} positive for it, by each {sample}'s own gate, such as GL7 for a germinal center.
+        - **Smallest region**: groups with fewer {units} are left out.
+      more: >-
+        **Reach** and **Chosen cells**, among the form's other settings, are read from the data unless you set them.
+    advance: manual
+  - id: run
+    title: Draw the outlines
+    target: {anchor: cell.run, cell: "@add"}
+    text:
+      how: Press **Outline regions**.
+      done: Each {unit} says which region it is in, or that it is outside.
+      outdated: The labels, the gates or the data changed since this ran. Run it again for the current ones.
+    complete: {when: {cell: {ref: "@add", is: result}}, on: click}
+    advance: auto
+  - id: tissue
+    title: Look, then keep them
+    target: {anchor: cell.figure, cell: "@add", panel: tissue}
+    text:
+      look: >-
+        Check every {sample}. The table marks regions that are thin or at the edge of the tissue: a vessel or a fold
+        can take up a stain too. **Keep as ROIs**, under the plot, draws the outlines in the viewer.
+    advance: manual

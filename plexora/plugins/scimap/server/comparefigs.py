@@ -16,6 +16,8 @@ PALE = "#d9d9d9"
 QUIET = "#5b6470"
 INTERVAL = "#aab2bf"
 MEDIAN = "#1f2733"
+JOIN = "#c3cad4"
+CLEAR = "rgba(0,0,0,0)"
 FOREST_DOT, SAMPLE_DOT = 10, 11
 
 
@@ -93,6 +95,12 @@ def describe(c, kind, feature=None) -> dict:
         out["share"] = kind == "samples" and resultpairs.is_share(c.pairs)
         # So does the axis its difference is read on: 0.2 is "20%", as the headline's "20 points".
         out["points"] = kind != "samples" and resultpairs.is_share(c.pairs)
+    if kind == "samples" and getattr(c, "paired_in", None) and c.path:
+        from plexora.plugins.scimap.server import headlines, results
+
+        name = str(feature) if feature is not None else next(iter(c.features), None)
+        out["value"] = headlines.without_place(name, {"groupBy": c.by})
+        out["paired"] = results.paired_values(c.path, c.label, name)
     out["ratio"] = c.what == "composition" and c.tool != "mixed_model"
     if c.tool == "mixed_model" and kind == "samples" and c.path and c.nested and c.by:
         from plexora.plugins.scimap.server import results
@@ -714,8 +722,10 @@ def _samples(data, layout, compare) -> None:
         values = values[np.isfinite(values)]
         trace["marker"] = {**(trace.get("marker") or {}), "size": SAMPLE_DOT, "opacity": 0.85,
                            "line": {"color": "#ffffff", "width": 1}}
-        # The dots answer the cursor; the box is not drawn, and its six figures lay over the plot.
-        trace.update(showlegend=False, jitter=0.35, pointpos=0, hoveron="points")
+        # The dots answer the cursor, never the box: its six figures lay over the plot. It is drawn when asked for,
+        # else its median alone.
+        trace.update(showlegend=False, jitter=0.35, pointpos=0, hoveron="points", fillcolor=CLEAR, width=2 * HALF,
+                     line={"color": MEDIAN if compare.get("box") else CLEAR, "width": 1.6})
         trace["hovertemplate"] = "<b>%{text}</b><br>" + ("%{y:.1%}" if compare["share"] else "%{y:.3g}") \
             + "<extra></extra>"
         names.append(group)
@@ -723,11 +733,21 @@ def _samples(data, layout, compare) -> None:
         if len(values):
             # A group is placed by its number: plotly reads the name "1" as the second group.
             ends += [float(values.min()), float(values.max())]
+            if compare.get("box"):
+                continue
             middle = float(np.median(values))
             shapes.append({"type": "line", "xref": "x", "yref": "y", "x0": len(names) - 1, "x1": len(names) - 1, "y0": middle,
                            "y1": middle, "x0shift": -HALF, "x1shift": HALF, "line": {"color": MEDIAN, "width": 2.5}})
     if not names:
         return
+    if compare.get("paired"):
+        # Each image's two dots, joined: which way it goes in each is what the test reads.
+        for trace in data:
+            if trace.get("type") == "box":
+                trace.update(jitter=0, text=[str(t).partition("::")[0] for t in figures._decode(trace.get("text"))])  # noqa: SLF001
+        held = [[v.get(n) for n in names[:2]] for v in compare["paired"].values()]
+        data.insert(0, {"type": "scatter", "mode": "lines", "x": [x for _v in held for x in (*names[:2], None)],
+                        "y": [y for v in held for y in (*v, None)], "line": {"color": JOIN, "width": 1}, "hoverinfo": "skip", "showlegend": False})
     layout["shapes"] = shapes
     _zero_line(layout, compare)
     layout["showlegend"] = False
@@ -1020,8 +1040,18 @@ def _samples_file(axis, compare) -> None:
             artist.set_sizes([34.0])
             artist.set_edgecolor("white")
             artist.set_linewidth(0.5)
+    if compare.get("paired"):
+        for artist in axis.collections:
+            if isinstance(artist, PathCollection):
+                artist.set_offsets([(round(x), y) for x, y in artist.get_offsets()])
+        order = [_group(t.get_text(), {g for v in compare["paired"].values() for g in v}) for t in axis.get_xticklabels()]
+        for v in compare["paired"].values():
+            if all(n in v for n in order):
+                axis.plot(range(len(order)), [v[n] for n in order], color=JOIN, linewidth=0.6, zorder=1, gid="nested")
+    boxed = bool(compare.get("box")) and not compare.get("nest")
     for box in axis.patches:
-        box.set_visible(False)
+        box.set_visible(boxed)
+        box.set(facecolor="none", edgecolor=MEDIAN, linewidth=1.0)
     for line in axis.lines:
         x, y = list(line.get_xdata()), list(line.get_ydata())
         # A box plot's median is the one line as wide as its box; its whiskers are upright, its caps half as wide.
@@ -1030,7 +1060,8 @@ def _samples_file(axis, compare) -> None:
         if len(x) == 2 and y[0] == y[1] and abs(x[1] - x[0]) > 0.4:
             line.set(color=MEDIAN, linewidth=1.8, zorder=4)
         else:
-            line.set_visible(False)
+            line.set_visible(boxed)
+            line.set(color=MEDIAN, linewidth=1.0)
     if compare.get("value"):
         axis.set_ylabel(compare["value"])
     if compare["share"]:

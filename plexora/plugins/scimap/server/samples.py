@@ -71,9 +71,8 @@ def put(context, table) -> dict:
     return table
 
 
-def from_file(name, payload: bytes) -> dict:
-    """A CSV or Excel sheet as a table: the column named `imageid` (or the
-    first column) is the key; every other column is kept."""
+def sheet(name, payload: bytes):
+    """A CSV or Excel sheet as a frame of text, an empty cell as ""."""
     import io
 
     import pandas as pd
@@ -88,6 +87,13 @@ def from_file(name, payload: bytes) -> dict:
     frame = frame.fillna("")
     if frame.empty or not len(frame.columns):
         raise ValueError("it has no rows")
+    return frame
+
+
+def from_file(name, payload: bytes) -> dict:
+    """A CSV or Excel sheet as a table: the column named `imageid` (or the
+    first column) is the key; every other column is kept."""
+    frame = sheet(name, payload)
     key = next((c for c in frame.columns if str(c).strip().lower() == KEY), frame.columns[0])
     columns = [str(c) for c in frame.columns if c != key]
     keys = [str(v).strip() for v in frame[key]]

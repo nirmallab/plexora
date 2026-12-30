@@ -1,7 +1,7 @@
 # How to read this: the Mixed model views (Advanced). `see`, `question`, `cannot_conclude`, `mistakes` and `next`
 # describe the plot (Observed); `may_mean`, `or` are readings of it (Hypothesis).
 family: mixed_model
-line: 'Could mean: a difference between groups that holds beyond the spread between patients. With few patients per group it may be chance.'
+line: 'Could mean: a difference between groups that holds beyond the spread between patients..'
 views:
   forest:
     question: How much does each {identity}'s share differ between the groups, with each patient its own baseline?

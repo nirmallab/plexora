@@ -428,6 +428,15 @@ def cell_stability(notebook_id, cell_id):
     return _ok(stability=notebooks.stability(notebook_id, cell_id, compute=request.method == "POST"))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/noticed", methods=["GET"])
+@_guarded
+def noticed(notebook_id):
+    """What does not fit in the gates and cell types the steps rest on, asked for once the page is drawn."""
+    from plexora.plugins.scimap.server import secondlook
+
+    return _ok(**secondlook.everywhere(notebook_id))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/flagged_by_type", methods=["GET"])
 @_guarded
 def cell_flagged_by_type(notebook_id, cell_id):
@@ -1301,6 +1310,16 @@ def regions_trim(notebook_id):
     return _ok(**regionoverlap.trim(notebook_id, _body()))
 
 
+@scimap_bp.route("/api/notebooks/<notebook_id>/cells/<cell_id>/keep-rois", methods=["POST"])
+@_guarded
+def keep_rois(notebook_id, cell_id):
+    """An Outline regions step's outlines, kept as ROIs; `leave_out` names those that are not the structure."""
+    from plexora.plugins.scimap.server import outlinestep
+
+    body = _body()
+    return _ok(**outlinestep.keep(notebook_id, cell_id, name=body.get("name"), leave_out=body.get("leave_out") or ()))
+
+
 @scimap_bp.route("/api/notebooks/<notebook_id>/regions/undo", methods=["POST"])
 @_guarded
 def regions_undo(notebook_id):
@@ -1768,6 +1787,21 @@ def export_notebook(notebook_id):
 
         return send_file(payload, mimetype=mimetype, as_attachment=True, download_name=name)
     return Response(payload, mimetype=mimetype, headers={"Content-Disposition": _attachment(name)})
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/files/<name>", methods=["GET"])
+@_guarded
+def notebook_file(notebook_id, name):
+    """A file saved in the notebook (handson.save_file), as a download."""
+    from flask import send_file
+
+    from plexora.plugins.scimap.server import handson
+
+    path = handson.file_of(notebook_id, name)
+    if request.args.get("view") and path.suffix == ".png":    # shown in the chat, which is no download
+        return send_file(path, mimetype="image/png")
+    with usage.exporting(notebook_id, path.suffix.lstrip(".") or "file"):
+        return send_file(path, mimetype="application/octet-stream", as_attachment=True, download_name=path.name)
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/export/estimate", methods=["GET"])

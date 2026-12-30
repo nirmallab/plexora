@@ -147,6 +147,13 @@ def check_line(tool, body, document=None, cell=None) -> dict | None:
         if not groups:
             return None
         one, many = GROUP_NOUN[tool]
+        bare = body.get("unnamed") if isinstance(body.get("unnamed"), dict) else None
+        if bare:
+            from plexora.plugins.scimap.server import labelbasis
+
+            if (bare.get("share") or 0) >= labelbasis.MANY_UNNAMED:
+                return {"tone": "warn", "text": f"Check this first: {labelbasis.unnamed_line(bare)}"}
+            groups = [g for g in groups if str(g["id"]) != str(body.get("unnamed_as", "Unknown"))] or groups
         if len(groups) == 1:
             return {"tone": "warn", "text": f"Check this first: there is only one {one}, so nothing was split."}
         tiny = [g["id"] for g in groups if (g.get("pct") or 0) < TINY_PCT]

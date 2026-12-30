@@ -433,8 +433,8 @@ def _fields(h, facts) -> dict:
         return identity.normalise(h["text"], {"scope": scope}, vocabulary=vocabulary, modality=facts["modality"])
     row, between = test["row"], test.get("between")
     up = test["expect"] in MORE
-    if test["expect"] in ("closer_together", "farther_apart"):
-        up = not up  # a distance: closer is less of it
+    if test["expect"] in ("closer_together", "farther_apart") and test["tool"] == "distance":
+        up = not up  # closer is less of it
     fields = {"subject": row[0], "object": row[1] if len(row) > 1 else "", "direction": "up" if up else "down",
               "relation": "difference" if between else "proximity", "scope": scope}
     if between:

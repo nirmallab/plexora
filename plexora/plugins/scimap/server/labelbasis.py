@@ -12,6 +12,8 @@ The counts are SCIMAP Pro's (`sm.hl.markerGraph.checks`, read only); a release w
 
 from __future__ import annotations
 
+import re
+
 #: The steps that read a label column and the cells' positions, and the argument that names the column.
 SPATIAL = {"interaction": "phenotype", "distance": "phenotype", "neighborhoods": "phenotype",
            "region_enrichment": "feature", "svg": "groupBy"}
@@ -154,6 +156,75 @@ def absent_note(body, tool_id, path, work, column) -> None:
                                     f"{'this type' if one else 'these types'}.",
         "marker": next(iter(found.values()))["markers"][0],
         "detail": "; ".join(f"{kind}: {', '.join(row['images'])}" for kind, row in found.items())}]
+
+
+#: Why a cell has no type, from SCIMAP Pro's reason for each cell.
+_NO_NAME = {"NO_POSITIVE_MARKER": "none", "ONLY_STATE_MARKERS": "state", "NOT_MEASURED": "none", "ONLY_SPILL": "none",
+            "FOLDED_TO_UNKNOWN": "none", "REFUTED_SUPPORT_ONLY": "broken", "REQUIREMENT_NOT_MET": "broken",
+            "NO_DEFINITION_MET": "broken"}
+#: From this share of cells with no type, the step's check line says so first.
+MANY_UNNAMED = 0.25
+_NOT_MET = re.compile(r"not met \(([^)]*)\)")
+_unnamed: dict = {}
+
+
+def unnamed(path, label, unknown="Unknown") -> dict | None:
+    """The cells with no type and why, from what SCIMAP Pro wrote for each: `{cells, of, share, none, state, excluded,
+    partly, by, lacking}`. `none`: positive for no marker of a type; `state`: for state markers only; `excluded`: they fit
+    a type but for a marker its rule excludes (`by`, most first); `partly`: they carry part of a rule (`lacking`)."""
+    import os
+
+    import h5py
+    import pandas as pd
+    from anndata.io import read_elem
+
+    try:
+        key = (str(path), label, unknown, os.stat(path).st_mtime_ns)
+    except OSError:
+        return None
+    if key in _unnamed:
+        return _unnamed[key]
+    with h5py.File(path, "r") as f:
+        if any(f"{label}{end}" not in f["obs"] for end in ("", "_reason", "_rationale")):
+            return None
+        kinds, why, said = (pd.Series(read_elem(f["obs"][f"{label}{end}"])).astype(str) for end in ("", "_reason", "_rationale"))
+    bare = (kinds == unknown).to_numpy()
+    out = {"cells": int(bare.sum()), "of": len(kinds), "share": float(bare.mean()) if len(kinds) else 0.0,
+           "none": 0, "state": 0, "excluded": 0, "partly": 0}
+    by, lacking = {}, {}
+    for (reason, text), n in pd.DataFrame({"w": why[bare], "s": said[bare]}).groupby(["w", "s"]).size().items():
+        what = _NO_NAME.get(reason, "none")
+        if what != "broken":
+            out[what] += int(n)
+            continue
+        clauses = _NOT_MET.findall(text)
+        # A type it would be but for a "-": every marker its rule wants is there.
+        kept_out = {m.strip()[: -len(" positive")] for c in clauses for m in c.split(",") if m.strip().endswith(" positive")
+                    and not any(x.strip().endswith(" negative") for x in c.split(","))}
+        lost = {m.strip()[: -len(" negative")] for c in clauses for m in c.split(",") if m.strip().endswith(" negative")}
+        out["excluded" if kept_out else "partly"] += int(n)
+        for m in kept_out or lost:
+            held = by if kept_out else lacking
+            held[m] = held.get(m, 0) + int(n)
+    out["by"] = sorted(by.items(), key=lambda x: -x[1])
+    out["lacking"] = sorted(lacking.items(), key=lambda x: -x[1])
+    if len(_unnamed) > 32:
+        _unnamed.clear()
+    _unnamed[key] = out
+    return out
+
+
+def unnamed_line(found) -> str | None:
+    """"47% of cells have no type: 17% carry no marker of one, 8% only state markers, 20% fit one but for a marker its rule
+    excludes (SMA, CD4 and CD68)."""
+    if not found or not found["cells"]:
+        return None
+    of = found["of"] or 1
+    parts = [(found["none"], "carry no marker of one"), (found["state"], "carry only state markers"),
+             (found["excluded"], "fit one but for a marker its rule excludes" + (f" ({_join([m for m, _n in found['by'][:3]])})" if found["by"] else "")),
+             (found["partly"], "carry only part of a rule" + (f" (no {_join_or([m for m, _n in found['lacking'][:3]])})" if found["lacking"] else ""))]
+    said = [f"{_pct(n / of)} {words}" for n, words in sorted(parts, key=lambda x: -x[0]) if n]
+    return f"{_pct(found['share'])} of cells have no type: {', '.join(said)}."
 
 
 def check_these(found, groups=None, n_images=1, absent=None) -> list[dict]:

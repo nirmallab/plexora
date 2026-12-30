@@ -448,6 +448,7 @@ window.ScimapCells = (function () {
             const picked = values[values.what === "marker" ? "marker" : "celltype"];
             if (!Array.isArray(picked) || picked.length < 2) return false;
         }
+        if (field.show_if_set && !values[field.show_if_set]) return false;
         // An optional choice with nothing to choose from is left out, not shown empty (polarization's Split by).
         if (ctx && field.optional && field.of && !field.empty && ["category", "categories"].includes(field.kind) &&
             !values[field.name] && !categoryItems(field, cell, ctx, values).length) return false;
@@ -1573,6 +1574,8 @@ window.ScimapCells = (function () {
         }
         // WP36 (BIOLOGIST-R5-02): what the labels rest on, under the headline; nothing when the report is clean.
         if ((body.check_these || []).length) alerts.push(checkThese(cell, ctx, body.check_these));
+        const odd = noticed(cell, ctx);
+        if (odd) alerts.push(odd);
         // The slide effect check (pp.detectBatchEffect): always on Check quality; on Clustering only when its own
         // check, on the clusters, found more than Check quality did (the server's `slide_note`).
         const slideSaid = cell.slide_note || null;
@@ -1613,13 +1616,45 @@ window.ScimapCells = (function () {
         // The guided Next is not in the result: it stands under the step,
         // outside its card (render's `smAfter`), where it is not read as part
         // of the result and a folded step still shows it (owner, 2026-12-05).
+        const outlined = keepRow(cell, body, ctx);
         if (!top.length && !alerts.length && !more.length) return null;
         const local = ctx.local(cell.id);
         const fold = more.length ? h("details.sm-result-more", { open: local.moreOpen ? true : null,
             ontoggle: (e) => { local.moreOpen = e.currentTarget.open; } },
         h("summary", null, icon("chevR", "xs"), h("span", null, foldTitle(offers.length, more.length - (offers.length ? 1 : 0)))),
         h("div.sm-result-more-body", null, more)) : null;
-        return h("div.sm-headline", null, top, alerts.length ? h("div.sm-result-alerts", null, alerts) : null, fold);
+        return h("div.sm-headline", null, top, alerts.length ? h("div.sm-result-alerts", null, alerts) : null, outlined, fold);
+    }
+
+    /** Outline regions: its outlines as ROIs. Those worth a second look (thin, at the edge) can be left out in one click. */
+    function keepRow(cell, body, ctx) {
+        const found = body.regions_found || [];
+        if (!found.length || !ctx.keepOutlines) return null;
+        const doubt = found.filter((f) => f.look);
+        const row = h("div.sm-result-offers");
+        const run = async (leaveOut, on) => {
+            const all = row.querySelectorAll("button");
+            all.forEach((b) => { b.disabled = true; });
+            on.classList.add("is-busy");
+            try { await ctx.keepOutlines(cell.id, leaveOut); } catch (err) { ctx.toast(err.message); }
+            on.classList.remove("is-busy");
+            all.forEach((b) => { b.disabled = false; });
+        };
+        const some = doubt.length && doubt.length < found.length;
+        const shown = shownRun(cell);
+        if (cell.kept_rois && shown && cell.kept_rois === shown.run_id) {
+            row.append(h("p.sm-result-note", null, "Kept as ROIs. ",
+                h("button.sm-btn-link", { type: "button", title: "Draws the outlines again. ROIs you changed stay as they are.",
+                    onclick: (e) => run([], e.currentTarget) }, "Keep again")));
+            return row;
+        }
+        row.append(h("div.sm-result-offer-buttons", null,
+            button(some ? "Keep all " + n(found.length) + " as ROIs" : "Keep as ROIs", { class: "sm-btn-sm", icon: "outline",
+                title: "Draws them in the viewer and labels their cells", onclick: (e) => run([], e.currentTarget) }),
+            some ? button("Keep " + n(found.length - doubt.length) + ", leave out the " + n(doubt.length) + " to look at", { class: "sm-btn-sm",
+                title: "Leaves out the thin ones and those at the tissue's edge (Look at, in the table)",
+                onclick: (e) => run(doubt.map((f) => ({ image: f.image, region: f.region })), e.currentTarget) }) : null));
+        return row;
     }
 
     /** Rules not met, as a note: one line saying what the table counts, then the table. */
@@ -1755,6 +1790,29 @@ window.ScimapCells = (function () {
 
     /** WP36 (BIOLOGIST-R5-02, D16): Cell types from gates' "Check these" list, each line counted by SCIMAP Pro;
      *  a marker read as unmeasured links to its gate. */
+    /** What does not fit in the gates and cell types a result rests on (server: secondlook.py): in full where they were
+     *  made, one line a click opens under every step that uses them. */
+    function noticed(cell, ctx) {
+        const all = ctx.noticed ? ctx.noticed(cell.id) : [];
+        if (!all.length) return null;
+        const local = ctx.local(cell.id);
+        const here = ["gate", "celltypes", "name_groups", "prepare"].includes(cell.tool);
+        if (!here && !local.oddOpen) {
+            return h("div.sm-check-these", null, h("button.sm-btn-link.sm-check-more", { type: "button", "aria-expanded": "false",
+                onclick: () => { local.oddOpen = true; ctx.rerender(cell.id, true); } },
+            "Rests on " + all.length + (all.length === 1 ? " thing" : " things") + " worth a look"));
+        }
+        const fine = (d) => ctx.op({ op: "settle_doubt", id: d.id, seen: d.seen, text: "Looked at, and it is right." });
+        return h("div.sm-check-these", null, h("span.sm-check-title", null, "Worth a look"),
+            h("ul", null, all.map((d) => h("li", null, h("span", { "data-tooltip": d.seen }, d.short || d.seen), " ",
+                d.marker ? h("button.sm-btn-link.sm-check-gate", { type: "button", onclick: () => openGate(cell, ctx, d.marker) },
+                    "Open the " + d.marker + " gate") : null, " ",
+                h("button.sm-btn-link.sm-check-gate", { type: "button", "data-tooltip": "Not said again, here or by BioCognia Intelligence",
+                    onclick: () => fine(d) }, "Looks right")))),
+            here ? null : h("button.sm-btn-link.sm-check-more", { type: "button", "aria-expanded": "true",
+                onclick: () => { local.oddOpen = false; ctx.rerender(cell.id, true); } }, "Show less"));
+    }
+
     function checkThese(cell, ctx, lines) {
         // The first few, the rest a click away: a wall of twelve sentences was read by nobody.
         const local = ctx.local(cell.id);
@@ -2176,29 +2234,30 @@ window.ScimapCells = (function () {
         const local = ctx.local(cell.id);
         local.csv = null;
         const color = (cell.params && cell.params.color) || ((run.effective || {}).display || {}).color || body.color || "";
-        let embed = null;
+        const embeds = new Map();
         const hooks = {
-            instance: () => embed,
+            instance: (panel) => embeds.get(panel) || embeds.values().next().value || null,
             embedding: (host, extras) => {
-                embed = window.ScimapEmbed.mount(host, cell.id + ":" + run.run_id, {
-                    notebookId: ctx.nb.id, cell: cell.id, theme: "light", key: (run.effective || {}).label || "X_umap", color,
+                const own = extras.color;
+                const embed = window.ScimapEmbed.mount(host, cell.id + ":" + run.run_id + (own ? ":" + extras.panel : ""), {
+                    notebookId: ctx.nb.id, cell: cell.id, theme: "light", key: (run.effective || {}).label || "X_umap", color: own || color,
                     leading: extras.leading, trailing: extras.trailing, cmap: extras.cmap, onCmap: extras.onCmap,
                     onAnnotate: () => {
-                        const panel = window.ScimapViews.firstPanel(cell.id);
-                        ctx.inspect(cell.id, panel, "annotate");
+                        ctx.inspect(cell.id, extras.panel || window.ScimapViews.firstPanel(cell.id), "annotate");
                     },
-                    onColor: (column) => ctx.setColor(cell.id, column),
+                    onColor: (column) => (own ? extras.onColor(column) : ctx.setColor(cell.id, column)),
                     onViewInTissue: () => {
                         if (window.PlexoraCellSelection) window.PlexoraCellSelection.setMode("only");
                         ctx.viewInViewer(cell.id, {});
                     },
                     onOpenInViewer: (handoff) => ctx.openEmbedding(cell.id, handoff),
                     onLabeled: () => ctx.refreshView(),
-                    // The download draws the colour map the plot shows.
+                    // The download draws the color and the colour map the plot shows.
                     download: (anchor) => window.ScimapViews.download(anchor, window.ScimapViews.step(cell.id),
-                        { id: window.ScimapViews.firstPanel(cell.id), view: "embedding",
-                          opts: embed ? { cmap: embed.cmapName() } : {} }),
+                        { id: extras.panel || window.ScimapViews.firstPanel(cell.id), view: "embedding",
+                          opts: { cmap: embed.cmapName(), color: embed.state.column } }),
                 });
+                embeds.set(extras.panel, embed);
             },
         };
         return h("div.sm-result-body", null, window.ScimapViews.grid(cell, ctx, run, figs, hooks));

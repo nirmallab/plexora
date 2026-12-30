@@ -110,9 +110,11 @@ def assistant_state(notebook_id):
         return _ok(available=False, message=why)
     chat = _chat(notebook_id)
     settings = chat.settings()
-    from plexora.plugins.scimap.server import commands, lookups
+    from plexora.plugins.scimap.server import commands, lookups, summaries
 
-    return _ok(available=True, lookups=lookups.state(), can_command=commands.available(), entitled=assistant._GATEWAY is not None or credits.payer() is not None,  # noqa: SLF001
+    # Answers from before there were summary cells: the page draws them with the rest.
+    caught_up = summaries.public(store.load(notebook_id)) if summaries.catch_up(notebook_id, chat.store) else None
+    return _ok(available=True, summaries=caught_up, lookups=lookups.state(), can_command=commands.available(), entitled=assistant._GATEWAY is not None or credits.payer() is not None,  # noqa: SLF001
                settings={k: settings[k] for k in SETTINGS},
                ranges=assistant.LIMIT_RANGE, current=chat.current(), conversations=chat.listing(),
                starters=_starters(notebook_id), disclosure=assistant.DISCLOSURE)
@@ -169,7 +171,7 @@ def _conversation(chat, given) -> str:
 
 
 #: What an event tells the page. Usage and the model's own bookkeeping stay out: the ring reads the balance.
-SHOWN = ("anchor", "user_message", "turn_started", "text_delta", "text", "tool_call", "tool_result", "step", "show", "note", "live",
+SHOWN = ("anchor", "user_message", "turn_started", "text_delta", "text", "tool_call", "tool_result", "step", "show", "file", "viewer", "note", "live",
          "approval_requested", "approval_decided", "error", "retrying", "paused", "stopped", "limit", "decided", "checklist",
          "done", "turn_finished", "control", "cites", "sources", "checks")
 
@@ -214,6 +216,8 @@ def assistant_choose(notebook_id):
 def assistant_turn(notebook_id):
     """Keep or discard the steps one turn added. Discarded steps go the way of any removed step: Undo and the
     notebook's deleted steps bring them back."""
+    from plexora.plugins.scimap.server import summaries
+
     chat, body = _chat(notebook_id), _body()
     cid = _conversation(chat, body.get("conversation"))
     turn, keep = body.get("turn"), bool(body.get("keep"))
@@ -223,7 +227,9 @@ def assistant_turn(notebook_id):
              if (c.get("by") or {}).get("conversation") == cid and (c.get("by") or {}).get("turn") == turn]
     view = None
     if not keep and cells:
-        view = notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": c} for c in reversed(cells)])
+        said = [s["id"] for s in store.load(notebook_id).get(summaries.KEY) or () if (s.get("conversation"), s["turn"]) == (cid, turn)]
+        view = notebooks.apply_ops(notebook_id, [*({"op": "remove_cell", "id": c} for c in reversed(cells)),
+                                                 *({"op": "remove_summary", "id": s} for s in said)])
         chat.note(cid, f"[The person discarded the {len(cells)} steps of that turn. They are no longer in the "
                        "notebook; do not build on them.]")
     chat.store.append_event(cid, {"event": "decided", "turn": turn, "keep": keep, "cells": cells})

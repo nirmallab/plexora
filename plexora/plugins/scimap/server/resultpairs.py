@@ -109,6 +109,10 @@ VALUES = {
     "density": {"title": "Difference in cells per mm²", "axis": "Difference in cells per mm²",
                 "ends": ("fewer", "more"), "value": "Cells per mm²", "unit": "per mm²", "one": "Cell type",
                 "many": "cell types"},
+    # A function without its own card: its values per cell (a gene program's use, a pathway's activity) as each
+    # sample's mean, or its value per sample.
+    "function": {"title": "Difference between the groups", "axis": "Difference in the mean value",
+                 "ends": ("lower", "higher"), "value": "Mean value", "said": "mean value", "one": "Value", "many": "values"},
 }
 #: The results of one value per gene, hundreds or thousands of them: nearly all tie at the lowest p a small cohort can
 #: reach, so a comparison ranks the passing first and the rest by size.
@@ -385,7 +389,7 @@ def points(share, sign="") -> str:
 def effect(size, pairs, unit="px", um_per_px=None) -> str | None:
     """A difference in words: "0.61x the distance", "1.8x as often", "14 µm shorter" (px where the size of a
     pixel is not given)."""
-    from plexora.plugins.scimap.server.headlines import times
+    from plexora.plugins.scimap.server.headlines import plain, times
 
     tool = (pairs or {}).get("tool")
     entry = value(pairs)
@@ -400,7 +404,7 @@ def effect(size, pairs, unit="px", um_per_px=None) -> str | None:
         if entry.get("unit") == "points":
             return f"{points(abs(size))} points {low if size < 0 else high}"
         if entry.get("unit"):
-            return f"{abs(size):,.3g} {'fewer' if size < 0 else 'more'} {entry['unit']}"
+            return f"{plain(abs(size), '')} {'fewer' if size < 0 else 'more'} {entry['unit']}"
         return f"{entry['said']} {abs(size):.2g} {'lower' if size < 0 else 'higher'}"
     if tool == "polarization":
         return f"mean score {abs(size):.3g} {'lower' if size < 0 else 'higher'}"
@@ -415,7 +419,7 @@ def effect(size, pairs, unit="px", um_per_px=None) -> str | None:
 
 
 def interval(lo, hi, pairs, unit="px") -> str | None:
-    from plexora.plugins.scimap.server.headlines import times
+    from plexora.plugins.scimap.server.headlines import plain, times
 
     if lo is None or hi is None:
         return None
@@ -424,7 +428,7 @@ def interval(lo, hi, pairs, unit="px") -> str | None:
         return f"{times(lo)} to {times(hi)}"
     if entry:
         return (f"{points(lo, '+')} to {points(hi, '+')} points" if entry.get("unit") == "points"
-                else f"{lo:+,.3g} to {hi:+,.3g}" + (f" {entry['unit']}" if entry.get("unit") else ""))
+                else f"{plain(lo)} to {plain(hi)}" + (f" {entry['unit']}" if entry.get("unit") else ""))
     logged = (pairs or {}).get("tool") == "interaction" or (pairs or {}).get("chance")
     return f"{times(lo)} to {times(hi)}" if logged else f"{lo:+.3g} to {hi:+.3g}" + (
         "" if (pairs or {}).get("tool") == "polarization" else f" {unit}")

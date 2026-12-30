@@ -25,7 +25,7 @@ def fresh():
 def _paid(monkeypatch, credits=12, by_value=()):
     """Gating on the images possible, at a price, without images: what would run is recorded."""
     runs = []
-    monkeypatch.setattr(autogates, "_on_images", lambda session, per: {
+    monkeypatch.setattr(autogates, "_on_images", lambda session, per, names=None: {
         "credits": credits, "by_value": list(by_value), "runs": [{"project": p, "markers": m} for p, m in per.items()]})
     monkeypatch.setattr(autogates, "_look", lambda call, session, way, on_look=None: runs.append(way) or {"credits": 7.0, "why": None})
     return runs
@@ -40,8 +40,7 @@ def test_a_small_mouse_panel_is_gated_and_says_what_is_missing():
     assert said["name_by"] == "gating" and "too few" in said["why"]
     assert neutrophil["known_by"] == ["Ly6G"] and dendritic["known_by"] == ["CD11C"]
     assert "Macrophage" in dendritic["also_on"] and dendritic["would_help"] and not dendritic["sure"]
-    assert said["rules"] == [{"name": "neutrophils", "rule": "Ly6G+, CD11C-"},
-                             {"name": "dendritic cells", "rule": "CD11C+, Ly6G-"}]
+    assert said["rules"] == [{"name": "neutrophils", "rule": "Ly6G+"}, {"name": "dendritic cells", "rule": "CD11C+"}]
 
 
 def test_a_kind_of_a_type_sits_inside_it():
@@ -108,7 +107,7 @@ def test_gates_that_are_there_are_used_however_they_were_set(world, monkeypatch)
     autogates.gate(world.id, ["CD8"], by=BY)
     assert autogates.route(world.id, ["CD8"])["method"] is None    # this notebook's own Gate step settled it
     world.clear()
-    monkeypatch.setattr(autogates, "_on_images", lambda session, per: {"why": autogates.NOT_HERE})
+    monkeypatch.setattr(autogates, "_on_images", lambda session, per, names=None: {"why": autogates.NOT_HERE})
     said = autogates.gate(world.id, ["CD8"], by=BY)
     assert (said["set_on"], said["why_not_images"]) in (("already set", autogates.NOT_HERE), ("the values", autogates.NOT_HERE))
     cell = next(c for c in world.cells() if c["id"] == said["cell_id"])
@@ -197,7 +196,8 @@ def test_credits_are_asked_about_and_a_no_fits_the_gates(world, monkeypatch, scr
     cid = world.ask("gate it", )
     said = world.settled(cid)
     asked = next(e for e in said["events"] if e["event"] == "approval_requested")
-    assert "up to 12 credits" in asked["purpose"] and "skip" in asked["purpose"] and marker in asked["purpose"]
+    # Both ways are named: the page's two buttons are read off these words (scimapAssistant.js, `approval`).
+    assert "up to 12 credits" in asked["purpose"] and "Fitted to the data" in asked["purpose"] and marker in asked["purpose"]
     assert not runs and "gate" not in [c["tool"] for c in world.cells()]
     world.post("/assistant/approve", conversation=cid, approval=asked["approval_id"],
                decision="approve" if agrees else "deny")
@@ -207,15 +207,26 @@ def test_credits_are_asked_about_and_a_no_fits_the_gates(world, monkeypatch, scr
     assert next(e for e in said["events"] if e["event"] == "tool_result" and e["tool"] == "scimap_gate")["ok"]
 
 
-def test_automatic_mode_asks_nothing(world, monkeypatch, scripts):  # noqa: F811
+def test_automatic_mode_asks_which_way_too(world, monkeypatch, scripts):  # noqa: F811
+    """Credits or the free fit is the person's choice in every mode (owner, 2026-12-29)."""
     runs = _paid(monkeypatch)
     world.client.patch(world.base + "/assistant", json={"mode": "auto"})
     autogates.gate(world.id, ["CD8"], "values", by=BY)
     scripts(_gate("PanCK"))
     monkeypatch.setattr(autogates, "_open", lambda document, work, markers, again, _was=autogates._open: (  # noqa: SLF001
         {m: list(work["images"]) for m in markers} if not runs else _was(document, work, markers, again)))
-    said = _finish(world, world.ask("gate it"))
-    assert "approval_requested" not in kinds(said) and len(runs) == 1
+    cid = world.ask("gate it")
+    said = world.settled(cid)
+    asked = next(e for e in said["events"] if e["event"] == "approval_requested")
+    assert not runs and "Fitted to the data" in asked["purpose"]
+    world.post("/assistant/approve", conversation=cid, approval=asked["approval_id"], decision="approve")
+    assert "approval_requested" in kinds(_finish(world, cid)) and len(runs) == 1
+
+
+def test_automatic_mode_asks_nothing_where_there_is_nothing_to_pay(world, scripts):  # noqa: F811
+    world.client.patch(world.base + "/assistant", json={"mode": "auto"})
+    scripts(_gate("PanCK"))
+    assert "approval_requested" not in kinds(_finish(world, world.ask("gate it")))
 
 
 # -- the whole of it ---------------------------------------------------------------------------
@@ -314,7 +325,7 @@ def test_a_price_nobody_was_told_is_never_spent(world, monkeypatch):  # noqa: F8
     monkeypatch.setattr(autogates, "request", lambda *a, **k: {"markers": ["CD3"], "credits": 30})
     assert backend.invoke("scimap_gate", {"markers": ["CD3"]}, policy=policy)["ok"]
     assert seen == [(None, 0)]    # no credits to spend: a paid way is not open to it
-    assert backend.permission("scimap_gate", {"markers": ["CD3"]}) == "source_file_write"
+    assert backend.permission("scimap_gate", {"markers": ["CD3"]}) == "destructive"
     assert backend.invoke("scimap_gate", {"markers": ["CD3"]}, policy=policy, approved=True)["ok"]
     assert seen[-1] == (None, 30)
 

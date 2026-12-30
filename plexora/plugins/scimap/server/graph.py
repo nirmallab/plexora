@@ -507,6 +507,9 @@ def classification() -> dict:
     for why, keys in (functions.get("not_offered") or {}).items():
         for key in keys:
             out[key] = ("not_offered", why)
+    for tool_id, record in ADDED.items():    # a tool that came through the registry says what it calls itself
+        for key in record.get("calls") or []:
+            out.setdefault(key, ("step", tool_id))
     return out
 
 

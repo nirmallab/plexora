@@ -20,6 +20,7 @@ _FINE = 0.05
 _DOING = {"composition": "count each cell type", "expression": "measure the markers",
           "distance": "measure how far apart the cell types sit", "neighborhoods": "look for mixtures of cells that recur",
           "markers": "find the markers of each group", "umap": "draw the cells as a map",
+          "outline": "outline each structure", "regions": "keep them as ROIs",
           "association": "test it against the outcome", "survival": "test it against survival"}
 
 

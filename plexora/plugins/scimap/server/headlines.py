@@ -75,6 +75,12 @@ def none_pass(n, noun="") -> str:
     return " It does not pass" if n == 1 else " " + " ".join(["None of", f"{n:,}", *([noun] if noun else []), "passes"])
 
 
+def some_pass(hits, n, noun="", alpha=0.05) -> str:
+    """" 3 of 7 pairs pass an adjusted p below 0.05.", or of one " It passes a p below 0.05."."""
+    return f" It passes a p below {alpha:g}." if n == 1 else \
+        " " + " ".join([f"{hits:,} of {n:,}", *([noun] if noun else []), f"pass an adjusted p below {alpha:g}."])
+
+
 def plural(n, one, many=None) -> str:
     return one if n == 1 else (many or one + "s")
 
@@ -98,7 +104,7 @@ def p_text(p) -> str:
 
 def plain(v, sign="+") -> str:
     """A measured difference in digits: "+0.0912", "-1,136", never "-1.14e+03"."""
-    return f"{v:{sign},.0f}" if abs(v) >= 100 else f"{v:{sign}.3g}"
+    return f"{v:{sign},.0f}" if abs(v) >= 99.5 else f"{v:{sign}.3g}"
 
 
 def lower_higher(e) -> str:
@@ -146,7 +152,8 @@ def _words(work):
 # -- the unit line -----------------------------------------------------------
 
 
-def unit_line(record, work, *, n_cells=None, tested=False, groups=None, per_group=None, hand=False, kept=False) -> dict:
+def unit_line(record, work, *, n_cells=None, tested=False, groups=None, per_group=None, hand=False, kept=False,
+              paired=False) -> dict:
     """The unit and its count in words.
 
     `record` is the run's `experimental_unit` (`{unit, nReplicates}`). A step
@@ -186,7 +193,9 @@ def unit_line(record, work, *, n_cells=None, tested=False, groups=None, per_grou
     elif tested and name and name != "cell" and isinstance(n, int):
         one, many = _replicate_word(name, sample)
         split = ""
-        if groups is not None and per_group is not None and len(groups) == len(per_group) and len(groups) > 1:
+        if paired:
+            split = ", each compared with itself"
+        elif groups is not None and per_group is not None and len(groups) == len(per_group) and len(groups) > 1:
             from plexora.plugins.scimap.server.results import word_ranks
 
             # Grades as graded (absent, mild, marked); any other groups as the test lists them.
@@ -195,7 +204,7 @@ def unit_line(record, work, *, n_cells=None, tested=False, groups=None, per_grou
             tally = sorted(tally, key=lambda pair: ranks[pair[0]]) if ranks else tally
             split = " (" + ", ".join(f"{int(k):,} {g}" for g, k in tally) + ")"
         out.update(unit=one, describes=False,
-                   text=f"{n:,} {plural(n, one, many)}{split}, {images if kept else 'each counted once'}")
+                   text=f"{n:,} {plural(n, one, many)}{split}{'' if paired else f", {images if kept else 'each counted once'}"}")
     else:
         cell_part = f", {n_cells:,} {cells}" if isinstance(n_cells, int) else ""
         each = f", each counted separately" if name == "cell" else ""
@@ -243,7 +252,7 @@ def _effect_phrase(row, groups, reference, pairs=None):
     other = row.get("effect_group")
     if not other or str(other) == "nan":
         other = _other_arm(row, groups, reference)
-    vs = f" in {other} vs {reference}" if reference not in (None, "") and other else ""
+    vs = _against(other, reference) if reference not in (None, "") and other else ""
     lo, hi = _finite(row.get("ci_low")), _finite(row.get("ci_high"))
     level = _finite(row.get("ci_level"))
     if kind == "log2ShareRatio":
@@ -268,6 +277,16 @@ def _effect_phrase(row, groups, reference, pairs=None):
     elif note and str(note) != "nan":
         extra.append(str(note))
     return phrase, extra
+
+
+#: How a place in words opens: "Within 25 µm of Tumor", "Farther from Tumor".
+_A_PLACE = ("Within ", "Farther ", "Inside ", "Outside")
+
+
+def _against(other, reference) -> str:
+    """" in dMMR vs pMMR", and of places in words " within 25 µm of Tumor vs farther from Tumor"."""
+    a, b = (f"{v[0].lower()}{v[1:]}" if str(v).startswith(_A_PLACE) else str(v) for v in (other, reference))
+    return f" {a} vs {b}" if a != str(other) else f" in {a} vs {b}"
 
 
 def floored(row) -> str:
@@ -479,6 +498,17 @@ def group_words(params) -> dict:
     return {g: f"{word} = {re.sub(r'\.0+$', '', g)}" for g in groups}
 
 
+def without_place(feature, params) -> str:
+    """A number of each part of an image, without the column that splits it: the groups already name it."""
+    return str(feature).removesuffix(f", by {str((params or {}).get('groupBy') or '').replace('/', ' ')}")
+
+
+def in_pairs(params) -> bool:
+    """Whether a comparison is of two places of the same images."""
+    params = params or {}
+    return bool(params.get("pairBy")) and "::" in str(params.get("replicateBy") or "")
+
+
 def fold_words(by, samples, references) -> dict:
     """`group_words` of Fold change's samples and its reference: "less in Recurred = no", never "less in no"."""
     return group_words({"groupBy": by, "groups": [*dict.fromkeys([*map(str, samples), *map(str, references)])]})
@@ -528,7 +558,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
     ranked = rank_compare(rows, by_p=ranked_by(pairs))
     contract = {"effect": params.get("effectMeasure") or (rows[0].get("effectType") if rows else None),
                 "reference": reference, "groups": groups, "per_group": per, "n_tests": len(rows), **g,
-                **({"smallest_group": smallest} if smallest is not None else {})}
+                **({"smallest_group": smallest} if smallest is not None else {}), **({"paired": True} if in_pairs(params) else {})}
     said = group_words(params)
     if said:
         # Groups that are numbers ("1.0 vs 0.0") are said with their column ("dead = 1 vs dead = 0"); the
@@ -569,12 +599,18 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
             extra.insert(0, f"the group furthest from {reference}")
         # Statistics (owner): the n behind the lead, and its adjusted p when the design can reach one.
         tally = _arm_tally(lead, groups, per, reference, many)
+        if tally and in_pairs(params):
+            tally = f"in {tally.split(' ')[0]} {many}, each compared with itself"
         if tally:
             extra.append(tally)
         p_adj = _finite(lead.get("pval_adj"))
         if p_adj is not None and g["note"] is None:
             extra.append(f"adjusted p {p_text(p_adj)}" + (f", one test of all {len(groups)} groups" if one_test
                                                           else ""))
+        equal = [str(c) for c in (params.get("covariates") if params.get("covariates") is not None else [])]
+        if equal:
+            was = _finite(lead.get("unadjusted_pval"))
+            extra.append(f"with {' and '.join(equal)} held equal" + (f", p {p_text(was)} without" if was is not None and g["note"] is None else ""))
         rest = f" ({'; '.join(extra)})" if extra else ""
     from plexora.plugins.scimap.server import resultpairs
 
@@ -610,7 +646,7 @@ def compare(rows, params, *, noun="cell types", hand=False, sample_word="sample"
         hits = sum(1 for r in rows if (_finite(r.get("pval_adj")) or 1.0) < alpha)
         if len(groups) > 2 and len({str(r.get("feature")) for r in rows}) < len(rows):
             noun = "comparisons"  # each feature once per group, never "6 of 24 cell types"
-        rest += (f" {hits} of {len(rows)} {noun} pass an adjusted p below {alpha:g}." if hits else
+        rest += (some_pass(hits, len(rows), noun, alpha) if hits else
                  f"{none_pass(len(rows), noun)} an adjusted p below {alpha:g}; that does not show they are "
                  "alike.")
         contract["passing"] = hits
@@ -887,7 +923,7 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
         if not hits and len(rows) > 1:
             strong, rest = _none_leads("No clear link with the outcome", strong, extra, rows, noun)
         else:
-            rest += (f" {hits} of {len(rows)} {noun} pass an adjusted p below {ALPHA:g}." if hits else
+            rest += (some_pass(hits, len(rows), noun, ALPHA) if hits else
                      f"{none_pass(len(rows), noun)} an adjusted p below {ALPHA:g}; that does not show they "
                      "do not matter.")
     if lo is not None and hi is not None and lo <= 0.5 <= hi:
@@ -1026,7 +1062,7 @@ def survival(rows, params, *, column=None, what="composition", pairs=None, hand=
         if not hits and len(rows) > 1:
             strong, rest = _none_leads("No clear link with time to the event", strong, extra, rows, noun)
         else:
-            rest += (f" {hits} of {len(rows)} {noun} pass an adjusted p below {ALPHA:g}." if hits else
+            rest += (some_pass(hits, len(rows), noun, ALPHA) if hits else
                      f"{none_pass(len(rows), noun)} an adjusted p below {ALPHA:g}; that does not show they "
                      "do not matter.")
     if events is not None and int(events) < 20:
@@ -1797,9 +1833,20 @@ def trends(found, reference, *, n, unit="image", min_p=None, reach="", left_out=
                               "over all cells but not the same way inside any cell type: that is which cells are there, "
                               "not cells that change.", "kind": "caveat"})
     if not kept:
-        return {"headline": {"strong": f"No {feature_word} rises or falls with distance from {ref} across the {many}",
-                             "rest": f" ({count(len(found), 'trend')}, {count(n, unit)})." + gone},
-                "contract": contract, "notes": notes}
+        strong = f"No {feature_word} rises or falls with distance from {ref} across the {many}"
+        rest = f" ({count(len(found), 'trend')}, {count(n, unit)})."
+        # Few patients over many genes cannot pass, however well they agree: that is not the same as no change.
+        most = max((t["n"] for t in found), default=0)
+        same = sorted((t for t in found if t["n"] == most >= 3 and not t["light"] and most in (t["near"], t["far"])),
+                      key=lambda t: (not t.get("carrier"), -abs(t["median"])))
+        if same and min_p is not None and min_p * len(found) >= alpha * len(same):
+            strong = f"No {feature_word}'s change with distance from {ref} can be proven with {count(n, unit)}"
+            rest = (f": over {len(found):,} trends none can pass, however well the {many} agree. {len(same):,} go the same "
+                    f"way in all {most}, first " + _and([f"{named(t)} ({'falls' if t['median'] < 0 else 'rises'}, median "
+                                                         f"{t['median']:+.2f})" for t in same[:3]]) + ".")
+            notes.append({"text": f"Test fewer {feature_word}s, chosen before looking at these, to be able to tell.",
+                          "kind": "caveat"})
+        return {"headline": {"strong": strong, "rest": rest + gone}, "contract": contract, "notes": notes}
     lead = kept[0]
     way = "falls" if lead["median"] < 0 else "rises"
     agree = lead["near"] if lead["median"] < 0 else lead["far"]
@@ -2039,7 +2086,7 @@ def mixed_model(rows, params, *, groups=None, images=None, per_patient=None, com
     else:
         contract["passing"] = len(passed)
         noun = noun if len({str(r.get("feature")) for r in rows}) == len(rows) else "comparisons"
-        rest += f" {len(passed)} of {len(fitted)} {noun} pass an adjusted p below {ALPHA:g}." if passed else ""
+        rest += some_pass(len(passed), len(fitted), noun, ALPHA) if passed else ""
     rest += spread + _mixed_left(short, least, many)
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract,
             "notes": _mixed_notes(fitted, notes, contract, column, one, sample_word)}
@@ -2696,7 +2743,7 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
         def nearest(p):
             # A kind to its own kind is to the nearest *other* cell of it.
             to = feature_name(p["to"], column)
-            return f"the nearest other {to} cell" if str(p["from"]) == str(p["to"]) else f"the nearest {to}"
+            return f"the nearest other {to}{'' if to.lower().endswith(('cell', 'cells')) else ' cell'}" if str(p["from"]) == str(p["to"]) else f"the nearest {to}"
 
         strong = (f"{_capital(kind(near['from']))} to {nearest(near)}: "
                   f"{times(near['log_ratio'])} the distance expected by chance")
@@ -2932,6 +2979,16 @@ def labels(body, tool) -> dict:
     """Clusters, cell types, names, neighborhoods: how many, and how even."""
     noun = {"neighborhoods": "neighborhoods", "cluster": "clusters", "celltypes": "cell types"}.get(tool, "groups")
     groups = body.get("groups") or []
+    bare = body.get("unnamed") or {}
+    if tool == "celltypes" and bare.get("cells") and len(groups) > 1:
+        # The cells with no type are not a type: "10 cell types, the largest 47%" was the Unknown ones.
+        named = [g for g in groups if str(g["id"]) != str(body.get("unnamed_as", "Unknown"))]
+        top = max(named, key=lambda g: g.get("count") or 0)
+        n = body.get("n_cells") or 0
+        return {"headline": {"strong": f"{len(named)} cell {'type' if len(named) == 1 else 'types'}",
+                             "rest": f" across {n:,} cells. The largest is {top['id']}, {share_text(top['count'], n)}; "
+                                     f"{share_text(bare['cells'], n)} have no type."},
+                "contract": {"effect": None, "p_read": False, "describes": True}}
     if len(groups) == 1:
         more = " Raise the resolution to look for more." if tool == "cluster" else ""
         return {"headline": {"strong": f"One {noun[:-1]}", "rest": f" holds every cell ({body.get('n_cells', 0):,}).{more}"},
@@ -2962,6 +3019,35 @@ def cluster_warnings(groups, n_cells, n_markers, noun="markers") -> list[str]:
         out.append(f"Clustered on {count(n_markers, noun[:-1], noun)}: too few to tell cell types apart.")
     if n_cells is not None and n_cells < FEW_CELLS:
         out.append(f"Only {n_cells:,} cells: too few for stable clusters.")
+    return out
+
+
+_BOTH = re.compile(r"^Cannot separate (.+?) from (.+?) in this cluster")
+_FITS_NONE = re.compile(r"^.+ high, but no cell type fits the full profile")
+#: Types too broad to be a cluster's name: a cluster that is only this holds several.
+_WHOLE = frozenset({"immune", "lymphoid", "lymphocyte", "stromal"})
+_PART = re.compile(r".+-\d+")
+
+
+def two_kinds(body) -> dict:
+    """`{cluster: the kinds, in words}` of the clusters whose markers say more than one kind of cell, by tl.nameClusters'
+    own notes. Not two of one family (monocytes and macrophages: "Myeloid" is their name), nor a part of a cluster that
+    was split already."""
+    out = {}
+    for row in (body or {}).get("names") or []:
+        if not isinstance(row, dict) or _PART.fullmatch(str(row.get("cluster"))):
+            continue
+        first = (row.get("candidates") or [{}])[0]
+        kind = row.get("type") or first.get("type")
+        if kind and str(kind) not in _WHOLE:
+            continue
+        for note in map(str, row.get("notes") or []):
+            both = _BOTH.match(note)
+            if both:
+                out[str(row.get("cluster"))] = f"{both[1]} and {both[2]}"
+                break
+            if kind and _FITS_NONE.match(note):
+                out[str(row.get("cluster"))] = f"{str(first.get('name') or kind).lower()} cells of no single type"
     return out
 
 
@@ -3246,6 +3332,9 @@ def composition(body, sample_word="image", column=None) -> dict:
     out = {"headline": {"strong": f"{len(cats)} {noun}", "rest": rest}, "contract": contract}
     if body.get("density_ask"):
         out["notes"] = [{"text": body["density_ask"], "kind": "ask"}]
+    if body.get("no_value"):
+        out["notes"] = [*out.get("notes", ()), {"kind": "caveat", "text": f"{body['no_value']:,} cells have no value in "
+                        f"{column_title(column) if column else 'this column'} and are left out of the shares."}]
     return out
 
 

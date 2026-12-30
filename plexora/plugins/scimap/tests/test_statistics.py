@@ -293,10 +293,10 @@ def test_compare_expression_measure_pair_strata_and_reference_arguments(world):
 
 def test_compare_refuses_too_few_replicates_naming_each_group(monkeypatch, world):
     work, doc = _work(), {"cells": []}
-    # Adjusted for site: site A holds responders only, so it is refused with the level and the counts.
+    # Within each site: site A holds responders only, so it is refused with the level and the counts.
     with pytest.raises(ValueError) as said:
         tools.effective("compare", {"by": "response", "source": "ct", "strata": "site"}, work, doc, "c1")
-    assert str(said.value).startswith("Adjusted for site: in A, response has R (6). Each level needs two groups "
+    assert str(said.value).startswith("Within each site: in A, response has R (6). Each level needs two groups "
                                       "with 3 samples each")
     # Within each condition: 3 R and 3 NR in both, so it runs.
     eff = tools.effective("compare", {"by": "response", "source": "ct", "strata": "condition"}, work, doc, "c1")

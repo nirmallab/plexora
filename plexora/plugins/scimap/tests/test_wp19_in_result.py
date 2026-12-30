@@ -176,6 +176,13 @@ def test_owner_wp19_composition_stacked_and_one_image():
     assert said[0]["text"] == "B cell is the largest share in a: 50% of the cells (500)."
 
 
+def test_whether_alike_images_share_a_group_is_counted():
+    """It was guessed from one cell type's shares (2026-12-30)."""
+    said = _texts(reading.in_result("composition", "similarity", {**COMPOSITION, "by": "arm"}, mode="imaging"))
+    assert "The most similar image is of the same arm for 4 of 4 images; by chance it would be about 1." in said
+    assert "same arm" not in _texts(reading.in_result("composition", "similarity", {**COMPOSITION, "image_groups": {}}, mode="imaging"))
+
+
 def test_owner_wp19_compare_tested_reads_p_only_when_reachable():
     table = {"columns": [{"key": "type"}, {"key": "effect"}, {"key": "lo"}, {"key": "hi"}, {"key": "p"},
                          {"key": "padj"}, {"key": "test"}],

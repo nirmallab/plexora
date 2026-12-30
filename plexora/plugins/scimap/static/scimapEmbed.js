@@ -1044,7 +1044,7 @@ window.ScimapEmbed = (function () {
                 // View in tissue reads as one control across the notebook: outlined, the image mark (`.sm-view-tissue`).
                 const openViewer = this.o.onOpenInViewer && !this.readOnly ? h("button.sm-emb-btn.sm-view-tissue", { type: "button",
                     "data-tip": "This embedding in a window over the tissue; a selection there shows on the image",
-                    onclick: () => this.o.onOpenInViewer(this.handoff()) }, icon("image", 14), "View in tissue") : null;
+                    onclick: () => this.o.onOpenInViewer(this.handoff()) }, icon("image", 14), h("span.sm-emb-view-word", null, "View in tissue")) : null;
                 this.downloadButton = this.iconButton("download", "Download the figure", (e) => this.o.download && this.o.download(e.currentTarget), ".is-box");
                 this.keyField = h("span.sm-emb-keyfield", { hidden: true }, this.keySelect);
                 // A map that may show its image (`imageToggle`: View data's Spatial): the cells alone or over the
@@ -3322,6 +3322,7 @@ window.ScimapEmbed = (function () {
                 if (this.pairHeat) this.loadPairDensity();
                 this.paintPolarKey();
             }
+            if (!recolor && JSON.stringify(spec.shown || null) !== JSON.stringify(before.shown || null)) { this.paintColors(); this.paintLegend(); }
             if (Number(spec.points || 1) !== Number(before.points || 1)) this.gl.setStyle({ scale: this.pointScale() });
             this.paintAll();
             if (moved || ((spec.heat || {}).column || null) !== ((before.heat || {}).column || null)) this.loadHeat();
@@ -3507,8 +3508,13 @@ window.ScimapEmbed = (function () {
             // Over the image, the groups the map is not about (outside the zone, in no patch) start off: they are most
             // of the cells, and their outlines covered the tissue. A click in the legend brings them back.
             const quiet = this.showsImage() && meta && meta.column === column && meta.quiet || [];
-            const key = column + (quiet.length ? "|image" : "");
-            if (!this.hidden.has(key)) this.hidden.set(key, new Set(quiet.map((g) => meta.categories.indexOf(g)).filter((c) => c >= 0)));
+            // The groups chosen on the plot (`shown`): the rest start off, and the legend turns them on as ever.
+            const shown = meta && meta.column === column && meta.categories && this.scatter && this.scatter.color === column && this.scatter.shown || null;
+            const key = column + (quiet.length ? "|image" : "") + (shown ? "|" + shown.join("|") : "");
+            if (!this.hidden.has(key)) {
+                this.hidden.set(key, new Set(shown ? meta.categories.map((g, i) => (shown.includes(g) ? -1 : i)).filter((i) => i >= 0)
+                    : quiet.map((g) => meta.categories.indexOf(g)).filter((c) => c >= 0)));
+            }
             return this.hidden.get(key);
         }
 
@@ -5604,6 +5610,11 @@ window.ScimapEmbed = (function () {
                                      onImageMode: options.onImageMode || embed.o.onImageMode,
                                      onImageSwitch: options.onImageSwitch || null });
             if (options.scatter) embed.setScatter(options.scatter);
+            // The step's color was set elsewhere (the assistant, an undo): the plot follows it.
+            else if (options.color && options.color !== embed.o.color) {
+                embed.o.color = options.color;
+                if (options.color !== embed.state.column) embed.setColumn(options.color);
+            }
         }
         if (options.leading || options.trailing) embed.setBarExtras(options.leading, options.trailing);
         if (options.beside || embed.besideNodes) embed.setBeside(options.beside);

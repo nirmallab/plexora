@@ -73,6 +73,9 @@ def plan_writes(document, work, body) -> dict:
         entry = {"category": str(item.get("category") or "Region"), "name": str(item.get("name") or ""),
                  "geometry": regions.to_pixels(frame(item.get("image")), _geometry(item.get("geometry"))),
                  "method": "lasso", "origin": {"source": "notebook", "at": time.strftime("%Y-%m-%dT%H:%M:%S")}}
+        if item.get("from_step"):    # outlinestep.keep: which step's outline it is
+            entry["origin"]["id"] = str(item["from_step"])
+            entry["method"] = "imported"
         if _color(item.get("color")):
             entry["color"] = _color(item.get("color"))
         if item.get("locked"):
@@ -217,7 +220,7 @@ def save(notebook_id, body) -> dict:
 
         if install.supports("region_ids"):
             params["ids"] = True
-        ops.append({"op": "add_cell", "tool": "regions", "params": params})
+        ops.append({"op": "add_cell", "tool": "regions", "params": params, **({"by": body["by"]} if body.get("by") else {})})
     elif cell is not None and params:
         ops.append({"op": "set_params", "id": cell["id"], "params": params})
     if ops:

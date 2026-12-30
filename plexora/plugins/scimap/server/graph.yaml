@@ -961,4 +961,4 @@ functions:
       sp.normalizeSpatialDensity, sp.spatialColocalization, sp.spatialNeighbors, sp.spatialSimilarityLookup,
       sp.tileTissue]
     statistics not offered yet: [tl.clusterQuality, tl.cohortDesign, tl.concatenate, tl.featureAssociation,
-      tl.gmmGate, tl.populationArea, tl.pseudobulk, tl.summarizeSamples]
+      tl.gmmGate, tl.populationArea, tl.pseudobulk, tl.sampleSize, tl.summarizeSamples]

@@ -9,6 +9,7 @@ What the script is given:
     adata    the notebook's data, whole: obs, X, layers, obsm, obsp, uns
     cells    adata.obs with `image`, `x`, `y` (in `unit`) beside its columns
     tables   `tables["<step id>"]`, the table of another step
+    subsets  `subsets["Macrophage"]`, the cells of a subset (or of "All cells") with the columns made on it
     colors, markers, unit, files, sm (SCIMAP Pro), plt, np, pd, and every library installed
 
 What it leaves is what the step made: new columns on `adata.obs`, new entries of `layers`, `obsm`, `obsp` and `uns`,
@@ -112,14 +113,31 @@ def plan(params, work, document, cell_id) -> dict:
                    work.get("y_column") or "Y_centroid")
     names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
     sections = [f"obs:{c}" for c in ((image, x, y) if {"cells", "sm"} & names else ())]
-    if markers or {"X", "to_df", "obs_vector", "raw"} & texts or {"sm", "blocks"} & names:
+    if "positive" in names:
+        from plexora.plugins.scimap.server import outlinestep
+
+        outlinestep.gates_first(work, document, markers)
+        sections += ["X", "uns:gates"]
+    elif markers or {"X", "to_df", "obs_vector", "raw"} & texts or {"sm", "blocks"} & names:
         sections.append("X")
     for slot in ("layers", "obsm", "obsp", "uns"):
         sections += [f"{slot}:{k}" for k in work.get(slot) or () if k in texts and f"{slot}:{k}" not in mine and k != "X"]
-    return {"key": KEY, "kwargs": {"code": code}, "label": None, "title": title(p), "code": code, "mine": mine,
+    sets = [[str(d["name"]), d["id"]] for d in _sets(document, cell_id)] if "subsets" in names else []
+    sets = [s for s in sets if s[0] in texts] or sets
+    return {"key": KEY, **({"subsets": sets} if sets else {}), "kwargs": {"code": code}, "label": None, "title": title(p), "code": code, "mine": mine,
             "packages": pyenvs.named(p.get("packages")), "columns": columns, "markers": markers, "steps": steps,
             "inputs": {f"column:{c}": c for c in columns} or {"column:image": image},
             "reads_sections": sections + plotstep.sections_of(steps, document)}
+
+
+def _sets(document, cell_id=None) -> list:
+    """The notebook's data: all cells and each subset, for a step in place the ones made above it."""
+    from plexora.plugins.scimap.server import notebooks, subsetstep
+
+    order = [c["id"] for c in (document or {}).get("cells") or ()]
+    below = {subsetstep.data_id(c) for c in order[order.index(cell_id):]} if cell_id in order else set()
+    return [d for d in notebooks.data_list(document or {}) if d["id"] not in below
+            and d.get("name") and d.get("path") and os.path.exists(d["path"])]
 
 
 def title(params) -> str:
@@ -160,11 +178,17 @@ def make(notebook_id, eff, document, work, folder, job=None) -> None:
             job.say("Reading the cells")
         seen = {**eff, "markers": [], "matrix": None}
         cells, colors, unit = plotstep._cells(seen, document, work)  # noqa: SLF001
-        given = {"cells": {c: cells[c].array if c == "image" else cells[c].to_numpy() for c in ("image", "x", "y")
+        gates, unused = _gates(eff, work, document)
+        given = {"gates": gates, "cells": {c: cells[c].array if c == "image" else cells[c].to_numpy() for c in ("image", "x", "y")
                            if c in cells}, "tables": tables}
         if job is not None:
             job.say("Running the script")
-        made = _work_out(notebook_id, eff, work, given, colors, unit, held, folder, job)
+        eff["subset_files"] = [[str(d["name"]), str(d["path"])] for d in _sets(document)
+                               if [str(d["name"]), d["id"]] in [list(s) for s in eff["subsets"]]] if eff.get("subsets") else []
+        try:
+            made = _work_out(notebook_id, eff, work, given, colors, unit, held, folder, job, notes=unused)
+        finally:
+            eff.pop("subset_files", None)
     except ValueError as problem:
         raise _refuse(problem) from None
     specs = made["made"]
@@ -172,7 +196,31 @@ def make(notebook_id, eff, document, work, folder, job=None) -> None:
     eff.update(writes_columns=specs, made=made["columns"], label=first, drew=bool(made.get("drew")))
 
 
-def _work_out(notebook_id, eff, work, given, colors, unit, held, into, job):
+def _gates(eff, work, document) -> tuple:
+    """`(gates, notes)`: the gates of the markers the script names, for `positive()`; and what to say of a script that
+    draws its own line through a marker somebody has gated."""
+    from plexora.plugins.scimap.server import outlinestep, tools
+
+    held = {}
+    if tools._rna(work):  # noqa: SLF001 -- counted, not stained: a cell is positive for a gene it holds a count of
+        images = [str(i) for i in work.get("images") or ()]
+        try:
+            layer = tools.counts_layer(work)
+        except ValueError:    # logged only: a count of none is 0 there too
+            layer = None
+        return {m: {"threshold": {i: 0.0 for i in images}, "layer": layer} for m in eff.get("markers") or ()}, []
+    for marker in eff.get("markers") or ():
+        found = outlinestep.gated(work, document, marker)
+        if found["threshold"]:
+            held[marker] = found
+    if not held or re.search(r"\bpositive\(", eff["code"]):
+        return held, []
+    names = ", ".join(held)
+    return held, [f"{names} {'has' if len(held) == 1 else 'have'} gates, one an image, which this script does not use. Which "
+                  f"cells are positive is given by positive(\"{next(iter(held))}\")."]
+
+
+def _work_out(notebook_id, eff, work, given, colors, unit, held, into, job, notes=()):
     import pandas as pd
 
     from plexora.plugins.scimap.server import pyenvs, runner
@@ -184,6 +232,7 @@ def _work_out(notebook_id, eff, work, given, colors, unit, held, into, job):
         with open(os.path.join(folder, "job.json"), "w", encoding="utf-8") as f:
             json.dump({"code": eff["code"], "path": str(work["path"]), "mine": eff.get("mine") or [], "colors": colors,
                        "markers": [str(m) for m in work.get("markers") or ()], "unit": unit, "cache": cache,
+                       "subsets": eff.get("subset_files") or [],
                        "files": str(files_of(notebook_id)), "packages": [held] if held else [],
                        "paths": [os.path.abspath(p) for p in sys.path if p and os.path.exists(p)]}, f)
         threads = str(max(1, (os.cpu_count() or 2) - 1))
@@ -217,9 +266,12 @@ def _work_out(notebook_id, eff, work, given, colors, unit, held, into, job):
             # What it printed before it stopped is how whoever wrote it finds out why.
             said = made.get("printed", "").strip()
             raise ValueError(made["error"][:1200] + (f"\nPrinted before that:\n{said[-1500:]}" if said else ""))
+        made["notes"] = [*(made.get("notes") or []), *notes]
         into.mkdir(parents=True, exist_ok=True)
         for name in ("made.h5", *(plotstep.FILES.values() if made.get("drew") else ())):
             shutil.copyfile(os.path.join(folder, name), into / name)
+        for whole in Path(folder).glob("table_*.csv"):    # a table longer than the page shows (handson.save_file)
+            shutil.copyfile(whole, into / whole.name)
         (into / "made.json").write_text(json.dumps(made), encoding="utf-8")
         return made
 
@@ -300,10 +352,14 @@ def _said(name, held, table, facts, n) -> dict:
         there = [(k, v) for k, v in counts.items() if k != "not set"]
         return {"strong": f"{name}: {len(there):,} group{'s' if len(there) != 1 else ''} of cells",
                 "rest": f". The largest is {there[0][0]}, {_share(there[0][1], n)} of cells." if there else "."}
+    if facts.get("per_part"):
+        return {"strong": f"{name}: a number for each part of an image", "rest": ", from {:.3g} to {:.3g}.".format(*facts["per_part"])}
     medians = [v for v in (facts.get("medians") or {}).values() if v == v]
     if not medians:
         return {"strong": f"{name}: a number for each cell", "rest": "."}
     low, high = min(medians), max(medians)
+    if facts.get("per_image"):
+        return {"strong": f"{name}: a number for each image", "rest": f", from {low:.3g} to {high:.3g}."}
     return {"strong": f"{name}: a number for each cell", "rest": f". Its median is {low:g}." if low == high else
             f". Its median is {low:g} to {high:g}, depending on the image."}
 
@@ -371,6 +427,9 @@ def script(eff, work, tables) -> list:
               "colors = COLORS if 'COLORS' in globals() else {}", f"unit = {'µm' if per else 'px'!r}", "files = ROOT / 'files'",
               "tables = {}"]
     lines += [f"tables[{step!r}] = pd.DataFrame({t['rows']!r}, columns={t['columns']!r})" for step, t in tables.items()]
+    if eff.get("subsets"):    # the exporter knows what each is called there
+        lines += ["subsets = {}", "for name, held in [" + ", ".join(f"({name!r}, __DATA_{data_id}__.obs)" for name, data_id in eff["subsets"]) + "]:",
+                  "    had = subsets.get(name)", "    subsets[name] = held if had is None else had.join(held[[c for c in held if c not in had]], how='outer')"]
     lines += ["", *str(eff.get("code") or "").splitlines(), ""]
     for name, held in (eff.get("made") or {}).items():
         if held["holds"] == "yes_no":
@@ -433,8 +492,10 @@ EXAMPLE = ('# How many cells lie within 30 µm of each one\n'
 #: What whoever writes the script is told (the assistant reads it with the tool's description).
 HOW = (
     "Any Python on the notebook's data. Given: `adata`, the whole AnnData; `cells`, adata.obs with `image`, `x`, `y` (in "
-    "`unit`) beside its columns, the same row names; `tables[\"c_1a2b3c4d\"]`, another step's table; `colors[\"column\"]`, "
-    "{value: hex}; `markers`, `unit`, `sm` (SCIMAP Pro), `plt`, `np`, `pd`; `files`, the notebook's Files folder, to read what "
+    "`unit`) beside its columns, the same row names; `tables[\"c_1a2b3c4d\"]`, another step's table; `subsets[\"Macrophage\"]`, the cells "
+    "of a subset with the columns made on it (\"All cells\" from one); `colors[\"column\"]`, "
+    "{value: hex}; `positive(\"CD8\")`, whether each cell is above that marker's gate (each image's own; a gene: whether "
+    "it holds a count): use it for any marker that has gates, never a cut of your own; `markers`, `unit`, `sm` (SCIMAP Pro), `plt`, `np`, `pd`; `files`, the notebook's Files folder, to read what "
     "a command put there; `blocks(layer=None)`, (start, stop, values) a run of cells at a time, for data larger than memory. "
     "Kept: new columns on adata.obs (True and False become Yes and No, text names groups, numbers are a measure; blank where "
     "None), new adata.layers, obsm, obsp and uns; tables in `numbers` (a DataFrame, or {name: DataFrame}); the last figure; "

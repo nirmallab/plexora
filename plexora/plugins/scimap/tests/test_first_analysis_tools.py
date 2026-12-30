@@ -20,7 +20,8 @@ def test_sidebar_runs_in_the_order_of_a_first_analysis():
                      # Statistics, after Spatial: each tests across samples, never cells.
                      "compare", "association", "survival",
                      # The Advanced analysis library: spatial steps used less often, then a mixed model and fold change.
-                     "proximity", "aggregates", "hotspots", "gradients", "boundary", "polarization", "mixed_model",
+                     # Outline regions is there with a SCIMAP Pro that has its function (outlinestep.py).
+                     "proximity", *(["outline"] if "outline" in tools.TOOLS else []), "aggregates", "hotspots", "gradients", "boundary", "polarization", "mixed_model",
                      "fold_change",
                      # Any other SCIMAP Pro function (functionstep.py), then a plot and a script (plotstep.py, pystep.py).
                      "function", "custom_plot", "python"]

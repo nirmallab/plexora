@@ -30,7 +30,7 @@ import threading
 import time
 from pathlib import Path
 
-from plexora.plugins.scimap.server import context as ctx
+from plexora.plugins.scimap.server import context as ctx, markernames
 from plexora.plugins.scimap.server.adapter import RunError
 
 IMAGE_COLUMN = "imageid"
@@ -1216,7 +1216,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     try:
         per = []
         calls = []
-        renamed = {}
+        renamed, called = {}, {}
         left_by_you, constant = set(), {}
         each = None
         if sample and len(infos) > 1:
@@ -1237,7 +1237,10 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
             adata, cell_col, call = _read_project(sm, info, sample=each or sample, say=say,
                                                   options=table_options)
             _text_with_blanks(adata)
-            renamed.update(rename_markers(adata, info, table_options))
+            applied = rename_markers(adata, info, table_options)
+            renamed.update(applied)
+            called[info["project"]] = markernames.recorded(
+                info, adata.var_names, applied, (options or {}).get("strip") if info.get("type") in ctx.TABULAR else None)
             # Markers the person left out from the data card (`leave_out`), named as the working file has them.
             out = [m for m in (options or {}).get("leave_out") or () if m in set(map(str, adata.var_names))]
             if out and len(out) < adata.n_vars:
@@ -1301,6 +1304,9 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
         # As applied to the names the reader gave (after any text was removed):
         # the exported script renames with exactly this.
         record["renamed"] = renamed
+    if any(called.values()):
+        # Which marker is which in the viewer, where the gates are (markernames.py).
+        record["marker_names"] = {p: held for p, held in called.items() if held}
     if left_by_you:
         record["markers_left_out"] = sorted(left_by_you)
     # Markers with one value in every cell of a table, and the tables (the data card names them).
@@ -1707,12 +1713,42 @@ def _obs_facts(obs, uns_get, image_column) -> dict:
                                                          else [str(v) for v in list(stored)])})
             else:
                 columns.append({"name": str(name), "kind": "id", "n": int(len(counts))})
+        elif numbered := _numbered_groups(series, obs[image_column] if image_column in obs.columns else None):
+            columns.append({"name": str(name), "kind": "category", "n": len(numbered), "categories": numbered,
+                            "colors": palette.assign(numbered, None)})
         else:
             columns.append({"name": str(name), "kind": "number"})
     image_counts = {}
     if image_column in obs.columns:
         image_counts = {str(k): int(v) for k, v in _text_counts(obs[image_column]).items()}
     return {"images": sorted(image_counts), "image_counts": image_counts, "columns": columns}
+
+
+#: The most groups of samples a column of whole numbers stands for (0 and 1, stage 1 to 4); more is an amount.
+NUMBERED_GROUPS = 4
+
+
+def _numbered_groups(series, images) -> list | None:
+    """The groups a column of whole numbers holds when each image has one of them and some image shares its own
+    ("responder" as 0 and 1), as text; else None: a number of each cell, or an amount of each patient."""
+    import numpy as np
+
+    if images is None or str(series.name) == str(images.name):
+        return None
+    values = np.asarray(series, dtype=float) if series.dtype.kind in "iuf" else None
+    if values is None or not len(values):
+        return None
+    # A few cells settle it for nearly every column, before any is read whole.
+    some = np.unique(values[:: max(1, len(values) // 200)])
+    some = some[np.isfinite(some)]
+    if len(some) > NUMBERED_GROUPS or (some % 1).any():
+        return None
+    held = series.dropna()
+    found = np.sort(held.unique())
+    if not 2 <= len(found) <= NUMBERED_GROUPS or not np.isfinite(found.astype(float)).all() or (found % 1).any():
+        return None
+    of = held.groupby(images[held.index].astype(str).to_numpy(), observed=True).nunique()
+    return [f"{v:g}" for v in found] if len(of) > len(found) and int(of.max()) == 1 else None
 
 
 def _text_counts(series, dropna=False):

@@ -43,7 +43,7 @@ MAX_JOBS = 200
 #: Progress is written to disk at most this often, unless its message changes.
 PERSIST_INTERVAL_S = 0.5
 
-_PRIVATE = ("_cancel", "_done", "_thread", "_folder", "_last_persist", "_steps")
+_PRIVATE = ("_cancel", "_done", "_thread", "_folder", "_last_persist", "_steps", "_told")
 
 #: Told every public record as it is written (`observe`). The website's page
 #: answers `GET /agent/v1/jobs/<id>` from what it was told while its worker is

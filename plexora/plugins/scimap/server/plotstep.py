@@ -7,7 +7,8 @@ run again, keeps its versions, goes out of date with the columns it reads and is
 
 What the code is given:
 
-    cells    one row per cell: `image`, `x`, `y` (in `unit`), and every column and marker it names
+    cells    one row per cell: `image`, `x`, `y` (in `unit`), and every column and marker it names; `umap_1` and
+             `umap_2` (any map of the cells the same way: `pca_1`) when the code names them
     tables   `tables["<step id>"]`, the table of another step
     colors   `colors["<column>"]`, the notebook's color of each value
     markers, unit, plt, np, pd
@@ -84,6 +85,10 @@ def check(code) -> ast.AST:
     def refuse(node, why):
         raise ValueError(f"Line {getattr(node, 'lineno', '?')}: {why}")
 
+    whole = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "adata"]
+    if whole and not any(isinstance(n.ctx, ast.Store) for n in whole):
+        refuse(whole[0], "a plot's code is given `cells`, a row per cell with image, x, y, and each column and marker it names "
+                         "(cells['CD3']), not adata.")
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             named = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
@@ -114,6 +119,7 @@ def check(code) -> ast.AST:
 def reads(tree, document, work, cell_id=None) -> dict:
     """`{columns, markers, steps}`: what the code names, by the texts written in it."""
     texts = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    texts |= {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}    # cells.phenotype
     names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
     panel = [str(m) for m in work.get("markers") or []]
     columns = [str(c["name"]) for c in work.get("columns") or []]
@@ -126,7 +132,69 @@ def reads(tree, document, work, cell_id=None) -> dict:
     lost = sorted(t for t in texts if re.fullmatch(r"c_[0-9a-f]{8}", t) and t not in steps)
     if lost:
         raise ValueError(f"This notebook has no other step {lost[0]}.")
-    return {"columns": [c for c in columns if c in texts and c not in markers], "markers": markers, "steps": steps}
+    held = [c for c in columns if c in texts and c not in markers]
+    signed = _signs(tree, document, work, set(columns) | set(panel))
+    return {"columns": held, "markers": markers, "steps": steps, "signed": signed,
+            "maps": _maps(document, work, texts - set(held) - set(markers) - set(signed))}
+
+
+def _signs(tree, document, work, known) -> dict:
+    """`{"Ki67+": [["Ki67", "+", {image: gate}, layer]]}`: the columns the code reads that say a marker's sign, by its gate
+    in each image. A name only written on the plot, as an axis label, is no column. (2026-12-30: twelve gates typed in.)"""
+    from plexora.plugins.scimap.server import cellsets, outlinestep, phenostep, tools
+
+    read = {n.value for sub in ast.walk(tree) if isinstance(sub, ast.Subscript) for n in ast.walk(sub.slice)
+            if isinstance(n, ast.Constant) and isinstance(n.value, str)} - known
+    read = {t for t in read if len(t) < 80 and t.rstrip()[-1:] in ("+", "-", "\u2212")}
+    if not read or not work.get("path"):
+        return {}
+    names, out = phenostep.Names(work), {}
+    for text in sorted(read):
+        signs = cellsets.signed(text, names)
+        if not signs:
+            continue
+        markers = [m for m, _s in signs]
+        if tools._rna(work):  # noqa: SLF001 -- counted: positive is a count of one or more
+            zero = {str(i): 0.0 for i in work.get("images") or ()}
+            try:
+                layer = tools.counts_layer(work)
+            except ValueError:    # logged only: a count of none is 0 there too
+                layer = None
+            out[text] = [[m, s, zero, layer] for m, s in signs]
+            continue
+        outlinestep.gates_first(work, document, markers)
+        held = {m: outlinestep.gated(work, document, m) for m in markers}
+        lost = [m for m in markers if not held[m]["threshold"]]
+        if lost:
+            raise ValueError(f"{lost[0]} has no gate in this data yet: gate it first (scimap_gate), then draw {text}.")
+        out[text] = [[m, s, held[m]["threshold"], held[m]["layer"]] for m, s in signs]
+    return out
+
+
+def _maps(document, work, texts) -> dict:
+    """`{"umap_1": ["umap_n15_md0p1", 0]}`: the axes of the cells' maps the code names. `umap` is the one of that name,
+    else the last one a step here made, else the last in the data."""
+    asked = {t: m for t in texts if (m := re.fullmatch(r"(?i)(?:X_)?([a-z][\w-]*?)[_ ]?([1-9]\d?)", t))}
+    if not asked or not work.get("path"):
+        return {}
+    from plexora.plugins.scimap.server import embedding
+
+    every = {re.sub(r"^x_", "", e["key"].lower()): e for e in embedding.catalogue(work)["embeddings"]}
+    made = [re.sub(r"^x_", "", str(((c.get("run") or {}).get("effective") or {}).get("label") or "").lower())
+            for c in (document or {}).get("cells") or [] if c.get("tool") in ("umap", "pca")]
+
+    def named(word):
+        alike = [k for k in every if re.match(rf"{re.escape(word)}(_|$)", k)]
+        return every.get(word) or next((every[k] for k in reversed(made) if k in alike), None) or (every[alike[-1]] if alike else None)
+
+    out = {}
+    for text, m in sorted(asked.items()):
+        entry = named(m[1].lower())
+        if entry and int(m[2]) <= entry["dims"]:
+            out[text] = [entry["key"], int(m[2]) - 1]
+        elif m[1].lower() in ("umap", "pca", "tsne"):
+            raise ValueError(f"The data has no {m[1].upper()} axis {m[2]}. Run that step first.")
+    return out
 
 
 def plan(params, work, document, cell_id) -> dict:
@@ -142,10 +210,13 @@ def plan(params, work, document, cell_id) -> dict:
     read = tools.expression_layer(work, p.get("layer")) if found["markers"] else {}
     return {"key": None, "kwargs": {}, "label": None, "title": title(p), "code": code,
             "columns": found["columns"], "markers": found["markers"], "steps": found["steps"],
+            **({"maps": found["maps"]} if found["maps"] else {}), **({"signed": found["signed"]} if found["signed"] else {}),
             "matrix": {"layer": read.get("layer"), "log": bool(read.get("log"))} if found["markers"] else None,
             "inputs": {f"column:{c}": c for c in found["columns"]} or
                       {"column:image": work.get("image_column") or "imageid"},
-            "reads_sections": sections_of(found["steps"], document)}
+            "reads_sections": sections_of(found["steps"], document)
+            + (["X", "uns:gates"] if found["signed"] else [])
+            + sorted({f"obsm:{key}" for key, _axis in found["maps"].values()})}
 
 
 def sections_of(steps, document) -> list:
@@ -211,6 +282,20 @@ def _cells(eff, document, work):
     for name in eff["markers"]:
         values = np.asarray(embedding.marker_values(work, name, matrix.get("layer")), dtype=np.float32)
         held[name] = np.log1p(np.clip(values, 0, None)) if matrix.get("log") else values
+    for name, signs in (eff.get("signed") or {}).items():
+        said = None
+        for marker, sign, gates, layer in signs:
+            cut = pd.Series(np.asarray(held["image"], dtype=object)).astype(str).map(gates).to_numpy(float) if "image" in held \
+                else np.full(len(next(iter(held.values()))), next(iter(gates.values())))
+            level = np.asarray(embedding.marker_values(work, marker, layer), dtype=np.float32)
+            above = pd.Series(level > cut.astype(np.float32) if sign == "+" else level <= cut.astype(np.float32)).astype(object).where(~np.isnan(cut), None)
+            said = above if said is None else above.where(said.notna(), None).where(above.isna() | said.isna(), above.eq(True) & said.eq(True))
+        held[name] = said.to_numpy() if said.isna().any() else said.astype(bool).to_numpy()
+    read = {}
+    for name, (key, axis) in (eff.get("maps") or {}).items():
+        if axis not in read.setdefault(key, {}):
+            read[key][axis] = embedding.coords(path, key, (axis, axis - 1 if axis else 1))[0].reshape(-1, 2)[:, 0]
+        held[name] = read[key][axis]
     n = len(next(iter(held.values()))) if held else 0
     return pd.DataFrame(held, index=pd.RangeIndex(n)), colors, "µm" if per else "px"
 
@@ -307,7 +392,10 @@ def run(notebook_id, eff, document, work, folder, job=None) -> dict:
             job.say("Drawing")
         draw(eff["code"], cells, tables, colors, eff["markers"], unit, folder, job)
     except ValueError as problem:
-        raise adapter.RunError("invalid_input", str(problem), title="The plot was not drawn") from None
+        said, more = str(problem), [str(c["name"]) for c in work.get("columns") or () if str(c["name"]) not in eff["columns"]]
+        if re.search(r"cells holds|no attribute|IndexError|KeyError", said) and more:    # `cells` has what the code names, no more
+            said += f". The data also has, once the code names them: {', '.join(more[:20])}"
+        raise adapter.RunError("invalid_input", said, title="The plot was not drawn") from None
     return {"outputs": [], "experimental_unit": None, "warnings": []}
 
 
@@ -383,6 +471,10 @@ def script(eff, work, tables) -> list:
         read = f"adata.obs_vector({marker!r}" + (f", layer={matrix['layer']!r})" if matrix.get("layer") not in
                                                  (None, "", "X") else ")")
         lines.append(f"cells[{marker!r}] = " + (f"np.log1p({read})" if matrix.get("log") else read))
+    for name, signs in (eff.get("signed") or {}).items():
+        held = [f"(adata.obs_vector({m!r}" + (f", layer={layer!r})" if layer not in (None, "", "X") else ")")
+                + f" {'>' if s == '+' else '<='} adata.obs[{image!r}].astype(str).map({gates!r}).to_numpy(float))" for m, s, gates, layer in signs]
+        lines.append(f"cells[{name!r}] = {' & '.join(held)}  # above the marker's gate in its image")
     lines += [f"markers = {list(eff.get('markers') or ())!r}",
               "colors = COLORS if 'COLORS' in globals() else {}", "unit = 'µm'" if _per(work) else "unit = 'px'", "tables = {}"]
     if _per(work) not in (None, 1.0):
@@ -407,7 +499,7 @@ EXAMPLE = ('counts = cells.groupby(["image", "phenotype"], observed=True).size()
 #: What whoever writes the code is told (the assistant reads it with the tool's description).
 HOW = (
     "Python that draws one matplotlib figure. Given: `cells`, a DataFrame with one row per cell, holding `image`, `x`, `y` "
-    "(in `unit`) and every column and marker named as text in the code (markers logged, as the plots show them); "
+    "(in `unit`) and every column and marker named as text in the code (markers logged, as the plots show them; `umap_1` and `umap_2` once a UMAP is there; `cells[\"Ki67+\"]`, whether each is above its image's gate); "
     "`tables[\"c_1a2b3c4d\"]`, another step's table as a DataFrame with the column names scimap_read_notebook shows; "
     "`colors[\"column\"]`, {value: hex}, the notebook's colors; `markers`, `unit`, `plt`, `np`, `pd`. "
     "%s can be imported. Leave the numbers drawn as a DataFrame in `numbers`: they are shown under the plot and "

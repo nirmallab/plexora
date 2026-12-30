@@ -42,8 +42,15 @@ def load(family) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+#: Families whose step is there only with a SCIMAP Pro that has its function (outlinestep.py).
+WITH_FUNCTION = {"outline"}
+
+
 def families() -> list[str]:
-    return sorted(p.stem for p in READING_DIR.glob("*.yaml")) if READING_DIR.is_dir() else []
+    from plexora.plugins.scimap.server import views
+
+    return sorted(p.stem for p in READING_DIR.glob("*.yaml")
+                  if p.stem not in WITH_FUNCTION or p.stem in views.CATALOGUE) if READING_DIR.is_dir() else []
 
 
 def family_of(tool_id) -> str | None:
@@ -292,6 +299,13 @@ def _mult(ratio) -> str:
     if ratio < 1.1:
         return f"{ratio:.2f}x"
     return f"{ratio:.1f}x" if ratio < 10 else f"{ratio:,.0f}x"
+
+
+def _passes(hits, n, alpha=0.05) -> str:
+    """How many of the tests pass, as the headline says it; with none, the words before "an adjusted p below 0.05"."""
+    from plexora.plugins.scimap.server import headlines
+
+    return (headlines.some_pass(hits, n, alpha=alpha) if hits else headlines.none_pass(n)).strip()
 
 
 def _times(log2) -> str:
@@ -792,7 +806,7 @@ def _composition(tool_id, view_id, body, opts, entry, mode):
         facts.append(_fact(f"{_cap(name(cats[big]))} is the largest share{where}: {_pct(share[big])} of the "
                            f"{w['units']}" + (f" ({_int(cells[big])})." if big in cells else "."), group=cats[big]))
     if view_id == "similarity" and len(keep_i) >= 3:
-        facts += _similar_images(images, pcts, keep_i, keep_c, w)
+        facts += _similar_images(images, pcts, keep_i, keep_c, w, body.get("image_groups") or {}, body.get("by"))
     elif len(keep_i) >= 2:
         spread = []
         for k in keep_c:
@@ -888,7 +902,7 @@ def _sample_means(entry, w) -> list:
     return _fit(facts, [_fact(f"This describes {f['n']} {w['sample']}s; Compare groups tests a difference.")], could)
 
 
-def _similar_images(images, pcts, keep_i, keep_c, w):
+def _similar_images(images, pcts, keep_i, keep_c, w, groups=None, by=None):
     def corr(a, b):
         n = len(a)
         ma, mb = sum(a) / n, sum(b) / n
@@ -910,6 +924,13 @@ def _similar_images(images, pcts, keep_i, keep_c, w):
         return [_fact(f"Every {w['sample']} has nearly the same mix.",
                       tip=f"Smallest correlation between two {w['sample']}s' shares: {lo[0]:.3f}.")]
     out = [_fact(f"{hi[1]} and {hi[2]} have the most similar mix (correlation {hi[0]:.2f}).", pair=[hi[1], hi[2]])]
+    # Whether alike samples share a group: it was guessed from one cell type's shares (2026-12-30).
+    known = {v: str((groups or {})[v]) for p in pairs for v in p[1:] if (groups or {}).get(v)}
+    size = {g: list(known.values()).count(g) for g in known.values()}
+    if by and len(size) > 1 and max(size.values()) > 1:
+        nearest = {v: max((r, b if a == v else a) for r, a, b in pairs if v in (a, b) and a in known and b in known)[1] for v in known}
+        same, chance = sum(known[v] == known[o] for v, o in nearest.items()), sum(size[g] - 1 for g in known.values()) / (len(known) - 1)
+        out.insert(0, _fact(f"The most similar {w['sample']} is of the same {by} for {same} of {len(known)} {w['sample']}s; by chance it would be about {chance:.0f}."))
     if lo is not hi:
         out.append(_fact(f"{lo[1]} and {lo[2]} differ the most ({lo[0]:.2f}).", pair=[lo[1], lo[2]]))
     return out
@@ -1066,13 +1087,14 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
             text = f"{_cap(name(r['type']))}: {_times(e)} the share{where}."
             tip = f"Ratio of the median shares (log2 {e:.2f})."
         else:
-            from plexora.plugins.scimap.server import resultpairs
+            from plexora.plugins.scimap.server import headlines, resultpairs
 
             read = body.get("spatial") or {}
             said_as = resultpairs.effect(e, read, read.get("unit") or "px",
                                          None if (opts or {}).get("length_unit") == "px" else read.get("um_per_px"))
             text = f"{_cap(name(r['type']))}: {said_as or headlines.lower_higher(e)}{where}."
-            tip = "Median difference between the groups (Hodges-Lehmann shift)."
+            tip = "Median difference between the groups (Hodges-Lehmann shift)." if effect != "adjustedDifference" else \
+                "Difference between two samples alike in what was held equal (a linear model)."
         facts.append(_fact(text, tip=tip, group=str(r["type"])))
     alpha = _finite(contract.get("alpha")) or 0.05
     n_tests = int(contract.get("n_tests") or len(rows) or 0)
@@ -1086,7 +1108,7 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
                   f"This design cannot reach p below {alpha:g}: it describes.",
                   tip=f"Smallest p the test can give: {contract.get('min_p')}.")
     elif contract.get("passing"):
-        p = _fact(f"{contract['passing']} of {n_tests} pass an adjusted p below {alpha:g}.",
+        p = _fact(_passes(contract["passing"], n_tests, alpha=alpha),
                   tip="p adjusted for testing every row (Benjamini-Hochberg).")
     else:
         p = _fact((f"None of {n_tests} passes" if n_tests > 1 else "It does not pass")
@@ -1095,11 +1117,12 @@ def _compare(tool_id, view_id, body, opts, entry, mode):
     if per and len(per) == len(groups):
         # The replicate counted ("Each donor counted once"), as the unit line says it, not always the image.
         who = (body.get("unit") or {}).get("unit") or sample
-        unit = _fact(f"Each {who} counted once: " + ", ".join(f"{n} with {g}" if said else f"{n} {g}"
+        unit = _fact(f"{per[0]} {who}s, each compared with itself.") if contract.get("paired") else _fact(f"Each {who} counted once: " + ", ".join(f"{n} with {g}" if said else f"{n} {g}"
                                                              for n, g in zip(per, groups)) + ".",
                      tip=((body.get("unit") or {}).get("text")))
     lead = facts[0]["target"]["group"] if facts else None
     tail = ("; a change in one share also moves the others." if effect == "log2ShareRatio" else
+            "; the two places may also differ in which cells they hold." if contract.get("paired") else
             "; the groups may also differ in batch or tissue region.")
     # A guess about the first row only where a row passed: with none, the p line already says what is not known.
     could = (_could(f"{_cap(name(lead))} may truly differ between the groups{tail}", group=lead)
@@ -1153,9 +1176,9 @@ def _association(tool_id, view_id, body, opts, entry, mode):
                   + (f" (the smallest possible is {floor:.2g})" if floor is not None else "")
                   + ": read the separations, not the p-values.")
     elif contract.get("passing"):
-        p = _fact(f"{contract['passing']} of {contract.get('n_tests')} pass an adjusted p below 0.05.")
+        p = _fact(_passes(contract["passing"], contract.get("n_tests") or 0))
     else:
-        p = _fact(f"None of {contract.get('n_tests') or len(rows)} passes an adjusted p below 0.05; that does not "
+        p = _fact(f"{_passes(0, contract.get('n_tests') or len(rows))} an adjusted p below 0.05; that does not "
                   "show they do not matter.")
     lead = rows[0] if rows else None
     could = _could(f"{_cap(name(lead['feature']))} may track the outcome; on a small cohort a separation this size is often "
@@ -1218,9 +1241,9 @@ def _survival(tool_id, view_id, body, opts, entry, mode):
     if contract.get("drawn_by_hand"):
         p = _fact("These groups were drawn by hand: no p is read.")
     elif contract.get("passing"):
-        p = _fact(f"{contract['passing']} of {contract.get('n_tests')} pass an adjusted p below 0.05.")
+        p = _fact(_passes(contract["passing"], contract.get("n_tests") or 0))
     else:
-        p = _fact(f"None of {contract.get('n_tests') or len(rows)} passes an adjusted p below 0.05; that does not "
+        p = _fact(f"{_passes(0, contract.get('n_tests') or len(rows))} an adjusted p below 0.05; that does not "
                   "show they do not matter.")
     lead = rows[0] if rows else None
     could = _could(f"{_cap(name(lead['feature']))} may go with outcome; with fewer than about 20 events this is a lead to test "
@@ -2582,10 +2605,10 @@ def _mixed_model(tool_id, view_id, body, opts, entry, mode):
     if contract.get("drawn_by_hand"):
         p = _fact("These groups were drawn by hand: no p is read.")
     elif contract.get("passing"):
-        p = _fact(f"{contract['passing']} of {contract.get('n_tests')} pass an adjusted p below 0.05.",
+        p = _fact(_passes(contract["passing"], contract.get("n_tests") or 0),
                   tip="p read on the patients, adjusted for testing every row (Benjamini-Hochberg).")
     else:
-        p = _fact(f"None of {contract.get('n_tests') or len(rows)} passes an adjusted p below 0.05; that does not "
+        p = _fact(f"{_passes(0, contract.get('n_tests') or len(rows))} an adjusted p below 0.05; that does not "
                   "show they are alike.")
     caveat = _fact(f"{_int(contract['not_fitted'])} not fitted: too few {who}s in a group, or no spread to model."
                    ) if contract.get("not_fitted") else None
@@ -2666,7 +2689,7 @@ _FAMILIES = {"groups": _groups, "nbh_labels": _groups, "expression": _expression
              "aggregates": _aggregates, "hotspots": _hotspots, "gradients": _gradients, "boundary": _boundary,
              "mixed_model": _mixed_model, "fold_change": _fold_change, "batch": _batch,
              "function": _function, "custom_plot": _custom_plot,
-             "python": _custom_plot}
+             "python": _custom_plot, "outline": _custom_plot}
 _TOOLS = {"region_expression": _regions}
 
 

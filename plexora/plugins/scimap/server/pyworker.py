@@ -93,6 +93,15 @@ def _free():
             return 8 * 10 ** 9
 
 
+def obs_of(path):
+    """The cells of another data object of the notebook, with the columns made on it."""
+    import h5py
+    from anndata.io import read_elem
+
+    with h5py.File(path, "r") as root:
+        return read_elem(root["obs"])
+
+
 def data(path, code, mine):
     """`(adata, left_out)`: the notebook's data without what this step made before. A file too large for the memory
     is read by the parts the script names; `left_out` names those it did not."""
@@ -151,6 +160,35 @@ def blocks_of(path):
                 stop = min(start + rows, held.shape[0])
                 yield start, stop, held[start:stop]
     return blocks
+
+
+def gated(path, gates, image, index):
+    def positive(marker):
+        """Whether each cell is above the marker's gate, each image's own: True or False, None where it has no gate."""
+        import h5py
+        import numpy as np
+        import pandas as pd
+        from anndata.io import read_elem, sparse_dataset
+
+        rule = gates.get(str(marker))
+        if rule is None:
+            raise Wrong(f"{marker} has no gates in this notebook's data." + (f" These have: {', '.join(list(gates)[:20])}." if gates else "")
+                        + " Those set in the image viewer are read in by the Gate step: scimap_gate with this marker, first.")
+        cut = image.astype(str).map(rule["threshold"]).to_numpy(dtype=float)
+        level = np.empty(len(cut), dtype=np.float32)
+        layer = rule["layer"]
+        with h5py.File(path, "r") as root:
+            own = layer == "raw" and "layers/raw" not in root    # kept as `.raw`, with a list of markers of its own
+            node = root["raw/X" if own else "X" if layer is None else f"layers/{layer}"]
+            at = list(read_elem(root["raw/var" if own else "var"]).index).index(str(marker))
+            held = sparse_dataset(node) if isinstance(node, h5py.Group) else node
+            for start in range(0, len(cut), 50_000):
+                part = held[start:start + 50_000]
+                part = part[:, at]
+                level[start:start + 50_000] = np.ravel(part.toarray() if hasattr(part, "toarray") else part)
+        above = pd.Series(level > cut.astype(np.float32), index=index, name=str(marker))
+        return above if not np.isnan(cut).any() else above.astype(object).where(~np.isnan(cut), None)
+    return positive
 
 
 def _crc(value, np):
@@ -296,13 +334,23 @@ def collect(given, now, before, folder, pd, np):
     return made, columns, notes
 
 
-def tables_of(numbers, pd):
-    """What the script left as `numbers`: one table, or several in a dictionary of tables."""
+def tables_of(numbers, pd, folder=None):
+    """What the script left as `numbers`: one table, or several in a dictionary of tables. The page shows the first
+    rows; a longer one is kept whole in `folder`, to be saved as a file."""
     if isinstance(numbers, dict) and numbers and all(isinstance(v, (pd.DataFrame, pd.Series)) for v in numbers.values()):
-        held = [(str(k), plots.rows_of(v, pd)) for k, v in list(numbers.items())[:TABLES]]
+        given = [(str(k), v) for k, v in list(numbers.items())[:TABLES]]
     else:
-        held = [("Numbers", plots.rows_of(numbers, pd))]
-    return [{"name": name, **table} for name, table in held if table]
+        given = [("Numbers", numbers)]
+    out = []
+    for name, value in given:
+        table = plots.rows_of(value, pd)
+        if not table:
+            continue
+        if folder and table["total"] > len(table["rows"]) and isinstance(value, (pd.DataFrame, pd.Series)):
+            value.to_csv(os.path.join(folder, f"table_{len(out)}.csv"), encoding="utf-8-sig",
+                         index=not isinstance(value.index, pd.RangeIndex))
+        out.append({"name": name, **table})
+    return out
 
 
 def words(problem, names):
@@ -367,13 +415,19 @@ def main(folder):
         space = {"__builtins__": {**vars(builtins), "print": say}, "__name__": "step", "adata": adata, "cells": cells,
                  "tables": given["tables"], "colors": job["colors"], "markers": job["markers"], "unit": job["unit"],
                  "files": __import__("pathlib").Path(job["files"]), "blocks": blocks_of(job["path"]), "np": np, "pd": pd,
+                 "positive": gated(job["path"], given.get("gates") or {}, cells.get("image"), cells.index),
                  "plt": plt, "sm": sm}
+        if job.get("subsets"):
+            space["subsets"] = {}
+            for name, path in job["subsets"]:    # the same cells set apart twice: every column made on either
+                here, had = obs_of(path), space["subsets"].get(name)
+                space["subsets"][name] = here if had is None else had.join(here[[c for c in here if c not in had]], how="outer")
         made = compile(code, "<plot>", "exec")
         reads = [job["path"], job["files"], *job["packages"]]
         shut(folder, reads, [job["cache"]])
         exec(made, space)  # noqa: S102 -- behind the lock
         out["made"], out["columns"], out["notes"] = collect(adata, space.get("adata"), before, folder, pd, np)
-        out["tables"] = tables_of(space.get("numbers"), pd)
+        out["tables"] = tables_of(space.get("numbers"), pd, folder)
         figure = plots.drawn(space, plt)
         if figure is not None:
             plots.keep(figure, folder)

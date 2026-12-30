@@ -563,10 +563,11 @@ window.ScimapViews = (function () {
         });
     }
 
-    // Batch correction's two plots, Before and After: side by side, each titled, anything else (the measures) a
-    // full row under them.
+    // Two maps of the same cells: Batch correction's Before and After, each titled, or a UMAP in two colors. Side by
+    // side, anything else (the measures) a full row under them.
     function twin(s) {
-        return s.panels.some((p) => p.view === "before") && s.panels.some((p) => p.view === "after");
+        return (s.panels.some((p) => p.view === "before") && s.panels.some((p) => p.view === "after"))
+            || s.panels.filter((p) => p.view === "embedding").length === 2;
     }
 
     function panelBlock(s, p) {
@@ -604,8 +605,8 @@ window.ScimapViews = (function () {
     function paint(s, p, reg) {
         const view = viewOf(s, p.view);
         const one = s.panels.length === 1;
-        const paired = twin(s) && (p.view === "before" || p.view === "after");
-        reg.block.classList.toggle("is-wide", one || WIDE.has(p.view) || (twin(s) && !paired));
+        const paired = twin(s) && (p.view === "before" || p.view === "after" || p.view === "embedding");
+        reg.block.classList.toggle("is-wide", !paired && (one || WIDE.has(p.view) || twin(s)));
         reg.block.classList.toggle("is-twin", paired);
         reg.block.classList.toggle("is-embedding", view.kind === "embedding");
         paintBar(s, p, reg);
@@ -929,6 +930,8 @@ window.ScimapViews = (function () {
                 host.textContent = "";
                 // The UMAP's colour map is kept with its panel, as a tissue map's is.
                 s.hooks.embedding(host, { leading: null, trailing: [customizeButton(s, p)], cmap: p.opts.cmap || null,
+                    // A second UMAP beside the first keeps its own color; the first one's is the step's.
+                    panel: p.id, color: p.opts.color || null, onColor: (column) => setOpt(s.cell.id, p.id, "color", column),
                     onCmap: (name) => setOpt(s.cell.id, p.id, "cmap", name) });
                 return;
             }
@@ -1871,7 +1874,7 @@ window.ScimapViews = (function () {
         const p = panelOf(s, panelId);
         if (!s || !p) return;
         const embed = scatterOf(cellId, panelId)
-            || (p.view === "embedding" && s.hooks && s.hooks.instance ? s.hooks.instance() : null);
+            || (p.view === "embedding" && s.hooks && s.hooks.instance ? s.hooks.instance(panelId) : null);
         if (embed && embed.spotlight) {
             const names = target ? [].concat(target.pair || [], target.group || [], target.image || []) : [];
             embed.spotlight(names.length ? names.map(String) : null);

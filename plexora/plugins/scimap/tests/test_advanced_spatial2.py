@@ -104,8 +104,9 @@ def _work_after(path):
 def test_the_two_steps_follow_batch_one_in_advanced():
     cats = {c["id"]: c for c in tools.describe()}
     # Batch 3 (Mixed model, Fold change) follows.
-    assert [t["id"] for t in cats["advanced"]["tools"]][:5] == ["proximity", "aggregates", "hotspots", "gradients",
-                                                                "boundary"]
+    # Outline regions stands before Cell aggregates, with a SCIMAP Pro that has its function (outlinestep.py).
+    assert [t["id"] for t in cats["advanced"]["tools"] if t["id"] != "outline"][:5] == [
+        "proximity", "aggregates", "hotspots", "gradients", "boundary"]
     assert tools.TOOLS["gradients"]["call"] == "sp.spatialGradients"
     assert tools.TOOLS["boundary"]["call"] == "sp.boundaryAnalysis"
     assert tools.TOOLS["boundary"]["summary"].endswith("which cell types stand there.")
@@ -176,10 +177,16 @@ def test_gradients_arguments_and_refusals(world):
         tools.effective("gradients", {}, work, doc, "c1")
 
 
-def test_gradients_on_counts_asks_for_the_genes(world):
+def test_gradients_on_counts_reads_every_gene_where_it_can(world, monkeypatch):
+    from plexora.plugins.scimap.server import install
+
     work = _work(data_mode="st-cell", layers=["X", "log"], markers=["EPCAM", "CD3E"])
+    asked = {"source": "ct", "reference": "Tumor"}
+    assert tools.effective("gradients", asked, work, {"cells": []}, "c1")["kwargs"]["features"] == ["EPCAM", "CD3E"]
+    # A SCIMAP Pro that holds every gene at once is not given more than the computer can hold.
+    monkeypatch.setattr(install, "gradients_in_batches", lambda: False)
     with pytest.raises(ValueError, match="Choose the genes to measure"):
-        tools.effective("gradients", {"source": "ct", "reference": "Tumor"}, work, {"cells": []}, "c1")
+        tools.effective("gradients", asked, {**work, "n_cells": 200_000_000}, {"cells": []}, "c1")
     eff = tools.effective("gradients", {"source": "ct", "reference": "Tumor", "markers": ["EPCAM"]}, work,
                           {"cells": []}, "c1")
     assert eff["kwargs"]["features"] == ["EPCAM"] and eff["kwargs"]["layer"] == "log"

@@ -201,6 +201,19 @@ def test_sidebar_details_that_read_wrong():
     assert 'node.style.maxHeight = "360px"' not in _js("scimapWorkspace.js")
 
 
+def test_the_notebook_and_its_data_are_behind_one_cog():
+    """Save data and the notebook menu were two icons in the top bar (owner, 2026-12-30)."""
+    js = _js("scimapWorkspace.js")
+    bar = js[js.index("        notebookHeader(o) {"):js.index("        paintHeader() {")]
+    assert bar.count("sm-nb-menu") == 1 and 'icon("cog", "sm")' in bar and "saveDataDialog" not in bar
+    menu = js[js.index("        notebookMenu(anchor) {"):js.index("        dataChoice() {")]
+    for said in ("Notebooks", "New notebook", "On this data", "On other data…", "Save data…", "Rename", "Duplicate", "Delete", "Import notebook",
+                 "Export notebook", "Change results folder…", "Restore deleted steps"):
+        assert f'"{said}"' in menu, said
+    # The lists it opens in place are out of reach while they are closed.
+    assert 'toggleAttribute("inert", !on)' in menu
+
+
 def test_no_blue_rings_on_the_notebook_page():
     css = (STATIC / "scimap.css").read_text(encoding="utf-8")
     embed = (STATIC / "scimapEmbed.css").read_text(encoding="utf-8")

@@ -257,6 +257,7 @@ window.ScimapWorkspace = (function () {
             if (window.ScimapRegions && (this.view.working || {}).exists) window.ScimapRegions.afterViewer(this).catch(() => null);
             if (window.ScimapGuide) window.ScimapGuide.attach(this);
             this.schedulePoll();
+            this.lookOver();
             this.watchRecords();
             API.warm().catch(() => null);
             // Data another notebook works on: copy it or share it first (D1).
@@ -371,6 +372,7 @@ window.ScimapWorkspace = (function () {
             this.flush();
             clearTimeout(this.pollTimer);
             clearTimeout(this.recordsTimer);
+            clearTimeout(this.lookTimer);
             this.tickers.forEach((t) => clearInterval(t));
             document.removeEventListener("keydown", this.onKey);
             window.removeEventListener("scimap:float", this.onFloat);
@@ -483,8 +485,8 @@ window.ScimapWorkspace = (function () {
         // about on the left, the data tools in the middle (on equal outer
         // tracks, so the middle stays centred whatever the ends hold), and
         // the notebook, the viewer and the plot sidebar on the right. Each
-        // action is in one place only: Save data is here and nowhere else,
-        // the Guide is at the foot of the plot sidebar.
+        // action is in one place only: Save data is in the notebook's menu
+        // (the cog), the Guide at the foot of the plot sidebar.
 
         notebookHeader(o) {
             const context = this.view.notebook.context;
@@ -536,19 +538,13 @@ window.ScimapWorkspace = (function () {
                 this.markRois(middle);
             }
 
-            // Right: what leaves the notebook (Save data), the notebook itself, then the viewer. Data settings
-            // live in Prepare's head, with the data they set.
-            // Both as icons: the notebook's title is already over its steps; each says its name on hover.
-            const save = this.setupOpen ? null : h("button.sm-tbtn.is-icon", { type: "button", "aria-label": "Save data",
-                "data-tooltip": Boolean(w.exists) ? "Save data: keep it, subsets included, among your files" : "Save data: prepare the data first",
-                "data-tooltip-placement": "bottom", disabled: !w.exists || null, onclick: () => this.saveDataDialog() },
-            icon("save", "sm"));
+            // Right: the notebook's own menu behind one cog (its name, the others on this data, Save data, files), then
+            // the viewer. Data settings live in Prepare's head, with the data they set.
             const right = h("div.sm-head-side.sm-head-end", null,
-                save,
                 h("button.sm-tbtn.is-icon.sm-nb-menu", { type: "button", "aria-haspopup": "menu",
-                    "aria-label": "Notebook: " + this.view.notebook.title, "data-tooltip": "Notebook: " + this.view.notebook.title,
+                    "aria-label": "Notebook menu: " + this.view.notebook.title, "data-tooltip": "Notebook and data",
                     "data-tooltip-placement": "bottom", onclick: (e) => this.notebookMenu(e.currentTarget) },
-                icon("book", "sm"), h("span.sm-tbtn-chev", null, icon("chevD", "xs"))),
+                icon("cog", "sm")),
                 h("span.sm-vrule"),
                 button("Image viewer", { kind: "primary", icon: "image", onclick: () => this.openViewer() }));
             this.inspectorButton = null;
@@ -1498,7 +1494,7 @@ window.ScimapWorkspace = (function () {
                 this.titleActions.append(button("Run all", { kind: "quiet", icon: "playAll", onclick: () => this.runAll() }));
             }
             if (nb.cells.length > 1) {
-                const allCollapsed = nb.cells.every((c) => c.collapsed);
+                const allCollapsed = [...nb.cells, ...(nb.summaries || []).filter((s) => !s.removed)].every((c) => c.collapsed);
                 this.titleActions.append(button(allCollapsed ? "Expand all" : "Collapse all", { kind: "quiet",
                     onclick: () => this.op({ op: "set_collapsed", collapsed: !allCollapsed }) }));
             }
@@ -1806,6 +1802,7 @@ window.ScimapWorkspace = (function () {
                     if (run) this.results.delete(id + ":" + run.run_id + ":" + this.editKey(id));
                     this.rerender(id);
                 },
+                noticed: (id) => (this.noticed ? (this.noticed.steps[id] || []).map((d) => this.noticed.doubts.get(d)).filter(Boolean) : []),
                 figures: (id, runId) => this.figures(id, runId),
                 recolor: (id, column) => this.recolor(id, column),
                 // The embedding's Color by: kept with the step (View in tissue
@@ -1822,6 +1819,7 @@ window.ScimapWorkspace = (function () {
                 drawView: (id, view, opts, compute) => API.drawView(this.notebookId, id, view, opts, compute).then((a) => a.figure),
                 inspect: (id, panelId, section) => this.inspect(id, panelId, section),
                 readHelp: (id) => this.readHelp(id),
+                keepOutlines: (id, leaveOut) => window.ScimapRegions.keepOutlines(this, id, leaveOut),
                 closeInspector: () => this.closeInspector(),
                 reflow: () => this.reflow(),
                 selectedId: () => this.selectedId,
@@ -2209,6 +2207,31 @@ window.ScimapWorkspace = (function () {
             // A running step's line takes its job's new snapshot in place.
             if (window.ScimapProgress) window.ScimapProgress.refresh(view);
             this.schedulePoll();
+            this.lookOver();
+        }
+
+        /** What does not fit in the gates and cell types the steps rest on (server: secondlook.py), read once the page
+         *  stands and again when a run finished: it reads the cells, so no result waits for it. */
+        lookOver() {
+            const nb = this.view && this.view.notebook;
+            if (!nb || !nb.cells || this.stale || this.destroyed) return;
+            if (nb.cells.some((c) => ["running", "queued"].includes(c.state))) return;
+            const at = JSON.stringify([nb.settled_doubts ? Object.keys(nb.settled_doubts) : [],
+                nb.cells.map((c) => [c.id, (Cells().shownRun(c) || {}).run_id || "", c.state])]);
+            if (at === this.lookedAt) return;
+            this.lookedAt = at;
+            clearTimeout(this.lookTimer);
+            this.lookTimer = setTimeout(async () => {
+                let found;
+                try { found = await API.noticed(this.notebookId); } catch (err) { return; }
+                if (this.destroyed || at !== this.lookedAt) return;
+                const was = this.noticed || { steps: {} };
+                this.noticed = { steps: found.steps || {}, doubts: new Map((found.doubts || []).map((d) => [d.id, d])) };
+                const ids = Object.keys(Object.assign({}, was.steps, this.noticed.steps));
+                const moved = ids.filter((id) => JSON.stringify(was.steps[id]) !== JSON.stringify(this.noticed.steps[id]));
+                moved.forEach((id) => { const local = this.local(id); local.version = (local.version || 0) + 1; });
+                if (moved.length && !this.setupOpen) this.paintColumn();
+            }, 400);
         }
 
         /** The notebook revision this page drew. Every op and Run carries it:
@@ -2322,6 +2345,7 @@ window.ScimapWorkspace = (function () {
             const scroller = this.column && this.column.closest(".sm-main") || this.column;
             const before = pinned ? pinned.getBoundingClientRect().top : null;
             cells.forEach((c) => { c.collapsed = Boolean(op.collapsed); });
+            if (!op.id) (this.view.notebook.summaries || []).forEach((s) => { s.collapsed = Boolean(op.collapsed); });
             this.paintColumn();
             if (pinned && scroller) {
                 const node = this.cellNodes.get(op.id);
@@ -3013,6 +3037,12 @@ window.ScimapWorkspace = (function () {
             this.go(this.viewerHref(project, o.tool ? "tool=" + o.tool : ""));
         }
 
+        /** What the project's own table, and so the viewer, calls a marker (markernames.py). */
+        nameInViewer(marker, project) {
+            const here = (((this.view && this.view.working) || {}).marker_names || {})[project] || {};
+            return Object.keys(here).find((own) => here[own] === marker) || marker;
+        }
+
         /** Off to gate in the viewer (the Cell types route Gate in the image viewer, a marker's Set gate): the
          *  viewer's card names this notebook, on every image of `projects`, and its Done comes back here -- and,
          *  for a guided step of gating still open, marks it done (scimapViewerReturn.js, workflow op `done`). */
@@ -3026,7 +3056,7 @@ window.ScimapWorkspace = (function () {
                     stage: st ? st.id : null, step: st ? st.index : null, at: Date.now(),
                     // From a Cell types step's Edit gates: the gate to open first, on that image, and the step
                     // Done recomputes (scimapViewerReturn.js, then afterRegate here).
-                    marker: o.marker || null, marker_project: o.marker ? o.project || null : null,
+                    marker: o.marker ? this.nameInViewer(o.marker, o.project) : null, marker_project: o.marker ? o.project || null : null,
                     cell: o.cell || null, cell_name: o.cellName || null,
                     // Left out of analysis at Prepare: not offered as gates there (scimapViewerReturn.js's
                     // PlexoraGatingScope), as the notebook's own Gate step does not offer them.
@@ -3360,35 +3390,99 @@ window.ScimapWorkspace = (function () {
             if (!first) this.paintOverview();
         }
 
+        /** The cog's menu (owner, 2026-12-30): the notebook, the others on its data, and everything done with it as a whole. */
         notebookMenu(anchor) {
+            if (this.floatingAnchor === anchor) { this.closeFloating(); return; }
+            this.closeFloating();
             const nb = this.view.notebook;
-            const items = [{ label: "Notebooks for " + nb.context.name, heading: true }];
+            const go = (run) => () => { this.closeFloating(); run(); };
+            const item = (cls, glyph, label, run, more) => h("button.sm-nbm-item" + cls, Object.assign({ type: "button", role: "menuitem", onclick: go(run) }, more),
+                icon(glyph), h("span", null, label));
+            const steps = (k) => k + (k === 1 ? " step" : " steps");
+            // A row that opens in place; one at a time, so the menu stays short.
+            const folds = [];
+            const fold = (glyph, label, cls, count) => {
+                const body = h("div.sm-nbm-list");
+                const wrap = h("div.sm-nbm-fold", { inert: true }, h("div.sm-nbm-fold-in", null, body));
+                const row = h("button" + (cls || ".sm-nbm-item") + ".is-fold", { type: "button", role: "menuitem", "aria-expanded": "false",
+                    onclick: () => { const open = row.getAttribute("aria-expanded") !== "true"; folds.forEach((f) => f.set(f.row === row && open)); } },
+                icon(glyph), h("span", null, label), count, h("span.sm-nbm-chev", null, icon("chevR", "sm")));
+                folds.push({ row, set: (on) => {
+                    row.setAttribute("aria-expanded", String(on));
+                    wrap.classList.toggle("is-open", on);
+                    wrap.toggleAttribute("inert", !on);
+                } });
+                return { row, wrap, body };
+            };
+
+            const total = h("span.sm-nbm-count");
+            const others = fold("shelf", "Notebooks", null, total);
+            const list = (rows) => {
+                total.textContent = String(rows.length);
+                others.body.replaceChildren(...rows.map((one) => {
+                    const mine = one.id === nb.id;
+                    return h("button.sm-nbm-item" + (mine ? ".is-current" : ""), { type: "button", role: "menuitem", "aria-current": mine ? "true" : null,
+                        title: one.title, onclick: go(() => { if (!mine) this.goNotebook(one.id); }) },
+                    icon("notebook"), h("span", null, one.title), h("span.sm-nbm-count", null, steps(mine ? nb.cells.length : one.steps)),
+                    h("span.sm-nbm-tick", null, mine ? icon("check", "sm") : null));
+                }));
+            };
+            list(this.notebooksHere || [{ id: nb.id, title: nb.title, steps: nb.cells.length }]);
             API.notebooks(nb.context.kind, nb.context.id).then((answer) => {
-                answer.notebooks.forEach((other) => items.push({ label: other.title, icon: "book", current: other.id === nb.id,
-                    hint: other.steps + (other.steps === 1 ? " step" : " steps"), onSelect: () => other.id !== nb.id && this.goNotebook(other.id) }));
-                items.push({ sep: true },
-                    // New notebook: the data page, to choose or add data (owner, 2026-12-11); the same data has
-                    // its own line.
-                    { label: "New notebook…", icon: "plus", onSelect: () => { window.location.href = this.base + "/notebook?new=1"; } },
-                    // `only=1`: this notebook's own project, never widened to its dataset (routes.notebook_page).
-                    { label: "New notebook on this data", icon: "plus", onSelect: () => { window.location.href = this.base + "/notebook?" + nb.context.kind + "=" + encodeURIComponent(nb.context.id) + "&new=1&only=1"; } },
-                    { label: "Rename", icon: "rename", onSelect: () => { this.titleInput.focus(); this.titleInput.select(); } },
-                    { label: "Duplicate", icon: "copy", onSelect: async () => {
-                        const made = await API.duplicate(nb.id);
-                        this.goNotebook(made.notebook_id);
-                    } },
-                    { label: "Import a .scimap file…", icon: "upload", onSelect: () => this.importFile() },
-                    { label: "Export…", icon: "download", onSelect: () => this.exportDialog() },
-                    { label: "Change results folder…", icon: "folder", onSelect: () => this.browseFolder(null, nb.results_dir) },
-                    // C8: the lasting Undo of a delete.
-                    ...((nb.deleted || []).length ? [{ sep: true }, { label: "Restore a deleted step", heading: true }]
-                        .concat((nb.deleted || []).slice(-5).reverse().map((d) => ({ label: d.name, icon: "undo",
-                            onSelect: () => this.undoDelete(d.id) }))) : []),
-                    { sep: true },
-                    ...(window.ScimapAssistant && this.assistant && !this.assistant.held ? [window.ScimapAssistant.menuItem(this)] : []),
-                    { label: "Delete notebook", icon: "trash", danger: true, onSelect: () => this.confirmDeleteNotebook() });
-                this.menu(anchor, items, { scroll: true });
-            }).catch((err) => this.refusal(err));
+                this.notebooksHere = answer.notebooks;
+                if (others.body.isConnected) list(answer.notebooks);
+            }).catch(() => { others.body.append(h("p.sm-nbm-none", null, "The other notebooks could not be read.")); });
+
+            const fresh = fold("plus", "New notebook", ".sm-nbm-btn");
+            fresh.body.append(
+                // `only=1`: this notebook's own project, never widened to its dataset (routes.notebook_page).
+                item("", "database", "On this data", () => { window.location.href = this.base + "/notebook?" + nb.context.kind + "=" + encodeURIComponent(nb.context.id) + "&new=1&only=1"; }),
+                // The data page, to choose or add data (owner, 2026-12-11).
+                item("", "folderPlus", "On other data…", () => { window.location.href = this.base + "/notebook?new=1"; }));
+            const ready = Boolean((this.view.working || {}).exists) && !this.setupOpen;
+            const save = h("button.sm-nbm-btn.is-primary", { type: "button", role: "menuitem", disabled: ready ? null : true,
+                title: ready ? "Keep the data, subsets included, among your files" : "Prepare the data first", onclick: go(() => this.saveDataDialog()) },
+            icon("save"), h("span", null, "Save data…"));
+
+            // C8: the lasting Undo of a delete.
+            const gone = (nb.deleted || []).slice(-5).reverse();
+            const back = gone.length ? fold("history", "Restore deleted steps", null, h("span.sm-nbm-count", null, String(gone.length))) : null;
+            if (back) back.body.append(...gone.map((d) => item("", "undo", d.name, () => this.undoDelete(d.id))));
+
+            // Where the notebook stands: its data and its last step.
+            const last = nb.cells[nb.cells.length - 1];
+            const at = [nb.context.name, last ? window.ScimapFunction.toolOf(last, this.tools).name : null].filter(Boolean).join(" \u00b7 ");
+            const box = window.ScimapAssistant && this.assistant && !this.assistant.held ? window.ScimapAssistant.menuItem(this) : null;
+            const node = h("div.sm-menu.sm-nbm", { role: "menu", "aria-label": "Notebook menu" },
+                h("div.sm-nbm-head", null, h("span.sm-nbm-tile", null, icon("notebook")),
+                    h("div", null, h("strong", { title: nb.title }, nb.title), h("small", { title: at }, at)),
+                    h("span.sm-nbm-count", null, steps(nb.cells.length))),
+                h("div.sm-nbm-part", null, others.row, others.wrap),
+                h("div.sm-nbm-part", null, h("div.sm-nbm-two", null, fresh.row, save), fresh.wrap),
+                h("div.sm-nbm-part.is-three", null,
+                    item("", "rename", "Rename", () => { this.titleInput.focus(); this.titleInput.select(); }),
+                    item("", "copy", "Duplicate", async () => {
+                        try { this.goNotebook((await API.duplicate(nb.id)).notebook_id); } catch (err) { this.refusal(err); }
+                    }),
+                    item(".is-danger", "trash", "Delete", () => this.confirmDeleteNotebook(), { "aria-label": "Delete notebook" })),
+                h("div.sm-nbm-part.is-files", null,
+                    item("", "trayUp", "Import notebook", () => this.importFile(), { title: "Open a .scimap file" }),
+                    item("", "trayDown", "Export notebook", () => this.exportDialog()),
+                    item(".is-wide", "folder", "Change results folder…", () => this.browseFolder(null, nb.results_dir))),
+                back ? h("div.sm-nbm-part", null, back.row, back.wrap) : null,
+                box ? h("div.sm-nbm-part", null, item(".is-quiet", box.icon, box.label, box.onSelect)) : null);
+            this.place(node, anchor);
+            // What opens in it never runs off the page.
+            node.style.maxHeight = (window.innerHeight - node.getBoundingClientRect().top - 12) + "px";
+            others.row.focus({ preventScroll: true });
+            node.addEventListener("keydown", (e) => {
+                if (e.key === "Escape") { e.preventDefault(); this.closeFloating(); anchor.focus(); return; }
+                const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+                if (!step) return;
+                e.preventDefault();
+                const all = Array.from(node.querySelectorAll("button:not(:disabled)")).filter((b) => !b.closest("[inert]"));
+                all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
+            });
         }
 
         /** Owner D1 (mock-up M7): a new notebook on data another notebook
@@ -3785,6 +3879,11 @@ window.ScimapWorkspace = (function () {
                 if (this.setupOpen && typeof setup.paintStage === "function") setup.paintStage();
             }
             if (answer && cellId) this.rerender(cellId);
+        }
+
+        /** A figure of the Figure Builder, on its own page. */
+        figurePage(id) {
+            return this.base.replace(/\/plugins\/scimap$/, "") + "/plugins/figure_builder/figure/" + encodeURIComponent(id);
         }
 
         async sendToFigure(anchor, cell, entry) {

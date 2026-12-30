@@ -458,17 +458,74 @@ def notebook_specs():
 def assistant_specs(Base, common):
     """What the assistant works a notebook with (agentsteps.py): whole analyses rather than clicks. Each is the
     page's own operations on the page's own steps, described by the one registry (registry.py)."""
-    from pydantic import Field
+    from pydantic import Field, model_validator
 
-    from plexora.plugins.scimap.server import agentsteps, asked, functionstep, lookups, notebooks, notes, registry, store, tasks
+    from plexora.plugins.scimap.server import agentsteps, asked, cellsets, everyimage, functionstep, lookups, notebooks, notes, registry, store, tasks
     from plexora.plugins.scimap.server import usage
 
+    class Base(Base):
+        @model_validator(mode="before")
+        @classmethod
+        def _step_named(cls, given):
+            """A step under any of its names: `cell` or `step` for `cell_id`, and its number on the page for its id."""
+            if not isinstance(given, dict) or "cell_id" not in cls.model_fields:
+                return given
+            for other in ("cell", "step", "step_id"):
+                if other not in cls.model_fields:
+                    given = _same(given, other, "cell_id")
+            return {**given, "cell_id": _numbered(given["cell_id"], given.get("notebook_id"))} if given.get("cell_id") else given
+
+        @model_validator(mode="before")
+        @classmethod
+        def _as_meant(cls, given):
+            """One name where a list of them goes, a list of one where a name goes, `true` for "the usual one"."""
+            if not isinstance(given, dict):
+                return given
+            out = dict(given)
+            for name, value in given.items():
+                kind = str(getattr(cls.model_fields.get(name), "annotation", "")).replace("typing.", "")
+                if kind == "str | None" or kind == "Optional[str]":
+                    if isinstance(value, bool):
+                        out[name] = None
+                    elif isinstance(value, list) and len(value) == 1 and isinstance(value[0], str):
+                        out[name] = value[0]
+                    elif isinstance(value, (int, float)):
+                        out[name] = str(value)
+                elif kind.startswith(("list[str]", "Optional[List[str]]")) and isinstance(value, str):
+                    out[name] = [value]
+            return out
+
+    def _numbered(said, notebook_id):
+        import re
+
+        number = re.fullmatch(r"(?:step\s*)?(\d+)\.?", str(said).strip(), re.I)
+        if not number or not notebook_id:
+            return said
+        try:
+            cells = store.load(notebook_id)["cells"]
+        except Exception:  # noqa: BLE001 -- the call itself says what is wrong with the notebook
+            return said
+        at = int(number.group(1))
+        return cells[at - 1]["id"] if 1 <= at <= len(cells) else said
+
     class Between(Base):
-        by: str = Field(description="The sample column that holds the groups, e.g. a condition or response.")
+        by: str = Field(description="What the samples are grouped by, never what is measured: the sample column that "
+                                    "holds the groups (response), or what splits every image in parts (an ROI, inside or outside one), "
+                                    "compared inside each image. Or a number of each sample that the result is to follow "
+                                    "(age, \"share of Ki67+ in Tumor\", \"density of T cell\").")
         replicate: str | None = Field(None, description="What counts as one sample: the patient column when a "
                                                         "patient has several images. Left out: the notebook's own.")
         test: str | None = Field(None, description='"compare" (the default), "association" or "survival".')
-        settings: dict[str, Any] = Field(default_factory=dict, description="Other settings of that tool.")
+        settings: dict[str, Any] = Field(default_factory=dict, description="Other settings of that tool, such as "
+                                                                           "{\"adjust\": [\"age\"]} to hold age equal.")
+
+        @model_validator(mode="before")
+        @classmethod
+        def _beside(cls, given):
+            """{"by": "MMR", "adjust": "age"}: a setting of the test, given beside the ones named here."""
+            more = {k: v for k, v in given.items() if k not in cls.model_fields} if isinstance(given, dict) else {}
+            return {**{k: v for k, v in given.items() if k not in more},
+                    "settings": {**more, **(given.get("settings") or {})}} if more else given
 
     class Expect(Base):
         text: str = Field(description="One plain sentence.")
@@ -476,7 +533,16 @@ def assistant_specs(Base, common):
                                            "cell types of a pair.")
         expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart"]
         group: str | None = Field(None, description="With `between`: the group that should be higher or lower.")
+        than: list[str] | None = Field(None, description="Another row of the same result to hold `row` against, inside each "
+                                                         "sample: [\"PD-1- CD8 T cell\", \"Macrophage\"], or the "
+                                                         "same type elsewhere: [\"Treg deep in Tumor nest\", \"CD8 T cell\"].")
         role: Literal["main", "rival"] | None = None
+
+        @model_validator(mode="before")
+        @classmethod
+        def _empty(cls, given):
+            """A field of the call itself, written here and left empty."""
+            return {k: v for k, v in given.items() if k in cls.model_fields or v not in (None, "", [], {})} if isinstance(given, dict) else given
 
     class AnalyzeInput(Base):
         notebook_id: str
@@ -489,23 +555,44 @@ def assistant_specs(Base, common):
         params: dict[str, Any] = Field(default_factory=dict, description="Only what differs from the defaults.")
         views: list[str | dict[str, Any]] | None = Field(
             None, description="The plots to open, most telling first: an id, or {\"view\": id, \"settings\": {...}} to "
-                              "set it, such as {\"image_group\": \"stage\", \"from\": [\"a type\"], \"to\": [\"another\"]}. "
-                              "`arguments` beside settings: anything else the plot's SCIMAP Pro function takes, such as "
-                              "{\"cmap\": \"magma\", \"orderXAxis\": [\"B cell\", \"T cell\"]}. Left out: the tool's own.")
+                              "set it, such as {\"image_group\": \"stage\", \"from\": [\"a type\"], \"to\": [\"another\"]}, or "
+                              "{\"image\": [\"A\", \"B\"]}, one beside the other. "
+                              "`arguments` beside settings: anything else the plot's SCIMAP Pro function takes "
+                              "({\"cmap\": \"magma\"}). Left out: the tool's own.")
         between: Between | None = Field(None, description="Also compare the result between groups of samples: "
                                                           "a second step, testing across samples.")
-        only: dict[str, list[str] | dict[str, Any]] | None = Field(
+        only: dict[str, list[str] | dict[str, Any] | bool | str] | str | None = Field(
             None, description='Run it on these cells only: a column and the values to keep, such as {"cell_type": '
-                              '["Macrophage"]}. Samples are values of the image column.')
+                              '["Macrophage"]}, all but some, {"patient": {"not": ["P06"]}}, or cells in words, {"PD-L1+": '
+                              'true}, {"inside Tumor nest": true}. Samples are values of the image column.')
         cell_id: str | None = Field(None, description="Change and rerun this step instead of adding one.")
         after: str | None = Field(None, description="Put the new step after this cell_id. Left out: at the end.")
         role: Literal["result", "check"] = Field("result", description='"check": supporting work, folded away on '
                                                  "the page.")
         agreed: bool = Field(False, description="Only after the person agreed to what a needs_answer reply asked.")
-        confirm: bool = Field(False, description="True: the person asked for this analysis, which writes its result "
-                                                 "into the notebook's working file.")
+        confirm: bool = Field(False, description="True: the person asked for this analysis.")
         on_clash: Literal["overwrite", "keep_both"] | None = None
         skip_quality: bool = Field(False, description="True only when the person said to leave the quality check out.")
+        why_script: str | None = Field(None, description="A new `python` step only: the analyses or functions that come "
+                                                         "closest, by id, and what each lacks.")
+
+        @model_validator(mode="before")
+        @classmethod
+        def _settings_inside(cls, given):
+            """The step's own settings given beside `params` (`packages`, `source`) are among them: the step says which it has."""
+            if isinstance(given, dict):    # left empty is left out
+                given = {k: v for k, v in given.items() if v != "" or k not in ("only", "between", "cell_id", "after", "question", "why_script")}
+                listed = given.get("hypotheses") if isinstance(given.get("hypotheses"), list) else []
+                for key in ("between", "only"):    # said with the hypothesis it is for
+                    said = [h[key] for h in listed if isinstance(h, dict) and h.get(key)]
+                    if said and all(s == said[0] for s in said):
+                        given[key] = given.get(key) or said[0]
+                        given["hypotheses"] = [{k: v for k, v in h.items() if k != key} if isinstance(h, dict) else h for h in given["hypotheses"]]
+                if isinstance(given.get("between"), str):
+                    given["between"] = {"by": given["between"]}
+            lost = {k: v for k, v in given.items() if k not in cls.model_fields and k not in ("cell", "step", "step_id")} \
+                if isinstance(given, dict) and isinstance(given.get("params") or {}, dict) else {}
+            return {**{k: v for k, v in given.items() if k not in lost}, "params": {**lost, **(given.get("params") or {})}} if lost else given
 
     class GateInput(Base):
         notebook_id: str
@@ -523,28 +610,183 @@ def assistant_specs(Base, common):
         confirm: bool = Field(False, description="True: the person asked for these gates, which are kept in the "
                                                  "viewer and in the notebook's working file.")
 
+    class OneRegion(Base):
+        image: str
+        region: int
+
+    class DrawInput(Base):
+        notebook_id: str
+        cell_id: str = Field(description="A finished step of the tool `outline`: its outlines become the ROIs.")
+        name: str | None = Field(None, description="The ROIs' category. Left out: the name the step was given.")
+        leave_out: list[OneRegion] | None = Field(None, description="Regions of its table that are not the structure, seen "
+                                                                    "on the tissue. Called again, it replaces its own ROIs.")
+        confirm: bool = Field(False, description="True: the person asked for these ROIs, which are kept in the viewer "
+                                                 "and label the cells of the notebook's working file.")
+
+    class OneGate(Base):
+        marker: str
+        value: float | None = Field(None, description="On the scale the notebook shows gates in.")
+        percent: float | None = Field(None, description="Instead of value: move the gate by this much staining (20: 20% higher).")
+        failed: bool = Field(False, description="Instead of value: the stain cannot be read there, so no cell counts as positive.")
+        image: str | None = Field(None, description="Left out: every image.")
+
+    class FromStep(Base):
+        cell_id: str | None = Field(None, description="Left out: `number` is a detail the samples have, as age.")
+        number: str = Field(description="The column of the step's table that has one number for each image.")
+        plot: str | None = Field(None, description="Read it from this plot's numbers instead.")
+        split: Literal["median"] | int | list[float] | None = Field(None, description=(
+            "Groups of patients, never typed by hand. median: high and low. 3: low, medium and high, as many patients in each. "
+            "[50, 70]: cut at those numbers. Left out: the number."))
+
+    class OneDetail(Base):
+        column: str = Field(description="As patient, response or timepoint.")
+        values: dict[str, str | float | None] = Field(
+            default_factory=dict, description="Image name to its value; empty clears it. To rename a group: its value now to the new one.")
+        from_step: FromStep | None = Field(None, description="Taken from a step's result, never typed again.")
+
+    class OneChange(Base):
+        category: str | None = None
+        name: str | None = None
+        image: str | None = None
+        id: str | None = None
+        to_category: str | None = None
+        to_name: str | None = None
+        delete: bool = False
+
+    class RoiFile(Base):
+        path: str
+        image: str | None = Field(None, description="Left out: read from the file.")
+        scale: float | None = Field(None, gt=0, description="File pixels per image pixel.")
+        offset_x: float | None = None
+        offset_y: float | None = None
+
+    class DataItem(Base):
+        path: str | None = Field(None, description="A cell table: CSV or .h5ad.")
+        project: str | None = Field(None, description="Or a project of Plexora.")
+        split_by: str | None = Field(None, description="The table's column that names the image, when it holds several.")
+
+    class PixelSize(Base):
+        um_per_pixel: float = Field(description="As the person said, or the image's own file.")
+        images: list[str] | None = Field(None, description="Left out: every image.")
+
+    class Template(Base):
+        name: str
+        cell_id: str | None = Field(None, description="The Cell types step. Left out: the last one.")
+
+    class EditInput(Base):
+        notebook_id: str
+        pixel_size: PixelSize | None = None
+        marker_names: dict[str, str] | None = Field(None, description="A marker's name now to its new one. Changes the table "
+                                                                      "itself, so every notebook on it.")
+        add_data: list[DataItem] | None = Field(None, max_length=40, description="More cells for this notebook.")
+        leave_out_images: list[str] | None = Field(None, description="Images taken out of the notebook's data for good. For one "
+                                                                     "analysis use `only` instead.")
+        sample_sheet: str | None = Field(None, description="A CSV or Excel file with the samples' details, by its path.")
+        roi_files: list[RoiFile] | None = Field(None, max_length=60, description="ROIs from QuPath, OMERO or GeoJSON files.")
+        save_template: Template | None = Field(None, description="Keep a Cell types step's rules for other notebooks.")
+        gates: list[OneGate] | None = Field(None, max_length=200, description="Gates at numbers the person gave or agreed "
+                                                                              "to: never a number of your own.")
+        samples: list[OneDetail] | None = Field(None, max_length=40, description="Details of the samples as the person gave "
+                                                                                 "them. The rest of the sheet stays.")
+        rois: list[OneChange] | None = Field(None, max_length=100, description="Every ROI that matches category, name, image "
+                                                                               "and id gets the new category or name, or is deleted.")
+        undo_rois: bool = Field(False, description="True: put the ROIs back as they were before their last change.")
+        update_steps: bool = Field(False, description="True: then run every step that is out of date again, in order.")
+        confirm: bool = Field(False, description="True: the person asked for this change, which every notebook on the data "
+                                                 "and the viewer see.")
+
+    class FigurePanel(Base):
+        cell_id: str | None = Field(None, description="The step.")
+        name: str | None = Field(None, description="Its plot's id.")
+        settings: dict[str, Any] | None = Field(None, description="The plot's own, such as {\"image\": \"CRC_23\"}.")
+        file: str | None = Field(None, description="Instead of a step: a picture saved before, by its file name.")
+
+    class SaveInput(Base):
+        notebook_id: str
+        what: Literal["plot", "picture", "numbers", "table", "cells", "data", "notebook", "page", "figure"] = Field(
+            description="plot: a step's plot (png, svg, pdf). picture: the tissue or single cells, shown in the chat "
+                        "(`name` render_region or render_cell_gallery, `settings` its arguments). numbers: what a plot shows. table: a step's table, every row (Cell composition: "
+                        "the number and percent of each type in each image), with each image's patient and groups. "
+                        "cells: one row a cell. data: the .h5ad with every result. notebook: a report (html), ipynb or py. "
+                        "page: `text` as a PDF to send, a summary or a methods section. figure: `panels` as one figure for a paper, "
+                        "lettered, with `text` as its legend, also kept in the Figure Builder.")
+        panels: list[FigurePanel] | None = Field(None, max_length=12, description="figure: its panels in order, A first. Steps that "
+                                                                                  "lack one are run first; no script draws them again.")
+        text: str | None = Field(None, max_length=40_000, description="page: in markdown, a title first. A plot or table stands on "
+                                                                      "its own line: ![caption](cell_id/plot id) or ![caption]"
+                                                                      "(cell_id/table). settings {\"pages\": 1} fits it to one page.")
+        cell_id: str | None = Field(None, description="The step. Needed for plot, numbers and table.")
+        name: str | None = Field(None, description="The plot's id, or which of the step's tables.")
+        rows: list[list[Any]] | None = Field(None, max_length=20_000, description="table: a table of your own instead of the "
+                                                                                 "step's, laid out as asked (one column a "
+                                                                                 "group, for Prism), the header first.")
+        measures: list[str] | None = Field(None, max_length=30, description="table: one row a patient instead, with their details "
+                                           "and a column for each number named in words: \"density of Treg\", \"ratio of CD8 T cell "
+                                           "to Treg\", \"distance from CD8 T cell to Treg\", \"share of Ki67+ in Tumor\". No step or script first.")
+        columns: list[str] | None = Field(None, max_length=60, description="cells: columns of the data and markers. The image "
+                                                                           "and position are always there.")
+        format: str | None = Field(None, description="Tables and numbers: csv or xlsx (Excel).")
+        filename: str | None = None
+        settings: dict[str, Any] | None = Field(None, description="plot, numbers: drawn with these. Left out: as the page shows it.")
+
     class PanelInput(Base):
         notebook_id: str
-        cell_types: list[str] = Field(min_length=1, max_length=20, description="The cell types the question is "
-                                                                               "about, in plain words.")
+        cell_types: list[str] | None = Field(None, max_length=20, description="The cell types the question is about, in plain "
+                                                                              "words. Left out: all this panel can name.")
 
     class DescribeInput(Base):
         tool: str | None = Field(None, description="A tool id.")
         function: str | None = Field(None, description="Or a SCIMAP Pro function without a tool, ns.name.")
 
+        @model_validator(mode="before")
+        @classmethod
+        def _named(cls, given):
+            """What is described, under any of its names: `name`, or a function given as a tool."""
+            if isinstance(given, dict):
+                given = dict(given)
+                name = given.pop("name", None) or (given.pop("tool", None) if "." in str(given.get("tool") or "") else None)
+                if name and not given.get("tool") and not given.get("function"):
+                    given["function" if "." in str(name) else "tool"] = name
+            return given
+
     class SearchInput(Base):
         query: str = Field(description="What to learn or compute, in plain words.")
         limit: int = Field(8, ge=1, le=20)
+
+    class ViewerInput(Base):
+        find: str | None = Field(None, description="What to do, in a few words. Returns the abilities that fit, with "
+                                                   "their arguments.")
+        tool: str | None = Field(None, description="Or run one: its name, as found.")
+        arguments: dict[str, Any] = Field(default_factory=dict, description="Its own arguments.")
+
+    def _same(given, other, own):
+        """A step's plot under the name its neighbor tool takes it by: `plot` to read it, `view` to look at it."""
+        if isinstance(given, dict) and other in given and not given.get(own):
+            return {**{k: v for k, v in given.items() if k != other}, own: given[other]}
+        return given
+
+    class CellsInput(Base):
+        notebook_id: str
+        group: str = Field(description="A cell type, a cluster, a neighborhood or a flag, as the data names it, or \"brightest "
+                                       "CD20\": the cells that show whether a stain worked.")
+        column: str | None = Field(None, description="The grouping it is in, when several have the name.")
+        cell_id: str | None = Field(None, description="Or the step that made the grouping.")
+        image: str | None = Field(None, description="Left out: a few images, the one with most of them and one with few included.")
+        n: int = Field(24, ge=1, le=64)
+        markers: list[str] | None = Field(None, max_length=2, description="Drawn beside the nuclei. Left out: the two that tell "
+                                                                          "the group apart.")
+        crop_um: float | None = Field(None, gt=0, le=500, description="Side of each view. Left out: 40.")
 
     class ChangeInput(Base):
         notebook_id: str
         cell_id: str | None = Field(None, description="The step. Left out only for actions title and data.")
         action: Literal["show", "views", "colors", "version", "open", "close", "remove", "restore", "move", "keep",
-                        "stop", "title", "data"] = Field(
-            description="show: bring the page to the step. views: the plots it shows and how they look. colors: its "
+                        "stop", "title", "data", "viewer"] = Field(
+            "show", description="show: bring the page to the step. views: the plots it shows and how they look. colors: its "
                         "groups' colors. version: list its earlier results, or with `version` put one back. open and "
                         "close: unfold and fold it. keep: accept a result marked outdated. title: rename the notebook. data: "
-                        "which data new steps start on.")
+                        "which data new steps start on. viewer: color the cells of the image viewer by the step's result, or "
+                        "by `column`, only the `groups` named, on `image`.")
         views: list[str | dict[str, Any]] | None = Field(
             None, description="For action views: the plots to show, by id or {view, settings, arguments}. settings are "
                               "the plot's own; arguments are anything else its SCIMAP Pro function takes (cmap, "
@@ -557,13 +799,39 @@ def assistant_specs(Base, common):
         position: int | None = Field(None, ge=1, description="For action move: the step number it should have.")
         title: str | None = None
         data: str | None = Field(None, description="For action data: a subset's name, or All cells.")
+        groups: list[str] | None = Field(None, description="For action viewer. Left out: all of them.")
+        image: str | None = Field(None, description="For action viewer: the image to open.")
+
+        @model_validator(mode="before")
+        @classmethod
+        def _action(cls, given):
+            """The action left out is the one what was given is for. One plot may be given as scimap_look_at_plot takes
+            it: `plot` or `view`, with its `settings`."""
+            if isinstance(given, dict) and not given.get("views") and (given.get("plot") or given.get("view")):
+                given = {**given, "views": [{"view": given.get("plot") or given.get("view"),
+                                             **{k: given[k] for k in ("settings", "arguments") if given.get(k)}}]}
+                given = {k: v for k, v in given.items() if k not in ("plot", "view", "settings", "arguments")}
+                if given.get("action") == "show":
+                    given["action"] = "views"
+            if isinstance(given, dict) and not given.get("action"):
+                done = next((k for k, v in given.items() if v is True and k in ("remove", "restore", "open", "close", "keep", "show", "stop")), None)
+                if done:    # {"remove": true}
+                    return {**{k: v for k, v in given.items() if k != done}, "action": done}
+                said = next((action for key, action in (("views", "views"), ("colors", "colors"), ("version", "version"),
+                             ("position", "move"), ("title", "title"), ("data", "data"), ("groups", "viewer"), ("image", "viewer"))
+                             if given.get(key) is not None), "show")
+                return {**given, "action": said}
+            return given
 
     class LookInput(Base):
         notebook_id: str
-        cell_id: str
-        view: str = Field(description="A plot id listed under the step's `plots`.")
+        cell_id: str | None = None
+        file: str | None = Field(None, description="Instead of a step: a saved figure's id, or a picture's file name.")
+        view: str | None = Field(None, description="A plot id listed under the step's `plots`. Left out: the first one it "
+                                                   "shows.")
         settings: dict[str, Any] = Field(default_factory=dict, description="The plot's own settings. Left out: as the "
                                                                            "step shows it.")
+        _named = model_validator(mode="before")(lambda given: _same(given, "plot", "view"))
 
     class ReadInput(Base):
         notebook_id: str
@@ -572,20 +840,37 @@ def assistant_specs(Base, common):
                                                    "share in each distance bin.")
         settings: dict[str, Any] = Field(default_factory=dict, description="With plot: its settings. Left out: as the "
                                                                            "step shows it.")
-        table: str | None = Field(None, description="One of the step's other_tables.")
+        table: str | None = Field(None, description="One of the step's other_tables. samples, without a step: every "
+                                                    "image with its patient, group and other details.")
+        find: list[str] | None = Field(None, max_length=6, description="Only the rows about all of these: a pair of cell "
+                                                                       "types, a marker, an image.")
         offset: int = Field(0, ge=0)
         rows: int = Field(agentsteps.TABLE_ROWS, ge=1, le=200)
+
+        @model_validator(mode="before")
+        @classmethod
+        def _named(cls, given):
+            given = _same(_same(given, "view", "plot"), "query", "find")
+            if isinstance(given, dict) and isinstance(given.get("table"), dict):    # {"name": ..., "query": ..., "rows": ...}
+                inside = _same(_same(given["table"], "id", "name"), "query", "find")
+                given = {**{k: v for k, v in inside.items() if k in cls.model_fields and k != "table"}, **{k: v for k, v in given.items() if k != "table"},
+                         **({"table": inside["name"]} if isinstance(inside.get("name"), str) else {})}
+            if isinstance(given, dict) and isinstance(given.get("find"), str):
+                given = {**given, "find": [given["find"]]}
+            return given
 
     class TestInput(Base):
         tool: str = Field(description="The analysis that would show it.")
         params: dict[str, Any] = Field(default_factory=dict)
-        only: dict[str, list[str] | dict[str, Any]] | None = Field(None, description="As in scimap_analyze: the cells it is about.")
+        only: dict[str, list[str] | dict[str, Any] | bool | str] | None = Field(None, description="As in scimap_analyze: the cells it is about.")
         between: Between | None = Field(None, description="The groups to compare. Left out only for a tool that "
                                                           "tests by itself (interaction: against chance).")
         row: list[str] = Field(description="What the hypothesis is about, as named in the data: one cell type or "
                                            "marker, or the two cell types of a pair.")
         expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart"]
         group: str | None = Field(None, description="With `between`: the group that should be higher or lower.")
+        than: list[str] | None = Field(None, description="Another row of the same result to hold `row` against, inside each "
+                                                         "sample.")
         why: str | None = Field(None, description="Why these settings, in a few words.")
 
     class RecordInput(Base):
@@ -666,6 +951,28 @@ def assistant_specs(Base, common):
 
     def _asked_analysis(call, data):
         data = agentsteps.placed_right(data.get("tool"), data)
+        now = store.load(data["notebook_id"]).get("data_current") or notebooks.MAIN
+        if not data.get("cell_id"):
+            data = agentsteps.inside_images(data["notebook_id"], data)
+        try:
+            return _asked_on(call, data)
+        finally:
+            # A spatial step asked for on one cell type ran on the cells around it too: new steps start where they did.
+            after = store.load(data["notebook_id"])
+            if (data.get("tool") in cellsets.AMONG_OTHERS or now != notebooks.MAIN and data.get("tool") != "subset") \
+                    and (after.get("data_current") or notebooks.MAIN) != now:
+                agentsteps._start_on(data["notebook_id"], now)  # noqa: SLF001
+
+    def _asked_on(call, data):
+        data, sets = cellsets.read(data["notebook_id"], data.get("tool") or next(
+            (c["tool"] for c in store.load(data["notebook_id"])["cells"] if c["id"] == data.get("cell_id")), None), data,
+            by=author(call), on_step=_heard(call))
+        if data.get("tool") == "python" and not data.get("cell_id") and author(call)["kind"] == "assistant":
+            missed = registry.not_considered(" ".join(str(s or "") for s in (
+                (data.get("params") or {}).get("title"), data.get("question"))), data.get("why_script"),
+                (author(call)["conversation"], author(call)["turn"]))
+            if missed:
+                raise _error("invalid_input", missed)
         between = data.get("between")
         if between is not None and not isinstance(between, dict):
             between = {"by": str(between)}
@@ -675,9 +982,17 @@ def assistant_specs(Base, common):
         expected = None
         tool = data.get("tool") or next((c["tool"] for c in store.load(data["notebook_id"])["cells"]
                                          if c["id"] == data.get("cell_id")), None)
+        data, read = agentsteps.named(data["notebook_id"], tool, {**data, "between": between})
+        between = data["between"]
         if not data.get("cell_id"):
+            data["params"], between = agentsteps._compares_samples(data["notebook_id"], tool, data.get("params"), between)  # noqa: SLF001
             data["params"], data["only"], data["hypotheses"] = agentsteps.on_one_type(
                 data["notebook_id"], tool, data.get("params"), between, data.get("only"), data.get("hypotheses"))
+            now, data["params"], between = agentsteps._compares_parts(data["notebook_id"], tool, data.get("params"), between)  # noqa: SLF001
+            if now != tool:
+                data["tool"] = tool = now
+        if not data.get("question") and data.get("hypotheses"):    # what is supposed answers a question of its own words
+            data["question"] = data["hypotheses"][0]["text"]
         if data.get("question") and data.get("role") != "check":
             expected = asked.Expected(data["notebook_id"], author(call), tool=tool, params=data.get("params"),
                                       only=data.get("only"), between=between, question=data["question"],
@@ -692,7 +1007,7 @@ def assistant_specs(Base, common):
             # First: what the person asked, judged by the test written down for it. The table after it is corrected
             # for every row, most of which nobody asked about.
             out = {"asked": expected.ended(out), **out}
-        return out
+        return {**({"read_as": read} if read else {}), **({"cells_named": sets} if sets else {}), **out} if isinstance(out, dict) else out
 
     def _analyzed(call, data, between, on_step):
         return agentsteps.analyze(
@@ -700,7 +1015,8 @@ def assistant_specs(Base, common):
             after=data.get("after"), views=data.get("views"), between=between, only=data.get("only"),
             confirm=bool(data.get("agreed")),
             on_clash=data.get("on_clash"), by=author(call, data.get("role") or "result"),
-            on_step=on_step, clean=not data.get("skip_quality"))
+            on_step=on_step, clean=not data.get("skip_quality"), question=data.get("question"),
+            about=[h["row"] for h in data.get("hypotheses") or [] if h.get("row")] or [n if isinstance(n, list) else [n] for n in data.get("about") or []] or None)
 
     def gate(call, inp):
         from plexora.plugins.scimap.server import autogates
@@ -713,11 +1029,97 @@ def assistant_specs(Base, common):
             after=data.get("after"), by=author(call, "result"), on_step=_heard(call), on_look=who.get("on_look"), call=call,
             credits_left=who.get("credits_left"), clean=not data.get("skip_quality")))
 
+    def draw(call, inp):
+        from plexora.plugins.scimap.server import outlinestep
+
+        data = _data(inp)
+        return agentsteps.telling(data["notebook_id"], lambda: outlinestep.drawn(
+            data["notebook_id"], data["cell_id"], name=data.get("name"), leave_out=data.get("leave_out"),
+            by=author(call, "result"), on_step=_heard(call)))
+
+    def edit(call, inp):
+        from plexora.plugins.scimap.server import handson
+        from plexora.plugins.scimap.server.adapter import RunError
+
+        data = _data(inp)
+        where, by = data["notebook_id"], author(call, "result")
+        if data.get("undo_rois") and (data.get("rois") or data.get("roi_files")):
+            raise _error("invalid_input", "Undo the last change of ROIs, or make a new one, not both.")
+        out = {}
+
+        def work():
+            if data.get("add_data"):
+                out["add_data"] = handson.add_data(where, data["add_data"])
+            if data.get("leave_out_images"):
+                out["leave_out_images"] = handson.leave_out_data(where, data["leave_out_images"])
+            if data.get("pixel_size"):
+                out["pixel_size"] = handson.set_pixel_size(where, data["pixel_size"]["um_per_pixel"], data["pixel_size"].get("images"))
+            if data.get("marker_names"):
+                out["marker_names"] = handson.rename_markers(where, data["marker_names"])
+            if data.get("sample_sheet"):
+                out["sample_sheet"] = handson.samples_from(where, data["sample_sheet"])
+            if data.get("samples"):
+                out["samples"] = handson.set_samples(where, data["samples"])
+            if data.get("gates"):
+                out["gates"] = handson.set_gates(where, data["gates"], by=by, on_step=_heard(call))
+            if data.get("undo_rois"):
+                out["rois"] = handson.undo_rois(where)
+            if data.get("rois"):
+                out["rois"] = handson.change_rois(where, data["rois"], by=by, on_step=_heard(call))
+            if data.get("roi_files"):
+                out["roi_files"] = handson.rois_from(where, data["roi_files"], by=by, on_step=_heard(call))
+            if data.get("save_template"):
+                out["template"] = handson.save_template(where, data["save_template"]["name"], data["save_template"].get("cell_id"))
+            if data.get("update_steps"):
+                out["steps"] = handson.update_steps(where, on_step=_heard(call))
+            if not out:
+                raise _error("invalid_input", "Say what to change: one of the settings of this tool besides confirm.")
+            return out
+        try:
+            return agentsteps.telling(where, work)
+        except RunError as exc:
+            if out:
+                exc.message = f"{exc.message} The {' and '.join(out)} were changed before that."
+                exc.args = (exc.message,)
+            raise
+
+    def save(call, inp):
+        from plexora.plugins.scimap.server import handson
+
+        data = _data(inp)
+        made = handson.save_file(data["notebook_id"], data["what"], cell_id=data.get("cell_id"), name=data.get("name"),
+                                 columns=data.get("columns"), fmt=data.get("format"), filename=data.get("filename"),
+                                 settings=data.get("settings"), rows=data.get("rows"), text=data.get("text"),
+                                 measures=data.get("measures"), panels=data.get("panels"), by=author(call), on_step=_heard(call),
+                                 typed=bool((getattr(getattr(call, "session", None), "conversation", None) or {}).get("typed")))
+        told = (getattr(getattr(call, "session", None), "conversation", None) or {}).get("on_file")
+        if told:
+            told(made["file"], made["size"], **({"figure": made["figure"]} if made.get("figure") else {}))
+        return made
+
+    def cells(call, inp):
+        from plexora.plugins.scimap.server import naming, showcells
+
+        data = _data(inp)
+        step = data.pop("cell_id", None)
+        reader = naming.Reader(data["notebook_id"])
+        if step and not data.get("column"):
+            column = reader._column_of_step(step)  # noqa: SLF001
+            data["column"] = column if column and naming.one_of(data["group"], reader.values(column)) else None
+        if not data.get("column") and not showcells.brightest(data["group"], reader.markers) and not reader.saying([data["group"]]):
+            # "CD4+ CD8a+ T cell", "within 25 µm of Tumor": cells no column holds yet.
+            data.update(cellsets.grouping(data["notebook_id"], data["group"], by=author(call), on_step=_heard(call)))
+        made = showcells.show(data.pop("notebook_id"), data.pop("group"), **data)
+        told = (getattr(getattr(call, "session", None), "conversation", None) or {}).get("on_file")
+        if told:
+            told(made["file"], made["size"])
+        return made
+
     def panel(call, inp):
         from plexora.plugins.scimap.server import panelcheck
 
         data = _data(inp)
-        return panelcheck.of_notebook(data["notebook_id"], data["cell_types"])
+        return panelcheck.of_notebook(data["notebook_id"], data.get("cell_types"))
 
     def describe(call, inp):
         data = _data(inp)
@@ -730,7 +1132,11 @@ def assistant_specs(Base, common):
             return {"function": data["function"], "arguments": takes,
                     "how": "Given to an open plot as `arguments` with scimap_change_step (action views)."}
         if data.get("function"):
+            data["function"] = functionstep.named(data["function"])
             refused = functionstep.refusal(data["function"])
+            card = functionstep.its_card(data["function"])
+            if card:    # an analysis of its own does this: how that is asked for
+                return {"use": f"tool {card!r}, not a function", **registry.record(card)}
             if refused:
                 raise _error("invalid_input", refused)
             return functionstep.describe(data["function"])
@@ -740,8 +1146,21 @@ def assistant_specs(Base, common):
             raise _error("invalid_input", registry.check(data.get("tool"), {})[0]) from None
 
     def search(call, inp):
+        from plexora.plugins.scimap.server import viewertools
+
         data = _data(inp)
-        return {"found": registry.search(data["query"], data.get("limit") or 8)}
+        found = registry.answers(data["query"], data.get("limit") or 8)
+        also = viewertools.nearest(data["query"])
+        return {**found, "in_the_viewer": also, "how_those_run": viewertools.TOOL} if also and isinstance(found, dict) else found
+
+    def viewer(call, inp):
+        """A search: a call that names a tool is run as that tool (`assistant.NotebookBackend`)."""
+        from plexora.plugins.scimap.server import viewertools
+
+        data = _data(inp)
+        if data.get("tool"):
+            raise _error("invalid_input", "The notebook's assistant runs these. From outside, call the tool itself.")
+        return viewertools.find(data.get("find") or "")
 
     def change(call, inp):
         data = _data(inp)
@@ -749,35 +1168,67 @@ def assistant_specs(Base, common):
         return agentsteps.change(data["notebook_id"], data.get("cell_id"), data["action"],
                                  on_show=who.get("on_show"), **{k: data.get(k) for k in (
                                      "views", "position", "colors", "column", "version", "title",
-                                     "data")})
+                                     "data", "groups", "image")}, on_viewer=who.get("on_viewer"))
 
     def look(call, inp):
         data = _data(inp)
-        return agentsteps.picture(data["notebook_id"], data["cell_id"], data["view"],
-                                  agentsteps.settings_of(data["notebook_id"], data["cell_id"], data["view"],
-                                                         data.get("settings")))
+        if data.get("file"):
+            from plexora.plugins.scimap.server import figurebook
+
+            return figurebook.seen(data["notebook_id"], data["file"])
+        if not data.get("cell_id"):
+            raise _error("invalid_input", "Which step's plot? Give its cell_id, or a saved picture's `file`.")
+        data["view"] = data.get("view") or agentsteps.open_plot(data["notebook_id"], data["cell_id"])
+        drawn = agentsteps.settings_of(data["notebook_id"], data["cell_id"], data["view"], data.get("settings"))
+        out = agentsteps.picture(data["notebook_id"], data["cell_id"], data["view"], drawn)
+        if data.get("settings") and drawn != agentsteps.settings_of(data["notebook_id"], data["cell_id"], data["view"]):
+            # (2026-12-30: "now T cells as well" was looked at, and said to be on the page, which had not changed.)
+            out["not_on_the_page"] = ("Only you saw this picture: the person's plot is as it was. To change theirs: scimap_analyze with "
+                                      "this cell_id and `views`: the view and these settings.")
+        return out
 
     def read(call, inp):
         data = _data(inp)
+        if data.get("table") == everyimage.SAMPLES:
+            at, rows = data.get("offset") or 0, data["rows"] if data.get("rows", agentsteps.TABLE_ROWS) != agentsteps.TABLE_ROWS else 100
+            whole = everyimage.samples(data["notebook_id"], data.get("find"))
+            return {"table": {"columns": whole["columns"], "rows": whole["rows"][at:at + rows], "of": len(whole["rows"]),
+                              **({"from": at} if at else {})}}
         if not data.get("cell_id"):
             return agentsteps.outline(data["notebook_id"])
         if data.get("plot"):
             opts = agentsteps.settings_of(data["notebook_id"], data["cell_id"], data["plot"], data.get("settings"))
             return {"cell_id": data["cell_id"], **agentsteps.plot_numbers(
-                data["notebook_id"], data["cell_id"], data["plot"], opts, offset=data.get("offset") or 0,
+                data["notebook_id"], data["cell_id"], data["plot"], opts, offset=data.get("offset") or 0, find=data.get("find"),
                 rows=data["rows"] if data.get("rows", agentsteps.TABLE_ROWS) != agentsteps.TABLE_ROWS else agentsteps.PLOT_ROWS)}
+        if data.get("find"):
+            body = notebooks.summary(data["notebook_id"], data["cell_id"])
+            found = agentsteps.found_rows(body, data["find"])
+            whole = everyimage.table(data["notebook_id"], body) if not found["rows"] else None
+            if whole:    # an image or a patient by name
+                found = {**found, "columns": whole["columns"], "rows": [r for r in whole["rows"] if agentsteps.names_all(r, data["find"])]}
+                found["of"] = len(found["rows"])
+            return {"cell_id": data["cell_id"], "table": found}
         if data.get("table") or data.get("offset"):
             body = notebooks.summary(data["notebook_id"], data["cell_id"])
             rows, other = data.get("rows") or agentsteps.TABLE_ROWS, data.get("table")
+            if other in ("table", "main") and other not in [t.get("name") for t in body.get("tables") or []]:
+                other = None  # the result's own table, called what the answer calls it
+            whole = everyimage.table(data["notebook_id"], body) if other == everyimage.NAME else None
+            if whole:
+                at = data.get("offset") or 0
+                return {"cell_id": data["cell_id"], "table": {"columns": whole["columns"], "rows": whole["rows"][at:at + rows],
+                                                              "of": len(whole["rows"]), **({"from": at} if at else {})}}
             found = agentsteps.table(body, other, data.get("offset") or 0, rows)
             if found is None and other:
                 names = [t["name"] for t in body.get("tables") or [] if t.get("name")]
-                if other not in ("table", "main") or data.get("offset"):
+                if other not in ("table", "main", agentsteps.saved_as(data["notebook_id"], data["cell_id"])) or data.get("offset"):
                     raise _error("invalid_input", f"This step has no table {other!r}. "
                                  + (f"It has {', '.join(names)}." if names else "Leave table out to read its rows."))
+            if found is None and not data.get("offset"):
                 found = agentsteps.main_table(body, rows)
             return {"cell_id": data["cell_id"], "table": found}
-        return agentsteps.digest(data["notebook_id"], data["cell_id"], rows=data.get("rows") or agentsteps.TABLE_ROWS)
+        return agentsteps.read(data["notebook_id"], data["cell_id"], rows=data.get("rows") or agentsteps.TABLE_ROWS)
 
     return [
         {**common, "name": "scimap.analyze", "tool_name": "scimap_analyze",
@@ -796,6 +1247,22 @@ def assistant_specs(Base, common):
                     "credits) or fitted to the values. Gates that are there are used as they are.",
          "permission": "source_file_write", "source_file_write": True, "persistent": True, "reversible": False,
          "execution": "job", "egress": "aggregates", "input_model": GateInput, "handler": gate},
+        {**common, "name": "scimap.regions.draw", "tool_name": "scimap_draw_rois", "tags": ("scimap", "notebook"),
+         "purpose": "Keep the outlines an `outline` step found as ROIs: seen and edited in the viewer, undone, and read by "
+                    "every analysis that takes a region.",
+         "permission": "source_file_write", "source_file_write": True, "persistent": True, "reversible": False,
+         "execution": "job", "egress": "aggregates", "input_model": DrawInput, "handler": draw},
+        {**common, "name": "scimap.data.edit", "tool_name": "scimap_edit_data", "tags": ("scimap", "notebook"),
+         "purpose": "Change by hand what the person asks for: a gate, the samples' details (typed or a sheet), the pixel size, "
+                    "marker names, ROIs (rename, delete, read from files), the images and tables in the data, a template of cell "
+                    "types; or run every out-of-date step again. Returns what was there before.",
+         "permission": "source_file_write", "source_file_write": True, "persistent": True, "reversible": False,
+         "execution": "job", "egress": "aggregates", "input_model": EditInput, "handler": edit},
+        {**common, "name": "scimap.file.save", "tool_name": "scimap_save_file", "tags": ("scimap", "notebook"),
+         "purpose": "Save a plot, a picture of the tissue, a table, the cells, the data, the notebook or a page written for "
+                    "somebody (a one-page summary with figures) as a file the person can download.",
+         "permission": "reversible_write", "persistent": True, "reversible": True,
+         "execution": "job", "egress": "aggregates", "input_model": SaveInput, "handler": save},
         {**common, "name": "scimap.tool.describe", "tool_name": "scimap_describe_tool",
          "purpose": "One analysis tool whole: what it is for and not for, its settings with defaults, its plots, "
                     "how its result is tested between groups, and what comes next.",
@@ -803,6 +1270,10 @@ def assistant_specs(Base, common):
         {**common, "name": "scimap.tool.search", "tool_name": "scimap_find_tool",
          "purpose": "Find the analysis for a question: the notebook's tools and every other SCIMAP Pro function.",
          "permission": "read", "input_model": SearchInput, "handler": search},
+        {**common, "name": "scimap.viewer.use", "tool_name": "scimap_use_viewer", "tags": ("scimap", "notebook"),
+         "purpose": "Everything else Plexora can do with an image, found by words and then run: look at single cells, explain "
+                    "one, focus, artifact and alignment checks, count cells in an ROI, draw one, 3-D, datasets.",
+         "permission": "read", "cacheable": False, "input_model": ViewerInput, "handler": viewer},
         {**common, "name": "scimap.notebook.read", "tool_name": "scimap_read_notebook",
          "purpose": "A notebook in outline (data, every step with what it found, what can run), one step's "
                     "result and tables, or the numbers one of its plots draws.",
@@ -811,6 +1282,10 @@ def assistant_specs(Base, common):
          "purpose": "See one of a step's plots as an image. Only when the numbers do not settle the question.",
          "permission": "read", "egress": "rendered_pixels", "visual_output": True, "input_model": LookInput,
          "handler": look},
+        {**common, "name": "scimap.cells.show", "tool_name": "scimap_show_cells", "tags": ("scimap", "notebook"),
+         "purpose": "Show the person examples of the cells of a group on the tissue, picked at random across images, and see "
+                    "them yourself: whether they look like what they are called.",
+         "permission": "read", "egress": "rendered_pixels", "visual_output": True, "input_model": CellsInput, "handler": cells},
         {**common, "name": "scimap.step.change", "tool_name": "scimap_change_step",
          "purpose": "Work the page as the person does: go to a step, change which plots it shows and how they look "
                     "(settings, order, color maps, colors of groups), put back an earlier version, fold, move, "

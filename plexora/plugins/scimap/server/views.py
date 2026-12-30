@@ -208,6 +208,8 @@ class Ctx:
     #: so the views name them and a long list opens on the volcano.
     what: str | None = None
     features: list = field(default_factory=list)
+    #: The markers chosen in the step's own settings (Marker expression): what its plots open on.
+    asked: list = field(default_factory=list)
     #: The data file, for `opening`.
     path_of: str | None = None
     #: Boundaries around one region: the region, the places a cell type is scored at, and the types scored there
@@ -339,6 +341,8 @@ class Ctx:
     def opening(self) -> list:
         """The features a plot of the values opens on with none chosen: the markers in panel order; of hundreds of
         genes, those with the most counts (the first of the alphabet is mostly zeros)."""
+        if len(self.asked) > 1:
+            return self.asked
         if self.imaging or not self.many_features or not self.path_of:
             return self.markers
         from plexora.plugins.scimap.server import countfigs
@@ -765,6 +769,9 @@ def context(tool_id, eff, work, display=None) -> Ctx:
 
             held = results.expression_contrast(work["path"], label, k.get("cellType"))
             c.features, c.within, c.top, c.top_within = held["markers"], held["within"], held["top"], held["top_within"]
+    if tool_id == "expression":
+        chosen = {str(m) for m in (eff.get("kwargs") or {}).get("markers") or (display or {}).get("markers") or ()}
+        c.asked = [m for m in c.markers if m in chosen]
     if tool_id == "expression" and not c.compared and not c.within:
         c.within = [WITHIN_ALL, *c.groups]
     own = {label, source, image}
@@ -831,6 +838,9 @@ def _read_compared(c, eff, work) -> None:
         except Exception:  # noqa: BLE001 -- the names in their own order, SCIMAP Pro's own pick
             order = []
     c.top = order[0] if order else None
+    c.paired_in = shown.get("within") if c.tool == "compare" and "::" in str(k.get("replicateBy") or "") else None
+    if c.paired_in:
+        c.path, c.counted = work.get("path"), headlines._replicate_word(c.paired_in, "image")[0].removeprefix("value of ")  # noqa: SLF001
     groups = [str(g) for g in shown.get("groups") or {}]
     others = [g for g in groups if g != ref]
     if ref in groups:
@@ -1060,7 +1070,7 @@ def resolve(c: Ctx, o) -> dict:
         layer, log = chosen_layer, _needs_log(c, chosen_layer)
     if o.get("log") is not None:
         log = bool(o.get("log"))
-    picked = [m for m in (_clean(o, "markers") or []) if m in c.markers] if _clean(o, "markers") else []
+    picked = [m for m in (_clean(o, "markers") or ([] if o.get("all") else c.asked)) if m in c.markers]
     markers = picked or list(c.markers)
     top = None
     if not picked and not o.get("all") and c.many_features and c.group:
@@ -1316,6 +1326,8 @@ def controls(c: Ctx) -> dict:
         "sort": {"label": "Order markers", "section": "order", "type": "segment",
                  "choices": _seg(("group", "By group"), ("best", "Strongest"), ("name", "A-Z"))},
         "values": {"label": "Value labels", "section": "style", "type": "toggle"},
+        "summary": {"label": "Each group", "section": "style", "type": "segment",
+                    "choices": _seg(("median", "Median"), ("box", "Box plot"))},
         "density": {"label": "Density", "section": "style", "type": "segment",
                     "choices": _seg(("compact", "Compact"), ("comfortable", "Comfortable"))},
         "rank": {"label": "Rank by", "section": "order", "type": "segment",
@@ -1366,6 +1378,7 @@ def controls(c: Ctx) -> dict:
         "tint": {"label": "Show", "section": "data", "type": "segment",
                  "choices": _seg(("distance", "Distance"), ("marker", "Marker")),
                  "note": "Distance: red near the structure, blue far. Marker: the values the trend was read from."},
+        "one_marker": {"label": "{Feature}", "section": "data", "type": "one", "choices": c.markers},
         # Cell polarization: the pair shown (a marker, what it points toward, the cells it is read in), the number a
         # heatmap shows, and on its tissue map what is drawn and how each arrow is colored.
         "polar_marker": {"label": "Marker", "section": "data", "type": "one", "choices": c.features or c.markers},
@@ -1525,6 +1538,9 @@ def _scatter(c, o, color, scale=None):
                xCoordinate=c.x, yCoordinate=c.y, imageId=c.image, customColors=_custom_colors(c, color), **_gene(c, color))
     if scale == "log":
         out["_scale"] = "log"
+    shown = [g for g in _clean(o, "groups") or [] if g in c.groups] if color in (c.group, c.source) else []
+    if shown and len(shown) < len(c.groups):
+        out["_only"] = [color, shown]    # these kinds of cells alone, the others off as the legend turns them off
     return out
 
 
@@ -1582,7 +1598,7 @@ def _violin(c, o):
     if o.get("log") is None and o.get("scale"):
         o["log"] = o.get("scale") == "log"  # kept settings from before the Log switch
     r = resolve(c, o)
-    keys = (_clean(o, "markers") or c.markers[:3])[:6]
+    keys = (_clean(o, "markers") or c.asked or c.markers[:3])[:6]
     return dict(keys=keys, groupBy=c.group, layer=r["layer"], imageId=c.image,
                 log=r["log"], subset=_clean(o, "images"), customColors=_custom_colors(c, c.group))
 
@@ -1706,13 +1722,19 @@ VIOLIN = View("violin", "Violin", "The spread of a {feature} in each group", "vi
 VIOLIN_TOP = 3
 
 
+def _shown_said(c, o, column):
+    """What a map of the cells colors by, or the few groups it was asked to show."""
+    shown = (_scatter(c, o, column).get("_only") or [None, ()])[1]
+    return ", ".join(str(_label_said(c, g)) for g in shown) if 0 < len(shown) < 4 else None
+
+
 def _tissue(name="Tissue map", hint="Where each group is"):
     return View("tissue", name, hint, "map", "spatialScatterPlot",
                 lambda c, o: _scatter(c, o, c.group),
-                lambda c, o: "Cells in " + (_one(c, o) or "the tissue")
+                lambda c, o: f"{_shown_said(c, o, c.group)} in " + (_one(c, o) or "the tissue") if _shown_said(c, o, c.group) else "Cells in " + (_one(c, o) or "the tissue")
                 + (f", colored by {_color_said(c, _chosen_color(c, o, c.group))}" if _chosen_color(c, o, c.group)
                    else ""),
-                controls=("color", "image", "points"), quick=("image",), defaults={"points": 1.0},
+                controls=("color", "groups", "image", "points"), quick=("groups", "image"), defaults={"points": 1.0},
                 kind="embedding", when=lambda c: bool(c.group) and bool(c.images))
 
 
@@ -1810,17 +1832,39 @@ def _density_title(c, o) -> str:
 
 def _by_sample(c, o):
     """Marker expression's By image (samplefigs.by_image): each marker's mean in each image, inside one kind of cell."""
-    r = resolve(c, {**o, "all": True})
+    r = resolve(c, {**o, "all": True, "markers": _asked_markers(c, o)})
     within = o.get("within")
     return dict(draw="by_image", within=within if within in c.groups else None, markers=r["markers"], layer=r["layer"],
-                most=MANY_FEATURES if c.many_features and not _clean(o, "markers") else None,
+                most=MANY_FEATURES if c.many_features and not _asked_markers(c, o) else None,
                 log=r["log"], reads=r["reads"], by=image_group(c, o), sort=_sorted_by(c, o))
+
+
+#: Cell types times markers the Type by image plot averages at once in each image: every marker is read in one pass.
+TYPES_READ = 60_000
+
+
+def _asked_markers(c, o) -> list:
+    """The markers named for this plot, else those the step was asked about."""
+    return _clean(o, "markers") or list(c.asked)
+
+
+def _by_type(c, o):
+    """Marker expression's Type by image (samplefigs.by_type): one marker's mean in every kind of cell, in each image."""
+    named = o.get("one_marker")
+    r = resolve(c, {k: v for k, v in o.items() if k != "markers"})
+    return dict(draw="by_type", markers=[named if named in c.markers else (c.asked or c.markers)[0]], layer=r["layer"],
+                log=r["log"], reads=r["reads"], by=image_group(c, o))
+
+
+def _by_type_title(c, o) -> str:
+    by = image_group(c, o)
+    return f"{_by_type(c, o)['markers'][0]} in every cell type, per image" + (f", by {by}" if by else "")
 
 
 def _by_sample_title(c, o) -> str:
     within, by, sort = o.get("within"), image_group(c, o), _sorted_by(c, o)
     what = f"The {MANY_FEATURES} {{features}} that differ most between images, in " \
-        if c.many_features and not _clean(o, "markers") else "Mean of each {feature} in "
+        if c.many_features and not _asked_markers(c, o) else "Mean of each {feature} in "
     return (what + (_label_said(c, within) if within in c.groups else "every cell") + ", per image"
             + (f", by {by}" if by else "") + (f", highest {sort} first" if sort else ""))
 
@@ -2625,7 +2669,8 @@ MARKER_VIEWS = (
          lambda c, o: _matrix_kw(c, o, by="marker", subsetMarkers=_clean(o, "markers") or c.opening,
                                  clusterRows=_cluster(o, "cluster"), clusterColumns=_cluster(o, "cluster")),
          lambda c, o: "Correlation between " + (f"the {len(c.opening)} genes with the most counts"
-                                                if len(c.opening) < len(c.markers) and not _clean(o, "markers") else "{features}"),
+                                                if len(c.opening) < len(c.markers) and not c.asked and not _clean(o, "markers")
+                                                else "{features}"),
          controls=("markers", "layer", "log", "order"),
          axes={"x": "marker", "y": "marker"},
          defaults={"order": "cluster", **READING},
@@ -2794,6 +2839,13 @@ CATALOGUE = {
              quick=("within", "image_group", "sort_by"), kind="lines", axes={"x": "image", "y": "marker"},
              defaults={"within": lambda c: WITHIN_ALL, "image_group": "", "sort_by": "", **READING},
              when=lambda c: c.many and bool(c.group) and bool(c.markers)),
+        # Whether the same cells carry a marker in every image: it took a script (2026-12-30).
+        View("by_type", "Type by image", "One {feature} in every cell type, image by image", "grid", None, _by_type,
+             _by_type_title, controls=("one_marker", "image_group", "layer", "log"), quick=("one_marker", "image_group"),
+             kind="lines", axes={"x": "image", "y": "group"},
+             defaults={"one_marker": lambda c: (c.asked or c.markers or [None])[0], "image_group": "", **READING},
+             when=lambda c: c.many and 1 < len(c.groups) and bool(c.markers)
+             and len(c.groups) * len(c.markers) <= TYPES_READ),
         *MARKER_VIEWS,
     ),
     "distance": (
@@ -3099,7 +3151,9 @@ def _compare_title(c, o) -> str:
     if c.what == "expression":
         return "Difference in each marker's mean"
     if c.what == "measure":
-        return "Difference in " + (c.features[0] if c.features else "the measure")
+        from plexora.plugins.scimap.server import headlines
+
+        return "Difference in " + (headlines.without_place(c.features[0], {"groupBy": c.by}) if c.features else "the measure")
     # A spatial result (BIOLOGIST-08) reads no cell labels: each pair's value per sample.
     if c.what == "result":
         return resultpairs.title(c.pairs)
@@ -3129,7 +3183,7 @@ def _feature_said(c, o):
     if not key:
         return None
     return resultpairs.name(key, c.pairs) if c.pairs else headlines.feature_name(key, c.source) \
-        if c.what == "composition" else str(key)
+        if c.what == "composition" else headlines.without_place(key, {"groupBy": c.by})
 
 
 def _samples_title(c, o) -> str:
@@ -3211,9 +3265,10 @@ CATALOGUE["compare"] = (
          lambda c, o: dict(label=c.label, kind="volcano", pValue="pval_adj", top=10),
          lambda c, o: _compare_title(c, o) + (" and its adjusted p" if c.pairs else ", against the adjusted p"),
          when=lambda c: not c.described and c.what != "measure" and not c.by_group and not c.untested),
-    View("samples", "Samples", "The samples behind one feature", "dots", "compareGroups",
+    View("samples", "Samples", "The samples behind one feature: a dot each, with the median or a box per group", "dots", "compareGroups",
          lambda c, o: dict(label=c.label, kind="samples", feature=_pair_key(c, o)), _samples_title,
-         controls=("feature",), quick=("feature",), when=lambda c: not c.described, defaults={"feature": _lead}),
+         controls=("feature", "summary"), quick=("feature",), when=lambda c: not c.described,
+         defaults={"feature": _lead, "summary": "median"}),
     View("pairs", "Pairs of groups", "Which groups differ, for one feature", "forest", "compareGroups",
          lambda c, o: dict(label=c.label, kind="pairs", feature=_pair_key(c, o), sortBy="pval", top=GROUP_ROWS),
          _pairs_title, controls=("feature",), quick=("feature",),
@@ -3516,7 +3571,7 @@ def _hot_samples_title(c, o):
 
 CATALOGUE["hotspots"] = (
     _map("Hot, cold and other cells, for one cell type or marker, or all of them on one map", _hot_title,
-         lambda c, o: f"{c.label}_{_hot_name(c, o)}", controls=("feature", "image", "points", "heat"),
+         lambda c, o: f"{c.label}_{_hot_name(c, o)}".replace("/", "|"), controls=("feature", "image", "points", "heat"),
          quick=("feature", "image"), when=lambda c: bool(c.images) and bool(c.features),
          defaults={"feature": lambda c: _hot_name(c, {})}),
     View("overlap", "Shared hotspots", "Whose hotspots meet more often than by chance", "grid", "spatialHotspots",
@@ -4329,8 +4384,10 @@ _with_overlay("nbh_labels", "Each neighborhood on the image", defaults={"mask": 
 
 
 def _add_overlay(family, base, hint, **kw):
-    """An Image overlay for a step with no tissue map of its own: `base` is the map it draws, never offered alone."""
-    CATALOGUE[family] = CATALOGUE[family] + (_overlay(base, hint, **kw),)
+    """The tissue map of a step: on its image where one is linked, else the cells alone (`offered` gives one of the two)."""
+    import dataclasses
+
+    CATALOGUE[family] = CATALOGUE[family] + (dataclasses.replace(base, hint=base.hint or hint, kind="embedding"), _overlay(base, hint, **kw))
 
 
 def _marker_shown(c, o):
@@ -4358,7 +4415,8 @@ _add_overlay("expression", View("tissue", "Tissue map", "", "map", "spatialScatt
                                 when=lambda c: bool(c.markers) and not c.compared),
              "One marker's values on the cells, over its own stain", extra=_marker_channel,
              defaults={"mask": "filled"})
-_add_overlay("composition", _map("", lambda c, o: f"{_said_first(c.source)}", lambda c, o: c.source,
+_add_overlay("composition", _map("", lambda c, o: _shown_said(c, o, c.source) or f"{_said_first(c.source)}", lambda c, o: c.source,
+                                 controls=("groups", "image", "points"), quick=("groups", "image"),
                                  when=lambda c: bool(c.images) and bool(c.source) and not c.per),
              "Each kind of cell on the image")
 _GRADIENT_TISSUE = View("tissue", "Tissue map", "Each cell's distance to the structure, or a marker's values", "map",
@@ -4377,7 +4435,6 @@ def _gradient_overlay(c, o):
     return {}
 
 
-CATALOGUE["gradients"] += (_GRADIENT_TISSUE,)
 _add_overlay("gradients", _GRADIENT_TISSUE, "Each cell's distance to the structure, or a marker's values, on the image",
              extra=_gradient_overlay, defaults={"mask": "filled"})
 
@@ -4519,11 +4576,12 @@ def default_panels(tool_id, c: Ctx | None = None) -> list[dict]:
 # -- settings kept on the cell -------------------------------------------------
 
 
-_KEYS = {"length_unit", "images", "image", "groups", "from", "to", "target", "markers", "markerA", "markerB", "split",
+_KEYS = {"panel",  # drawn as one panel of a figure of several (figurebook.py)
+         "length_unit", "one_marker", "images", "image", "groups", "from", "to", "target", "markers", "markerA", "markerB", "split",
          "groupby", "averaged", "scale", "standard", "dotscale", "bars", "prevalence", "order",
          "horizontal", "points", "layer", "log", "top", "all", "feature", "rank", "group", "color", "gate_layer",
          "significant", "pval", "heat", "cmap", "compare", "basis", "sample", "target_cells", "measured",
-         "display", "floor", "sort", "values", "density", *MADE,
+         "display", "floor", "sort", "values", "summary", "density", *MADE,
          # Related clusters (`RELATED`): its markers and tree, and what the page keeps of its cut -- where the tree
          # is cut (0 to 100), the clusters kept apart, those added to another's group, the names typed for groups,
          # and the names a merge replaced (for its undo).
@@ -4701,6 +4759,7 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         out["compare"] = comparefigs.describe(c, "left_out" if view.fn == "leaveOneOut" else
                                               "samples" if by_outcome else kwargs.get("kind"),
                                               kwargs.get("feature"))
+        out["compare"]["box"] = o.get("summary") == "box"
         if kwargs.get("kind") == "pairs":
             out["compare"]["title"] = title.rsplit(":", 1)[0]
     if view.fn == "foldChange":
@@ -4763,7 +4822,7 @@ def spec(tool_id, view: View, c: Ctx, opts) -> dict:
         r = resolve(c, o)
         if view.fn not in ("heatmap", "dotplot"):
             r["top"] = None  # a ranking or a spread draws what it is given
-        if view.id == "violin" and not _clean(o, "markers") and c.group and len(c.markers) > VIOLIN_TOP:
+        if view.id == "violin" and not _clean(o, "markers") and not c.asked and c.group and len(c.markers) > VIOLIN_TOP:
             r["pick"] = VIOLIN_TOP
         if view.fn == "dotplot" and kwargs.get("_gate"):
             r["reads"] = reads_text(c, GATED, False)
@@ -4818,6 +4877,8 @@ def scatter_spec(fn, kwargs, c: Ctx, o) -> dict:
     if kwargs.get("_color_title"):
         # What Color by and the legend call the view's own color, its unit, and its range when it isn't the data's own.
         out.update({k: kwargs["_" + k] for k in ("color_title", "color_note", "color_range") if kwargs.get("_" + k)})
+    if kwargs.get("_only"):
+        out["shown"] = kwargs["_only"][1]
     if kwargs.get("_scale") == "log":
         out["scale"] = "log"  # a number coloured by log1p, its legend in real units (scimapEmbed.js)
     if fn == "spatialScatterPlot":
@@ -4864,7 +4925,7 @@ def _roles(c: Ctx) -> dict:
 #: (owner, 2026-12-28); how it is drawn and what it leaves out stay in the sidebar. In the order they are read; one is
 #: on the plot of a view that has it among its `quick`, an image wherever there are several.
 SUBJECTS = ("pair_from", "pair_to", "from", "to", "area_pair", "feature", "markerA", "markerB", "markers", "marker_group",
-            "polar_marker", "polar_group", "polar_toward", "within", "region", "edge_types", "polar_image", *MADE)
+            "one_marker", "polar_marker", "polar_group", "polar_toward", "within", "region", "edge_types", "polar_image", *MADE)
 IMAGE_KEYS = ("image", "images")
 
 
