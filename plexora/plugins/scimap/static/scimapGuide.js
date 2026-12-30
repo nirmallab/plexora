@@ -4,7 +4,7 @@
 // and the progress saved through the provider (scimapGuideStore.js). This file
 // tells it where things are on the notebook page, and gives the notebook its
 // ways into a guide: the header's Guide button and its browser, the offer in an
-// empty notebook, and a step's "Guide me through".
+// empty notebook, a step's "Guide me through", and the compass on each tool.
 //
 // A target is a name ("cell.run" of the step bound to "@add"), never an
 // element: the notebook replaces a step's node whenever the step changes, so
@@ -386,5 +386,63 @@ window.ScimapGuide = (function () {
         start(catalog.tools[cell.tool].guide, { cell: cell.id });
     }
 
-    return { view, attach, detach, headerButton, footButton, offerRow, has, forCell, resolve, ANCHORS };
+    // -- a tool's compass: its video, at the part about it ------------------------
+
+    // A tool whose video is another plugin's: gating in the viewer is the Thresholding tool.
+    const PARTS = { gating: "gating.thresholding" };
+    // What is not a tool, or goes by another name on screen.
+    const NAMED = {
+        notebook: { title: "Single-cell analysis", purpose: "Add steps, run them, and read their plots." },
+        data: { title: "View data", purpose: "See the cells, labels, markers and tissue in the data you have open." },
+        regions: { title: "ROIs" },
+        subset: { title: "Subsets" },
+    };
+    const partOf = (name) => PARTS[name] || PROVIDER + "." + name;
+
+    /** Whether a video covers this tool (or "notebook", "data"): known at render, so no request. */
+    function covered(name) {
+        const t = window.PlexoraTutorials;
+        return Boolean(t && t.part && t.part(partOf(name)));
+    }
+
+    /** The guide card of `name`: its part of the video, what the tool does, and Show me how where the
+     *  notebook has a guide for it. `cell`: the step it was asked from. `before`: what steps aside for the
+     *  guide (a sheet, the library). */
+    function openTool(workspace, name, options) {
+        const o = options || {};
+        if (!ws) ws = workspace;
+        const tool = (workspace.tools || {})[name] || {};
+        const said = NAMED[name] || {};
+        const flow = window.ScimapWorkflow;
+        const stage = o.stage || (o.cell && flow && flow.stageOf ? flow.stageOf(workspace, o.cell) : null);
+        const intro = (stage && stage.intro) || {};
+        // A step of the guided analysis may have a part of its own (Name the neighborhoods, a Name groups step).
+        const at = stage && covered(stage.id) ? stage.id : name;
+        // A view with a row of its own (Cell density) is walked through as the step it opens.
+        const guided = has(name) ? name : tool.opens;
+        let go = null;
+        if (name === "notebook") {
+            const g = recommended();
+            if (g && !(progress && progress.active)) go = () => start(g.id, {});
+        } else if (guided && has(guided)) {
+            go = () => (o.cell ? forCell(o.cell) : start(catalog.tools[guided].guide, {}));
+        }
+        return window.PlexoraTutorials.openPart(partOf(at), {
+            title: o.title || said.title || tool.name, purpose: said.purpose || intro.what || tool.summary,
+            notes: [intro.why, intro.how].filter(Boolean),
+            onStart: go && (() => { if (o.before) o.before(); go(); }),
+        });
+    }
+
+    /** The compass beside a tool's name, or null when no video covers it. A button of its own, never inside
+     *  the tool's: it opens the card and adds nothing. */
+    function compass(workspace, name, options) {
+        if (!covered(name)) return null;
+        const title = (options && options.title) || (NAMED[name] || {}).title || ((workspace.tools || {})[name] || {}).name || "";
+        return h("button.sm-compass.plx-guide-icon", { type: "button", "aria-label": "Guide to " + title,
+            "aria-haspopup": "dialog", "data-tooltip": "Guide",
+            onclick: (e) => { e.stopPropagation(); openTool(workspace, name, options); } }, icon("compass"));
+    }
+
+    return { view, attach, detach, headerButton, footButton, offerRow, has, forCell, resolve, covered, openTool, compass, ANCHORS };
 })();

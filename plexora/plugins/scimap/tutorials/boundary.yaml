@@ -1,0 +1,14 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.boundary
+title: "Study a tumor boundary"
+summary: "Find the edge between two regions, and which cells stand there."
+level: analysis
+version: 1
+order: 180
+icon: draw-polygon
+video: {youtube: "ZLg-BjsoZ04", seconds: 413, thumbnail: boundary.jpg}
+parts: {boundary: 0}
+listed_when: {plugin: scimap}
+questions:
+  - "Which cells are at the tumor edge?"
+  - "Which cells enter the tumor?"

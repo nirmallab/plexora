@@ -1,0 +1,14 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.repeats
+title: "Several images from one patient"
+summary: "Count each patient once, or keep every image with a mixed model."
+level: analysis
+version: 1
+order: 230
+icon: user-group
+video: {youtube: "t6EtX-VUAq8", seconds: 311, thumbnail: repeats.jpg}
+parts: {mixed_model: 0, fold_change: 237}
+listed_when: {plugin: scimap}
+questions:
+  - "Some patients have two images. What do I do?"
+  - "What is a mixed model?"

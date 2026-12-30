@@ -1,0 +1,13 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.variable-genes
+title: "Genes with a pattern in the tissue"
+summary: "Rank genes by their pattern in the tissue, and see which only follow a cell type."
+level: analysis
+version: 1
+order: 200
+icon: dna
+video: {youtube: "xQDuUWkUgL8", seconds: 401, thumbnail: variable-genes.jpg}
+parts: {svg: 0}
+listed_when: {plugin: scimap}
+questions:
+  - "Which genes vary in space?"

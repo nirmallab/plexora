@@ -1,0 +1,14 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.quality
+title: "Check the quality of the cells"
+summary: "Find the cells to leave out before you count anything."
+level: analysis
+version: 1
+order: 30
+icon: shield-halved
+video: {youtube: "Ghf2izNFFME", seconds: 361, thumbnail: quality.jpg}
+parts: {quality: 0}
+listed_when: {plugin: scimap}
+questions:
+  - "How do I remove bad cells?"
+  - "Which cells were lost in later cycles?"

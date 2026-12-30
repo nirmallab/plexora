@@ -1,0 +1,14 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.compare-groups
+title: "Compare groups of patients"
+summary: "Test cell types, markers and spatial results between groups."
+level: analysis
+version: 1
+order: 220
+icon: scale-balanced
+video: {youtube: "lo1EbXto73k", seconds: 528, thumbnail: compare-groups.jpg}
+parts: {compare: 0}
+listed_when: {plugin: scimap}
+questions:
+  - "How do I compare responders and non-responders?"
+  - "How do I compare more than two groups?"

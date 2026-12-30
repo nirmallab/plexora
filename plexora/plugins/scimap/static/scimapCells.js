@@ -386,13 +386,17 @@ window.ScimapCells = (function () {
         }
         items.push({ label: "View in tissue", icon: "tv", disabled: !canView(cell, ctx).ok,
                      onSelect: () => ctx.viewInViewer(cell.id, imageBody()) });
+        // One Guide: the step's video, what it does, and Show me how. A step no video covers keeps its
+        // introduction and its walk-through as two items.
+        const guide = window.ScimapGuide;
+        const film = Boolean(guide && guide.covered(cell.tool));
+        if (film) items.push({ label: "Guide", icon: "compass", onSelect: () => guide.openTool(ctx.ws, cell.tool, { cell }) });
         // A guided step's introduction, again.
-        const about = ctx.aboutStep ? ctx.aboutStep(cell) : null;
+        const about = !film && ctx.aboutStep ? ctx.aboutStep(cell) : null;
         if (about) items.push({ label: "About this step", icon: "info", onSelect: about });
         // A step whose tool has a guide of its own can be walked through
         // here, starting at what this step has not done yet.
-        const guide = window.ScimapGuide;
-        if (guide && guide.has(cell.tool)) {
+        if (!film && guide && guide.has(cell.tool)) {
             items.push({ label: "Guide me through " + (ctx.tools[cell.tool] || {}).name, icon: "compass",
                          onSelect: () => guide.forCell(cell) });
         }

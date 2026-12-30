@@ -1,0 +1,15 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.normalize
+title: "From counts to a map"
+summary: "Normalize RNA counts, run PCA, and draw a UMAP."
+level: analysis
+version: 1
+order: 70
+icon: layer-group
+video: {youtube: "hbtgdORjbA4", seconds: 420, thumbnail: normalize.jpg}
+parts: {normalize: 63, pca: 109, umap: 215}
+listed_when: {plugin: scimap}
+questions:
+  - "How do I normalize counts?"
+  - "What does PCA do?"
+  - "How do I make a UMAP?"

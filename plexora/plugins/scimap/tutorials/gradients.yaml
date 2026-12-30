@@ -1,0 +1,13 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.gradients
+title: "Change with distance"
+summary: "See how markers change with distance from a structure."
+level: analysis
+version: 1
+order: 170
+icon: stairs
+video: {youtube: "3fT76srcpzI", seconds: 441, thumbnail: gradients.jpg}
+parts: {gradients: 0}
+listed_when: {plugin: scimap}
+questions:
+  - "How does a marker change away from the tumor?"

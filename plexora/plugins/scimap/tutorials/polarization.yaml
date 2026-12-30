@@ -1,0 +1,13 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.polarization
+title: "Markers gathered on one side of a cell"
+summary: "See which side of a cell a marker sits on, and what it points toward."
+level: analysis
+version: 1
+order: 190
+icon: circle-half-stroke
+video: {youtube: "O7f7V5wuZqQ", seconds: 457, thumbnail: polarization.jpg}
+parts: {polarization: 0}
+listed_when: {plugin: scimap}
+questions:
+  - "Is a marker polarized?"

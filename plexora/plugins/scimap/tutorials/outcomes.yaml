@@ -1,0 +1,14 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.outcomes
+title: "Outcomes and survival"
+summary: "Relate what is in the tissue to an outcome, or to time."
+level: analysis
+version: 1
+order: 240
+icon: heart-pulse
+video: {youtube: "1Th4FxpGzlU", seconds: 365, thumbnail: outcomes.jpg}
+parts: {association: 65, survival: 171}
+listed_when: {plugin: scimap}
+questions:
+  - "How do I draw a Kaplan-Meier curve?"
+  - "Is a cell type linked to survival?"

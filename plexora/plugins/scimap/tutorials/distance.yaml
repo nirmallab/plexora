@@ -1,0 +1,13 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.distance
+title: "How far apart cell types are"
+summary: "Measure the distance to the nearest cell of each type, and test it against chance."
+level: analysis
+version: 1
+order: 110
+icon: ruler
+video: {youtube: "59XTLuE2vkU", seconds: 533, thumbnail: distance.jpg}
+parts: {distance: 0}
+listed_when: {plugin: scimap}
+questions:
+  - "How far are T cells from the tumor?"

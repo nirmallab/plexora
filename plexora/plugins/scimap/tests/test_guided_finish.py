@@ -264,7 +264,7 @@ const ws = { notebookId: "nb", view: { availability: { composition: { enabled: t
     workflow: { mode: "guided", status: "active", ready: true, stages }, notebook: { cells } },
     apply: (v) => { ws.applied = v; }, toast: () => {}, refusal: (e) => { ws.refused = e; }, paintSidebar: () => {},
     addTool: async (tool, params) => { added.push([tool, params]); return "new"; }, pickTool: (t) => added.push(["pick", t]),
-    select: () => {}, focusCell: () => {}, toggleSidebar: () => {} };
+    select: () => {}, focusCell: () => {}, toggleSidebar: () => {}, compass: () => null };
 """ + script
     done = subprocess.run([node, "-e", harness, str(STATIC / "scimapWorkflow.js")], capture_output=True, text=True,
                           encoding="utf-8", timeout=60)

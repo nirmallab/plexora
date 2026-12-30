@@ -404,6 +404,12 @@
     color: var(--text-muted);
 }
 
+/* Two switches in one card: each explanation sits under its own switch's words. */
+#settings_panel_tutorials .settings-remote-check + .settings-meta {
+    margin: 2px 0 var(--space-3) calc(13px + var(--space-2));
+    white-space: normal;
+}
+
 .settings-inline-link {
     padding: 0;
     border: 0;

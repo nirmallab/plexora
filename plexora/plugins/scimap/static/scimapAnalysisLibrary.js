@@ -87,7 +87,8 @@ window.ScimapAnalysisLibrary = (function () {
         h("span.sm-lib-art", null, window.ScimapDiagrams.el(t.card.diagram)),
         h("div.sm-lib-card-body", null,
             h("div.sm-lib-card-head", null, h("span.sm-lib-glyph", { "aria-hidden": "true" }, icon(t.icon, "sm")),
-                h("strong.sm-lib-title", null, t.name)),
+                h("strong.sm-lib-title", null, t.name),
+                window.ScimapGuide ? window.ScimapGuide.compass(ws, t.id, { before: () => ws._libraryClose && ws._libraryClose() }) : null),
             h("p.sm-lib-card-line", { id: lineId }, t.card.line),
             needLine),
         h("div.sm-lib-card-foot", null, h("span.sm-lib-group", null, t.card.group || ""), cta));

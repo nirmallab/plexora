@@ -777,7 +777,7 @@ TOOLS = {
                    _f("label", "Result name", "label", None)],
     },
     "gradients": {
-        "name": "Distance gradients", "icon": "compass", "call": "sp.spatialGradients", "produces": "table",
+        "name": "Distance gradients", "icon": "steps", "call": "sp.spatialGradients", "produces": "table",
         "summary": "How each marker changes with distance from a structure, such as an ROI or a cell type, in all "
                    "cells and in each cell type, tested across images.",
         "fields": [_f("source", "Measure from", "column", None, role="labels",

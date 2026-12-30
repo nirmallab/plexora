@@ -1,0 +1,13 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.compare-regions
+title: "Compare regions"
+summary: "Compare cell types and markers between ROIs, such as tumor and stroma."
+level: analysis
+version: 1
+order: 210
+icon: table-columns
+video: {youtube: "hDQYV20OjFs", seconds: 325, thumbnail: compare-regions.jpg}
+parts: {region_enrichment: 0, region_expression: 173}
+listed_when: {plugin: scimap}
+questions:
+  - "How do I compare tumor and stroma?"

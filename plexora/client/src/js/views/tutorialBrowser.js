@@ -1,11 +1,11 @@
 /**
- * tutorialBrowser.js -- Help > Guided Tutorials: every walkthrough, searchable, on three shelves.
+ * tutorialBrowser.js -- Help > Guided Tutorials: every walkthrough, searchable, on its shelves.
  *
  * Loaded on first use by services/tutorials.js, which hands it its API. One native `<dialog>`:
  *
  *   - search over titles, summaries and the questions each tutorial answers ("how do I gate a marker"),
  *   - a Continue card for the tutorial left part way,
- *   - Getting Started / Feature Walkthroughs / Advanced Workflows, each row with what it covers, how long
+ *   - Getting Started / Feature Walkthroughs / Single-cell Analysis / Advanced Workflows, each row with what it covers, how long
  *     it takes and where the user is in it (New, 3 of 8, Done, Updated), and Start, Resume or Restart,
  *   - a tutorial this page cannot run says why, in the plugins' own words ("needs a segmentation mask"),
  *     and offers the sample image when opening data would answer it,
@@ -22,6 +22,7 @@
     const SHELVES = [
         { level: "start", title: "Getting started", blurb: "What you need to open an image and find your way around." },
         { level: "feature", title: "Feature walkthroughs", blurb: "One tool or feature at a time, on your own data." },
+        { level: "analysis", title: "Single-cell analysis", blurb: "The analysis notebook, one step at a time." },
         { level: "advanced", title: "Advanced workflows", blurb: "Several tools in the order a study uses them." },
     ];
     const STOP = new Set(("a an and are as at be by can do does for from how i in is it my of on or the this to what "
@@ -78,7 +79,8 @@
     }
 
     function badge(item) {
-        if (!item.available) return null;
+        // A video keeps no progress, so it would read New for good.
+        if (!item.available || item.tour === false) return null;
         if (item.updated) return { text: "Updated", kind: "updated" };
         if (item.status === "done") return { text: "Done", kind: "done" };
         const p = item.progress || {};

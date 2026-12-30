@@ -1,0 +1,14 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.aggregates
+title: "Find patches of one cell type"
+summary: "Find nests and clumps, count and measure them, and test them against chance."
+level: analysis
+version: 1
+order: 150
+icon: braille
+video: {youtube: "Jzxrqk4Hw94", seconds: 367, thumbnail: aggregates.jpg}
+parts: {aggregates: 0}
+listed_when: {plugin: scimap}
+questions:
+  - "How do I find lymphoid aggregates?"
+  - "How do I find tumor nests?"

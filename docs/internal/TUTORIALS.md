@@ -53,6 +53,8 @@ about:                                   # a tool's tutorial opens with this car
 video: {youtube: Nd2Mxzo80D4, seconds: 402, start: 264, thumbnail: gating.jpg}
                                          # optional: the card plays it; `start` (seconds) points into a longer
                                          # video; the thumbnail (640x360 .jpg) sits beside this YAML
+parts: {cluster: 82, name_groups: 293}    # optional, with a video: what it covers and where each starts, in
+                                         # seconds. A compass asks for `<owner>.<part>` (PlexoraTutorials.openPart)
 listed: false                            # optional: never in the browser or search (a helper started by code)
 end: quiet                               # optional: finishing opens nothing (default `list`: the tutorials list)
 stages:
@@ -192,6 +194,17 @@ import dialog (`core.import`); Help > Guided Tutorials has Watch on every row wi
 A tutorial with `video:` may leave out `stages`: a video with no in-app tour yet. Its
 card has no Show me how, its row has Watch only, a start (a compass, Plexora AI) shows the card, and no other
 tutorial may include it. The catalogue and `resolve` say `tour: false`. A tour is added later as `stages`.
+
+One video can serve several tools: `parts` says where each starts. The page knows them at render
+(`flaskVariables.tutorials.index.parts`); `PlexoraTutorials.part("scimap.cluster")` says whether a video covers a
+tool, and `openPart(name, {title, purpose, notes, onStart})` opens the card there in the tool's own words, with
+Show me how when `onStart` is given. The Analyze notebook works this way (`scimapGuide.js` `compass`): each tool's
+row, each guided step, the library's cards, the ROIs, Subsets and View data sheets, the sidebar heading, and Guide
+in a step's menu. A new notebook video is a YAML and a thumbnail in `plugins/scimap/tutorials/` with
+`level: analysis` and its `parts`; no code.
+
+Settings > Tutorials > Show the guide icon turns every compass off (`settings.json` `guide.icons`, op `icons`):
+`<html data-guide-icons-off>` hides `.plx-guide-icon`. Give a new compass that class. Help and the step menu stay.
 
 `core.tool-setup` (unlisted, `end: quiet`) walks a
 first-time user through the "Before this tool can open" form the first time it appears

@@ -1971,6 +1971,7 @@ def _page_data(**values):
     theirs (see figure_builder/server/routes.py `_page_data` for why)."""
     from plexora import app, get_config_names
     from plexora.server import plugins as plugin_registry
+    from plexora.server import tutorials
 
     base_url = app.config.get("PLEXORA_BASE_URL", "")
     data = {
@@ -1987,6 +1988,8 @@ def _page_data(**values):
         "plugin_nav_items": plugin_registry.nav_items(app, base_url),
         "scimap_url": f"{base_url}{PLUGIN.url_prefix}",
         "scimap_version": VERSION,
+        # Which video covers which tool, for the compasses (scimapGuide.js).
+        "tutorials": tutorials.page_basics(app),
     }
     if os.environ.get("PLEXORA_BACKEND"):
         data["backend"] = os.environ["PLEXORA_BACKEND"]

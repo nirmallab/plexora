@@ -162,7 +162,7 @@ window.PlexoraImportSample = (function () {
                     <p class="plx-import-subtitle" data-role="subtitle"></p>
                 </div>
                 <div class="plx-import-head-actions">
-                    <button class="plx-picker-close plx-import-guide" type="button"
+                    <button class="plx-picker-close plx-import-guide plx-guide-icon" type="button"
                             data-role="guide" title="Guide: bring in your data"
                             aria-label="Guide: bring in your data">
                         <span class="fas fa-compass" aria-hidden="true"></span>

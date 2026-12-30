@@ -18,6 +18,7 @@ CHECKS = (
     "the listener is only there while its step is current, and a core event is heard on the body",
     "a fact makes its step met, and a step already marked done stays met when the fact goes",
     "an offer is made once: not when switched off, offered, turned off, started, or over a running one",
+    "a tool's compass opens its part of the video in the tool's own words, and Show me how is the caller's",
     "the browser's search finds a tutorial by the user's own words, best match first",
 )
 

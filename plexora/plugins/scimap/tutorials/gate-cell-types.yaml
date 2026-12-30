@@ -1,0 +1,14 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.gate-cell-types
+title: "Name cell types from gates"
+summary: "Gate each marker on the data, check the gates, then name the cells from them."
+level: analysis
+version: 1
+order: 40
+icon: sliders
+video: {youtube: "gNEpl-rvShk", seconds: 409, thumbnail: gate-cell-types.jpg}
+parts: {gate: 23, celltypes: 166}
+listed_when: {plugin: scimap}
+questions:
+  - "How do I gate every marker?"
+  - "How do I name cell types?"

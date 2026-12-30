@@ -43,8 +43,8 @@ log = logging.getLogger(__name__)
 #: Core's tutorials. A module attribute so a test can point it elsewhere.
 CORE_DIR = Path(__file__).resolve().parent.parent / "tutorials"
 
-#: The three shelves of the Guided Tutorials browser.
-LEVELS = ("start", "feature", "advanced")
+#: The shelves of the Guided Tutorials browser: `analysis` is the Analyze notebook, one step at a time.
+LEVELS = ("start", "feature", "analysis", "advanced")
 #: Pages a step can be on (a host, in the engine's words). A plugin's own page is `<plugin>.<page>`.
 CORE_HOSTS = ("home", "viewer", "samples", "settings")
 #: A step says one thing: what to do, in a sentence or two (the highlighted control does the rest).
@@ -67,10 +67,14 @@ COMPLETE_ON = ("click", "input", "open")
 
 TUTORIAL_KEYS = {"id", "title", "summary", "level", "version", "minutes", "icon", "tool", "page", "order",
                  "listed_when", "requires", "questions", "related", "docs", "stages", "about", "listed", "end",
-                 "video"}
+                 "video", "parts"}
 #: The tutorial's video (views/tutorialAbout.js plays it in the card): a YouTube id, its length, where this
 #: tutorial's part starts, and a thumbnail that ships beside the YAML, so nothing reaches YouTube until Play.
 VIDEO_KEYS = {"youtube", "seconds", "start", "thumbnail"}
+#: `parts` names what a video covers and where each starts, in seconds: `{cluster: 82, name_groups: 293}`. A
+#: page asks for one by its owner's name (`scimap.cluster`, `page_index`) and its compass opens the card there,
+#: so one video serves every tool it shows.
+_PART = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 _YOUTUBE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _THUMBNAIL = re.compile(r"^[a-z0-9][a-z0-9_-]*\.(jpg|jpeg|png|webp)$")
 #: The card a tool's tutorial opens with (views/tutorialAbout.js): what the tool is for, in a sentence or
@@ -96,7 +100,9 @@ COMPLETE_KEYS = {"on", "event", "detail", "fact"}
 DATA_KEYS = {"table", "segmentation", "markers", "volume", "time", "on_node", "image", "layers", "channels"}
 
 #: Progress ops beyond one guide's entry (`plexora.api.guides.ENTRY_OPS`).
-TOP_OPS = ("hide", "offered", "never", "unnever", "seen", "reset", "auto")
+TOP_OPS = ("hide", "offered", "never", "unnever", "seen", "reset", "auto", "icons")
+#: Of these, the switches: stored beside the progress, in settings["guide"].
+PREF_OPS = ("auto", "icons")
 OPS = guides.ENTRY_OPS + TOP_OPS
 
 #: The card's words for a tutorial (services/guide.js reads `guide.labels`).
@@ -410,6 +416,19 @@ def _check(raw, name, owner):
             c.err("video.start is a whole number of seconds inside the video")
         if not isinstance(video.get("thumbnail"), str) or not _THUMBNAIL.match(video["thumbnail"]):
             c.err("video.thumbnail is an image file name beside the YAML (.jpg, .png or .webp)")
+    parts = raw.get("parts")
+    if parts is not None:
+        length = video.get("seconds") if isinstance(video, dict) else None
+        if not isinstance(length, int):
+            c.err("parts goes with a video")
+        elif not isinstance(parts, dict) or not parts:
+            c.err("parts maps a name to its start in the video, in whole seconds")
+        else:
+            for part, at in parts.items():
+                if not isinstance(part, str) or not _PART.match(part):
+                    c.err(f"parts: {part!r} must be lower-case letters, digits, - and _")
+                if not isinstance(at, int) or isinstance(at, bool) or not 0 <= at < length:
+                    c.err(f"parts.{part} is a whole number of seconds inside the video")
     stages = raw.get("stages")
     includes = []
     # A video with no tour yet: the card plays it, and a tour is added later as `stages`.
@@ -974,6 +993,19 @@ def auto_offers() -> bool:
     return not (isinstance(stored, dict) and stored.get("auto") is False)
 
 
+def _icons_on(prefs) -> bool:
+    """Whether the compass shows on tools (settings["guide"]["icons"]); on until it is turned off."""
+    return not (isinstance(prefs, dict) and prefs.get("icons") is False)
+
+
+def show_icons() -> bool:
+    """The switch for the compass on every tool, for base.html (whichever page renders it)."""
+    try:
+        return _icons_on(paths.read_settings().get("guide"))
+    except Exception:  # noqa: BLE001 -- a settings file that cannot be read leaves the default
+        return True
+
+
 def _fail(text):
     raise InvalidOps(text)
 
@@ -996,8 +1028,8 @@ def _check_ops(ops, cat):
             raise InvalidOps("hide needs hidden: true or false")
         if kind == "seen" and (not isinstance(op.get("id"), str) or not op["id"]):
             raise InvalidOps("seen needs id")
-        if kind == "auto" and not isinstance(op.get("auto"), bool):
-            raise InvalidOps("auto needs auto: true or false")
+        if kind in PREF_OPS and not isinstance(op.get(kind), bool):
+            raise InvalidOps(f"{kind} needs {kind}: true or false")
 
 
 def _merge(p, op, cat, now):
@@ -1019,7 +1051,7 @@ def _merge(p, op, cat, now):
         # Every tutorial new again; `existing` stays, so a reset does not bring back the first-run tour
         # for someone who chose to reset from Settings.
         p.update({"active": None, "hidden": False, "guides": {}, "offered": {}, "never": {}, "seen": {}})
-    elif kind == "auto":
+    elif kind in PREF_OPS:
         pass  # stored beside, in settings["guide"] (see apply_ops)
     else:
         entry = p["guides"].setdefault(gid, guides.empty_entry())
@@ -1061,19 +1093,20 @@ def apply_ops(ops, app=None) -> dict:
         progress = merge(settings.get(SETTINGS_KEY), ops, app)
         settings[SETTINGS_KEY] = progress
         for op in ops:
-            if op["op"] == "auto":
+            if op["op"] in PREF_OPS:
                 prefs = settings.get("guide") if isinstance(settings.get("guide"), dict) else {}
-                settings["guide"] = {**prefs, "auto": op["auto"]}
+                settings["guide"] = {**prefs, op["op"]: op[op["op"]]}
         paths.write_settings(settings)
     return progress
 
 
 def page_index(app=None) -> dict:
-    """`{tools: {tool: tutorial}, pages: {page: tutorial}}`: which tutorial a tool's first open, or a
+    """`{tools: {tool: tutorial}, pages: {page: tutorial}, parts: {owner.part: {id, start}}}`: which tutorial a tool's first open, or a
     page's first visit, offers -- and so which tool cards carry a tutorial button. Static (no project is
-    read): whether the tutorial can run here is asked when it is offered."""
+    read): whether the tutorial can run here is asked when it is offered. `parts` is what each video covers
+    (`parts` in its YAML); of two videos with the same part, the first by file name has it."""
     cat = load(app)
-    tools, pages = {}, {}
+    tools, pages, parts = {}, {}, {}
     for tid in cat.order:
         raw = cat.tutorials[tid]
         if raw.get("tool"):
@@ -1083,7 +1116,19 @@ def page_index(app=None) -> dict:
         # ever offers the first-run tour (services/tutorials.js).
         if raw.get("page") and raw["level"] != "advanced" and raw["page"] not in ("home", "settings", "viewer"):
             pages.setdefault(raw["page"], tid)
-    return {"tools": tools, "pages": pages}
+        for part, at in (raw.get("parts") or {}).items():
+            parts.setdefault(f"{cat.owner[tid]}.{part}", {"id": tid, "start": at})
+    return {"tools": tools, "pages": pages, "parts": parts}
+
+
+def page_basics(app=None) -> dict:
+    """`flaskVariables.tutorials` for a plugin's own page: the switches and the index, and nothing that would
+    offer a tutorial by itself."""
+    try:
+        return {"auto": auto_offers(), "icons": show_icons(), "index": page_index(app)}
+    except Exception:  # noqa: BLE001 -- a page never fails for its guides
+        log.exception("tutorials: page basics")
+        return {"auto": True, "icons": True, "index": {"tools": {}, "pages": {}, "parts": {}}}
 
 
 def page_summary(datasources=None, app=None) -> dict:
@@ -1094,8 +1139,8 @@ def page_summary(datasources=None, app=None) -> dict:
     try:
         settings = paths.read_settings()
     except Exception:  # noqa: BLE001 -- a settings file that cannot be read offers nothing
-        return {"auto": False, "offered": [], "never": [], "seen": [], "active": None, "hidden": False,
-                "existing": True, "started": [], "index": {"tools": {}, "pages": {}}}
+        return {"auto": False, "icons": True, "offered": [], "never": [], "seen": [], "active": None, "hidden": False,
+                "existing": True, "started": [], "index": {"tools": {}, "pages": {}, "parts": {}}}
     stored = settings.get(SETTINGS_KEY)
     p = normal(stored)
     prefs = settings.get("guide")
@@ -1103,7 +1148,7 @@ def page_summary(datasources=None, app=None) -> dict:
     decided = newcomer_decision(p, datasources, app)
     newcomer = decided.get("newcomer") if decided else p.get("newcomer")
     existing = not newcomer
-    out = {"auto": auto, "offered": sorted(p["offered"]), "never": sorted(p["never"]),
+    out = {"auto": auto, "icons": _icons_on(prefs), "offered": sorted(p["offered"]), "never": sorted(p["never"]),
            "seen": sorted(p["seen"]), "active": p["active"], "hidden": p["hidden"], "existing": existing,
            "started": sorted(gid for gid, e in p["guides"].items() if e.get("started")),
            # The tutorials a newcomer may be offered by themselves: those Plexora had when they started.
@@ -1113,7 +1158,7 @@ def page_summary(datasources=None, app=None) -> dict:
         out["index"] = page_index(app)
     except Exception:  # noqa: BLE001 -- no index offers nothing; the browser still lists every tutorial
         log.exception("tutorials: page index")
-        out["index"] = {"tools": {}, "pages": {}}
+        out["index"] = {"tools": {}, "pages": {}, "parts": {}}
     if decided:
         out["decided"] = decided
     return out
@@ -1246,5 +1291,5 @@ def _overlap(words, hay):
 
 
 __all__ = ["CORE_DIR", "Context", "InvalidOps", "LEVELS", "UnknownTutorial", "apply_ops", "catalog", "find",
-           "load", "merge", "normal", "page_index", "page_summary", "newcomer_decision", "read_progress", "remember", "resolve",
+           "load", "merge", "normal", "page_basics", "page_index", "page_summary", "newcomer_decision", "read_progress", "remember", "resolve",
            "static_state", "validate_all"]

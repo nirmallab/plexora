@@ -525,7 +525,13 @@ window.ScimapWorkflow = (function () {
         mark(st),
         h("span.sm-wf-text", null, h("span.sm-wf-title", null, st.title),
             h("span.sm-wf-status", null, statusLine(ws, st))));
+        // A step with a choice of tools has the chosen one's guide, or before a choice the suggested one's.
+        const routes = (st.choose && st.choose.options) || [];
+        const route = routes.find((o) => o.id === st.choose.chosen) || routes.find((o) => o.recommended) || routes[0];
+        const tool = st.tool || (route && route.tool);
+        const guide = tool ? ws.compass(tool, { title: st.title, stage: st }) : null;
         rowNode.append(main);
+        if (guide) rowNode.append(guide);
         const said = ws.wfNotices && ws.wfNotices[st.id];
         if (said) {
             // "Switch to Custom analysis" once: as the quiet second way only when
@@ -571,6 +577,7 @@ window.ScimapWorkflow = (function () {
         // Element.append writes a null as the text "null": the parts left out are dropped first.
         side.append(...[
             h("div.sm-side-head", null, h("span.sm-side-title", null, "Guided analysis"),
+                ws.compass("notebook"),
                 iconButton("panelClose", "Collapse the step list", () => ws.toggleSidebar())),
             progress(ws),
             // Every required step resolved: finish here, whether or not the optional steps after it are done.

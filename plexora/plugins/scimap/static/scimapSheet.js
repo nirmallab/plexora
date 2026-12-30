@@ -118,11 +118,12 @@ window.ScimapSheet = (function () {
     }
 
     /** The head row's title: an icon tile, the name, and a line under it. */
-    function title(iconNode, name, sub) {
+    function title(iconNode, name, sub, guide) {
         const { h } = window.ScimapDom;
         const line = h("p", null, sub || "");
         const node = h("div.sm-sheet-title", null, h("span.sm-sheet-title-icon", null, iconNode),
             h("div", null, h("h1", null, name), line));
+        if (guide) node.append(guide);
         node.setSub = (text) => { line.textContent = text || ""; };
         return node;
     }
@@ -205,7 +206,8 @@ window.ScimapSheet = (function () {
         if (first && first.focus) first.focus({ preventScroll: true });
 
         const onKey = (e) => {
-            if (s.closing) return;
+            // A guide's card over the sheet has the keys: Escape closes the card, not both.
+            if (s.closing || document.querySelector("dialog[open]")) return;
             if (e.key === "Tab") {
                 if (!el.contains(document.activeElement) && document.activeElement !== document.body) return;   // a popover's own
                 const list = focusables(el);

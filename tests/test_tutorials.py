@@ -285,6 +285,51 @@ def test_a_tutorial_resolves_to_the_engines_shape(own_dir):
     assert a["title"] == "" and a["skip"] == "sample" and b["skip"] is None
 
 
+def test_a_videos_parts_say_where_each_tool_starts(own_dir):
+    (own_dir / "basic.jpg").write_bytes(b"\xff\xd8\xff")
+    video = "minutes: 3\nvideo: {youtube: Nd2Mxzo80D4, seconds: 402, thumbnail: basic.jpg}\n"
+    _write(own_dir, "basic.yaml", BASIC.replace("minutes: 3\n", video + "parts: {first: 0, second: 82}\n"))
+    assert tutorials.validate_all(None) == []
+    assert tutorials.page_index(None)["parts"] == {"core.first": {"id": "core.basic", "start": 0},
+                                                   "core.second": {"id": "core.basic", "start": 82}}
+    _write(own_dir, "basic.yaml", BASIC.replace("minutes: 3\n", video + "parts: {late: 402}\n"))
+    assert any("parts.late is a whole number of seconds inside the video" in e for e in tutorials.validate_all(None))
+    _write(own_dir, "basic.yaml", BASIC.replace("minutes: 3\n", "minutes: 3\nparts: {first: 0}\n"))
+    assert any("parts goes with a video" in e for e in tutorials.validate_all(None))
+
+
+def test_every_notebook_part_names_a_tool_or_a_sheet():
+    from plexora.plugins.scimap.server import tools
+
+    parts = tutorials.page_index(plexora.app)["parts"]
+    names = {name.split(".", 1)[1] for name in parts if name.startswith("scimap.")}
+    # Two sheets and headings, a view with a row of its own, and two steps of the guided analysis.
+    extra = {"notebook", "data", "density", "name_neighborhoods", "neighborhood_composition"}
+    assert names - extra <= set(tools.TOOLS)
+    # Every tool has a video but the three that run code.
+    without = {"function", "custom_plot", "python", "gating"}
+    assert set(tools.TOOLS) - names == without
+    assert "gating.thresholding" in parts, "Gate in the viewer opens the Thresholding tool's video"
+
+
+def test_the_guide_icon_switch_is_kept_and_reaches_the_page(client):
+    from plexora import paths
+
+    def page():
+        return client.get("/").get_data(as_text=True)
+
+    assert "<html data-guide-icons-off" not in page()
+    assert client.put("/tutorials", json={"ops": [{"op": "icons", "icons": "no"}]}).status_code == 400
+    assert client.put("/tutorials", json={"ops": [{"op": "icons", "icons": False}]}).status_code == 200
+    # The other switch of the same setting leaves it alone.
+    client.put("/guide_prefs", json={"auto": False})
+    assert paths.read_settings()["guide"] == {"auto": False, "icons": False}
+    assert tutorials.page_summary([], plexora.app)["icons"] is False
+    assert "<html data-guide-icons-off" in page()
+    client.put("/tutorials", json={"ops": [{"op": "icons", "icons": True}]})
+    assert "<html data-guide-icons-off" not in page()
+
+
 def test_a_video_comes_with_the_tutorial_and_its_catalogue_entry(own_dir):
     (own_dir / "basic.jpg").write_bytes(b"\xff\xd8\xff")
     _write(own_dir, "basic.yaml", BASIC.replace("minutes: 3\n",

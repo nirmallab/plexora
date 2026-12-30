@@ -47,7 +47,7 @@ SECTIONS = (
     {"id": "updates", "label": "Updates", "icon": "fa-arrows-rotate",
      "blurb": "Which version this is, and whether to look for newer ones."},
     {"id": "tutorials", "label": "Tutorials", "icon": "fa-compass",
-     "blurb": "Whether Plexora offers its guided tutorials, and starting them afresh."},
+     "blurb": "The guide icon on tools, whether Plexora offers its guided tutorials, and starting them afresh."},
     {"id": "telemetry", "label": "Usage data", "icon": "fa-chart-simple",
      "blurb": "What Plexora sends about how it is used, and turning it off."},
     {"id": "license", "label": "Account", "icon": "fa-circle-user",
@@ -242,7 +242,8 @@ def put_guide_prefs():
         if isinstance(payload.get("auto"), bool):
             merged["auto"] = payload["auto"]
         stored = normalize_guide_prefs(merged)
-        settings["guide"] = stored
+        # Beside it, the guide icon switch (server/tutorials.py PREF_OPS): kept.
+        settings["guide"] = {**merged, **stored}
         paths.write_settings(settings)
     return jsonify(success=True, prefs=stored)
 

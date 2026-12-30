@@ -1326,6 +1326,7 @@ window.PlexoraLayerManager = (function () {
                 window.PlexoraTutorials?.open?.(VIEWER_GUIDE);
             });
         guideButton.dataset.guide = "tutorials.entry";
+        guideButton.classList.add("plx-guide-icon");
         return guideButton;
     }
 

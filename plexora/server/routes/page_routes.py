@@ -95,6 +95,15 @@ def inject_licensed():
     return {'licensed': licensed}
 
 
+@app.context_processor
+def inject_guide_icons():
+    """`guide_icons` in every template, plugin pages included: whether base.html leaves the guide icon on tools
+    (Settings > Tutorials)."""
+    from plexora.server import tutorials
+
+    return {'guide_icons': tutorials.show_icons()}
+
+
 def _client_node_name():
     """The node on the browser's own machine, named, or ''.
 
@@ -262,8 +271,8 @@ def _tutorials_summary():
         summary['sample'] = _sample_summary()
         return summary
     except Exception:
-        return {'auto': False, 'offered': [], 'never': [], 'seen': [], 'active': None, 'hidden': False,
-                'existing': True, 'started': [], 'index': {'tools': {}, 'pages': {}}}
+        return {'auto': False, 'icons': True, 'offered': [], 'never': [], 'seen': [], 'active': None, 'hidden': False,
+                'existing': True, 'started': [], 'index': {'tools': {}, 'pages': {}, 'parts': {}}}
 
 
 def _sample_summary():

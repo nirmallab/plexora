@@ -1,7 +1,7 @@
 // A guided step's introduction: what it does, why it matters, what to do.
 //
 // Shown once per notebook and person, the first time a step of the guided
-// analysis is opened, and again from the step's menu ("About this step").
+// analysis is opened, and again from the step's menu ("Guide", or "About this step" where no video covers it).
 // The words are the guide's own (each module's `intro:` block in
 // guides/modules/*.yaml, filled for the data on the server), so the notebook
 // and the coach card never disagree about what a step is for. Which intros
@@ -99,7 +99,8 @@ window.ScimapIntro = (function () {
                         h("span.sm-intro-glyph", { "aria-hidden": "true" }, icon(glyph, "sm")),
                         h("div", null, h("strong", null, title), h("p", null, text))))),
                 h("div.sm-dialog-foot.sm-intro-foot", null,
-                    h("span.sm-foot-note", null, o.reopened ? "" : "Read it again any time: step menu, About this step."),
+                    h("span.sm-foot-note", null, o.reopened ? "" : "Read it again any time: step menu, "
+                        + (window.ScimapGuide && window.ScimapGuide.covered(stage.tool) ? "Guide." : "About this step.")),
                     go),
                 ];
             }, { width: 520, onClose: () => finish(false) });

@@ -1,0 +1,12 @@
+# A notebook video (Help > Guided Tutorials).
+id: scimap.spatial
+title: "Spatial analysis, start to end"
+summary: "Distances, neighbors and neighborhoods, then two groups of patients."
+level: analysis
+version: 1
+order: 100
+icon: map-location-dot
+video: {youtube: "9rqM1A7tm_Q", seconds: 443, thumbnail: spatial.jpg}
+listed_when: {plugin: scimap}
+questions:
+  - "How do I start a spatial analysis?"

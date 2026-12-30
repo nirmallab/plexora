@@ -53,6 +53,8 @@ window.ScimapIcons = (function () {
         external: '<path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
         warning: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
         info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+        // Distance gradients: lines stepping away from an edge, each fainter.
+        steps: '<path d="M4 4c3 5 3 11 0 16"/><path d="M9 5c2.4 4.6 2.4 9.4 0 14" opacity=".75"/><path d="M14 6.5c1.8 3.6 1.8 7.4 0 11" opacity=".5"/><path d="M19 8c1.2 2.6 1.2 5.4 0 8" opacity=".3"/>',
         // The guide: a compass needle, for "show me the way through this".
         compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/>',
         pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 15v6"/>',

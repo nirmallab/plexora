@@ -1,0 +1,13 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.proximity
+title: "Where cell types meet"
+summary: "Score how much of each tissue has several cell types close together."
+level: analysis
+version: 1
+order: 140
+icon: bullseye
+video: {youtube: "ymYkJdumLek", seconds: 369, thumbnail: proximity.jpg}
+parts: {proximity: 0}
+listed_when: {plugin: scimap}
+questions:
+  - "Where do three cell types meet?"

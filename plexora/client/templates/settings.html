@@ -1,6 +1,6 @@
 {% extends layout|default('base.html', true) %}
 {% block style %}
-    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/settings.css?v=20261226_telemetry">
+    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/settings.css?v=20261230_guide_icons">
 {% endblock %}
 {% block content %}
 <title>Plexora - Settings</title>
@@ -834,7 +834,8 @@
                the settings file) and a look at exactly what would be sent. The
                radios are disabled, with the reason, when an environment
                variable or the service decides instead. #}
-            {# Guided Tutorials (services/tutorials.js): the one switch for
+            {# Guided Tutorials (services/tutorials.js): the guide icon on tools
+               (settings.json "guide.icons"), the one switch for
                every automatic offer in Plexora (the notebook's guided analysis
                reads it too), the browser, and a reset of every tutorial's
                progress. settingsPage.js TutorialsSection; the switch is
@@ -850,6 +851,14 @@
                 </p>
 
                 <div class="settings-card">
+                    <label class="settings-node-field settings-remote-check">
+                        <input type="checkbox" id="settings_tutorials_icons">
+                        <span>Show the guide icon <span class="fas fa-compass" aria-hidden="true"></span> on tools</span>
+                    </label>
+                    <div class="settings-meta">
+                        Turn this off once you know your way around. Every guide stays in
+                        Help &gt; Guided Tutorials and in a step's menu.
+                    </div>
                     <label class="settings-node-field settings-remote-check">
                         <input type="checkbox" id="settings_tutorials_auto">
                         <span>Offer a tutorial the first time I open a tool</span>
@@ -1274,5 +1283,5 @@
    before this file runs -- the Remote servers section is one of its
    subscribers rather than a poller of its own. #}
 <script src="{{ data.base_url }}/client/src/js/services/viewerPrefs.js?v=20261211_cells" defer></script>
-<script src="{{ data.base_url }}/client/src/js/views/settingsPage.js?v=20261226_telemetry" defer></script>
+<script src="{{ data.base_url }}/client/src/js/views/settingsPage.js?v=20261230_guide_icons" defer></script>
 {% endblock %}

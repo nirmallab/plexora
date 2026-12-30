@@ -2,13 +2,15 @@
 # own guided analyses (../guides/, the Guide button at the foot of its plot sidebar), so this only shows the way in.
 # Points at core's nav.file anchor; no anchors or events of its own.
 id: scimap.analyze
-title: Analyze cells across samples
-summary: Where the Analyze notebook is, and how to start its guided analyses.
-level: feature
-version: 2
+title: Get around the analysis notebook
+summary: Where the notebook is, how to add and run steps, and how to start a guided analysis.
+level: analysis
+version: 3
 minutes: 1
 icon: chart-simple
-order: 60
+order: 10
+video: {youtube: HCIk7CuYAUw, seconds: 250, thumbnail: analyze.jpg}
+parts: {notebook: 0}
 page: viewer
 listed_when: {plugin: scimap}
 requires: {data: {table: true}}

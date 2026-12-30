@@ -1,0 +1,13 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.batch
+title: "Correct for batches"
+summary: "See whether samples differ by batch, and correct for it."
+level: analysis
+version: 1
+order: 80
+icon: object-group
+video: {youtube: "Ae0EnizWkjE", seconds: 420, thumbnail: batch.jpg}
+parts: {batch: 0}
+listed_when: {plugin: scimap}
+questions:
+  - "How do I correct batch effects?"

@@ -1,0 +1,14 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.interaction
+title: "Which cell types are neighbors"
+summary: "Find the cell types next to each other more, or less, often than by chance."
+level: analysis
+version: 1
+order: 120
+icon: share-nodes
+video: {youtube: "-rPW7j_u82s", seconds: 511, thumbnail: interaction.jpg}
+parts: {interaction: 0}
+listed_when: {plugin: scimap}
+questions:
+  - "Which cells interact?"
+  - "Which cells touch each other?"

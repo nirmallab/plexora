@@ -82,7 +82,8 @@ window.ScimapSubsetSheet = (function () {
 
         // -- the page --------------------------------------------------------------------------
 
-        const title = window.ScimapSheet.title(icon("filter"), "Subsets", "");
+        const title = window.ScimapSheet.title(icon("filter"), "Subsets", "",
+            ws.compass("subset", { before: () => api.close() }));
         const undoBtn = h("button.sb-head-btn", { type: "button", "aria-label": "Undo", "data-tooltip": "Undo (⌘Z)", onclick: () => undo() }, icon("undo", "xs"));
         const redoBtn = h("button.sb-head-btn", { type: "button", "aria-label": "Redo", "data-tooltip": "Redo (⇧⌘Z)", onclick: () => redo() }, icon("redo", "xs"));
         const saving = h("span.sb-saving", { "aria-live": "polite" });

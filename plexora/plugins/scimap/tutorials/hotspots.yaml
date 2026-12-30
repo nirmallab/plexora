@@ -1,0 +1,13 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.hotspots
+title: "Find hotspots"
+summary: "Find where cells or markers gather."
+level: analysis
+version: 1
+order: 160
+icon: fire
+video: {youtube: "zQotsNRZYoM", seconds: 371, thumbnail: hotspots.jpg}
+parts: {hotspots: 0}
+listed_when: {plugin: scimap}
+questions:
+  - "Where are cells concentrated?"

@@ -1,0 +1,14 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.load-data
+title: "Load your data"
+summary: "Open cell tables, AnnData and SpatialData, sort the columns, and prepare the data."
+level: analysis
+version: 1
+order: 20
+icon: table
+video: {youtube: "WUKfCstthfM", seconds: 467, thumbnail: load-data.jpg}
+parts: {prepare: 0}
+listed_when: {plugin: scimap}
+questions:
+  - "How do I load a CSV, h5ad or zarr file?"
+  - "Which columns are markers?"

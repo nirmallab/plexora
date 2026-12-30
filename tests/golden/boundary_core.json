@@ -51,10 +51,12 @@
           "auto": true,
           "existing": true,
           "hidden": false,
+          "icons": true,
           "index": {
             "pages": {
               "samples": "core.samples"
             },
+            "parts": {},
             "tools": {}
           },
           "never": [],
@@ -181,7 +183,7 @@
         "/client/src/js/views/scaleCalibration.js?v=20260910_scalebar_pencil",
         "/client/src/js/views/viewerSidebar.js?v=20261226_telemetry",
         "/client/src/js/views/layerChannelPanel.js?v=20261107_contrast_lands",
-        "/client/src/js/views/layerManager.js?v=20261221_guide_video",
+        "/client/src/js/views/layerManager.js?v=20261230_guide_icons",
         "/client/src/js/views/layerSections.js?v=20260919_layer_cards",
         "/client/src/js/services/simpleEventHandler.js?v=20261114_audit",
         "/client/src/js/services/keyboardShortcuts.js?v=20260924_shortcuts_clipboard",
@@ -226,7 +228,7 @@
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_lav9",
         "/client/src/js/services/guide.js?v=20261128_lav9",
-        "/client/src/js/services/tutorials.js?v=20261222b_guide_video",
+        "/client/src/js/services/tutorials.js?v=20261230_guide_icons",
         "/client/src/js/services/proFeature.js?v=20261226_telemetry",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",
@@ -235,7 +237,7 @@
         "/client/src/js/views/importHelp.js?v=20261226_telemetry",
         "/client/src/js/views/locators.js?v=20261020_sftp_files",
         "/client/src/js/services/orbDriver.js?v=20261108_loader_orb",
-        "/client/src/js/views/importSample.js?v=20261226_telemetry",
+        "/client/src/js/views/importSample.js?v=20261230_guide_icons",
         "/client/src/js/views/datasetBuilder.js?v=20261229_arrange",
         "/client/src/js/views/projectExport.js?v=20261226_telemetry",
         "/client/src/js/views/projectImport.js?v=20261226_telemetry",
@@ -248,7 +250,7 @@
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261229_arrange",
+        "/client/src/css/main.css?v=20261230_guide_icons",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/openProject.css?v=20261217_split_mark"
       ],
@@ -288,10 +290,12 @@
           "auto": true,
           "existing": true,
           "hidden": false,
+          "icons": true,
           "index": {
             "pages": {
               "samples": "core.samples"
             },
+            "parts": {},
             "tools": {}
           },
           "never": [],
@@ -445,7 +449,7 @@
         "/client/src/js/views/scaleCalibration.js?v=20260910_scalebar_pencil",
         "/client/src/js/views/viewerSidebar.js?v=20261226_telemetry",
         "/client/src/js/views/layerChannelPanel.js?v=20261107_contrast_lands",
-        "/client/src/js/views/layerManager.js?v=20261221_guide_video",
+        "/client/src/js/views/layerManager.js?v=20261230_guide_icons",
         "/client/src/js/views/layerSections.js?v=20260919_layer_cards",
         "/client/src/js/services/simpleEventHandler.js?v=20261114_audit",
         "/client/src/js/services/keyboardShortcuts.js?v=20260924_shortcuts_clipboard",
@@ -490,7 +494,7 @@
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_lav9",
         "/client/src/js/services/guide.js?v=20261128_lav9",
-        "/client/src/js/services/tutorials.js?v=20261222b_guide_video",
+        "/client/src/js/services/tutorials.js?v=20261230_guide_icons",
         "/client/src/js/services/proFeature.js?v=20261226_telemetry",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",
@@ -499,7 +503,7 @@
         "/client/src/js/views/importHelp.js?v=20261226_telemetry",
         "/client/src/js/views/locators.js?v=20261020_sftp_files",
         "/client/src/js/services/orbDriver.js?v=20261108_loader_orb",
-        "/client/src/js/views/importSample.js?v=20261226_telemetry",
+        "/client/src/js/views/importSample.js?v=20261230_guide_icons",
         "/client/src/js/views/datasetBuilder.js?v=20261229_arrange",
         "/client/src/js/views/projectExport.js?v=20261226_telemetry",
         "/client/src/js/views/projectImport.js?v=20261226_telemetry",
@@ -570,7 +574,7 @@
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261229_arrange",
+        "/client/src/css/main.css?v=20261230_guide_icons",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/viewer.css?v=20261222_scroll_router",
         "/client/src/css/quickView.css?v=20261221_guide_video",
@@ -622,10 +626,12 @@
           "auto": true,
           "existing": true,
           "hidden": false,
+          "icons": true,
           "index": {
             "pages": {
               "samples": "core.samples"
             },
+            "parts": {},
             "tools": {}
           },
           "never": [],
@@ -779,7 +785,7 @@
         "/client/src/js/views/scaleCalibration.js?v=20260910_scalebar_pencil",
         "/client/src/js/views/viewerSidebar.js?v=20261226_telemetry",
         "/client/src/js/views/layerChannelPanel.js?v=20261107_contrast_lands",
-        "/client/src/js/views/layerManager.js?v=20261221_guide_video",
+        "/client/src/js/views/layerManager.js?v=20261230_guide_icons",
         "/client/src/js/views/layerSections.js?v=20260919_layer_cards",
         "/client/src/js/services/simpleEventHandler.js?v=20261114_audit",
         "/client/src/js/services/keyboardShortcuts.js?v=20260924_shortcuts_clipboard",
@@ -824,7 +830,7 @@
         "/client/src/js/services/guidePlacement.js?v=20261128_tour",
         "/client/src/js/views/guideOverlay.js?v=20261128_lav9",
         "/client/src/js/services/guide.js?v=20261128_lav9",
-        "/client/src/js/services/tutorials.js?v=20261222b_guide_video",
+        "/client/src/js/services/tutorials.js?v=20261230_guide_icons",
         "/client/src/js/services/proFeature.js?v=20261226_telemetry",
         "/client/src/js/services/pointerDrag.js?v=20260925_desktop_app",
         "/client/src/js/views/datasetPicker.js?v=20260918_import_dataset",
@@ -833,7 +839,7 @@
         "/client/src/js/views/importHelp.js?v=20261226_telemetry",
         "/client/src/js/views/locators.js?v=20261020_sftp_files",
         "/client/src/js/services/orbDriver.js?v=20261108_loader_orb",
-        "/client/src/js/views/importSample.js?v=20261226_telemetry",
+        "/client/src/js/views/importSample.js?v=20261230_guide_icons",
         "/client/src/js/views/datasetBuilder.js?v=20261229_arrange",
         "/client/src/js/views/projectExport.js?v=20261226_telemetry",
         "/client/src/js/views/projectImport.js?v=20261226_telemetry",
@@ -904,7 +910,7 @@
       "status": 200,
       "styles": [
         "/client/src/css/tokens.css?v=20261027_sidebar_radius",
-        "/client/src/css/main.css?v=20261229_arrange",
+        "/client/src/css/main.css?v=20261230_guide_icons",
         "/client/src/css/explorer.css?v=20261110_file_or_folder",
         "/client/src/css/viewer.css?v=20261222_scroll_router",
         "/client/src/css/quickView.css?v=20261221_guide_video",

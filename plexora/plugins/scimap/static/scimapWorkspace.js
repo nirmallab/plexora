@@ -1246,6 +1246,7 @@ window.ScimapWorkspace = (function () {
             const done = Flow && Flow.guiding(this) ? Flow.folded(this) : null;
             side.append(
                 h("div.sm-side-head", null, h("span.sm-side-title", null, "Analysis tools"),
+                    this.compass("notebook"),
                     iconButton("panelClose", "Collapse the tool list", () => this.toggleSidebar())),
                 // Element.append writes a null as the text "null": only a node.
                 ...(done ? [done] : []),
@@ -1260,6 +1261,11 @@ window.ScimapWorkspace = (function () {
                     h("div.sm-brand", null, h("span.sm-brand-by", null, "Powered by"), window.ScimapIcons.mark(),
                         h("span.sm-brand-name", null, "SCIMAP Pro"))));
             this.paintToolList(list);
+        }
+
+        /** The guide icon of a tool, a sheet or the notebook, or null when no video covers it. */
+        compass(name, options) {
+            return window.ScimapGuide ? window.ScimapGuide.compass(this, name, options) : null;
         }
 
         /** Whether any tool lives in the Advanced analysis library (tools.CARDS). */
@@ -1320,12 +1326,14 @@ window.ScimapWorkspace = (function () {
                     if (t.id === "prepare" && a.done) tail.push(h("span.sm-tool-tail.is-done", { title: "Done" }, icon("check", "sm")));
                     if (t.id === "prepare" && a.start) tail.push(h("span.sm-tag", null, "Start here"));
                     if (t.viewer) tail.push(h("span.sm-tool-tail", null, "Viewer", icon("external", "xs")));
-                    list.append(h("button.sm-tool" + (t.id === "prepare" && a.start ? ".is-start" : ""), Object.assign({
+                    const row = h("button.sm-tool" + (t.id === "prepare" && a.start ? ".is-start" : ""), Object.assign({
                         type: "button", "aria-disabled": String(!a.enabled), "data-guide": "tool:" + t.id,
                         "data-tool": t.id, onclick: () => this.pickTool(t.id),
                     }, this.rowTip(t, a)), icon(t.icon),
                     h("span.sm-tool-text", null, h("span.sm-tool-name", null, t.name)),
-                    tail));
+                    tail);
+                    const guide = this.compass(t.id);
+                    list.append(guide ? h("div.sm-tool-row", null, row, guide) : row);
                     const notice = this.rowNotices && this.rowNotices[t.id];
                     if (notice) list.append(this.noticeNode(notice, () => { delete this.rowNotices[t.id]; this.paintToolList(list); }));
                 });
@@ -3239,6 +3247,8 @@ window.ScimapWorkspace = (function () {
                 .filter((n) => !n.closest("[hidden]"));
             const onKey = (e) => {
                 if (!box.isConnected) return;
+                // A guide's card over this dialog has the keys.
+                if (document.querySelector("dialog[open]")) return;
                 // Only the topmost dialog answers.
                 const all = this.root.querySelectorAll(".sm-dialog");
                 if (all[all.length - 1] !== box) return;

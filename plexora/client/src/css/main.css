@@ -17933,6 +17933,12 @@ html.plx-reduced-motion .plx-guide-pointer-ripple {
     text-transform: uppercase;
 }
 
+/* Settings > Tutorials turns the guide icon off everywhere: base.html and PlexoraTutorials.setIcons set the
+   attribute. Over each button's own `display`. */
+html[data-guide-icons-off] .plx-guide-icon {
+    display: none !important;
+}
+
 /* -- The compass on a tool card, the `?` beside it its twin (viewer.css). */
 .tool-card-tutorial,
 .plx-tutorial-entry {

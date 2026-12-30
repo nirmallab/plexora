@@ -1,0 +1,15 @@
+# A notebook video (Help > Guided Tutorials). `parts` is what its compasses in the notebook open, and where.
+id: scimap.clusters
+title: "Name cell types from clusters"
+summary: "Group cells by their markers, read the groups, and name them."
+level: analysis
+version: 1
+order: 50
+icon: circle-nodes
+video: {youtube: "OxvyT6Gtlqc", seconds: 403, thumbnail: clusters.jpg}
+parts: {cluster: 82, name_groups: 293}
+listed_when: {plugin: scimap}
+questions:
+  - "How do I cluster cells?"
+  - "How many clusters should I use?"
+  - "How do I merge clusters?"

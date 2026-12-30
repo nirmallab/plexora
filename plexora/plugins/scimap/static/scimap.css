@@ -795,6 +795,95 @@ input[type="checkbox"].sm-check {
     width: 14px;
 }
 
+/* The guide icon (scimapGuide.js compass): quiet at the far right of a row, darker with the row under the
+   pointer. Settings > Tutorials hides it (main.css), and the rows take the room back. */
+.sm-compass {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    color: #8c96a6;
+    cursor: pointer;
+    display: inline-flex;
+    flex: none;
+    height: 28px;
+    justify-content: center;
+    padding: 0;
+    transition: background-color var(--sm-fast) var(--sm-ease), color var(--sm-fast) var(--sm-ease);
+    width: 28px;
+}
+
+.sm-compass .sm-ic {
+    height: 15px;
+    width: 15px;
+}
+
+.sm-tool-row:hover > .sm-compass,
+.sm-wf-step:hover > .sm-compass,
+.sm-lib-card:hover .sm-compass {
+    color: #3f4a5c;
+}
+
+.sm-tool-row > .sm-compass:hover,
+.sm-wf-step > .sm-compass:hover,
+.sm-lib-card .sm-compass:hover,
+.sm-compass:hover {
+    background: #e4e1f2;
+    color: #62548c;
+}
+
+.sm-compass:focus-visible {
+    box-shadow: var(--sm-ui-ring);
+    outline: none;
+}
+
+.sm-tool-row {
+    position: relative;
+}
+
+.sm-tool-row > .sm-compass,
+.sm-wf-step > .sm-compass {
+    position: absolute;
+    right: 4px;
+    top: 3px;
+}
+
+.sm-wf-step > .sm-compass {
+    top: 5px;
+}
+
+html:not([data-guide-icons-off]) .sm-tool-row > .sm-tool,
+html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
+    padding-right: 36px;
+}
+
+.sm-tool-row:hover > .sm-tool:not([aria-disabled="true"]) {
+    background: var(--sm-hover);
+}
+
+/* The row's own spinner takes its place while the step is added. */
+.sm-tool.is-adding + .sm-compass {
+    visibility: hidden;
+}
+
+.sm-side-head > .sm-compass,
+.sm-lib-card-head > .sm-compass {
+    margin-left: auto;
+}
+
+.sm-side-head > .sm-compass {
+    margin-right: 2px;
+}
+
+.sm-lib-card-head > .sm-compass {
+    margin-block: -1px;
+    margin-right: -2px;
+}
+
+.sm-sheet-title > .sm-compass {
+    margin-left: -6px;
+}
+
 /* C2: the tools this data is not for, folded at the foot. */
 .sm-tools-fold {
     align-items: center;

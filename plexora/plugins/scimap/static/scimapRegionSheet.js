@@ -333,7 +333,8 @@ window.ScimapRegionSheet = (function () {
             clash: [], bad: new Map(), before: new Set(), quiet: false, dropped: null, magic: null, magicMode: "new", magicTool: "box" };
 
         // -- the frame: head, list, map ----------------------------------------------------------------------------
-        const title = window.ScimapSheet.title(icon("map", "sm"), "ROIs", "");
+        const title = window.ScimapSheet.title(icon("map", "sm"), "ROIs", "",
+            ws.compass("regions", { before: () => close() }));
         const shut = h("button.sm-icon-btn.sm-sheet-x", { type: "button", "aria-label": "Close ROIs",
             "data-tooltip": "Close, keep the changes for later  Esc", onclick: () => close() }, icon("x"));
         const state = h("button.sm-rg-state", { type: "button", hidden: true, onclick: () => { if (S.clash.length) showClash(S.clash[0]); } });

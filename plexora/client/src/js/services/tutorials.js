@@ -919,7 +919,8 @@
     }
 
     /** The tutorial's card, when it has an about or a video: "start", "later", "never", "guides", or null
-     *  (no card). `opts.play` starts its video at once. */
+     *  (no card). `opts.play` starts its video at once; `opts.part` ({title, purpose, notes, start, tour}) is
+     *  one tool's part of it, in that tool's own words (openPart). */
     async function askAbout(id, offerIt, opts = {}) {
         let resolved = null;
         try {
@@ -928,15 +929,17 @@
             return null;
         }
         if (!resolved || (!resolved.about && !resolved.video)) return null;
-        const item = await catalogItem(id).catch(() => null);
+        const own = opts.part || null;
+        const item = own ? null : await catalogItem(id).catch(() => null);
         try {
             const about = await loadAbout();
             return await about.show({
-                title: resolved.title, summary: resolved.summary, about: resolved.about || null,
-                video: resolved.video || null,
+                title: (own && own.title) || resolved.title, summary: resolved.summary,
+                about: own && own.purpose ? { purpose: own.purpose, notes: own.notes || [] } : resolved.about || null,
+                video: resolved.video ? { ...resolved.video, start: own ? own.start : resolved.video.start } : null,
                 thumbnail: resolved.video ? url(`tutorials/${encodeURIComponent(id)}/thumbnail`) : "",
                 minutes: item && item.minutes, offer: offerIt, play: Boolean(opts.play),
-                tour: resolved.tour !== false,
+                tour: own ? own.tour : resolved.tour !== false,
             });
         } catch (error) {
             console.error("tutorials: the about card", error);
@@ -1344,6 +1347,27 @@
         return false;
     }
 
+    /** Which video covers `<owner>.<name>`, and where it starts: `{id, start}`, or null (server page_index). */
+    function part(name) {
+        const parts = index().parts || {};
+        return Object.prototype.hasOwnProperty.call(parts, name) ? parts[name] : null;
+    }
+
+    /** A tool's compass when its video covers other tools too: the card at this tool's part. `title`, `purpose`
+     *  and `notes` are the tool's own; with `onStart`, Show me how calls it. */
+    async function openPart(name, opts = {}) {
+        const found = part(name);
+        if (!found) return false;
+        closeEnd();
+        closeDiscover();
+        const canStart = typeof opts.onStart === "function";
+        const answer = await askAbout(found.id, false, { part: { title: opts.title, purpose: opts.purpose,
+            notes: opts.notes, start: found.start, tour: canStart } });
+        if (answer === "guides") browse();
+        if (answer === "start" && canStart) opts.onStart();
+        return Boolean(answer);
+    }
+
     async function browse(opts = {}) {
         closeDiscover();
         const browser = await loadBrowser();
@@ -1353,7 +1377,7 @@
     /** A compact button that starts (or resumes) one tutorial, with how far along it is. */
     function entry(mount, id, opts = {}) {
         if (!mount || !id) return null;
-        const button = el("button", opts.className || "plx-tutorial-entry");
+        const button = el("button", `${opts.className || "plx-tutorial-entry"} plx-guide-icon`);
         button.type = "button";
         const label = opts.label || "Guided tutorial";
         button.setAttribute("aria-label", label);
@@ -1627,6 +1651,8 @@
         start,
         open: openGuide,
         watch,
+        part,
+        openPart,
         /** Where a tutorial's video thumbnail is served (it ships beside the tutorial's YAML). */
         thumbnail: (id) => url(`tutorials/${encodeURIComponent(id)}/thumbnail`),
         browse,
@@ -1666,6 +1692,13 @@
             await request("PUT", "tutorials", { ops: [{ op: "auto", auto: Boolean(on) }] });
             fv().auto = Boolean(on);
             if (guide && guide.prefs) guide.prefs.get();
+        },
+        /** Show or hide the guide icon on every tool. The attribute is what the page's CSS reads
+         *  (`.plx-guide-icon`, main.css); base.html sets it at render. */
+        async setIcons(on) {
+            await request("PUT", "tutorials", { ops: [{ op: "icons", icons: Boolean(on) }] });
+            fv().icons = Boolean(on);
+            doc().documentElement.toggleAttribute("data-guide-icons-off", !on);
         },
         session: () => (guide ? guide.session() : null),
         PROVIDER,

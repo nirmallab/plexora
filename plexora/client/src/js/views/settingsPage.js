@@ -3893,26 +3893,28 @@
         }
     };
 
-    // Guided Tutorials: the switch for automatic offers, the browser, and a
+    // Guided Tutorials: the guide icon on tools, the switch for automatic offers, the browser, and a
     // reset of every tutorial's progress (services/tutorials.js does the work).
     function TutorialsSection() {}
 
     TutorialsSection.prototype.start = function () {
-        const box = el("settings_tutorials_auto");
         const meta = el("settings_tutorials_meta");
         const api = () => window.PlexoraTutorials;
-        if (box) {
-            box.checked = (window.flaskVariables?.tutorials?.auto) !== false;
+        const wire = (box, key, save) => {
+            if (!box) return;
+            box.checked = (window.flaskVariables?.tutorials?.[key]) !== false;
             box.addEventListener("change", async () => {
                 box.disabled = true;
                 try {
-                    await api()?.setAuto(box.checked);
+                    await save(box.checked);
                 } catch (error) {
                     box.checked = !box.checked;
                 }
                 box.disabled = false;
             });
-        }
+        };
+        wire(el("settings_tutorials_icons"), "icons", (on) => api()?.setIcons(on));
+        wire(el("settings_tutorials_auto"), "auto", (on) => api()?.setAuto(on));
         el("settings_tutorials_browse")?.addEventListener("click", () => api()?.browse());
         el("settings_tutorials_reset")?.addEventListener("click", async () => {
             const ok = await window.PlexoraConfirm?.ask?.({

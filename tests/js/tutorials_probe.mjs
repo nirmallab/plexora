@@ -169,6 +169,26 @@ await check("an offer is made once: not when switched off, offered, turned off, 
     assert.equal(p.api._internal.mayOffer("gating.thresholding"), false, "one offer per page");
 });
 
+await check("a tool's compass opens its part of the video in the tool's own words, and Show me how is the caller's", async () => {
+    const p = page({ tutorials: { index: { tools: {}, pages: {}, parts: { "x.b": { id: "x.film", start: 82 } } } } });
+    const film = { ...resolved, id: "x.film", title: "Film", video: { youtube: "Nd2Mxzo80D4", seconds: 402, start: 0 }, tour: false };
+    p.win._answer = (url) => (String(url).includes("tutorials/x.film") ? { guide: film } : { tutorials: [] });
+    let card = null;
+    p.win.PlexoraTutorialAbout = { show: async (c) => { card = c; return "start"; } };
+    assert.deepEqual({ ...p.api.part("x.b") }, { id: "x.film", start: 82 });
+    assert.equal(p.api.part("x.none"), null);
+    assert.equal(await p.api.openPart("x.none", {}), false);
+    let started = 0;
+    await p.api.openPart("x.b", { title: "B", purpose: "What B does.", onStart: () => { started += 1; } });
+    assert.equal(card.title, "B");
+    assert.equal(card.about.purpose, "What B does.");
+    assert.equal(card.video.start, 82);
+    assert.equal(card.tour, true);
+    assert.equal(started, 1);
+    await p.api.openPart("x.b", { title: "B" });
+    assert.equal(card.tour, false, "no guide of its own: no Show me how");
+});
+
 await check("the browser's search finds a tutorial by the user's own words, best match first", async () => {
     const win = { document: {} };
     win.window = win;

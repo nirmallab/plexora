@@ -178,7 +178,8 @@ window.ScimapData = (function () {
         const state = { dataId: o.dataId || ws.view.notebook.data_current || "main", block: was.block || "obs", s: null, error: null,
             fallback: false, search: "", sort: was.sort || null, table: null, seq: 0 };
         // On the notebook's sheet (scimapSheet.js): under the header, over both sidebars; it rises in and falls out.
-        const title = window.ScimapSheet.title(icon("database", "sm"), "View data", "Read-only");
+        const title = window.ScimapSheet.title(icon("database", "sm"), "View data", "Read-only",
+            ws.compass("data"));
         const switcher = h("button.sm-dv-switch", { type: "button", "aria-haspopup": "listbox", "aria-label": "Data to view",
             onclick: () => pickData() });
         const shut = h("button.sm-icon-btn.sm-sheet-x", { type: "button", "aria-label": "Close View data", "data-tooltip": "Close  Esc",
