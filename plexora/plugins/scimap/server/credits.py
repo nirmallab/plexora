@@ -63,13 +63,12 @@ def payer() -> str | None:
 
 
 def _scimappro_gateway():
-    from biocognia.gateway import TokenSource
-
-    from plexora.ai.harness.gateway import GatewayClient
+    from plexora.ai.harness.gateway import GatewayClient, shared_tokens
     from plexora.plugins.scimap.server import licence
 
-    # SCIMAP Pro's licence pays; Plexora's client names the tasks (`plexora.*`, never `scimappro.*`).
-    return GatewayClient(tokens=TokenSource(licence._licensing()))  # noqa: SLF001
+    # SCIMAP Pro's licence pays; Plexora's client names the tasks (`plexora.*`, never `scimappro.*`), on the one
+    # token SCIMAP Pro's licence holds in this process.
+    return GatewayClient(tokens=shared_tokens(licence._licensing()))  # noqa: SLF001
 
 
 def gateway():

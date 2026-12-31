@@ -540,12 +540,13 @@ def _ask(record, plan, note, gateway):
         code = str(getattr(error, "code", None))
         name = credits.CODES.get(code, "failed")
         if name != "failed":
-            credits.refused(code)
+            credits.refused(code, getattr(error, "retry_after", None))
         _log.info("arranging was not answered: %s", error)
         large = isinstance(error, arranging.TooLarge)
+        limited = f"{credits.limit_message(getattr(error, 'retry_after', None))} Choose what is missing below, or try again then."
         state["problem"] = {"state": "too_large" if large else name, "message": (
             f"{error} cannot be arranged at once. Choose what is missing below." if large else
-            _SAYS.get(name) or credits.STATES[name][1])}
+            limited if name == "limited" else _SAYS.get(name) or credits.STATES[name][1])}
         return
     state["asked"] = True
     settle(record, plan, said, note=bool(note))

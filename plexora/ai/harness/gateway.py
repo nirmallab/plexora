@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 
 from biocognia import gateway as _shared
 from biocognia.gateway import ENV_DEV, ENV_GATEWAY, ENV_TOKEN, RETRYABLE, GatewayError, dev_default, iter_sse
@@ -41,26 +42,75 @@ from spatialagents import gateway as _agent
 from spatialagents.gateway import CALL_TIMEOUT, CIRCUIT_ATTEMPTS
 
 __all__ = ["CALL_TIMEOUT", "CIRCUIT_ATTEMPTS", "ENV_DEV", "ENV_GATEWAY", "ENV_TOKEN", "RETRYABLE",
-           "GatewayClient", "GatewayError", "TokenSource", "dev_default", "gateway_url", "iter_sse",
-           "token_source"]
+           "GatewayClient", "GatewayError", "TokenSource", "dev_default", "forget_tokens", "gateway_url", "iter_sse",
+           "shared_tokens", "token_source"]
 
 log = logging.getLogger(__name__)
 
 
-def TokenSource(token: str | None = None) -> _shared.TokenSource:  # noqa: N802 - a constructor
-    """The gateway token for this device: `biocognia.gateway.TokenSource(LICENSING)`.
-    `token` (or `BIOCOGNIA_AI_TOKEN`) short-circuits it. On the website the
-    page holds the licence and exchanges the token (plexora/browser/licence.py
-    `PageTokenSource`)."""
-    from plexora.licensing import LICENSING
+class _DeviceTokens(_shared.TokenSource):
+    """`biocognia.gateway.TokenSource`, kept for the process: a token obtained for one certificate is asked for
+    again as soon as the device's certificate changes (activated again, signed out in the portal)."""
 
+    _for = None
+
+    def _certificate(self):
+        try:
+            return self.licensing.peek().certificate
+        except Exception:  # noqa: BLE001 -- the token answer says what is wrong with the licence
+            return None
+
+    def get(self, *, force: bool = False) -> str:
+        if not self._fixed and self._token and self._certificate() != self._for:
+            force = True
+        return super().get(force=force)
+
+    def _obtain(self) -> None:
+        self._for = self._certificate()
+        super()._obtain()
+
+
+_sources: dict = {}
+_sources_lock = threading.Lock()
+
+
+def shared_tokens(licensing) -> _shared.TokenSource:
+    """The one token source of `licensing` in this process. The platform gives a device a few dozen tokens an hour
+    and each lasts half an hour, so every client of a licence (the notebook's assistant, the balance, arranging, a
+    gating run) shares the token it holds: a new client is not a new token."""
+    key = (id(licensing), os.environ.get(ENV_TOKEN) or "", os.environ.get("PLEXORA_BACKEND") or "")
+    with _sources_lock:
+        source = _sources.get(key)
+        if source is None or source.licensing is not licensing:
+            source = _sources[key] = _new_source(licensing)
+        return source
+
+
+def forget_tokens() -> None:
+    """Drop every kept token source (a licence signed out, a test)."""
+    with _sources_lock:
+        _sources.clear()
+
+
+def _new_source(licensing, token: str | None = None) -> _shared.TokenSource:
     if os.environ.get("PLEXORA_BACKEND") == "browser":
         from plexora.browser import licence as page_licence
 
-        source = page_licence.token_source(LICENSING, token)
+        source = page_licence.token_source(licensing, token)
         if source is not None:
             return source
-    return _shared.TokenSource(LICENSING, token)
+    return _DeviceTokens(licensing, token)
+
+
+def TokenSource(token: str | None = None) -> _shared.TokenSource:  # noqa: N802 - a constructor
+    """The gateway token for this device: Plexora's licence's one token source (`shared_tokens`).
+    `token` short-circuits it with a source of its own. On the website the page holds the licence and exchanges the
+    token (plexora/browser/licence.py `PageTokenSource`)."""
+    from plexora.licensing import LICENSING
+
+    if token:
+        return _new_source(LICENSING, token)
+    return shared_tokens(LICENSING)
 
 
 token_source = TokenSource
@@ -85,6 +135,20 @@ def _pause(seconds: float) -> None:
     from plexora import _work
 
     _work.pause(seconds)
+
+
+def _not_for_long(on_retry):
+    """`on_retry` that waits out only a short limit. A limit that clears in more than a minute (the platform's
+    hourly AI sign-in cap, say) is said at once, with when it clears, rather than tried again every two minutes."""
+    def wrapped(attempt, exc):
+        from plexora.ai import credits
+
+        if exc.code == "rate_limited" and (exc.retry_after or 0) > credits.LONG_WAIT_S:
+            raise GatewayError(credits.limit_message(exc.retry_after), code="rate_limited",
+                               status=exc.status or 429, retry_after=exc.retry_after) from None
+        return on_retry(attempt, exc) if on_retry is not None else None
+
+    return wrapped
 
 
 class GatewayClient(_agent.GatewayClient):
@@ -114,6 +178,7 @@ class GatewayClient(_agent.GatewayClient):
 
         if schema.refused(request.output_schema):
             request = schema.in_words(request)
+        on_retry = _not_for_long(on_retry)
         try:
             return super().messages(request, idempotency_key=idempotency_key, on_delta=on_delta,
                                     on_retry=on_retry)

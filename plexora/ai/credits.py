@@ -26,6 +26,8 @@ LOW_QUESTIONS = 4
 TYPICAL_CREDITS = 25
 DAYS = 30
 PORTAL = "/portal/ai"
+#: A request limit that clears sooner than this is waited out; a longer one is said at once.
+LONG_WAIT_S = 60.0
 
 #: name -> (can a message be sent, the line shown in the message box, the action's words)
 STATES = {
@@ -39,16 +41,19 @@ STATES = {
     "no_access": (False, "BioCognia Intelligence comes with a SCIMAP Pro or Plexora license that includes AI.",
                   "See what it needs"),
     "offline": (True, "The credit balance could not be read. Messages need a connection.", None),
+    "limited": (False, "The hourly AI limit for this computer is reached. Try again later.", None),
     "unavailable": (False, None, None),
 }
 
 #: What the folded box says in a state no message can be sent in.
-SHORT = {"out": "Out of AI credits", "never": "No AI credits", "cap": "AI limit reached", "off": "AI is turned off"}
+SHORT = {"out": "Out of AI credits", "never": "No AI credits", "cap": "AI limit reached", "off": "AI is turned off",
+         "limited": "AI limit reached"}
 
 #: A gateway refusal's code as a state. Anything else is `offline`.
 CODES = {"insufficient_credits": "out", "payment_required": "out", "usage_limit_reached": "cap",
          "member_limit_reached": "cap", "product_limit_reached": "cap", "ai_disabled": "off",
-         "ai_not_entitled": "no_access", "no_license": "no_access", "license_required": "no_access"}
+         "ai_not_entitled": "no_access", "no_license": "no_access", "license_required": "no_access",
+         "rate_limited": "limited"}
 
 #: The parts of Plexora's licence that carry AI: its own, and the notebook's.
 ENTITLEMENTS = ("ai", "notebook_ai")
@@ -116,6 +121,16 @@ def forget() -> None:
         _read.update(at=0.0, body=None)
 
 
+def limit_message(retry_after) -> str:
+    """What the person is told when this computer's AI requests are paused for `retry_after` seconds."""
+    wait = float(retry_after or 0)
+    if wait <= 0:
+        return STATES["limited"][1]
+    if wait < 90:
+        return "The hourly AI limit for this computer is reached. It clears in a minute."
+    return f"The hourly AI limit for this computer is reached. It clears at {time.strftime('%H:%M', time.localtime(time.time() + wait))}."
+
+
 def spent(balance_micro) -> None:
     """The balance an answer left, from its `usage` event: the ring follows without another request."""
     if balance_micro is None:
@@ -131,10 +146,19 @@ def spent(balance_micro) -> None:
             body["account"]["available_micro"] = int(balance_micro)
 
 
-def refused(code) -> None:
-    """A call was refused for `code`: what the page is told next is that, not an older balance."""
+def refused(code, retry_after=None) -> None:
+    """A call was refused for `code`: what the page is told next is that, not an older balance. `retry_after`: when
+    a limit clears, in seconds; the balance is read again from then."""
     with _lock:
-        _read.update(at=time.monotonic(), body={"refused": CODES.get(str(code), "offline")})
+        _read.update(at=time.monotonic(), body=_refusal(CODES.get(str(code), "offline"), retry_after))
+
+
+def _refusal(name, retry_after=None, message=None) -> dict:
+    body = {"refused": name, "message": message}
+    if name == "limited":
+        body["until"] = time.time() + float(retry_after or 0)
+        body["said"] = limit_message(retry_after)
+    return body
 
 
 def _fetch(client) -> dict:
@@ -143,7 +167,7 @@ def _fetch(client) -> dict:
     try:
         account = client.balance()
     except GatewayError as exc:
-        return {"refused": CODES.get(exc.code, "offline"), "message": str(exc)}
+        return _refusal(CODES.get(exc.code, "offline"), exc.retry_after, str(exc))
     except Exception as exc:  # noqa: BLE001 -- no network, no balance
         return {"refused": "offline", "message": str(exc)}
     return {"account": dict(account), "rows": _usage(client, "mine"), "org_rows": _usage(client, "org")}
@@ -180,15 +204,21 @@ def standing(client_factory, *, refresh=False, turns=(), say=None) -> dict:
     say = say or _say
     with _lock:
         body, at = _read["body"], _read["at"]
-    if refresh or body is None or time.monotonic() - at > FRESH_S:
-        try:
-            body = _fetch(client_factory())
-        except Exception as exc:  # noqa: BLE001 -- a licence that went while the page was open
-            body = {"refused": CODES.get(getattr(exc, "code", None), "offline"), "message": str(exc)}
-        with _lock:
-            _read.update(at=time.monotonic(), body=body)
+    cleared = body is not None and body.get("until") is not None and time.time() >= body["until"]
+    if refresh or body is None or cleared or time.monotonic() - at > FRESH_S:
+        if body is not None and body.get("until") is not None and not cleared:
+            pass        # a limit that has not cleared: asking again would only count against it
+        else:
+            try:
+                body = _fetch(client_factory())
+            except Exception as exc:  # noqa: BLE001 -- a licence that went while the page was open
+                body = _refusal(CODES.get(getattr(exc, "code", None), "offline"), getattr(exc, "retry_after", None),
+                                str(exc))
+            with _lock:
+                _read.update(at=time.monotonic(), body=body)
     if body.get("refused"):
-        return say(body["refused"])
+        said = say(body["refused"])
+        return {**said, "message": body["said"]} if body.get("said") else said
     account = body["account"]
     left = max(0, int(account.get("available_micro") or 0))
     days = _by_day(body.get("rows") or ())

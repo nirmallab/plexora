@@ -1026,6 +1026,8 @@ def _service_class():
                 self._turns[cid].scripted = bool(event.get("program"))
             if event.get("event") == "paused":
                 credits.refused(event.get("reason"))
+            if event.get("event") == "error" and event.get("code") == "rate_limited":
+                credits.refused("rate_limited", event.get("retry_after"))  # the ring reads the limit, not "offline"
             if event.get("event") == "usage":
                 credits.spent(event.get("balance_micro"))
                 held = self._turns.get(cid)

@@ -166,6 +166,7 @@ def test_the_ai_token_is_asked_of_the_page_on_the_website(monkeypatch, license_i
         return answers.pop(0) if answers else {"error": {"code": "ai_not_entitled", "message": "No AI here."}}
 
     monkeypatch.setattr(page_licence, "_asker", ask)
+    gateway.forget_tokens()
     assert not isinstance(gateway.TokenSource(), page_licence.PageTokenSource), "the desktop asks the platform"
     monkeypatch.setenv("PLEXORA_BACKEND", "browser")
     source = gateway.TokenSource()
@@ -181,6 +182,7 @@ def test_the_ai_token_is_asked_of_the_page_on_the_website(monkeypatch, license_i
     # A token given outright still wins, as on a desktop.
     assert gateway.TokenSource("BIOCAI1.fixed").get() == "BIOCAI1.fixed"
     monkeypatch.setattr(page_licence, "_asker", lambda kind, args: None)
+    gateway.forget_tokens()  # the page's one source is kept for the process: a new one asks again
     with pytest.raises(GatewayError) as unanswered:
         gateway.TokenSource().get()
     assert unanswered.value.code == "no_license"
