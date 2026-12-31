@@ -392,10 +392,10 @@ def _loop(notebook_id, run_id) -> None:
         # It works in the conversation that is open: what that one had cost before is not the run's.
         cid = run.get("conversation") or chat.current()
         cid = cid if cid and chat.store.exists(cid) else None
-        spent_before = _charged(chat, cid)
+        mark = _last_seq(chat, cid)
         limits = {**chat.settings()["limits"], "steps": MOVE_STEPS, "credits": max(1, int(left))}
         started = time.monotonic()
-        _change(notebook_id, lambda r: r.update(move=_words(kind, q, text, chosen), move_from=spent_before,
+        _change(notebook_id, lambda r: r.update(move=_words(kind, q, text, chosen), move_from=mark,
                                                 steer=None if kind == "steer" else r.get("steer")))
         sent = chat.ask(text, conversation_id=cid, limits=limits, origin=ORIGIN, question=q["id"] if q else None,
                         said=_words(kind, q, text, chosen) if kind != "steer" else None)
@@ -409,7 +409,7 @@ def _loop(notebook_id, run_id) -> None:
                           and r and r["id"] == run_id and r["state"] == "waiting" else None) or {}
             if now.get("id") != run_id:
                 return
-        spent = max(0.0, (_charged(chat, cid) - spent_before) / credits.CREDIT_MICRO)
+        spent = _own(chat, cid, mark) / credits.CREDIT_MICRO
         after_asked = _questions(notebook_id)
         after = _status(after_asked, run["questions"])
         steps = _steps(chat, cid)
@@ -441,6 +441,28 @@ def _charged(chat, cid) -> int:
     if not cid or not chat.store.exists(cid):
         return 0
     return int(chat.store.load(cid).get("charged_micro") or 0)
+
+
+def _last_seq(chat, cid) -> int:
+    """The conversation's last event: where a move starts counting from."""
+    if not cid or not chat.store.exists(cid):
+        return 0
+    return max((int(e.get("seq") or 0) for e in chat.store.events(cid, 0)), default=0)
+
+
+def _own(chat, cid, after) -> int:
+    """What the run's own turns in `cid` were charged after event `after`, in micro-USD. It works in the conversation
+    that is open, so a turn the person asked there meanwhile is theirs, not the run's: a turn is the run's when its
+    anchor names the run as its origin."""
+    if not cid or not chat.store.exists(cid):
+        return 0
+    mine, total = False, 0
+    for e in chat.store.events(cid, int(after or 0)):
+        if e.get("event") == "anchor":
+            mine = e.get("origin") == ORIGIN
+        elif e.get("event") == "usage" and mine:
+            total += int(e.get("charged_micro") or 0)
+    return total
 
 
 def _pending(chat, cid) -> bool:
@@ -478,7 +500,7 @@ def state(notebook_id) -> dict | None:
             pending = sum(1 for a in (control_.get("approvals") or {}).values() if a.get("status") == "pending")
             if run.get("move") and run.get("move_from") is not None:
                 # The move under way counts as it spends.
-                used += max(0.0, (_charged(chat, run["conversation"]) - run["move_from"]) / credits.CREDIT_MICRO)
+                used += _own(chat, run["conversation"], run["move_from"]) / credits.CREDIT_MICRO
     alive = False
     with _lock:
         held = _threads.get(notebook_id)
@@ -510,7 +532,7 @@ def carry_on(notebook_id) -> None:
         lost = 0.0
         if run.get("move") and run.get("move_from") is not None and run.get("conversation"):
             chat = assistant.service(notebook_id)
-            lost = max(0.0, (_charged(chat, run["conversation"]) - run["move_from"]) / credits.CREDIT_MICRO)
+            lost = _own(chat, run["conversation"], run["move_from"]) / credits.CREDIT_MICRO
 
         def again(r):
             if lost:

@@ -166,15 +166,40 @@ def test_a_question_typed_twice_is_one_question_and_an_interrupted_move_stays_pa
     chat = assistant.service(fresh.id)
     # The first run answered it; the second may find nothing left to do. The first run's conversation is the one paid.
     cid = conversations[0]
-    spent = runs._charged(chat, cid)  # noqa: SLF001
+    mark = runs._last_seq(chat, cid)  # noqa: SLF001
     # Plexora closed while a move was under way that had spent 2 credits.
+    chat.store.append_event(cid, {"event": "anchor", "turn": 90, "origin": runs.ORIGIN})
+    chat.store.append_event(cid, {"event": "usage", "charged_micro": 2 * credits.CREDIT_MICRO})
     held = {**runs._load(fresh.id), "state": "working", "used": 1.0, "budget": 3, "moves": [],  # noqa: SLF001
-            "ended": None, "move": "Working on: x", "move_from": spent - 2 * credits.CREDIT_MICRO, "conversation": cid}
+            "ended": None, "move": "Working on: x", "move_from": mark, "conversation": cid}
     store.put_meta(fresh.id, runs.KEY, held)
     runs.carry_on(fresh.id)
     after = _over(fresh)
     assert after["used"] == 3.0 and after["ended"] == "budget"
     assert [m["ended"] for m in after["moves"]] == ["interrupted"]
+
+
+def test_the_persons_turn_after_an_unfinished_move_is_not_the_runs(fresh, monkeypatch):
+    """Live test, 2026-12-31: a background job's move began in the person's conversation and never got an answer;
+    the person's own next question there (20 credits) was booked as the job's, and the job's budget showed spent."""
+    chat = assistant.service(fresh.id)
+    cid = chat.ask("What data is here?")["conversation_id"]
+    while not chat.wait(cid, 1.0):
+        pass
+    mark = runs._last_seq(chat, cid)  # noqa: SLF001
+    chat.store.append_event(cid, {"event": "anchor", "turn": 90, "origin": runs.ORIGIN, "said": "Working on: x"})
+    chat.store.append_event(cid, {"event": "anchor", "turn": 91})
+    chat.store.append_event(cid, {"event": "usage", "charged_micro": 20 * credits.CREDIT_MICRO})
+    q, _ = _asked(fresh.id)
+    held = {"id": "run_test", "objective": "o", "questions": [q], "budget": 10, "used": 0.0, "state": "working",
+            "started_at": time.time(), "ended_at": None, "ended": None, "conversation": cid, "move": "Working on: x",
+            "move_from": mark, "steer": None, "moves": [], "job": "open_questions", "noted": 0, "settled_before": []}
+    store.put_meta(fresh.id, runs.KEY, held)
+    assert runs.state(fresh.id)["used"] == 0.0
+    monkeypatch.setattr(runs, "_go", lambda *_: None)  # Plexora started again: the move is not made again here
+    runs.carry_on(fresh.id)
+    after = runs._load(fresh.id)  # noqa: SLF001
+    assert after["used"] == 0.0 and not [m for m in after["moves"] if m.get("credits")]
 
 
 def test_what_a_stopped_answer_was_saying_is_no_answer():
