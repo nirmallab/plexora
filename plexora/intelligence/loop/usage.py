@@ -19,10 +19,11 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from plexora.ai.credits import CREDIT_MICRO  # the one value of a credit, in micro-USD
+
 from .. import roles
 from .ledger import TOKENS
 
-CREDIT_MICRO = 1_000_000
 _ROLE_OF = {task: role for role, task in roles.TASKS.items()}
 
 

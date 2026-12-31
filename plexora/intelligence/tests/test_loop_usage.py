@@ -31,14 +31,14 @@ def test_a_call_is_counted_under_the_role_its_task_names(tmp_path):
     got = usage.summary(_trace(tmp_path / "trace.sqlite"), conversation="c1")
     assert got["calls"] == 6 and got["tools"] == 2 and got["tools_failed"] == 1 and got["refused"] == 1
     assert set(got["by_role"]) == {"analyst", "critic", "keep_warm", "reader"}
-    assert got["by_role"]["analyst"]["calls"] == 3 and got["by_role"]["critic"]["credits"] == 0.25
+    assert got["by_role"]["analyst"]["calls"] == 3 and got["by_role"]["critic"]["credits"] == 25.0
     assert got["by_role"]["reader"]["refused"] == 1 and got["tokens"]["cache_read"] == 6000
 
 
 def test_a_move_reads_only_the_calls_of_its_conversation_and_time(tmp_path):
     path = _trace(tmp_path / "trace.sqlite")
     got = usage.for_move(path, {"conversation": "c1", "at": 99.0, "seconds": 13})
-    assert got["calls"] == 5 and got["credits"] == round((1_500_000 + 500_000 + 250_000 + 1000) / 1e6, 4)
+    assert got["calls"] == 5 and got["credits"] == round((1_500_000 + 500_000 + 250_000 + 1000) / 10_000, 4)
     rows = usage.by_move(path, [{"conversation": "c1", "at": 499.0, "seconds": 2}])
     assert rows[0]["usage"]["calls"] == 1
 
@@ -52,3 +52,10 @@ def test_roles_from_tasks():
     assert usage.role_of("plexora.chat.critic") == "critic" and usage.role_of("chat.ideas") == "scout"
     assert usage.role_of(None) == "analyst" and usage.role_of("x.task", "keep_warm") == "keep_warm"
     assert usage.role_of("scimappro.plan.step") == "scimappro.plan.step"
+
+
+def test_a_credit_is_the_wallets_credit():
+    """The Usage page showed 0.3 credits for a 32-credit conversation: it counted a credit as a million micro-USD."""
+    from plexora.ai.credits import CREDIT_MICRO
+
+    assert usage.CREDIT_MICRO == CREDIT_MICRO == 10_000
