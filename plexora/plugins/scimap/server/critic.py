@@ -102,7 +102,8 @@ def argue(notebook_id, hypothesis_id, *, entering_summary=False, ask=None) -> di
     if claim is None:
         return None
     assessment = held.assessment(claim["id"], claim.get("scope_fp"))
-    if not gates.due(claim, assessment, entering_summary=entering_summary, capped_by_code=shown.word(held, claim["id"]) in _CAPPED):
+    said = shown.word(held, claim["id"])
+    if not gates.due(claim, assessment, entering_summary=entering_summary, capped_by_code=said in _CAPPED, word=said):
         return None
     started = time.time()
     try:

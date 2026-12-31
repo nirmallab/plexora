@@ -25,17 +25,23 @@ def heard(claim: dict, assessment: dict) -> bool:
 
 
 def due(claim: dict | None, assessment: dict | None, *, entering_summary: bool = False,
-        capped_by_code: bool = False) -> bool:
+        capped_by_code: bool = False, word: str | None = None) -> bool:
     """Whether the critic should run on `claim` as `assessment` now has it.
 
     `capped_by_code`: the host's own checks already hold it down (a serious design warning, an open doubt about the
-    gates or labels, too few patients). `entering_summary`: a summary is about to state it."""
+    gates or labels, too few patients). `entering_summary`: a summary is about to state it. `word`: the claim's one
+    shown word (`belief.shown.word`); a claim with a verdict is judged by it, as the page shows it, and not by the
+    table-wide assessment, which for a declared test reads the adjusted q."""
     if capped_by_code or not claim or not assessment:
         return False
     if claim.get("retired_rev") or claim.get("state") == "rejected":
         return False
     if (claim.get("props") or {}).get("descriptive"):
         return False        # a number a run computed, said by code: there is no conclusion to argue with
+    if word is not None and (claim.get("props") or {}).get("verdict"):
+        if heard(claim, assessment):
+            return False
+        return word in ("supported", "one_cohort") or (entering_summary and word == "weak")
     reasons = {str(r).partition(":")[0] for r in assessment.get("reasons") or ()}
     if reasons & HELD or heard(claim, assessment):
         return False

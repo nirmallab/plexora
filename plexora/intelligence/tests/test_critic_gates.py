@@ -50,3 +50,21 @@ def test_the_same_patients_are_argued_over_once():
     heard = {**CLAIM, "props": {"critic": {"groups": ["g1"], "objections": 0}}}
     assert gates.due(heard, ONE) is False and gates.due(heard, ONE, entering_summary=True) is False
     assert gates.due(heard, TWO) is True                                             # new patients: a new claim to test
+
+
+DECLARED = {"id": "c2", "props": {"verdict": {"p": 0.002}}}
+
+
+@pytest.mark.parametrize("word, alone, in_summary", [
+    ("one_cohort", True, True),          # the page says supported in one cohort, though the table-wide q is too high
+    ("supported", True, True),
+    ("weak", False, True),
+    ("too_little", False, False),
+    ("mixed", False, False),
+    ("against", False, False),
+])
+def test_a_declared_test_is_judged_by_the_word_the_page_shows(word, alone, in_summary):
+    table_wide = found("insufficient", "nonsignificant_only")
+    assert gates.due(DECLARED, table_wide, word=word) is alone
+    assert gates.due(DECLARED, table_wide, entering_summary=True, word=word) is in_summary
+    assert gates.due(CLAIM, table_wide, word="one_cohort") is False   # no verdict: the assessment still decides

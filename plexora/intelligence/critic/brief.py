@@ -81,12 +81,14 @@ def _ours(node: dict) -> bool:
     return (node.get("by") or {}).get("kind") in ("person", "system")
 
 
-def _claim(claim: dict, found: dict | None) -> dict:
+def _claim(claim: dict, found: dict | None, word: str | None = None) -> dict:
+    """`word`: the claim's shown word, when it has a verdict; then the brief says what the page says, and the
+    table-wide assessment's reasons (which read the adjusted q of a declared test) are left out."""
     out = {"id": claim["id"], "text": _cut(claim["text"], 500), "relation": claim.get("relation"),
            "subject": claim.get("subject"), "object": claim.get("object"), "direction": claim.get("direction"),
            "scope": _plain({k: v for k, v in (claim.get("scope") or {}).items() if v}),
-           "status": (found or {}).get("status") or "untested",
-           "why": [w["text"] for w in assess.words(((found or {}).get("reasons") or [])[:5])]}
+           "status": word or (found or {}).get("status") or "untested",
+           "why": [] if word else [w["text"] for w in assess.words(((found or {}).get("reasons") or [])[:5])]}
     return {k: v for k, v in out.items() if v not in (None, "", [], {})}
 
 
@@ -222,7 +224,9 @@ def brief(reader, claim_id: str, *, profile: dict | None = None, design: dict | 
     claim_id = claim["id"]
     rows, recorded = _results(reader, claim_id)
     counts = attempts.tally(attempts.of(reader, [claim_id]))
-    made = {"claim": _claim(claim, reader.assessment(claim_id, claim["scope_fp"])),
+    from ..belief import shown
+    word = shown.word(reader, claim_id) if (claim.get("props") or {}).get("verdict") else None
+    made = {"claim": _claim(claim, reader.assessment(claim_id, claim["scope_fp"]), word),
             "declared": _declared(reader, claim_id), "evidence": rows[:MAX_EVIDENCE],
             "design": {**recorded, **{k: _plain((design or {})[k]) for k in DESIGN if (design or {}).get(k)}},
             "tried": {**counts, "says": attempts.sentence(counts)} if counts["tried"] else {"tried": 0},
