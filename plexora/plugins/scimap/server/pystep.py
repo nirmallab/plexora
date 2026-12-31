@@ -28,7 +28,11 @@ before is never changed: a script that does changes its own copy, and the step s
 **What it may not do** is reach past the data: no internet, no other programs, no files but the notebook's Files folder,
 to read. What needs those is a command on the computer (`computer.py`), which asks where asking is due.
 
-**It describes.** SCIMAP Pro did not check what the script works out, and the step says so.
+**It describes,** unless it leaves a test in the one shape the record reads (`TEST_COLUMNS`, `test_of`): a table
+with the groups compared, their means, a p value, the column whose values were the replicates and how many each
+group had. That table is read by code, never from the script's text; the record then counts it as an attempt, and it
+tests a hypothesis only when that test was declared before the step ran. SCIMAP Pro did not check the arithmetic,
+and the step says so.
 """
 
 from __future__ import annotations
@@ -364,18 +368,110 @@ def _said(name, held, table, facts, n) -> dict:
             f". Its median is {low:g} to {high:g}, depending on the image."}
 
 
+# -- a test the script ran ---------------------------------------------------------------------
+
+#: The columns a table in `numbers` needs to be read as a test (`test_of`), beside its first column, which names what
+#: was compared. One group and one reference for the whole table; `unit` names the data column whose values were the
+#: replicates, and `n_group`, `n_reference` how many of them each arm had.
+TEST_COLUMNS = ("group", "reference", "mean_group", "mean_reference", "p", "unit", "n_group", "n_reference")
+#: Read where they are: `effect` (mean_group - mean_reference when not given), `padj`, `lo` and `hi` around the effect.
+TEST_OPTIONAL = ("effect", "padj", "lo", "hi")
+
+
+def made_of(folder) -> dict:
+    """What a run of the script left (`made.json` in its version's folder); {} when nothing can be read."""
+    try:
+        return json.loads((Path(folder or "") / "made.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def units_of(work) -> dict:
+    """`{column: its values}`: what a test's replicates can be. The images, and a column of the cells named for a patient
+    or a sample (`tools._UNIT_NAME`)."""
+    from plexora.plugins.scimap.server import tools
+
+    out = {}
+    if work.get("image_column") and work.get("images"):
+        out[str(work["image_column"])] = [str(i) for i in work["images"]]
+    for c in work.get("columns") or ():
+        name = str(c.get("name") or "")
+        if c.get("categories") and name not in out and tools._UNIT_NAME.search(name):  # noqa: SLF001
+            out[name] = [str(v) for v in c["categories"]]
+    return out
+
+
+def _number(value):
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value else None
+
+
+def test_of(made, work) -> dict | None:
+    """The first table the script left that meets the test contract (`TEST_COLUMNS`), read by code; None when none
+    does, and then the step describes. The table as kept: `{name, columns, rows, unit, group, reference, n, per_group,
+    units}`, with `effect` filled in where the script left it out."""
+    units = units_of(work)
+    for held in (made or {}).get("tables") or ():
+        found = _test_in(held, units)
+        if found is not None:
+            return found
+    return None
+
+
+def _test_in(held, units) -> dict | None:
+    names = [str(c["label"]) for c in held.get("columns") or ()]
+    rows = [list(r) for r in held.get("rows") or ()]
+    if not rows or held.get("total") != len(rows) or not set(TEST_COLUMNS) <= set(names) \
+            or names[0] in (*TEST_COLUMNS, *TEST_OPTIONAL):
+        return None    # a test is read whole, and its first column says what each row compared
+    at = {n: i for i, n in enumerate(names)}
+
+    def one(key):
+        said = {str(r[at[key]]).strip() for r in rows}
+        return said.pop() if len(said) == 1 else None
+
+    group, reference, unit = one("group"), one("reference"), one("unit")
+    if not group or not reference or group == reference or unit not in units:
+        return None
+    if "effect" not in at:
+        names.append("effect")
+        at["effect"] = len(names) - 1
+        for r in rows:
+            high, low = _number(r[at["mean_group"]]), _number(r[at["mean_reference"]])
+            r.append(None if high is None or low is None else high - low)
+    most, tested = len(set(units[unit])), 0
+    for r in rows:
+        p = _number(r[at["p"]])
+        if r[at["p"]] is None:
+            continue    # a row that was not tested
+        counts = [_number(r[at["n_group"]]), _number(r[at["n_reference"]])]
+        if p is None or not 0 <= p <= 1 or _number(r[at["effect"]]) is None \
+                or any(c is None or c < 1 or c != int(c) for c in counts) or sum(counts) > most:
+            return None
+        tested += 1
+    if not tested:
+        return None
+    per_group = [min(int(r[at[k]]) for r in rows if r[at["p"]] is not None) for k in ("n_group", "n_reference")]
+    return {"name": held.get("name") or "Numbers", "columns": names, "rows": rows, "unit": unit, "group": group,
+            "reference": reference, "per_group": per_group,
+            "n": max(int(r[at["n_group"]]) + int(r[at["n_reference"]]) for r in rows if r[at["p"]] is not None),
+            "units": units[unit]}
+
+
 def summarize(eff, path, work) -> dict:
     from plexora.plugins.scimap.server import functionstep
 
-    try:
-        made = json.loads((Path(eff.get("files") or "") / "made.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        made = {}
+    made = made_of(eff.get("files"))
+    test = test_of(made, work)
     n, lead, tables = int(work.get("n_cells") or 0), None, []
     for held in made.get("tables") or ():
+        if test is not None and held.get("name") == test["name"]:
+            added = test["columns"][len(held["columns"]):]    # the effect, where it was worked out here
+            held = {**held, "rows": test["rows"], "columns": [*held["columns"], *({"label": c, "num": True} for c in added)]}
         tables.append({"name": held["name"], "total": held["total"], "rows": held["rows"],
                        "columns": [{"key": c["label"], "label": c["label"], **({"num": True} if c["num"] else {})}
                                    for c in held["columns"]]})
+    if test is not None:    # the test first: the notebook reads a tested result from its first table
+        tables.sort(key=lambda t: t["name"] != test["name"])
     for name, held in (eff.get("made") or {}).items():
         table, facts = functionstep._column_table(path, name, work)  # noqa: SLF001
         table["name"] = name
@@ -390,6 +486,14 @@ def summarize(eff, path, work) -> dict:
             "notes": [{"kind": "caveat", "text": "Worked out by the script in this step. SCIMAP Pro did not check it."},
                       *({"kind": "caveat", "text": t} for t in made.get("notes") or ())],
             "contract": {"tested": False, "p_read": False, "describes": True}}
+    if test is not None:
+        tried = sum(1 for r in test["rows"] if r[test["columns"].index("p")] is not None)
+        body["headline"] = {"strong": f"{test['group']} against {test['reference']}", "plain": True,
+                            "rest": f", {tried} comparison{'s' if tried != 1 else ''}, {test['unit']} as the unit."}
+        body["contract"] = {"tested": True, "p_read": True, "describes": False, "unit": test["unit"], "n": test["n"],
+                            "per_group": test["per_group"], "groups": [test["group"], test["reference"]],
+                            "reference": test["reference"]}
+        body["unit"] = {"unit": test["unit"], "n": test["n"]}
     if made.get("left"):
         body["notes"].append({"kind": "caveat", "text": f"The data is larger than the free memory: {', '.join(made['left'])} "
                                                         "was not read, as the script does not name it."})
@@ -501,7 +605,10 @@ HOW = (
     "None), new adata.layers, obsm, obsp and uns; tables in `numbers` (a DataFrame, or {name: DataFrame}); the last figure; "
     "what you print, which is returned to you. What was in the data already is never changed: use new names. To drop cells, "
     "mark them in a column and make a Subset by it. Anything with distances goes one image at a time (cKDTree). Every "
-    "library installed here can be imported; put others in `packages`. No internet, other programs or file writing inside.")
+    "library installed here can be imported; put others in `packages`. No internet, other programs or file writing inside. "
+    "A table in `numbers` is read as a test when its first column names what each row compared and it has `group`, `reference` "
+    "(one each), `mean_group`, `mean_reference`, `p`, `unit` (the column whose values were the replicates: the image column or "
+    "a patient column) and `n_group`, `n_reference` (optional `effect`, `padj`, `lo`, `hi`); anything else describes.")
 
 
 def install() -> None:
@@ -529,5 +636,5 @@ def install() -> None:
         views=_views(), opens=("picture", "tissue"),
         plan=plan, summarize=summarize, chips=chips, make=make, write=write, left=left, draw=draw, export=export,
         reads=("images", "coords", "markers", "policy"),
-        limits={"tests": "nothing: it describes. Claims between groups need a step that tests.",
+        limits={"tests": "nothing unless it leaves a table in the test shape (see Script); anything else describes.",
                 "use": "when no other step, SCIMAP Pro function or Subset condition does what was asked"}))

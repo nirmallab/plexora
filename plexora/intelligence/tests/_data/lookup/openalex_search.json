@@ -1,0 +1,145 @@
+{
+ "meta": {
+  "count": 98348
+ },
+ "results": [
+  {
+   "id": "https://openalex.org/W2793226746",
+   "doi": "https://doi.org/10.1016/j.lungcan.2018.01.022",
+   "display_name": "Spatial interaction of tumor cells and regulatory T cells correlates with survival in non-small cell lung cancer",
+   "publication_year": 2018,
+   "cited_by_count": 223,
+   "primary_topic": {
+    "display_name": "Cancer Immunotherapy and Biomarkers",
+    "field": {
+     "display_name": "Medicine"
+    },
+    "domain": {
+     "display_name": "Health Sciences"
+    }
+   },
+   "open_access": {
+    "is_oa": true,
+    "oa_status": "bronze",
+    "oa_url": "https://doi.org/10.1016/j.lungcan.2018.01.022",
+    "any_repository_has_fulltext": true
+   },
+   "primary_location": {
+    "landing_page_url": "https://doi.org/10.1016/j.lungcan.2018.01.022",
+    "source": {
+     "display_name": "Lung Cancer"
+    }
+   },
+   "type": "article",
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Souptik Barua"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Penny  Q. Fang"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Amrish Sharma"
+     }
+    }
+   ]
+  },
+  {
+   "id": "https://openalex.org/W4308868327",
+   "doi": "https://doi.org/10.3389/fimmu.2022.1015283",
+   "display_name": "Spatial architecture of regulatory T-cells correlates with disease progression in patients with nasopharyngeal cancer",
+   "publication_year": 2022,
+   "cited_by_count": 21,
+   "primary_topic": {
+    "display_name": "Cancer Immunotherapy and Biomarkers",
+    "field": {
+     "display_name": "Medicine"
+    },
+    "domain": {
+     "display_name": "Health Sciences"
+    }
+   },
+   "open_access": {
+    "is_oa": true,
+    "oa_status": "gold",
+    "oa_url": "https://www.frontiersin.org/articles/10.3389/fimmu.2022.1015283/pdf",
+    "any_repository_has_fulltext": true
+   },
+   "primary_location": {
+    "landing_page_url": "https://doi.org/10.3389/fimmu.2022.1015283",
+    "source": {
+     "display_name": "Frontiers in Immunology"
+    }
+   },
+   "type": "article",
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Fengge Zhou"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Gulidanna Shayan"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Shiran Sun"
+     }
+    }
+   ]
+  },
+  {
+   "id": "https://openalex.org/W4225016601",
+   "doi": "https://doi.org/10.1038/s41379-022-01086-8",
+   "display_name": "Spatial analysis and CD25-expression identify regulatory T cells as predictors of a poor prognosis in colorectal cancer",
+   "publication_year": 2022,
+   "cited_by_count": 41,
+   "primary_topic": {
+    "display_name": "Cancer Immunotherapy and Biomarkers",
+    "field": {
+     "display_name": "Medicine"
+    },
+    "domain": {
+     "display_name": "Health Sciences"
+    }
+   },
+   "open_access": {
+    "is_oa": true,
+    "oa_status": "hybrid",
+    "oa_url": "http://mp.uscap.org/article/S0893395222002794/pdf",
+    "any_repository_has_fulltext": true
+   },
+   "primary_location": {
+    "landing_page_url": "https://doi.org/10.1038/s41379-022-01086-8",
+    "source": {
+     "display_name": "Modern Pathology"
+    }
+   },
+   "type": "article",
+   "authorships": [
+    {
+     "author": {
+      "display_name": "Christian Holst Bergsland"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Marine Jeanmougin"
+     }
+    },
+    {
+     "author": {
+      "display_name": "Seyed H. Moosavi"
+     }
+    }
+   ]
+  }
+ ]
+}

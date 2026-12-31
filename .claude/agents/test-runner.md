@@ -22,11 +22,11 @@ Plain `python` is the miniforge base environment and has no Flask — it is not 
 fallback. `.venv/` is a partially-synced Dropbox checkout (empty `pip list`,
 missing `click`); ignore it, do not try to repair it, do not run tests with it.
 
-Four BioCognia packages are imported from their sibling checkouts, not from the
+Three BioCognia packages are imported from their sibling checkouts, not from the
 conda env, so put them on `PYTHONPATH` for every run (from the plexora clone):
 
 ```bash
-PYTHONPATH=../spatialagents/src:../spatialbridge/src:../biocognia-markers/src:../biocognia-intelligence/src
+PYTHONPATH=../spatialagents/src:../spatialbridge/src:../biocognia-markers/src
 ```
 
 Without it, tests fail with `ModuleNotFoundError` for one of those packages;

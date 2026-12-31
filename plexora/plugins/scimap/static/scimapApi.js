@@ -361,6 +361,14 @@ window.ScimapApi = (function () {
         back: (id) => request("POST", nb(id) + "/away", {}, { quiet: true }),
         sayTask: (id, body) => request("POST", nb(id) + "/tasks", body),
         sayIdea: (id, body) => request("POST", nb(id) + "/ideas", body),
+        // What to do next (server/agenda.py): read it, {do: pin | unpin | dismiss | restore, move}, run a code move.
+        agenda: (id) => request("GET", nb(id) + "/agenda", undefined, { quiet: true }),
+        markMove: (id, doing, move) => request("POST", nb(id) + "/agenda", { do: doing, move }),
+        actMove: (id, move) => request("POST", nb(id) + "/agenda/act", { move }),
+        // What the model calls cost, by role (server/learning.py), and the lessons: {do: promote | forget, id, scope}.
+        spend: (id, conversation) => request("GET", nb(id) + "/usage" + (conversation ? "?conversation=" + encodeURIComponent(conversation) : ""), undefined, { quiet: true }),
+        lessons: (id) => request("GET", nb(id) + "/lessons", undefined, { quiet: true }),
+        sayLesson: (id, body) => request("POST", nb(id) + "/lessons", body),
         // The message box (server/assistant_routes.py).
         assistant: {
             state: (id) => request("GET", nb(id) + "/assistant", undefined, { quiet: true }),
@@ -382,6 +390,10 @@ window.ScimapApi = (function () {
         },
         overlay: () => request("GET", "/api/overlay"),
         clearOverlay: () => request("DELETE", "/api/overlay"),
+        // What the study is (server/profile.py): {field, value, why} corrects a line, {field, clear: true} takes it
+        // back; lookUp reads the free sources on one thing the card says is not known.
+        sayProfile: (id, body) => request("POST", nb(id) + "/profile", body),
+        lookUp: (id, index) => request("POST", nb(id) + "/profile/lookup", { index }),
     };
 })();
 

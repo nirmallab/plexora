@@ -8,6 +8,7 @@ import pytest
 pytest.importorskip("scimappro")
 pytest.importorskip("spatialagents")
 
+from plexora.intelligence.belief.shown import of as shown_of  # noqa: E402
 from plexora.plugins.scimap.server import agentsteps, ideas, notebooks, questions, research, store, story, study, words  # noqa: E402
 from plexora.plugins.scimap.tests import demo_assistant  # noqa: E402
 from plexora.plugins.scimap.tests.test_assistant import made, world  # noqa: E402, F401
@@ -38,7 +39,7 @@ FIRM = {"status": "weak", "reasons": ["single_group"]}
     ({"status": "unsettled", "row": {**ROW, "p": .6}, "sign": 1, "q": .6},
      {"status": "supported", "reasons": ["independent_replication"]}, False, "too_little")])
 def test_the_careful_source_gives_the_word(verdict, record, held, word):
-    assert words.of(verdict, record, held=held) == word
+    assert shown_of(verdict, record, held=held) == word
     assert words.why(word, verdict, record, held=held)
 
 
@@ -126,6 +127,12 @@ def test_an_opportunity_is_rated_from_what_is_recorded_and_followed_in_its_own_n
     assert study.of(made_) == study.of(world.id)
     q, = questions.ledger(made_)["questions"]
     assert q["hypotheses"][0]["text"] == rows[0]["text"] and q["badge"]["word"] == "Not tested"
+    # The new notebook reads the samples that suggested the idea, and says so, reworded or not.
+    assert q["hypotheses"][0]["from_idea"] and questions.FROM_THESE_SAMPLES in q["hypotheses"][0]["limits"]
+    questions.record(made_, "edit", hypothesis=q["hypotheses"][0]["id"], text="B cells help the response")
+    again, = questions.ledger(made_)["questions"]
+    assert again["hypotheses"][0]["from_idea"] and questions.FROM_THESE_SAMPLES in again["hypotheses"][0]["limits"]
+    questions.record(made_, "edit", hypothesis=q["hypotheses"][0]["id"], text=rows[0]["text"])
     home = world.get("/home").json["home"]
     assert next(n for n in home["notebooks"] if n["id"] == made_)["from"] == rows[0]["text"]
     world.post("/opportunity", idea=rows[1]["id"], do="drop")
@@ -151,3 +158,36 @@ def test_a_question_about_a_group_rests_on_the_comparison_and_never_on_chance(wo
     assert "over the" in h["said"] and "adjusted p" in h["said"]  # read after the table was made: every row counts
     why = research.why(world.id, h["id"])
     assert all("chance" not in r["text"] for side in ("for", "against", "neither") for r in why[side])
+
+
+def test_objections_say_what_rules_each_out_and_the_move_for_it(world, tested, monkeypatch):  # noqa: F811
+    q, h = tested
+    critic = {"id": "ob_batch", "text": "One staining batch holds most responders", "state": "open", "note": None,
+              "by": "critic", "rule_out": {"tool": "compare", "settings": {"groupBy": "batch"}}, "limits": None,
+              "answer": None}
+    monkeypatch.setattr(questions, "_critic", lambda nb, hid: [dict(critic)] if hid == h else [])
+    questions.record(world.id, "critique", hypothesis=h, text="Responders were biopsied later")
+    why = world.get(f"/why/{h}").json["why"]
+    said = {o["text"]: o for o in why["objections"]}
+    one = said["One staining batch holds most responders"]
+    assert one["by"] == "Critic" and one["rule"] == "a Compare groups step, groupBy: batch" and one["word"] is None
+    assert one["move"]["by"] == "code" and not one["mine"]
+    mine = said["Responders were biopsied later"]
+    assert mine["by"] == "You" and mine["rule"] is None and mine["mine"] and mine["at"]
+    assert mine["move"]["by"] == "model" and mine["move"]["message"]
+    # Rivals are the other hypotheses only; objections have their own list.
+    assert all(r["hypothesis"] for r in why["rivals"])
+    # Ruled out by a run, it says so and offers nothing more.
+    monkeypatch.setattr(questions, "_critic", lambda nb, hid: [{**critic, "state": "ruled_out"}] if hid == h else [])
+    again = {o["id"]: o for o in world.get(f"/why/{h}").json["why"]["objections"]}["ob_batch"]
+    assert again["word"] == "Ruled out" and again["move"] is None
+
+
+def test_the_question_s_next_is_the_agenda_s_first_move_for_it(world, tested):  # noqa: F811
+    q, _ = tested
+    rival = questions.record(world.id, "hypothesis", question=q, role="rival", text="Responders have larger samples")["hypothesis"]
+    shown = next(x for x in _ledger(world)["questions"] if x["id"] == q)
+    agenda = world.get("/agenda").json["agenda"]
+    first = next(m for m in agenda["moves"] if m["question"] == q and not m.get("waiting"))
+    assert shown["next"]["id"] == first["id"] and shown["next"]["tier_name"] and shown["next"]["why"]
+    assert rival in {first.get("hypothesis"), None} or first["kind"] in ("predict", "check", "robust", "rival")

@@ -16,15 +16,21 @@ Public data larger than the size limit becomes a task when data can be downloade
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 
 from plexora.plugins.scimap.server.adapter import RunError
 
-KINDS = ("look", "info", "experiment")
+KINDS = ("look", "info", "experiment", "choose")
 DO = ("answer", "cant", "later", "open")
 #: The words of each way a task ends, by kind.
-CANT = {"look": "Can't tell", "info": "Not known", "experiment": "Can't be done"}
+CANT = {"look": "Can't tell", "info": "Not known", "experiment": "Can't be done", "choose": "You decide"}
+#: A question with answers to choose from: how many it may offer. The page adds "Something else" itself.
+CHOICES = (2, 5)
 INFO_CHOICES = ("None", "Some", "Not known")
+#: A choice that rules out the others ("None of them"): chosen alone, even where several may be chosen.
+ALONE = re.compile(r"^(?:none(?: of (?:them|these|those|the above))?|neither(?: of (?:them|these))?|nothing|not known)\.?$",
+                   re.I)
 DONE_SHOWN = 20
 
 
@@ -40,7 +46,8 @@ def _id(notebook_id, title) -> str:
     return "tk_" + hashlib.sha1(f"{notebook_id}\n{' '.join(title.casefold().split())}".encode()).hexdigest()[:12]
 
 
-def ask(notebook_id, kind, title, why, *, detail=None, blocks=(), outcomes=(), choices=(), by=None) -> dict:
+def ask(notebook_id, kind, title, why, *, detail=None, blocks=(), outcomes=(), choices=(), several=False,
+        by=None) -> dict:
     """A task for the person. The same task asked again (same notebook, same words) is the one already there."""
     from plexora.plugins.scimap.server import questions
 
@@ -51,11 +58,17 @@ def ask(notebook_id, kind, title, why, *, detail=None, blocks=(), outcomes=(), c
     if not title or not why:
         raise RunError("invalid_input", "A task needs what to do and why.")
     known = {q["id"] for q in questions.load(notebook_id)["questions"]}
+    offered = list(dict.fromkeys(" ".join(str(c).split())[:60] for c in choices or () if str(c).strip()))
+    if kind == "choose" and not CHOICES[0] <= len(offered) <= CHOICES[1]:
+        raise RunError("invalid_input", f"A question to choose from gives {CHOICES[0]} to {CHOICES[1]} `choices`, each a "
+                                        "few words. The person can always say something else.")
     props = {"notebook": notebook_id, "detail": " ".join(str(detail or "").split())[:300] or None,
              "blocks": [b for b in dict.fromkeys(blocks or ()) if b in known],
-             "outcomes": [[str(o.get("if") or "")[:40], str(o.get("then") or "")[:160]] for o in outcomes or ()
-                          if isinstance(o, dict) and o.get("if") and o.get("then")][:3],
-             "choices": [str(c)[:60] for c in choices or ()][:6] or (list(INFO_CHOICES) if kind == "info" else []),
+             "outcomes": [[str(o.get("if") or "")[:60 if kind == "choose" else 40], str(o.get("then") or "")[:160]]
+                          for o in outcomes or ()
+                          if isinstance(o, dict) and o.get("if") and o.get("then")][:CHOICES[1] if kind == "choose" else 3],
+             "choices": offered[:6] or (list(INFO_CHOICES) if kind == "info" else []),
+             "several": bool(several) and kind == "choose",
              "conversation": (by or {}).get("conversation"), "asked_at": time.time(), "answer": None}
     node_id = _id(notebook_id, title)
     held = _held(notebook_id)
@@ -85,7 +98,7 @@ def _row(node, titles, asked) -> dict:
     blocks = [q for q in props.get("blocks") or () if q in asked]
     return {"id": node["id"], "kind": node["kind"], "title": node["title"], "why": node.get("text"),
             "state": node["state"], "detail": props.get("detail"), "outcomes": props.get("outcomes") or [],
-            "choices": props.get("choices") or [], "blocks": blocks, "waiting": len(blocks), "answer": props.get("answer"),
+            "choices": props.get("choices") or [], "several": bool(props.get("several")), "blocks": blocks, "waiting": len(blocks), "answer": props.get("answer"),
             "notebook": props.get("notebook"), "in": titles.get(props.get("notebook")), "at": props.get("asked_at"),
             "answered_at": props.get("answered_at"), "cant": CANT.get(node["kind"])}
 
@@ -105,7 +118,8 @@ def _approvals(notebook_id) -> list:
                 continue
             out.append({"id": a["approval_id"], "kind": "approve", "title": a.get("purpose") or "It asks before it goes on",
                         "why": f"In the conversation \u201c{row['title']}\u201d. Nothing else waits on it there.",
-                        "state": "open", "detail": None, "outcomes": [], "choices": [], "blocks": [], "waiting": 0,
+                        "state": "open", "detail": None, "outcomes": [], "choices": [], "several": False, "blocks": [],
+                        "waiting": 0,
                         "answer": None, "notebook": notebook_id, "in": None, "at": a.get("created_at"),
                         "conversation": row["id"], "cant": None})
     return out
@@ -162,6 +176,11 @@ def blocked(notebook_id) -> set:
             for q in (n.get("props") or {}).get("blocks") or ()}
 
 
+def alone(choice) -> bool:
+    """Whether a choice rules out the others ("None of them")."""
+    return bool(ALONE.match(" ".join(str(choice or "").split())))
+
+
 def answer(notebook_id, task_id, do, value=None) -> dict:
     """The person's answer (`do` answer, with `value`), or can't (`cant`), or later (`later`), or open again (`open`)."""
     from plexora.plugins.scimap.server import assistant, runs
@@ -175,6 +194,12 @@ def answer(notebook_id, task_id, do, value=None) -> dict:
     said = value if isinstance(value, (str, list)) else None
     if isinstance(said, str):
         said = " ".join(said.split())[:1000]
+    if isinstance(said, list):
+        said = [" ".join(str(v).split())[:300] for v in said if str(v).strip()][:CHOICES[1] + 1]
+        if not (node.get("props") or {}).get("several"):
+            said = said[0] if said else None    # one answer was asked for
+        elif len(said) > 1 and any(alone(v) for v in said):
+            raise RunError("invalid_input", f"\u201c{next(v for v in said if alone(v))}\u201d goes alone: untick the others.")
     if do == "answer" and not said:
         raise RunError("invalid_input", "Say the answer first.")
     props = dict(node.get("props") or {})
@@ -221,24 +246,27 @@ def specs(Base, common, author) -> list:
 
     class TaskInput(Base):
         notebook_id: str
-        kind: Literal["look", "info", "experiment"] = Field(description=(
+        kind: Literal["look", "info", "experiment", "choose"] = Field(description=(
             "look: the person looks at the tissue in the viewer and says what it is. info: something about the samples "
-            "or patients the data does not hold. experiment: a stain or assay the panel lacks."))
+            "or patients the data does not hold. experiment: a stain or assay the panel lacks. choose: a decision that "
+            "is theirs, with 2 to 5 `choices`."))
         title: str = Field(description="What to do or answer, as a short question or instruction.")
         why: str = Field(description="Why it matters, in one plain sentence.")
         detail: str | None = Field(None, description="Where to look or what to give: '6 areas in 4 images'.")
         blocks: list[str] = Field(default_factory=list, description="The ids of the questions it holds up.")
-        outcomes: list[Outcome] = Field(default_factory=list, description="At most two: what each answer would change.")
-        choices: list[str] = Field(default_factory=list, description="With info: the answers to choose from.")
+        outcomes: list[Outcome] = Field(default_factory=list, description="At most two: what each answer would change. "
+                                                                          "With choose: one for each choice, `if` its words.")
+        choices: list[str] = Field(default_factory=list, description="With info or choose: the answers to choose from.")
+        several: bool = Field(False, description="With choose: more than one may be chosen.")
 
     def task(call, inp):
         given = inp.model_dump(by_alias=True)
         return ask(given.pop("notebook_id"), given.pop("kind"), given.pop("title"), given.pop("why"),
                    detail=given.get("detail"), blocks=given.get("blocks"), outcomes=given.get("outcomes"),
-                   choices=given.get("choices"), by=author(call))
+                   choices=given.get("choices"), several=given.get("several"), by=author(call))
 
     return [{**common, "name": "scimap.task.ask", "tool_name": "scimap_ask_person",
              "purpose": "Leave the person a task only they can do: look at the tissue, give information the data does "
-                        "not hold, or run an experiment. Use it instead of asking in the answer when the work can go on "
+                        "not hold, run an experiment, or choose among answers. Use it instead of asking in the answer when the work can go on "
                         "without it; name the questions it holds up.",
              "permission": "reversible_write", "persistent": True, "input_model": TaskInput, "handler": task}]

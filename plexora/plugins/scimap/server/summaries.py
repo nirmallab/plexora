@@ -194,11 +194,54 @@ def step_restored(document, cell_id) -> None:
             s["after"], s["left"] = cell_id, left[:left.index(cell_id)]
 
 
-def public(document) -> list:
+def public(document, cells=None) -> list:
+    """The summaries as the page reads them. `cells`: the steps as shown (with their state), so a summary
+    that rests on a step since gone out of date says so (`look_again`). Nothing is rerun or deleted, and the
+    mark goes when the step is current again."""
     ids = [c["id"] for c in document["cells"]]
     last = ids[-1] if ids else None
-    return [{**{k: v for k, v in s.items() if k != "left"}, "after": s.get("after") if s.get("after") in (None, *ids) else last}
-            for s in document.get(KEY) or ()]
+    return [{**{k: v for k, v in s.items() if k != "left"}, "after": s.get("after") if s.get("after") in (None, *ids) else last,
+             **look_again(s, cells)} for s in document.get(KEY) or ()]
+
+
+def look_again(summary, cells) -> dict:
+    """`{"look_again": "Step 3 is out of date: Gates changed."}` when a step the summary cites no longer
+    stands as it was read, else `{}`."""
+    cites = summary.get("cites") if isinstance(summary.get("cites"), dict) else {}
+    if not cells or not cites:
+        return {}
+    number = {c["id"]: i for i, c in enumerate(cells, 1)}
+    state = {c["id"]: c for c in cells}
+    stale = [c for c in dict.fromkeys(cites.values()) if c in state and state[c].get("state") == "outdated"]
+    if not stale:
+        return {}
+    why = next((str(w) for c in stale for w in [(state[c].get("stale") or {}).get("reason") or state[c].get("cause")]
+                if w), "")
+    steps = ", ".join(str(number[c]) for c in stale)
+    said = f"Step{'s' if len(stale) > 1 else ''} {steps} {'are' if len(stale) > 1 else 'is'} out of date"
+    return {"look_again": f"{said}: {why}" if why else f"{said}."}
+
+
+def answers_look_again(notebook_id, events) -> list:
+    """The conversation's events as the page reads them, each answer's `cites` with `look_again` when a step it
+    cites went out of date since: the same mark a summary cell carries. The steps are judged only when there is an
+    answer that cites some; nothing is stored, so the mark goes when the step is current again."""
+    cited = [e for e in events or () if e.get("event") == "cites" and e.get("steps")]
+    if not cited:
+        return list(events or ())
+    try:
+        from plexora.plugins.scimap.server import notebooks
+
+        cells = notebooks.step_states(notebook_id)
+    except Exception:  # noqa: BLE001 -- the answers show without the mark
+        log.warning("the steps of %s were not judged for its answers", notebook_id, exc_info=True)
+        return list(events)
+    out = []
+    for e in events:
+        if e in cited:
+            e = {**e, **look_again({"cites": {str(k): v for k, v in e["steps"].items()}}, cells)}
+        out.append(e)
+    return out
 
 
 # -- in a file --------------------------------------------------------------------------------------

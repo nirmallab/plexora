@@ -7,8 +7,11 @@
     open_questions  an open question nobody is working on gets a short run, within the month's limit
     papers          the notebooks' own "read papers after an answer" (ideas.py), the same switch
 
-Four more are listed and cannot be switched on yet, with why: reading new files, re-rating opportunities (worked out
-each time they are shown), noting lessons, and looking for public data. They come with the parts they need.
+    lessons         what a person corrects (a hypothesis rejected, a doubt settled, a step of the assistant's removed, the
+                    profile corrected) and what a critic's check overturned becomes a lesson, by code (learning.py)
+
+Three more are listed and cannot be switched on yet, with why: reading new files, re-rating opportunities (worked out
+each time they are shown), and looking for public data. They come with the parts they need.
 
 A job never does what needs a yes: that waits in For you. Everything a job did is kept in the study's ledger, which
 "While you were away" reads (`away`). Jobs run only while Plexora is open; a notebook whose page is open is left to
@@ -40,7 +43,7 @@ JOBS = (
     ("open_questions", "Work on open questions", "Credits", None),
     ("rerate", "Re-rate opportunities", "Free", "Always up to date: worked out each time they are shown"),
     ("papers", "Read papers for new findings", "Credits", None),
-    ("lessons", "Note lessons and opportunities", "Credits", "Comes with lessons"),
+    ("lessons", "Note lessons from your corrections", "Free", None),
     ("public", "Look for public data that could test a question", "Search is free", "Comes with public data"),
 )
 NAMES = {k: name for k, name, _c, _w in JOBS}
@@ -300,11 +303,23 @@ def _tick_one(notebook_id, now=None) -> list:
     if run and run["state"] in ("working", "waiting") and run["alive"]:
         return []
     out = []
+    if kept["jobs"].get("lessons", True):
+        out += _lessons(notebook_id)
     if kept["jobs"].get("rerun", True):
         out += _rerun(notebook_id)
     if not out and kept["jobs"].get("open_questions", True) and _in_hours(kept, now):
         out += _open_question(notebook_id, kept)
     return out
+
+
+def _lessons(notebook_id) -> list:
+    """Lessons from what was corrected since the last look. Free, and it never holds up the other jobs."""
+    from plexora.plugins.scimap.server import learning
+
+    kept = [k for k in learning.harvest(notebook_id) if k.get("new")]
+    if kept:
+        note(notebook_id, "lessons", f"{len(kept)} lesson{'s' if len(kept) != 1 else ''} noted from what was corrected")
+    return []
 
 
 def _rerun(notebook_id) -> list:
@@ -315,10 +330,12 @@ def _rerun(notebook_id) -> list:
     stale = [(i, c) for i, c in enumerate(cells, 1) if c.get("state") == "outdated"]
     if not stale:
         return []
-    queued = notebooks.run_all(notebook_id)
+    queued = notebooks.run_all(notebook_id, outdated=True)
     if queued and isinstance(queued[0], dict) and queued[0].get("error"):
         return []  # what Run all refuses waits for the person
     why = next((c.get("stale") for _i, c in stale if c.get("stale")), None)
+    if isinstance(why, dict):
+        why = why.get("reason")
     note(notebook_id, "rerun", f"{len(stale)} step{'s' if len(stale) != 1 else ''} rerun"
          + (f" after {str(why).rstrip('.')[:1].lower() + str(why).rstrip('.')[1:]}" if isinstance(why, str) else ""),
          detail=None, go={"step": stale[0][1]["id"]})

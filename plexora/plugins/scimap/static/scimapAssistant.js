@@ -562,7 +562,7 @@ window.ScimapAssistant = (function () {
         summary(s) {
             const open = !s.collapsed;
             const lead = Talk.lead(s.text);
-            return { sig: JSON.stringify([open, s.text, this.citeKey(s)]), slide: true, draw: () => {
+            return { sig: JSON.stringify([open, s.text, this.citeKey(s), s.look_again || ""]), slide: true, draw: () => {
                 const node = h("section.sm-cell.sm-as-summary" + (open ? ".is-open" : ".is-folded"), { "aria-label": "Summary", "data-summary": s.id },
                     h("div.sm-cell-head.is-toggle", null, icon("summary"), h("h2.sm-cell-title", null, "Summary"),
                         h("span.sm-cell-sub", null, open ? "" : lead),
@@ -573,6 +573,7 @@ window.ScimapAssistant = (function () {
                             { sep: true }, { label: "Delete summary", icon: "trash", onSelect: () => this.dropSummary(s) }])),
                         h("button.sm-icon-btn.sm-cell-x", { type: "button", "aria-label": "Delete summary", "data-tooltip": "Delete summary",
                             onclick: () => this.dropSummary(s) }, icon("x"))),
+                    s.look_again ? h("div.sm-as-look-row", null, this.lookAgain(s.look_again)) : null,
                     open ? h("div.sm-as-text", null, this.prose(s)) : null);
                 node.addEventListener("click", (e) => {
                     if (e.target.closest("button, a") || (open && !e.target.closest(".sm-cell-head"))) return;
@@ -637,10 +638,12 @@ window.ScimapAssistant = (function () {
                     about ? this.stepLink(about, "sm-as-about") : null, h("div.sm-as-bubble", null, turn.text)) };
             }
             if (p.kind === "summary") return this.summary(p.summary);
+            if (p.kind === "text" && item.aside) return this.setAside(p, item);
             if (p.kind === "text") {
-                return { sig: JSON.stringify([item.live ? "live" : item.text, this.citeKey(item)]),
-                    draw: () => h("div.sm-as-text", { "aria-live": item.live ? "polite" : null }, this.prose(item)) };
+                return { sig: JSON.stringify([item.live ? "live" : item.text, this.citeKey(item), item.look || ""]),
+                    draw: () => h("div.sm-as-text", { "aria-live": item.live ? "polite" : null }, this.prose(item), this.lookAgain(item.look)) };
             }
+            if (p.kind === "task") return this.taskCard(item);
             // One view for as long as it goes on: drawing it again would load the viewer again.
             if (p.kind === "live") return this.running ? { sig: "live", draw: () => window.ScimapLive.view(this.ws, item) } : null;
             if (p.kind === "say") return { sig: item.text, draw: () => h("p.sm-as-say", null, item.text) };
@@ -666,6 +669,8 @@ window.ScimapAssistant = (function () {
                     cells.map((id, k) => [k ? " " : "", this.stepLink(id, "sm-as-cite")])) };
             }
             if (p.kind === "work") {
+                // Every call is said elsewhere (a step, a task card): no folded line.
+                if (!Talk.workWords(item)) return null;
                 const key = "work:" + p.key;
                 const open = this.open.has(key);
                 return { sig: JSON.stringify([open, item.calls]), draw: () => h("div.sm-as-work", null,
@@ -812,10 +817,76 @@ window.ScimapAssistant = (function () {
             if ((item.unfounded || []).length) nodes.push(h("p.sm-as-unfounded", null, "Not checked: this answer " + item.unfounded.join("; it ") + "."));
             const doubts = (item.checks || {}).doubts || [];
             if (doubts.length) {
-                nodes.push(h("div.sm-as-doubts", { role: "note" }, h("strong", null, "Held to its steps, this does not stand:"),
-                    doubts.map((d) => h("p", null, "“" + d.text + "” ", h("span", null, d.why)))));
+                nodes.push(h("div.sm-as-doubts", { role: "note" }, h("div.sm-as-doubts-head", null, "Doubts about this answer"),
+                    doubts.map((d) => h("p", { "data-tooltip": d.text ? "“" + d.text + "”" : null }, d.why))));
             }
             return nodes;
+        }
+
+        /** "Needs another look", with why: a step the words rest on no longer reads as it did (summaries.look_again). */
+        lookAgain(why) {
+            if (!why) return null;
+            return h("p.sm-as-look", { role: "note" }, h("span.sm-as-look-tag", null, icon("refresh", "xs"), "Needs another look"),
+                h("span.sm-as-look-why", null, why));
+        }
+
+        /** An answer that did not hold to its steps: while the next is written, a line says so; then the first folds
+         *  to one line, shown again on asking. Never left showing as the answer. */
+        setAside(p, item) {
+            const why = item.aside.why;
+            const checking = p.turn.revising && p.turn.state === "running";
+            const key = "aside:" + p.key;
+            const open = this.open.has(key);
+            return { sig: JSON.stringify([checking, why, open, item.text]), draw: () => checking
+                ? h("div.sm-as-revising", { role: "status" }, h("span.sm-as-revising-dot", { "aria-hidden": "true" }),
+                    h("span", null, "Checking its answer again" + (why ? ": " + why : "")))
+                : h("div.sm-as-aside", null,
+                    h("div.sm-as-aside-line", null, h("span", null, "First answer set aside" + (why ? ": " + why : "") + "."),
+                        h("button.sm-as-aside-show", { type: "button", "aria-expanded": String(open), onclick: () => this.toggle(key) }, open ? "Hide it" : "Show it")),
+                    open ? h("div.sm-as-aside-text", null, Talk.blocks(item.text).map((b) => h("p", null, (b.parts || []).map((x) => x.t === "step" ? "step " + x.s : x.t === "src" ? "" : x.s).join("")
+                        || (b.items || []).map((i) => i.map((x) => x.s).join("")).join("; ") || b.text || ""))) : null) };
+        }
+
+        // -- tasks left in the conversation (server/tasks.py, the For you page in scimapTasks.js) ----------------
+
+        /** The tasks, read once and again whenever one appears that is not known yet. A small home of their own,
+         *  so answering one draws the conversation again (scimapTasks.js `say`). */
+        taskHome() {
+            if (!this.tasksHome) {
+                const ws = this.ws;
+                this.tasksHome = { ws, busy: null, tasks: null, get id() { return ws.notebookId; },
+                    views: { paint: () => this.paintEntries() },
+                    sheet: (...args) => ws.questions && ws.questions.home().sheet(...args) };
+            }
+            return this.tasksHome;
+        }
+
+        async readTasks() {
+            if (this.readingTasks) return;
+            this.readingTasks = true;
+            try {
+                this.taskHome().tasks = (await window.ScimapApi.tasks(this.id)).tasks;
+            } catch (err) { /* the card waits */ }
+            this.readingTasks = false;
+            this.paintEntries();
+        }
+
+        taskCard(item) {
+            const home = this.taskHome();
+            const all = home.tasks ? [...home.tasks.open, ...home.tasks.done] : [];
+            const t = all.find((x) => x.id === item.task);
+            if (!t) {
+                if (!this.readingTasks && (!home.tasks || this.askedTask !== item.task)) { this.askedTask = item.task; this.readTasks(); }
+                return null;
+            }
+            const done = home.tasks.done.includes(t);
+            const answer = Array.isArray(t.answer) ? t.answer.join(", ") : t.answer;
+            return { sig: JSON.stringify([t.id, t.state, answer, home.busy === t.id, done]), draw: () => h("section.sm-as-task", { "data-task": t.id },
+                h("span.sm-as-task-tag", null, "For you"),
+                h("div.sm-as-task-body", null,
+                    h("strong", { "data-tooltip": [t.detail, t.why].filter(Boolean).join(" ") || null }, t.title),
+                    done ? h("p", null, answer ? "Answered: " + answer : "Done")
+                        : t.state === "later" ? null : window.ScimapTasks.controls(home, t))) };
         }
 
         stepName(id) {

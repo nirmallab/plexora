@@ -6,7 +6,7 @@ it could be tested here, or what is missing to test it. Three layers, each on to
 - **from the steps, free** (`rules`): what a finding of a known shape usually leads to (two cell types that keep
   apart may sit in different areas), and the analyses the notebook's own graph puts next (`more`). No model, no
   network: a person working by hand gets these.
-- **from papers, free** (`_search`): SCIMAP Pro's literature search (`scimappro.ai._mcp._lookup`, OpenAlex), asked
+- **from papers, free** (`_search`): SCIMAP Pro's literature search (`plexora.intelligence.lookups`, OpenAlex), asked
   in biology words only. What leaves the computer is the query, never data; every source it returns is kept in the
   notebook's own `sources.jsonl`.
 - **read and written by models** (`think`), when the assistant can be paid for: a cheap task writes the queries
@@ -175,28 +175,38 @@ def alike(a, b) -> bool:
 
 
 def load(notebook_id) -> dict:
-    from plexora.plugins.scimap.server import store
+    """The notebook's ideas: their memory (`record.IDEA_MEMORY`) from the study's record, the rest (the round in
+    progress, its papers and searches, the switch) from the notebook's meta. Memory a notebook file from before kept
+    in its meta is taken into the record the first time, and leaves the meta."""
+    from plexora.plugins.scimap.server import record, store
 
-    return {**_empty(), **(store.get_meta(notebook_id, META_KEY, None) or {})}
+    kept = store.get_meta(notebook_id, META_KEY, None) or {}
+    if any(kept.get(k) for k in record.IDEA_MEMORY):
+        _change(notebook_id, lambda book: None)
+        kept = store.get_meta(notebook_id, META_KEY, None) or {}
+    return {**_empty(), **{k: v for k, v in kept.items() if k not in record.IDEA_MEMORY},
+            **record.load_ideas(notebook_id)}
+
+
+_KEEP = threading.RLock()
 
 
 def _change(notebook_id, fn):
+    """`fn(book)` applied to the notebook's ideas; what it returns. The memory goes to the record, the rest to the
+    notebook's meta."""
     from plexora.plugins.scimap.server import record, store
 
-    said = {}
-
-    def work(kept):
-        book = {**_empty(), **copy.deepcopy(kept or {})}
-        said["out"] = fn(book)
-        said["book"] = book
-        return book
-
-    store.update_meta(notebook_id, META_KEY, work, None)
-    try:
-        record.keep_ideas(notebook_id, said["book"])
-    except Exception:  # noqa: BLE001 -- the page's ideas do not wait for the study's record
-        log.exception("ideas of %s", notebook_id)
-    return said.get("out")
+    with _KEEP:
+        kept = store.get_meta(notebook_id, META_KEY, None) or {}
+        old = {k: kept[k] for k in record.IDEA_MEMORY if kept.get(k)}
+        book = {**_empty(), **copy.deepcopy({k: v for k, v in kept.items() if k not in record.IDEA_MEMORY}),
+                **record.load_ideas(notebook_id)}
+        if old and not any(book[k] for k in record.IDEA_MEMORY):
+            book.update(copy.deepcopy(old))  # from a notebook file of before: taken in once
+        out = fn(book)
+        record.keep_ideas(notebook_id, book)
+        store.put_meta(notebook_id, META_KEY, {k: v for k, v in book.items() if k not in record.IDEA_MEMORY})
+    return out
 
 
 def idea_id(text) -> str:
@@ -348,7 +358,7 @@ def more(shown, have_ideas=()) -> list:
 def searching() -> tuple:
     """(on, why not): whether papers may be looked up from this computer."""
     try:
-        from scimappro.ai._mcp import _lookup
+        from plexora.intelligence import lookups as _lookup
     except ImportError:
         return False, "Update SCIMAP Pro to search papers."
     on, why = _lookup.enabled()
@@ -416,7 +426,7 @@ def clean_query(text, private=()) -> str | None:
 def _search(notebook_id, queries) -> tuple:
     """(sources by id, their ids in the order found, problem). Full text of an abstract comes from the ledger."""
     try:
-        from scimappro.ai._mcp import _lookup
+        from plexora.intelligence import lookups as _lookup
     except ImportError:
         return {}, [], "Update SCIMAP Pro to search papers."
     session = _session(notebook_id)

@@ -46,7 +46,7 @@ trap '{ [ -f "$W/server.pid" ] && kill "$(cat "$W/server.pid")"; } 2>/dev/null |
 
 # --- what the real code says (CLI output, stub payloads, reports, .bioc files)
 rm -rf "$W/capture"
-PYTHONPATH="$SRC:$B/spatialagents/src:$B/spatialbridge/src:$B/biocognia-markers/src:$B/biocognia-intelligence/src" \
+PYTHONPATH="$SRC:$B/spatialagents/src:$B/spatialbridge/src:$B/biocognia-markers/src" \
   "$PY" "$X/capture.py" "$W/capture" > "$W/capture.log" 2>&1 || { tail -20 "$W/capture.log"; exit 1; }
 mkdir -p "$W/scenes-assets" "$W/scenes"
 "$PY" - "$W" <<'PYEOF'

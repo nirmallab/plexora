@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("scimappro")
 pytest.importorskip("spatialagents")
 
-from plexora.plugins.scimap.server import ideas, jobs, lineage, notebooks, runner, runs, store, study, tasks  # noqa: E402
+from plexora.plugins.scimap.server import ideas, jobs, lineage, notebooks, questions, record, runner, runs, store, study, tasks  # noqa: E402
 from plexora.plugins.scimap.tests import demo_cohort  # noqa: E402
 from plexora.plugins.scimap.tests.test_assistant import made, world  # noqa: E402, F401
 from plexora.plugins.scimap.tests.test_runs import QUESTION, _over  # noqa: E402
@@ -46,7 +46,7 @@ def test_every_job_is_on_at_first_and_the_ones_that_cannot_run_say_why(fresh):
     assert said["on"] and said["limit"] == jobs.LIMIT and said["used"] == 0 and said["hours"] == "any"
     assert [j["name"] for j in said["jobs"]][0] == "Keep going with the page closed" and len(said["jobs"]) == 9
     assert all(j["on"] for j in said["jobs"] if j["can"])
-    assert {j["key"]: j["why"] for j in said["jobs"] if not j["can"]}.keys() == {"files", "rerate", "lessons", "public"}
+    assert {j["key"]: j["why"] for j in said["jobs"] if not j["can"]}.keys() == {"files", "rerate", "public"}
     changed = fresh.client.patch(fresh.base + "/jobs", json={"jobs": {"rerun": False, "papers": False}, "limit": 40,
                                                               "hours": "nights"}).json["jobs"]
     assert not next(j for j in changed["jobs"] if j["key"] == "rerun")["on"] and changed["limit"] == 40
@@ -128,3 +128,43 @@ def test_a_page_behind_other_tabs_is_open_and_left_alone_for_an_hour(fresh, monk
     assert not jobs._left_to_them(fresh.id, {**kept, "last": time.time() - jobs.HIDDEN_S - 1})  # noqa: SLF001
     jobs._open.pop(fresh.id)  # noqa: SLF001 -- closed: away after AWAY_S, as before
     assert not jobs._left_to_them(fresh.id, kept)  # noqa: SLF001
+
+
+def test_the_rerun_job_runs_what_went_out_of_date_and_nothing_else(fresh):
+    """A step never run, one that failed and one the person stopped wait for the person."""
+    stale, _ = demo_cohort.step(fresh.id, "interaction", {"radius": 25})
+    others = {}
+    for state in ("idle", "failed", "cancelled"):
+        notebooks.apply_ops(fresh.id, [{"op": "add_cell", "tool": "composition", "params": {}}])
+        others[notebooks.view(fresh.id)["notebook"]["cells"][-1]["id"]] = state
+
+    def ended(document):
+        lineage.mark(notebooks._find(document, stale), "The gates changed in Gating since this ran.")  # noqa: SLF001
+        for cell_id, state in others.items():
+            if state != "idle":
+                notebooks._find(document, cell_id)["run"] = {  # noqa: SLF001
+                    "run_id": f"r_{state}", "status": state, "error": {"code": "failed", "message": "It stopped."}}
+
+    store.mutate(fresh.id, ended)
+    states = lambda: {c["id"]: c["state"] for c in notebooks.view(fresh.id)["notebook"]["cells"]}  # noqa: E731
+    assert states()[stale] == "outdated" and {k: v for k, v in states().items() if k in others} == others
+    _away(fresh)
+    assert jobs._rerun(fresh.id) == [("rerun", 1)]  # noqa: SLF001
+    while runner.active(fresh.id):
+        time.sleep(0.05)
+    assert states()[stale] == "done" and {k: v for k, v in states().items() if k in others} == others
+    said = jobs._read(jobs._study(fresh.id))["ledger"][-1]  # noqa: SLF001
+    assert said["text"] == "1 step rerun after the gates changed in Gating since this ran"
+
+
+def test_a_question_a_person_closed_or_whose_hypothesis_they_rejected_gets_no_run(fresh):
+    declared = dict(tool="interaction", row=["B cell", "CD4 T cell"], expect="higher")
+    closed, _ = _asked(fresh.id, text=QUESTION, said="B cells and CD4 T cells are neighbors more often in responders",
+                       **declared)
+    _, rejected = _asked(fresh.id, text="Do B cells keep to CD4 T cells?", said="B cells keep to CD4 T cells", **declared)
+    questions.record(fresh.id, "close", question=closed)
+    record.decide(fresh.id, rejected, "reject")
+    _away(fresh)
+    assert jobs.tick() == [] and runs.state(fresh.id) is None
+    questions.record(fresh.id, "reopen", question=closed)
+    assert ("open_questions", closed) in jobs.tick()

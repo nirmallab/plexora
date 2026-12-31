@@ -217,7 +217,7 @@ class _InMemory:
 
     def __init__(self, adata, record, kwargs, function, label):
         from scimappro._store import openTable
-        from scimappro.ai._mcp import _execution
+        from scimappro.catalog import execution as _execution
 
         self.adata = adata
         self.record, self.kwargs, self.function, self.label = record, kwargs, function, label
@@ -233,7 +233,7 @@ class _InMemory:
 
     def written(self, output):
         from scimappro._store import openTable
-        from scimappro.ai._mcp import _execution, _lineage
+        from scimappro.catalog import execution as _execution, lineage as _lineage
 
         if _execution._isDataset(output) and output is not self.adata:
             self.why = "returns a new dataset rather than adding to this one"
@@ -292,7 +292,7 @@ class _InMemory:
 
 
 def _ledger_states(table):
-    from scimappro.ai._mcp import _execution
+    from scimappro.catalog import execution as _execution
 
     return {label: _execution._ledgerState(table, label)
             for label in _execution._ledgerKeys(table)}

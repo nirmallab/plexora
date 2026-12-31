@@ -797,6 +797,9 @@ def outline(notebook_id) -> dict:
                      **({"image_names": names[:IMAGES_NAMED] + (["…"] if len(names) > IMAGES_NAMED else [])}
                         if len(names := [str(i) for i in work.get("images") or []]) > 1 else {}),
                      **({"new_steps_on": on} if (on := _new_steps_on(notebook_id)) else {}),
+                     **({"left_out_from_now_on": [f"{e['column']}: {', '.join(map(str, e['values']))}"
+                                                  + (f" ({e['why']})" if e.get("why") else "") for e in gone]}
+                        if (gone := left_out(_document(notebook_id))) else {}),
                      "markers": markers[:60] + (["…"] if len(markers) > 60 else []), "n_markers": len(markers),
                      "groupings": groupings[:40], **_facts(notebook_id, work),
                      **({"samples": held} if (held := _design(notebook_id)) else {}),
@@ -1459,6 +1462,22 @@ def _shown_too(notebook_id, cell_id, panels) -> list | None:
 _GROUPS_IN = {"compare": "by", "association": "outcome", "survival": "group"}
 
 
+#: `replicate` when the person said samples are not independent and the data does not say which belong together.
+UNIT_UNKNOWN = ("unknown", "not known", "?")
+
+
+def unit_known(*given) -> None:
+    """Refuses a comparison whose sample is said not to be known (`replicate: "unknown"` in `between` or in a
+    test's own settings), before any column is looked up: images of one patient counted as separate samples make
+    a p-value that looks stronger than it is, and naming the image column instead is that mistake."""
+    for one in given:
+        if isinstance(one, dict) and str(one.get("replicate") or "").strip().casefold() in UNIT_UNKNOWN:
+            _refuse("The person said a patient gave several images, and no column says which images belong together, "
+                    "so the groups cannot be compared yet, and counting each image as a sample would be wrong. Ask the "
+                    "person which images are one patient, with scimap_ask_person. Until then describe each image "
+                    "(leave `between` out) and report no test between the groups.")
+
+
 def _between(notebook_id, tool, params, between) -> tuple:
     """`(params, between)`, held against the tool and the data before anything runs: a mistake found after the analysis
     made a finished step read as a failed call. On a test itself, `between` is its own settings."""
@@ -1470,6 +1489,7 @@ def _between(notebook_id, tool, params, between) -> tuple:
     work = notebooks.work_of(document, document.get("data_current"))
     by, known = between.get("by"), {c["name"] for c in work.get("columns") or []}
     rows = designcheck._columns(tools._sample_rows(document))  # noqa: SLF001
+    unit_known(between)
     for column in (by, between.get("replicate")):
         if column and str(column) not in known and str(column) not in rows:
             _refuse(f"The data has no column {column!r}. Its sample columns: {', '.join(rows) or 'none yet'}.")
@@ -1855,6 +1875,9 @@ def _where(notebook_id, work, only) -> dict:
             where[column] = rule    # {"min": 1, "max": 5} or {"not": [...]}: `subsetstep.clean_where` checks it
             continue
         known = [str(v) for v in columns[column].get("categories") or []]
+        # What was left out from now on is no longer in these cells, and is still a name the data has.
+        known += [str(v) for e in left_out(_document(notebook_id)) if e["column"] == column for v in e["values"]
+                  if str(v) not in known]
         if not known and columns[column].get("kind") != "category":
             _refuse(f'{column} holds numbers: give a range, {{"{column}": {{"min": 1, "max": 5}}}}.')
         values = [str(v) for v in (rule if isinstance(rule, (list, tuple)) else [rule])]
@@ -1863,7 +1886,108 @@ def _where(notebook_id, work, only) -> dict:
         if wrong:
             _refuse(f"{column} has no {wrong[0]!r}; it has {', '.join(known[:TYPES_NAMED])}.")
         where[column] = [same[v.casefold()] for v in values]
-    return where
+    return _kept_out(_document(notebook_id), where, columns)
+
+
+def left_out(document) -> list:
+    """What the person said to leave out of everything from now on: `[{column, values, why}]`."""
+    return [e for e in document.get("left_out") or [] if e.get("column") and e.get("values")]
+
+
+def _kept_out(document, where, columns) -> dict:
+    """`where` with what was left out from now on still out: a step's own conditions narrow it, never undo it."""
+    from plexora.plugins.scimap.server import holdout
+
+    out = dict(where)
+    for entry in left_out(document):
+        column, gone = entry["column"], [str(v) for v in entry["values"]]
+        if column not in columns:
+            continue
+        if entry.get("holdout") and holdout.is_confirming():
+            continue    # a test written down first reads the patients set aside for it
+        rule = out.get(column)
+        if rule is None:
+            out[column] = {"not": gone}
+        elif isinstance(rule, list):
+            kept = [v for v in rule if v not in gone]
+            if not kept and entry.get("holdout"):
+                _refuse(f"{', '.join(rule)} {'was' if len(rule) == 1 else 'were'} {holdout.WHY}: only a test written "
+                        "down first reads them. Give the question and what is expected.")
+            if not kept:
+                _refuse(f"{', '.join(rule)} was left out of this notebook from now on"
+                        f"{': ' + entry['why'] if entry.get('why') else ''}. To bring it back: only "
+                        f'{{"{column}": {{"not": [], "from_now_on": true}}}}.')
+            out[column] = kept
+        elif isinstance(rule, dict):
+            said = rule.get("not") if isinstance(rule.get("not"), (list, tuple)) else []
+            out[column] = {**rule, "not": list(dict.fromkeys([*(str(v) for v in said), *gone]))}
+    return out
+
+
+def from_now_on(data) -> tuple:
+    """`(standing, data)`: the conditions of `only` marked `from_now_on` (with the reason), taken out of the call:
+    `{"patient": {"not": ["P02"], "from_now_on": "folded"}}` leaves P02 out of every later step, and
+    `{"patient": {"not": [], "from_now_on": ...}}` brings the patients back."""
+    only = data.get("only")
+    if not isinstance(only, dict):
+        return None, data
+    cells, why, rest = {}, "", {}
+    for column, rule in only.items():
+        if isinstance(rule, dict) and "from_now_on" in rule:
+            cells[str(column)] = [str(v) for v in rule.get("not") or []]
+            why = why or ("" if rule["from_now_on"] in (True, False, None) else str(rule["from_now_on"]))
+        else:
+            rest[column] = rule
+    if not cells:
+        return None, data
+    return {"cells": cells, "why": why}, {**data, "only": rest or None}
+
+
+def leave_out(notebook_id, cells, why=None, *, by=None, wait=WAIT_SECONDS, on_step=None) -> dict:
+    """Leave these cells out of every analysis from now on (`{column: [values]}`; an empty list brings a column's
+    back). Kept with the notebook, so the next conversation leaves them out too, and new steps start without them."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    if not isinstance(cells, dict) or not cells:
+        _refuse('Name a column and the values to leave out from now on, such as {"patient": ["P02"]}.')
+    work = notebooks.work_of(_document(notebook_id), notebooks.MAIN)
+    back = [str(c) for c, v in cells.items() if not v]
+    named = {c: v for c, v in cells.items() if v}
+    checked = {}
+    if named:
+        columns = {c["name"]: c for c in work.get("columns") or []}
+        for column, values in named.items():
+            if isinstance(values, dict):
+                values = values.get("not") or []
+            if str(column) not in columns:
+                _refuse(f"The data has no column {column!r}. The images are named in {work.get('image_column')}.")
+            known = {str(v).casefold(): str(v) for v in columns[str(column)].get("categories") or []}
+            values = [str(v) for v in (values if isinstance(values, (list, tuple)) else [values])]
+            wrong = [v for v in values if v.casefold() not in known]
+            if wrong:
+                _refuse(f"{column} has no {wrong[0]!r}; it has {', '.join(list(known.values())[:TYPES_NAMED])}.")
+            checked[str(column)] = [known[v.casefold()] for v in values]
+    why = " ".join(str(why or "").split())[:200]
+
+    def change(doc):
+        # Patients set aside for confirmation stay aside: only the sheet brings them back (`holdout.choose`).
+        held = [e for e in doc.get("left_out") or [] if e.get("holdout")
+                or (e.get("column") not in back and e.get("column") not in checked)]
+        doc["left_out"] = held + [{"column": c, "values": v, "why": why, "by": (by or {}).get("kind") or "agent"}
+                                  for c, v in checked.items()]
+        doc["data_current"] = notebooks.MAIN
+
+    store.mutate(notebook_id, change)
+    standing = left_out(_document(notebook_id))
+    out = {"left_out": [{k: e[k] for k in ("column", "values", "why") if e.get(k)} for e in standing]}
+    if standing:
+        first = standing[0]
+        made = analyze(notebook_id, "subset", only={first["column"]: {"not": first["values"]}}, by=by, wait=wait,
+                       on_step=on_step)
+        out.update({k: made[k] for k in ("cell_id", "status", "new_steps_on") if made.get(k)})
+    else:
+        out["new_steps_on"] = "all cells"
+    return out
 
 
 def _cells_called(work, where) -> str:
@@ -1940,9 +2064,12 @@ def _cut(notebook_id, only, *, after, by, wait, on_step, step=None, named=()) ->
     is for; the same cells set apart before a column of theirs was made are set apart again."""
     from plexora.plugins.scimap.server import notebooks, subsetstep
 
+    from plexora.plugins.scimap.server import holdout
+
     document = _document(notebook_id)
     current = document.get("data_current") or notebooks.MAIN
-    base = notebooks.data_id_of(document, step) if step else current
+    # A confirming test reads the patients set aside, which the data new steps start on leaves out: from all of it.
+    base = notebooks.data_id_of(document, step) if step else notebooks.MAIN if holdout.is_confirming() else current
     if step:
         base = _chosen_from(document, base, only)
         order = [c["id"] for c in document["cells"]]

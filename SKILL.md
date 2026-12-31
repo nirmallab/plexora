@@ -9133,10 +9133,13 @@ as a person's.
   A check is one assistant turn, 1 step, 3 credits (`CHECK_CREDITS`), once per
   idea.
 - `server/runs.py`: a run works an objective's questions within a budget in
-  credits. One move is one assistant turn with origin `"run"` on the first
-  unsettled question, or on the person's steer. It stops when the budget is
-  spent, every question is settled, two moves find nothing new (`STILL`), or at
-  `MOST_MOVES`; it waits while an approval is pending. The ledger of moves is
+  credits. Code picks each move from the agenda (`agenda.moves.pick`), or the
+  person's steer does. A code move runs as a step, with no model and no
+  credits; any other move is one assistant turn with origin `"run"`, told
+  exactly what to do (`agenda.guide`). It stops by the engine's rules
+  (`agenda.stop.check`: budget, settled, tasks, cannot, no_progress -- `STILL`
+  moves with no change by `stop.fingerprint`, or `MOST_MOVES`); it waits while
+  an approval is pending. The ledger of moves is
   the notebook meta key `"run"`; `carry_on` resumes it when the page reopens.
   A question a task holds up (`tasks.blocked`) is skipped; when all that is
   left is held, the run goes to `waiting`, ended `"tasks"`, and `after_task`
@@ -9145,6 +9148,43 @@ as a person's.
   when what is left of the budget is below the median cost of the run's moves
   (`move_cost`), because a move limits new analyses, not one turn's cost. A
   job's run (`job=...`) never writes the objective.
+- `plexora/intelligence/`: the engine, host-free (the notebook is its host).
+  `agenda/`: `moves.py` (the open moves in tiers, `pick` the next, `settled`),
+  `stop.py` (the stop rules, `fingerprint`), `first_look.py` (`recipe`: the
+  descriptive steps a dataset gets before any question). `loop/ledger.py` (one
+  event per move in the study record), `loop/usage.py` (cost by role and move
+  from spatialagents' trace), `lessons.py`. `record/lookagain.py` ("Needs
+  another look" when a decision's evidence went stale), `record/holdout.py`
+  (patients set aside), `record/reproduce.py` (a verdict script needing only
+  SCIMAP Pro). Its own tests are in `plexora/intelligence/tests/`.
+- `server/agenda.py`, `agenda_routes.py`: the engine's agenda for a notebook,
+  no model and no credits. `GET|POST /api/notebooks/<id>/agenda` (`{do: pin |
+  unpin | dismiss | restore, move}`), `POST .../agenda/act` `{move}` makes a
+  code move. Only marks are kept (notebook meta `agenda`). The Research view's
+  "Next" card reads it, and each question's `next` is the agenda's first move
+  for it (`questions._nexts`; the old `_next` is gone), so the page and the
+  assistant's hint never disagree.
+- `server/learning.py`: the ledger, usage and lessons for a notebook; never
+  raises into its caller, because a notebook works the same without its ledger.
+  `study_routes.py` serves `GET /usage` and `GET|POST /lessons` (`{id, do:
+  promote {scope} | forget}`), the study home's "Usage and lessons" page.
+- `server/profile.py`: "What this study is" (`home()["about"]`), the engine's
+  profile read from the notebook's data, kept in the record; a person's
+  correction (`POST /profile`, `questions_routes.py`) wins from then on, and
+  `POST /profile/lookup` `{index}` reads the free sources on a gap. No model,
+  no credits.
+- `server/holdout.py`: patients set aside for confirmation, offered on the
+  "Research this" sheet (`GET /assistant/run?offer=1` carries `set_aside`),
+  off unless chosen, saved on Start as `POST /assistant/run {do: set_aside, on,
+  group_by}`, a person's decision. They become a standing exclusion
+  (`left_out`, marked `holdout`); only a test written down first may read them.
+- `server/reproduce.py`: export formats `verdicts` (a script) and
+  `verdicts.json`, from the Questions page's own verdicts.
+- `assistant.profile(notebook_id)` passes spatialagents `ChatProfile` hooks:
+  `summarize` (the study card) and `check_answer` (`ANSWER_RETRY`, now True:
+  on the runner's `revising` event the page sets the first answer aside, and
+  the `set_aside` event that follows says why). The hooks are on the same branch in the `../spatialagents-intel`
+  worktree.
 - `server/tasks.py`: For you, what only the person can do, kept as `task`
   nodes in the study record: kinds `look`, `info`, `experiment`, plus live
   `approve` rows read from approvals pending in the conversations. `ask`
@@ -9171,7 +9211,7 @@ as a person's.
   only); `assistant_routes.py` serves `GET /assistant/run` (`?offer=1`; it
   calls `jobs.saw`) and
   `POST /assistant/run` `{do: start {objective, questions, new, budget} |
-  pause | resume | steer {text} | undo | add {credits} | finish}`.
+  pause | resume | steer {text} | undo | add {credits} | finish | set_aside}`.
 - `server/designcheck.py`: batch lined up with the groups, too few patients, one
   patient, from the sample table alone; the outline's `data.design`.
 - `server/answercheck.py`: the finished answer held to the steps it cites, by
@@ -9206,9 +9246,14 @@ as a person's.
   `scimapQuestions.js` (views Steps, Summary, Map, chosen from a menu in the
   message box and beside its folded strip, each gone back to where it was left:
   `views()`, `places`; Summary is one page: In short, Asked, Found, What to
-  try next; Map is the layered network; also the Research view and the Why
-  page), "What changed" in `scimapInspector.js`, `scimapStudy.js` (the study
-  home: objective, Established, Open questions, Opportunities, notebooks;
+  try next; Map is the layered network; also the Research view -- the "Next"
+  card, "N of M comparisons passed" once (`record.tried`, a pass only where the
+  page's word says it held), "Seen first", kind word "Repeated" -- and the Why
+  page, whose Objections offer Run for a code check and Find a check for a
+  model one, and whose decisions can say "Needs another look"),
+  "What changed" in `scimapInspector.js`, `scimapStudy.js` (the study
+  home: objective, "What this study is", Established, Open questions,
+  Opportunities, notebooks, the "Usage and lessons" page;
   extension points `PAGES`, `CARDS`, `EXTRAS`, `LOADS`), `scimapRun.js` (the "Research
   this" sheet and the run strip atop the message box; while a run is on, a
   typed message steers it), `scimapTasks.js` (the For you page, its home card
@@ -9218,6 +9263,13 @@ as a person's.
   Jobs extend `ScimapStudy`,
   `scimapFunction.js`,
   `scimapAssistant.css`. `ScimapFunction.toolOf(cell, tools)` names a step.
+  A `task` event puts its For you card inline in the conversation, with
+  `ScimapTasks.controls` shared from the For you page; answers and summary
+  cells can carry "Needs another look". The API calls are `ScimapApi.agenda`,
+  `markMove`, `actMove`, `spend`, `lessons`, `sayLesson`, `sayProfile`,
+  `lookUp`.
+- The owner's rule for these pages: no grey secondary line under a row,
+  because it clutters; a row's details go in `data-tooltip`.
 - `plexora --start scimap` makes the notebook the home page
   (`PLEXORA_START`, `page_routes.my_index`, `?start=1`).
 - How an answer reads (`assistant.ANSWERS`, repeated with each message as `BRIEFLY`): 80 words, plain, no
@@ -9785,7 +9837,7 @@ spans projects and needs the width.
   Pro; `tests/test_wp38_older_scimappro.py` stubs an older release to hold
   that.
 - A change under `static/` means bumping `VERSION` in
-  `plexora/plugins/scimap/__init__.py` (now `"20261227_intel33"`), the
+  `plexora/plugins/scimap/__init__.py` (now `"20261231_engine_pages"`), the
   `?v=` rule in Key Invariants, or the browser keeps the old file.
 - Tests: `plexora/plugins/scimap/tests/test_region_step.py`,
   `test_data_objects.py`, `test_notebook_foundations.py`, `test_workflow.py`,
@@ -13752,15 +13804,18 @@ carry the `20261114_web7` tags. No full run was reported for this work.
 **The Analyze notebook redesign (merge `dfe61520`, 2026-12-01).** The
 scimap plugin's suite imports the sibling repos, so it needs them on the
 path:
-`PYTHONPATH=../scimappro:../spatialagents/src:../spatialbridge/src:../biocognia-markers/src:../biocognia-intelligence/src`
-from the repo root. The full suite is now about 14.4k tests. `pytest-xdist`
+`PYTHONPATH=../scimappro:../spatialagents/src:../spatialbridge/src:../biocognia-markers/src`
+from the repo root. In the `plexora-intel` worktree (branch
+`feature/intelligence-engine`) the paths must be absolute and the intel trees
+first, because the engine needs the branch's own scimappro and spatialagents:
+`PYTHONPATH=$PWD:$PWD/../scimappro-intel:$PWD/../spatialagents-intel/src:$PWD/../spatialbridge/src:$PWD/../biocognia-markers/src`,
+run with the `plexora` conda env's python named above. The full suite is now about 14.4k tests. `pytest-xdist`
 is listed in `pyproject.toml` but not installed in the `plexora` conda env,
 so runs are serial. A worktree without `plexora/client/node_modules` fails
 about 114 Node-probe tests (`test_layer_visibility.py`,
 `test_layer_state.py` and others); that is the missing install, not the
 change. These also fail on `main` before any change and are not evidence
 against one: `tests/test_browser_routes.py::test_the_generated_table_is_current`,
-`tests/test_intelligence_registration.py::test_a_guest_tools_schema_is_small_enough_to_load`,
 `tests/test_prime_hot_code.py::test_the_ome_xml_model_is_warmed_after_the_announce_off_the_splash`
 and `tests/test_tutorials_js.py::test_tutorials_probe`. No exact pass/fail
 count was reported with the merge, so none is recorded here.

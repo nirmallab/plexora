@@ -340,3 +340,11 @@ modules:
         max_tokens: 2200
         effort: medium
         kinds: [ideas]
+      critic:
+        label: Critic
+        blurb: Argues against one claim from its record, before it is believed or put in a summary.
+        requires: {vision: false, reasoning: true}
+        capability: text_reasoning
+        max_tokens: 3000
+        effort: medium
+        kinds: [critic]

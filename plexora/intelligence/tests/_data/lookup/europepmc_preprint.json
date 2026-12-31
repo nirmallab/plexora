@@ -1,0 +1,45 @@
+{
+ "version": "6.9",
+ "hitCount": 1960,
+ "nextCursorMark": "AoIIQJSejCg1NjQyMDkwNA==",
+ "nextPageUrl": "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=regulatory+T+cells+spatial+SRC%3APPR&cursorMark=AoIIQJSejCg1NjQyMDkwNA%3D%3D&resultType=lite&pageSize=1&format=json",
+ "request": {
+  "queryString": "regulatory T cells spatial SRC:PPR",
+  "resultType": "lite",
+  "cursorMark": "*",
+  "pageSize": 1,
+  "sort": "",
+  "synonym": false
+ },
+ "resultList": {
+  "result": [
+   {
+    "id": "PPR1320115",
+    "source": "PPR",
+    "doi": "10.64898/2026.09.08.750122",
+    "title": "Distinct Spatial Immune Architectures in Tumor and Tumor-Adjacent Tissues of Early-Stage Non-Small Cell Lung Cancer",
+    "authorString": "Polic I, Arrechedera C, Slone J, Montoya A, Bontekoe E, Jiang P, Patel A, Karpinets T, Wu X, Song X, Luo Q, Ibarguen H, Tamegnon A, Jiang M, Haymaker C, Weissferdt A, Vaporciyan AA, Kavraki L, Cascone T, Wistuba I, ICON Study Team, Solis Soto LM, Heymach JV, Zhang J, Gibbons DL, Reuben A.",
+    "pubYear": "2026",
+    "pubType": "preprint",
+    "bookOrReportDetails": {
+     "publisher": "bioRxiv",
+     "yearOfPublication": 2026
+    },
+    "isOpenAccess": "N",
+    "inEPMC": "N",
+    "inPMC": "N",
+    "citedByCount": 0,
+    "hasReferences": "N",
+    "hasTextMinedTerms": "Y",
+    "hasDbCrossReferences": "N",
+    "hasPDF": "N",
+    "hasBook": "N",
+    "hasSuppl": "N",
+    "hasLabsLinks": "N",
+    "hasTMAccessionNumbers": "N",
+    "firstPublicationDate": "2026-09-14",
+    "firstIndexDate": "2026-09-16"
+   }
+  ]
+ }
+}

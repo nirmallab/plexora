@@ -35,7 +35,7 @@ Source for that page: the session scratchpad `checkpoint/notebook-checkpoint.htm
 - SCIMAP Pro does every read, analysis and write; Plexora orchestrates (owner rule). Statistics and readers change in
   SCIMAP Pro, not in Plexora.
 - Plexora code runs against the worktree's SCIMAP Pro source:
-  `PYTHONPATH=/Users/aj/softwares/biocognia/scimappro-nbreview:../spatialagents/src:../spatialbridge/src:../biocognia-markers/src:../biocognia-intelligence/src`.
+  `PYTHONPATH=/Users/aj/softwares/biocognia/scimappro-nbreview:../spatialagents/src:../spatialbridge/src:../biocognia-markers/src`.
   Check with `python -c "import scimappro;print(scimappro.__file__)"`.
 - Never install into the plexora env. The wheel is installed only at the end, with the owner's OK.
 - Python is `/Users/aj/miniconda3/envs/plexora/bin/python` for Plexora. SCIMAP Pro tests use

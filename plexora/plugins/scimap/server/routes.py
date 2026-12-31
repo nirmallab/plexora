@@ -268,8 +268,12 @@ def patch_notebook(notebook_id):
         raise RunError("invalid_input", "expected a list of operations")
     saves_subsets = any(isinstance(op, dict) and op.get("op") == "set_subsets" for op in ops)
     before = usage.subsets_of(notebook_id) if saves_subsets else None
+    from plexora.plugins.scimap.server import learning
+
+    removed = learning.before_ops(notebook_id, ops)  # the assistant's steps a person takes away: a lesson each
     view = notebooks.apply_ops(notebook_id, ops, body.get("revision"))
     usage.ops_done(notebook_id, ops)
+    learning.after_ops(notebook_id, removed)
     if saves_subsets:
         usage.subsets_saved(notebook_id, before)
     created = [op.get("_created") for op in ops if op.get("_created")]

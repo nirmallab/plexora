@@ -130,7 +130,24 @@ def follicles(body, state):
     return "Whether these are follicles needs your eyes and a stain the panel lacks. I left you three tasks."
 
 
-SCRIPTS = [(r"follicle", follicles), (r"investigate|find out what", investigate), (r"next to|neighbo|interact", interaction),
+def doubted(body, state):
+    """A first answer with a number no step holds: the answer check sets it aside, and the second keeps to the step."""
+    if said(body).startswith("[Before this answer is shown"):
+        step = re.search(r"\[step (\d+)\]", json.dumps(body["messages"][-2:]))
+        return ("Counted by patient, the share of macrophages is close in the two arms; the composition step does not "
+                f"show a difference that holds across patients [step {step.group(1) if step else 1}].")
+    if state == 0:
+        return call("", ("scimap_analyze", {"tool": "composition", "params": {}, "views": ["stacked"],
+                                            "between": {"by": "arm", "replicate": "patient"}}))
+    got = results(body)[0]
+    return f"Yes. Macrophages are 87.3% more frequent in non-responders [step {got.get('step')}]."
+
+
+doubted.revises = True
+#: How the answer check asks for an answer again (assistant._answer_problem).
+REVISE = "[Before this answer is shown"
+
+SCRIPTS = [(r"follicle", follicles), (r"fewer macrophages", doubted), (r"investigate|find out what", investigate), (r"next to|neighbo|interact", interaction),
            (r"composition|how many|share", composition), (r"compare the groups", ask_back),
            (r"what|data|here", look)]
 
@@ -148,6 +165,17 @@ class Brain:
         body = body.get("request") or body
         self.bodies.append(body)
         text = said(body)
+        if text.startswith(REVISE):
+            # Asked to answer again from the steps: a script that knows how does; any other says its answer again.
+            asked = next((t for t in (said({"messages": body["messages"][:i]}) for i in range(len(body["messages"]), 0, -1))
+                          if t and not t.startswith(REVISE)), "")
+            script = next((sc for pattern, sc in self.scripts if re.search(pattern, asked, re.I)), None)
+            if getattr(script, "revises", False):
+                return Reply(str(script(body, 0)))
+            before = next((m for m in reversed(body["messages"]) if m["role"] == "assistant"), {"content": []})
+            content = before["content"]
+            return Reply(content if isinstance(content, str) else "".join(b.get("text", "") for b in content if b.get("type") == "text")
+                         or "Done.")
         turns = 0
         for message in reversed(body["messages"]):
             if message["role"] == "assistant":
@@ -179,6 +207,7 @@ def main(argv=None):
     parser.add_argument("--pace", type=float, default=0, help="seconds each answer takes, to watch a run move")
     parser.add_argument("--away", type=float, default=0, help="seconds without the page that count as away, to watch "
                                                                "background jobs (5 minutes when not given)")
+    parser.add_argument("--patients", type=int, default=12, help="patients in the demo cohort, half in each arm")
     parser.add_argument("--held", action="store_true", help="as a licence without Notebook AI: the page as it is "
                                                              "until the feature is released")
     given = parser.parse_args(argv)
@@ -198,7 +227,7 @@ def main(argv=None):
         else:
             from plexora.plugins.scimap.tests import demo_cohort
 
-            notebook_id = demo_cohort.notebook(root)
+            notebook_id = demo_cohort.notebook(root, patients=given.patients)
     brain = Brain()
 
     def answer(packet, body):

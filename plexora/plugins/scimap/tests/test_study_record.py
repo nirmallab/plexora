@@ -72,6 +72,49 @@ def test_a_declared_test_moves_the_record_and_agrees_with_the_page(world):  # no
     assert "assumption_open" not in _reasons(held, right)
 
 
+def test_whoever_reads_the_questions_brings_the_record_up_to_date_and_keeps_the_words(world):  # noqa: F811
+    """A run, a job and the assistant read the questions without the Questions page having been opened."""
+    q, h = _asked(world.id)
+    held = study.store_of(study.of(world.id))
+    assert held.status(h) == "untested" and record.marks(world.id)[h]["words"] == []
+    questions.test(world.id, h)
+    row, = questions.ledger(world.id)["questions"][0]["hypotheses"]
+    assert held.status(h) == "weak"
+    # Read whole, though putting a result in words reads the questions in turn: who it rests on is in the record.
+    kept, = [e for e in held.evidenceList(validity="valid") if e["function"] == "tl.compareGroups"]
+    assert kept["unit"] == "patient" and kept["n_replicates"] == 12 and len(kept["record"]["individuals"]) == 12
+    assert [w["shown"] for w in record.marks(world.id)[h]["words"]] == [row["shown"]] == ["one_cohort"]
+    before = held.revision()
+    questions.ledger(world.id)
+    assert held.revision() == before  # nothing new: nothing written
+    assert world.get("/questions").json["ledger"]["questions"][0]["id"] == q and held.revision() == before
+    gone = [{"op": "remove_cell", "id": c["id"]} for c in world.cells() if c["tool"] == "compare"]
+    notebooks.apply_ops(world.id, gone)
+    questions.ledger(world.id)
+    assert held.status(h) == "untested"
+
+
+def test_steps_with_no_question_are_in_the_record_once_the_questions_page_is_opened(world):  # noqa: F811
+    """They are evidence for the study's other notebooks."""
+    agentsteps.analyze(world.id, "composition", {}, between=BETWEEN, confirm=True)
+    assert world.get("/questions").json["ledger"]["questions"] == []
+    held = study.store_of(study.of(world.id))
+    assert "tl.compareGroups" in {e["function"] for e in held.evidenceList(validity="valid")}
+
+
+def test_the_questions_are_read_even_when_the_record_cannot_be_written(world, monkeypatch):  # noqa: F811
+    q, h = _asked(world.id)
+    questions.test(world.id, h)
+
+    def broken(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(door, "sync", broken)
+    monkeypatch.setattr(record, "keep_words", broken)
+    said, = questions.ledger(world.id)["questions"]
+    assert said["id"] == q and said["hypotheses"][0]["status"] == "supported"
+
+
 def test_what_was_on_the_page_when_an_idea_was_written_does_not_test_it(world):  # noqa: F811
     agentsteps.analyze(world.id, "composition", {}, between=BETWEEN, confirm=True)
     _, idea = _asked(world.id)
@@ -129,20 +172,23 @@ def test_two_notebooks_on_the_same_patients_are_one_group_of_evidence(world):  #
     assert study.of(world.id) == shared["id"] and study.of(copy) is None and held.status(h) == "untested"
 
 
-def test_questions_from_before_studies_or_from_elsewhere_are_taken_in_once(world):  # noqa: F811
+def test_questions_kept_in_an_old_notebook_file_are_taken_in_once_and_the_copy_is_gone(world):  # noqa: F811
     q, h = _asked(world.id)
     book = questions.load(world.id)
-    # The notebook file holds a copy, so the questions are there on a computer that has never seen its study.
-    assert store.get_meta(world.id, record.META_KEY) == book
+    assert store.get_meta(world.id, record.META_KEY, "none") == "none", "the record is the one memory: no copy"
+    # A notebook from before studies: its questions in the file, no study, and a field no longer kept.
     index = study._read()  # noqa: SLF001
     index["notebooks"].pop(world.id)
     study._write(index)  # noqa: SLF001
+    old = {**book, "questions": [{**book["questions"][0], "shown_once": True}]}
+    store.put_meta(world.id, record.META_KEY, old)
     assert questions.load(world.id) == book
+    assert study.of(world.id) and store.get_meta(world.id, record.META_KEY, "none") == "none"
     questions.record(world.id, "edit", question=q, text="Do responders have fewer macrophages?")
-    assert study.of(world.id) and questions.load(world.id)["questions"][0]["text"].startswith("Do responders")
-    # Removed is removed: the copy is not read again.
+    assert questions.load(world.id)["questions"][0]["text"].startswith("Do responders")
+    # Removed is removed: nothing is read again.
     questions.record(world.id, "remove", question=q)
-    assert questions.load(world.id) == record.empty() == store.get_meta(world.id, record.META_KEY)
+    assert questions.load(world.id) == record.empty()
 
 
 def test_a_removed_question_put_back_and_a_copy_in_the_same_study_keep_apart(world):  # noqa: F811
@@ -181,9 +227,38 @@ def test_a_study_of_one_goes_with_its_notebook_and_a_named_one_stays(world):  # 
     assert not study.folder(alone).exists() and alone not in study._read()["studies"]  # noqa: SLF001
 
 
-def test_an_older_scimappro_keeps_the_questions_in_the_notebook(world, monkeypatch):  # noqa: F811
+def test_without_scimappro_the_questions_are_still_the_records(world, monkeypatch):  # noqa: F811
     monkeypatch.setattr(study, "available", lambda: False)
     q, h = _asked(world.id)
     assert questions.test(world.id, h)["status"] == "supported"
-    assert door.sync(world.id) is None and store.get_meta(world.id, record.META_KEY)["questions"][0]["id"] == q
+    assert door.sync(world.id) is None and questions.load(world.id)["questions"][0]["id"] == q
+    assert store.get_meta(world.id, record.META_KEY, "none") == "none"
     assert world.get("/questions").status_code == 200
+
+
+def test_the_ledger_counts_what_was_tried_and_what_passed(world):  # noqa: F811
+    _, right = _asked(world.id, text="Fewer macrophages, counted?", said="Macrophages are rarer, counted")
+    wrong = questions.record(world.id, "hypothesis", question=_, text="Macrophages are commoner, counted", test={
+        "tool": "composition", "params": {}, "between": BETWEEN, "row": ["Macrophage"], "expect": "higher",
+        "group": "responder"})["hypothesis"]
+    questions.test(world.id, right)
+    questions.test(world.id, wrong)
+    door.sync(world.id)
+    ledger = questions.ledger(world.id)
+    tried = ledger["tried"]
+    assert tried["tried"] >= 2 and tried["passed"] >= 1 and tried["against"] >= 1
+    assert tried["text"] == f"{tried['passed']} of {tried['tried']} comparisons passed."
+    rows = {h["id"]: h for q in ledger["questions"] for h in q["hypotheses"]}
+    assert record.tried(world.id) == tried
+    # The word decides a live test: one held down by an open objection is not counted as passed.
+    questions.record(world.id, "critique", hypothesis=right, text="The responders were biopsied later")
+    held_down = questions.ledger(world.id)["tried"]
+    assert held_down["passed"] == tried["passed"] - 1 and held_down["null"] == tried["null"] + 1
+    assert rows[right]["kind"] and rows[right]["tried"]["passed"] == rows[right]["tried"]["tried"] == 1
+    assert rows[wrong]["tried"]["against"] == rows[wrong]["tried"]["tried"] == 1
+
+
+def test_a_notebook_with_no_study_record_has_tried_nothing(world):  # noqa: F811
+    said = record.tried("no-such-notebook")
+    assert {k: said[k] for k in ("tried", "passed", "against", "null", "text")} == {
+        "tried": 0, "passed": 0, "against": 0, "null": 0, "text": ""}

@@ -178,13 +178,13 @@ def test_dependents_name_what_a_rerun_marks_out_of_date(client, guides):  # noqa
     assert started["state"]["live"]["cluster/cluster/add.label"] == "kmeans_k4"
     assert started["state"]["live"]["cluster/cluster/add.groups"] == 4
 
-    # A new version under the same column name (typed, so other settings keep it): exactly the direct readers
-    # go out of date.
+    # A new version under the same column name (typed, so other settings keep it): its readers go out of date, and
+    # what reads the names given to its groups with them.
     _ok(client.patch(f"{BASE}/notebooks/{nb}", json={"ops": [{"op": "set_params", "id": cluster,
                                                                 "params": {"seed": 1, "label": "kmeans_k4"}}]}))
     view, _ = _run(client, nb, cluster)
     outdated = {c["id"] for c in view["notebook"]["cells"] if c["state"] == "outdated"}
-    assert outdated == set(depends[cluster]["direct"])
+    assert outdated == {*depends[cluster]["direct"], *depends[cluster]["later"]}
     reasons = {c["id"]: (c.get("stale") or {}).get("reason") for c in view["notebook"]["cells"]}
     assert reasons[markers].startswith("Clustering was rerun")
     state = view["guide"]["state"]

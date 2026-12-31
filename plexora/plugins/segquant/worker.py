@@ -161,7 +161,9 @@ def op_recommend(args):
 def op_estimate(args):
     """Seconds for a call, from SCIMAP Pro's own cost model (private, so optional)."""
     try:
-        from scimappro.ai._mcp._costs import imageEstimate
+        from scimappro.catalog import costs as _costs
+
+        imageEstimate = _costs.imageEstimate
     except Exception:  # noqa: BLE001 - an estimate is never required
         return None
     try:

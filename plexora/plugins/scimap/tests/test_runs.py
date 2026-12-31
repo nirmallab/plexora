@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("scimappro")
 pytest.importorskip("spatialagents")
 
-from plexora.plugins.scimap.server import asked, assistant, credits, ideas, runs, store  # noqa: E402
+from plexora.plugins.scimap.server import asked, assistant, credits, ideas, questions, record, runs, store, study  # noqa: E402
 from plexora.plugins.scimap.tests.test_assistant import made, world  # noqa: E402, F401
 from plexora.plugins.scimap.tests.test_study_record import _asked  # noqa: E402
 
@@ -18,7 +18,11 @@ QUESTION = "Do B cells sit next to CD4 T cells more in responders?"
 
 
 @pytest.fixture
-def fresh(world):  # noqa: F811
+def fresh(world, monkeypatch):  # noqa: F811
+    from plexora.plugins.scimap.server import agenda
+
+    # The scripted answers pick their line of work by the words of the message; the guide's words would steer them.
+    monkeypatch.setattr(agenda, "guide", lambda *a, **k: "")
     store.put_meta(world.id, runs.KEY, None)
     yield world
     run = runs._load(world.id)  # noqa: SLF001
@@ -54,10 +58,11 @@ def test_a_run_makes_moves_until_nothing_more_comes_of_them_and_keeps_each_in_it
     assert started["state"] in ("working", "finished") and started["budget"] == 25
     done = _over(fresh)
     assert done["state"] == "finished" and done["ended"] in ("no_progress", "settled")
-    first, *rest = done["moves"]
-    # The first move ran the analysis; going on the same way made nothing new, and the run said so and stopped.
+    first = done["moves"][0]
+    # The first move ran the analysis. Moves that change no hypothesis's word stop the run, whatever steps they add.
     assert first["question"] == q and first["steps"] >= 1 and first["ended"] == "done"
-    assert done["ended"] == "settled" or (len(rest) == runs.STILL and not any(m["changed"] or m["steps"] for m in rest))
+    assert done["ended"] == "settled" or (len(done["moves"]) >= runs.STILL
+                                          and not any(m["changed"] for m in done["moves"][-runs.STILL:]))
     assert done["used"] == pytest.approx(sum(m["credits"] for m in done["moves"]), abs=.05)
     assert all(m["credits"] >= 0 and m["seconds"] >= 0 for m in done["moves"])
     # Its words are in the open conversation, marked as the run's.
@@ -152,17 +157,19 @@ def test_a_run_that_cannot_start_says_why(fresh, body, says):
 
 
 def test_a_question_typed_twice_is_one_question_and_an_interrupted_move_stays_paid(fresh):
+    conversations = []
     for words in ("Investigate if macrophages avoid the tumor", "find out if macrophages avoid the tumor"):
         run = _run(fresh, objective="Macrophages", questions=[], new=[words], budget=10)
         assert [q["text"] for q in run["questions"]] == ["Do macrophages avoid the tumor?"]
         runs.control(fresh.id, "finish")
-        _over(fresh)
-    done = runs.state(fresh.id)
+        conversations.append(_over(fresh)["conversation"])
     chat = assistant.service(fresh.id)
-    spent = runs._charged(chat, done["conversation"])  # noqa: SLF001
+    # The first run answered it; the second may find nothing left to do. The first run's conversation is the one paid.
+    cid = conversations[0]
+    spent = runs._charged(chat, cid)  # noqa: SLF001
     # Plexora closed while a move was under way that had spent 2 credits.
     held = {**runs._load(fresh.id), "state": "working", "used": 1.0, "budget": 3, "moves": [],  # noqa: SLF001
-            "ended": None, "move": "Working on: x", "move_from": spent - 2 * credits.CREDIT_MICRO}
+            "ended": None, "move": "Working on: x", "move_from": spent - 2 * credits.CREDIT_MICRO, "conversation": cid}
     store.put_meta(fresh.id, runs.KEY, held)
     runs.carry_on(fresh.id)
     after = _over(fresh)
@@ -191,3 +198,76 @@ def test_a_run_is_charged_for_its_own_moves_only(fresh):
     assert done["conversation"] == cid
     own = (runs._charged(chat, cid) - before) / credits.CREDIT_MICRO  # noqa: SLF001
     assert done["used"] == pytest.approx(own, abs=.05) and done["used"] == pytest.approx(sum(m["credits"] for m in done["moves"]), abs=.05)
+
+
+# -- what a run leaves alone, and when it stops ------------------------------------------------------------
+
+
+def _q(*shown, state="open", role="main"):
+    return {"id": "q", "state": state, "hypotheses": [{"role": role, "shown": s} for s in shown]}
+
+
+@pytest.mark.parametrize("question, settled", [
+    (_q(), False), (_q("untested"), False), (_q("supported"), True), (_q("supported", "untested"), False),
+    (_q("untested", state="closed"), True), (_q(state="closed"), True),
+    (_q("rejected"), True), (_q("rejected", "rejected"), True),
+    (_q("rejected", "untested"), False), (_q("rejected", "against"), True)])
+def test_what_a_person_closed_or_rejected_is_settled(question, settled):
+    assert runs._settled(question) is settled  # noqa: SLF001
+
+
+def test_an_explanation_does_not_keep_open_a_question_whose_main_hypothesis_was_rejected():
+    q = {"state": "open", "hypotheses": [{"role": "main", "shown": "rejected"},
+                                         {"role": "alternative", "shown": "untested"}]}
+    assert runs._settled(q)  # noqa: SLF001
+
+
+def _working_on(world, q):  # noqa: F811
+    """A run already under way on `q`, with room for many moves."""
+    store.put_meta(world.id, runs.KEY, {"id": "run_s", "objective": "o", "questions": [q], "budget": 50, "used": 0.0,
+                                         "state": "working", "started_at": 0, "ended_at": None, "ended": None,
+                                         "conversation": None, "move": None, "steer": None, "moves": []})
+    runs._go(world.id, "run_s")  # noqa: SLF001
+    return _over(world)
+
+
+def test_a_run_does_not_pick_a_question_a_person_closed(fresh):
+    q, _ = _asked(fresh.id, text=QUESTION, said="B cells and CD4 T cells are neighbors more often in responders",
+                  tool="interaction", row=["B cell", "CD4 T cell"], expect="higher")
+    questions.record(fresh.id, "close", question=q)
+    assert q not in [r["id"] for r in runs.offer(fresh.id)["questions"]]
+    done = _working_on(fresh, q)
+    assert done["ended"] == "settled" and not done["moves"]
+    questions.record(fresh.id, "reopen", question=q)
+    assert q in [r["id"] for r in runs.offer(fresh.id)["questions"]]
+
+
+@pytest.mark.skipif(not study.available(), reason="rejecting is kept in the study's record")
+def test_a_run_does_not_pick_a_question_whose_hypothesis_a_person_rejected(fresh):
+    q, h = _asked(fresh.id, text=QUESTION, said="B cells and CD4 T cells are neighbors more often in responders",
+                  tool="interaction", row=["B cell", "CD4 T cell"], expect="higher")
+    record.decide(fresh.id, h, "reject")
+    assert q not in [r["id"] for r in runs.offer(fresh.id)["questions"]]
+    done = _working_on(fresh, q)
+    assert done["ended"] == "settled" and not done["moves"]
+
+
+def test_two_moves_that_changed_no_word_stop_a_run_even_when_they_added_steps():
+    from plexora.intelligence.agenda import moves as agenda_moves
+    from plexora.intelligence.agenda import stop
+
+    q = {"id": "q1", "text": "x", "state": "open", "hypotheses": [
+        {"id": "h1", "text": "x", "role": "main", "status": "untested", "shown": "untested", "objections": [],
+         "test": {"tool": "interaction", "row": ["a", "b"], "expect": "higher"}}]}
+
+    def stops(*said, steered=False):
+        made = [{"changed": c, "steps": n} for c, n in said]
+        return stop.check(questions=[q], chosen=["q1"], agenda=agenda_moves.compute({"questions": [q]}),
+                          moves_made=made, steered=steered, still=runs.STILL, most=runs.MOST_MOVES)
+
+    assert stops((False, 3), (False, 2))["ended"] == "no_progress"
+    assert stops((True, 1), (False, 0), (False, 4))["ended"] == "no_progress"
+    assert stops((False, 0)) is None
+    assert stops((False, 2), (True, 0)) is None
+    assert stops((True, 2), (False, 0)) is None
+    assert stops((False, 3), (False, 2), steered=True) is None

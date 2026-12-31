@@ -33,7 +33,7 @@ window.ScimapQuestions = (function () {
 
     const badge = (word, tone) => h("span.sm-q-badge.is-" + (tone || "plain"), null, word);
     // How a statement came to be, and the step it is from: "Tested · step 3".
-    const KINDS = { observed: "Observed", tested: "Tested", reading: "Reading", assumed: "Assumed", known: "Known" };
+    const KINDS = { observed: "Observed", tested: "Tested", repeated: "Repeated", reading: "Reading", assumed: "Assumed", known: "Known" };
     const day = (at) => {
         const d = new Date(at * 1000);
         const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
@@ -124,15 +124,17 @@ window.ScimapQuestions = (function () {
             const mine = this.asking = (this.asking || 0) + 1;
             const all = this.mode === "research";
             const claim = this.claim;
-            let said, why = null, changed = null;
+            let said, why = null, changed = null, next = null;
             try {
                 // The study's home and a hypothesis's own page are read beside the questions, never instead of them.
                 const Study = window.ScimapStudy;
-                [said, why, changed] = await Promise.all([
+                [said, why, changed, , next] = await Promise.all([
                     window.ScimapApi.questions(this.id, { forms: all, map: this.mode === "map", findings: all, ideas: all }).then((r) => r.ledger),
                     all && claim ? window.ScimapApi.why(this.id, claim).then((r) => r.why, () => null) : null,
                     this.mode !== "steps" ? window.ScimapApi.changed(this.id).then((r) => r.changed, () => null) : null,
-                    this.mode === "study" && Study ? this.home().load() : null]);
+                    this.mode === "study" && Study ? this.home().load() : null,
+                    // What to do next (server/agenda.py): read with the questions, so the two never disagree.
+                    all && !claim ? window.ScimapApi.agenda(this.id).then((r) => r.agenda, () => null) : null]);
             } catch (err) {
                 this.failed = err.message;
                 if (this.mode !== "steps") this.paint();
@@ -142,6 +144,7 @@ window.ScimapQuestions = (function () {
             this.failed = null;
             if (why) this.why = why;
             if (changed) this.moved = changed;
+            if (next) this.agenda = next;
             this.take(said);
         }
 
@@ -258,7 +261,7 @@ window.ScimapQuestions = (function () {
             const head = h("div.sm-q-title", null, h("div", null, h("h1", null, "Research"), h("p", null, "Questions this notebook works on")),
                 h("span.sm-spacer"), this.draft ? null : button("New question", { icon: "plus", onclick: () => this.ask() }));
             if (!all.length && !asked.length && !this.draft) {
-                return [head, h("div.sm-empty.sm-q-empty", null, h("div", null, h("h2", null, "No question yet"),
+                return [head, this.nextCard(), h("div.sm-empty.sm-q-empty", null, h("div", null, h("h2", null, "No question yet"),
                     h("p", null, "Ask one below, or write one and choose its test before it runs.")))];
             }
             const shown = this.wide.asked ? asked : asked.slice(-CAPS.asked);
@@ -269,9 +272,15 @@ window.ScimapQuestions = (function () {
                     icon(open(part) ? "chevD" : "chevR", "xs"), h("span", null, label), h("span.sm-q-note", null, String(count))),
                 open(part) ? body() : null);
             const ideas = this.ledger.ideas.ideas.filter((i) => !i.tested && !i.step).length;
+            // How many comparisons passed, said once: in the first card with a tested hypothesis.
+            const tried = this.ledger.tried;
+            const counted = tried && tried.tried > 1
+                ? (shown.find((q) => q.hypotheses.some((x) => x.steps && x.steps.length)) || {}).id : null;
             return [head,
                 this.ledger.why ? h("p.sm-q-none", null, this.ledger.why) : null,
-                h("section.sm-q-list", { "data-part": "questions" }, this.draft ? this.composer() : null, shown.map((q) => this.question(q)),
+                this.nextCard(),
+                h("section.sm-q-list", { "data-part": "questions" }, this.draft ? this.composer() : null,
+                    shown.map((q) => this.question(q, q.id === counted ? tried : null)),
                     asked.length > CAPS.asked ? h("button.sm-q-link", { type: "button", onclick: () => { this.wide.asked = !this.wide.asked; this.paint(); } },
                         this.wide.asked ? "Show fewer" : "Show all " + asked.length + " questions", icon(this.wide.asked ? "chevD" : "chevR", "xs")) : null),
                 all.length ? fold("findings", "Found in the steps", all.length, () => this.found_(said)) : null,
@@ -452,38 +461,135 @@ window.ScimapQuestions = (function () {
                 } }, open ? "Show less" : "Reasons and limits", icon(open ? "chevD" : "chevR", "xs")) : null];
         }
 
-        question(q) {
+        /** One question: its word, its answer, how many comparisons passed (`tried`, in one card only), its
+         *  hypotheses, and its next move when "Next" above does not already show it. */
+        question(q, tried) {
+            const inNext = q.next && this.nextShown().some((m) => m.id === q.next.id);
             return h("section.sm-q-card", { "data-question": q.id },
                 h("div.sm-q-card-head", null, h("h3", null, q.text), q.badge ? badge(q.badge.word, q.badge.tone) : null,
                     iconButton("dots", "Question menu", (e) => this.questionMenu(e.currentTarget, q))),
                 this.answer(q),
+                tried ? h("p.sm-n-tried", { "data-part": "tried", "data-tooltip": "Every comparison run in this study counts, replaced ones too." }, tried.text) : null,
                 q.hypotheses.map((x) => this.row(x)),
-                q.next ? h("div.sm-q-next", null, h("span", null, "Next"), h("span.sm-q-next-text", null, this.nextWords(q),
-                    this.whyNext === q.id ? h("span.sm-q-next-why", null, q.next.why) : null), h("span.sm-spacer"),
-                q.next.why ? h("button.sm-q-link.is-inline", { type: "button", "aria-expanded": String(this.whyNext === q.id),
-                    onclick: () => { this.whyNext = this.whyNext === q.id ? null : q.id; this.paint(); } }, "Why this") : null,
-                button(q.next.label, { class: "sm-btn-sm", onclick: () => this.doNext(q) })) : null);
+                q.next && !inNext ? h("div.sm-q-next", null, h("span", null, "Next"),
+                    h("span.sm-q-next-text", { "data-tooltip": this.tip(q.next) }, q.next.title), h("span.sm-spacer"),
+                    this.moveButton(q.next)) : null);
         }
 
-        /** One hypothesis under its question: its words, what the data says, its word. */
+        /** One hypothesis under its question: its words, what the data says, its word. One chosen after its result was
+         *  on the page says so: it is a find to confirm, not a test that held. */
         row(x) {
-            const detail = x.status === "untested" ? (x.expects ? "Predicts " + x.expects : null) : x.said;
-            return h("button.sm-q-row", { type: "button", onclick: () => this.show("questions", x.id) },
+            const seen = x.status === "seen_first" || Boolean(x.test && x.test.seen_in);
+            // The result is the one line under it; a prediction is on hover, and the tag says it was seen first.
+            const detail = x.status === "untested" ? null : String(x.said || "").replace(/ It was seen before the test was declared[^.]*\./, "") || null;
+            return h("button.sm-q-row", { type: "button", onclick: () => this.show("questions", x.id),
+                "data-tooltip": x.status === "untested" && x.expects ? "Predicts " + x.expects : null },
                 h("span.sm-q-row-text", null, h("span", null, x.text, x.role === "rival" ? h("span.sm-q-role", null, "Rival") : null),
-                    detail ? h("small", null, detail) : null), badge(x.word, x.tone));
+                    detail ? h("small", null, detail) : null),
+                seen ? h("span.sm-n-seen", { "data-tooltip": "Chosen after its result was on the page" }, "Seen first") : null,
+                badge(x.word, x.tone));
         }
 
-        nextWords(q) {
-            const x = q.next.hypothesis ? q.hypotheses.find((y) => y.id === q.next.hypothesis) : null;
-            if (q.next.do === "test") return x && x.expects ? x.expects + "." : "Run the declared test.";
-            if (q.next.do === "declare") return x ? "“" + x.text + "” has no test yet." : "Choose a test.";
-            return q.hypotheses.length ? "What else could explain it?" : "What do you expect to see?";
+        // -- what to do next (server/agenda.py) -------------------------------------------------
+
+        /** The moves "Next" shows now: three, or all of them. */
+        nextShown() {
+            const a = this.agenda;
+            if (!a) return [];
+            const open = (a.moves || []).filter((m) => !m.waiting);
+            return this.wide.next ? open : open.slice(0, 3);
         }
 
-        doNext(q) {
-            if (q.next.do === "test") this.test(q.next.hypothesis);
-            else if (q.next.do === "declare") this.show("questions", q.next.hypothesis);
-            else this.write(q.id, q.hypotheses.length ? "rival" : "main");
+        /** "Next": up to three moves, each with its tier and why; pinned ones first, dismissed ones hidden. */
+        nextCard() {
+            const a = this.agenda;
+            if (!a) return null;
+            const open = (a.moves || []).filter((m) => !m.waiting);
+            const hidden = (a.hidden || []).length;
+            if (!open.length && !hidden) return null;
+            return h("section.sm-q-card.sm-n-card", { "aria-label": "Next", "data-part": "next" },
+                h("div.sm-q-card-head", null, h("h3", null, "Next"),
+                    open.length > 3 ? h("button.sm-q-link", { type: "button", onclick: () => { this.wide.next = !this.wide.next; this.paint(); } },
+                        this.wide.next ? "Fewer" : "All " + open.length) : null),
+                this.nextShown().map((m) => this.moveRow(m)),
+                hidden ? h("div.sm-n-hidden", null, h("span", null, hidden + " hidden."),
+                    h("button.sm-q-link", { type: "button", onclick: () => this.restoreMoves() }, "Bring back")) : null);
+        }
+
+        moveRow(m) {
+            const pin = iconButton("pin", m.pinned ? "Unpin" : "Pin to the top", () => this.markMove(m.pinned ? "unpin" : "pin", m.id), "sm-n-pin");
+            pin.classList.toggle("is-on", Boolean(m.pinned));
+            pin.setAttribute("aria-pressed", String(Boolean(m.pinned)));
+            return h("div.sm-n-row", { "data-move": m.id },
+                h("span.sm-n-tier", null, m.tier_name),
+                h("span.sm-n-text", { "data-tooltip": this.tip(m) }, m.title),
+                h("span.sm-n-acts", null, pin, iconButton("x", "Not now", () => this.markMove("dismiss", m.id)), this.moveButton(m)));
+        }
+
+        /** Why a move, and what it costs, said on hover: the row itself stays one line. */
+        tip(m) {
+            return [m.why, this.cost(m)].filter(Boolean).join(" · ") || null;
+        }
+
+        cost(m) {
+            return m.by === "code" ? "No credits" : m.by === "model" && this.canStart() ? "Credits" : "";
+        }
+
+        canStart() {
+            const a = this.ws.assistant;
+            return Boolean(a && a.usable() && a.canSend());
+        }
+
+        /** The button a move gets: Run when a step makes it (no model, no credits); Start when the assistant does.
+         *  With no assistant, what a person can do themselves instead: write a hypothesis, choose a test. */
+        moveButton(m, label) {
+            const q = m.question ? this.all().find((x) => x.id === m.question) : null;
+            const small = (text, onclick, disabled) => button(text, { class: "sm-btn-sm", onclick, disabled });
+            if (this.moving === m.id) return small(m.by === "code" ? "Running…" : "Starting…", null, true);
+            if (m.by === "code") return small(label || "Run", () => this.runMove(m));
+            if (m.by === "person") {
+                const idea = ((this.ledger.ideas || {}).ideas || []).find((i) => i.text === m.title);
+                return small("Open", () => { this.wide.open_ideas = true; if (idea) this.openIdea = idea.id; this.paint(); });
+            }
+            if (this.canStart()) return small(label || "Start", () => this.startMove(m));
+            if (m.kind === "frame" && q) return small("Add a hypothesis", () => this.write(q.id, "main"));
+            if (m.kind === "rival" && q) return small("Add a rival", () => this.write(q.id, "rival"));
+            if (m.kind === "predict" && m.hypothesis) return small("Choose a test", () => this.show("questions", m.hypothesis));
+            return null;
+        }
+
+        async markMove(doing, id) {
+            try {
+                this.agenda = (await window.ScimapApi.markMove(this.id, doing, id)).agenda;
+            } catch (err) { this.ws.refusal(err); return; }
+            this.load();
+        }
+
+        async restoreMoves() {
+            for (const id of (this.agenda && this.agenda.hidden) || []) {
+                try { this.agenda = (await window.ScimapApi.markMove(this.id, "restore", id)).agenda; } catch (err) { this.ws.refusal(err); return; }
+            }
+            this.load();
+        }
+
+        /** A code move: its step runs here, with no model; the page looks until it shows. */
+        async runMove(m) {
+            this.moving = m.id;
+            this.paint();
+            try {
+                this.agenda = (await window.ScimapApi.actMove(this.id, m.id)).agenda;
+            } catch (err) { this.ws.refusal(err); }
+            this.moving = null;
+            this.watch();
+        }
+
+        /** A model move: the assistant is told what to do, in the conversation; a run on now takes it as a steer. */
+        startMove(m) {
+            const a = this.ws.assistant;
+            const said = m.message || m.title;
+            this.show("steps");
+            if (a.running_()) a.run.steer(said);
+            else a.send(said, { origin: "next" });
         }
 
         questionMenu(anchor, q) {
@@ -714,8 +820,10 @@ window.ScimapQuestions = (function () {
                     { label: "Another explanation", icon: "plus", onSelect: () => this.write(q.id, "rival") },
                     { label: "A doubt about the result", icon: "warning", onSelect: () => this.edit({ kind: "critique", hypothesis: x.id }, "", "Doubt",
                         "What is wrong with it, or could explain it away? It stays weak until this is dealt with.") }]) }, "Add")),
+                w && (w.objections || []).length ? part("Objections", w.objections.map((o) => this.objection(x, o))) : null,
                 w && w.decisions.length ? part("Decisions", w.decisions.map((d) => h("div.sm-w-row", null,
-                    h("span.sm-w-text" + (d.reversed ? ".is-gone" : ""), null, d.text, d.why ? h("small", null, d.why) : null),
+                    h("span.sm-w-text" + (d.reversed ? ".is-gone" : ""), { "data-tooltip": d.why || null }, d.text),
+                    d.look_again ? h("span.sm-n-look", { "data-tooltip": d.look_again }, icon("refresh", "xs"), h("span", null, "Needs another look")) : null,
                     h("span.sm-q-from.is-far", null, d.by + (d.at ? " · " + day(d.at) : ""))))) : null,
                 x.limits.length ? part("What limits it", x.limits.map((l) => h("div.sm-w-row", null, h("span.sm-w-text", null, l)))) : null,
                 w && w.history.length > 1 ? h("section.sm-q-fold", null, h("button.sm-q-fold-line", { type: "button", "aria-expanded": String(Boolean(this.wide.history)),
@@ -724,6 +832,19 @@ window.ScimapQuestions = (function () {
                 this.wide.history ? h("div.sm-q-card.sm-w-part", null, w.history.map((r) => h("div.sm-w-row", null, badge(r.word, r.tone),
                     h("span.sm-w-text", null, r.said || ""), h("span.sm-q-from.is-far", null, r.at ? day(r.at) : "")))) : null) : null,
             ];
+        }
+
+        /** One objection on a hypothesis's page: what would rule it out, who raised it and when, what became of it,
+         *  and its move: Run when a step can test it (no credits), else Find a check (the assistant, credits). */
+        objection(x, o) {
+            const m = o.move ? { ...o.move, title: o.text, question: null } : null;
+            const tip = ["Rules it out: " + (o.rule || "not named yet"), o.by + (o.at ? ", " + day(o.at) : ""), m ? this.cost(m) : null]
+                .filter(Boolean).join(" · ");
+            return h("div.sm-w-row.sm-n-obj", { "data-objection": o.id },
+                h("span.sm-w-text", { "data-tooltip": tip }, o.text),
+                o.word ? badge(o.word, o.state === "open" ? "warn" : "plain") : null,
+                o.mine ? h("button.sm-q-link.is-inline", { type: "button", onclick: () => this.settle(x.id, o) }, "Dealt with") : null,
+                m ? this.moveButton(m, m.by === "model" ? "Find a check" : "Run") : null);
         }
 
         async decide(id, does) {

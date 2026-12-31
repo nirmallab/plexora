@@ -1,0 +1,120 @@
+{
+ "version": "6.9",
+ "hitCount": 14333,
+ "nextCursorMark": "AoIIQJMoySg1NjM3MTc4OQ==",
+ "nextPageUrl": "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=regulatory+T+cells+epithelium+proximity&cursorMark=AoIIQJMoySg1NjM3MTc4OQ%3D%3D&resultType=lite&pageSize=3&format=json",
+ "request": {
+  "queryString": "regulatory T cells epithelium proximity",
+  "resultType": "lite",
+  "cursorMark": "*",
+  "pageSize": 3,
+  "sort": "",
+  "synonym": false
+ },
+ "resultList": {
+  "result": [
+   {
+    "id": "PPR1343268",
+    "source": "PPR",
+    "doi": "10.64898/2026.10.08.757632",
+    "title": "Cellular proximity and conditional coordination in the colorectal and pancreatic tumor microenvironment: a patient-level analysis of multiplexed imaging",
+    "authorString": "Bhadury S, Frankel TL, Rao A.",
+    "pubYear": "2026",
+    "pubType": "preprint",
+    "bookOrReportDetails": {
+     "publisher": "bioRxiv",
+     "yearOfPublication": 2026
+    },
+    "isOpenAccess": "N",
+    "inEPMC": "N",
+    "inPMC": "N",
+    "citedByCount": 0,
+    "hasReferences": "Y",
+    "hasTextMinedTerms": "Y",
+    "hasDbCrossReferences": "N",
+    "hasPDF": "N",
+    "hasBook": "N",
+    "hasSuppl": "N",
+    "hasLabsLinks": "N",
+    "hasTMAccessionNumbers": "N",
+    "firstPublicationDate": "2026-10-15",
+    "firstIndexDate": "2026-10-16"
+   },
+   {
+    "id": "42884143",
+    "source": "MED",
+    "pmid": "42884143",
+    "pmcid": "PMC13665336",
+    "fullTextIdList": {
+     "fullTextId": [
+      "PMC13665336"
+     ]
+    },
+    "doi": "10.3390/ijms27198900",
+    "title": "Prehabilitation as a Strategy to Modulate the Tumor Microenvironment in Pancreatic Cancer.",
+    "authorString": "Sandeep S, Schutt J, Allenson K, Stubbins R, Zheng J, Chen SH, Dhala A.",
+    "journalTitle": "Int J Mol Sci",
+    "issue": "19",
+    "journalVolume": "27",
+    "pubYear": "2026",
+    "journalIssn": "1422-0067",
+    "pageInfo": "8900",
+    "pubType": "research-article; journal article",
+    "isOpenAccess": "Y",
+    "inEPMC": "Y",
+    "inPMC": "Y",
+    "citedByCount": 0,
+    "hasReferences": "Y",
+    "hasTextMinedTerms": "Y",
+    "hasDbCrossReferences": "N",
+    "hasPDF": "Y",
+    "hasBook": "N",
+    "hasSuppl": "Y",
+    "hasLabsLinks": "N",
+    "hasTMAccessionNumbers": "N",
+    "firstPublicationDate": "2026-10-07",
+    "firstIndexDate": "2026-10-19"
+   },
+   {
+    "id": "42708365",
+    "source": "MED",
+    "pmid": "42708365",
+    "pmcid": "PMC13564086",
+    "fullTextIdList": {
+     "fullTextId": [
+      "PMC13564086"
+     ]
+    },
+    "doi": "10.1172/jci.insight.203080",
+    "title": "Multiomic analysis identifies T cell subsets and mechanisms of epithelial interaction in idiopathic pulmonary fibrosis.",
+    "authorString": "Serezani AP, Bazzano JM, Pascoalino BD, da Silva L, Dietrich AJ, Taylor CJ, Sherrill T, Vannan A, Calvi CL, Gonzalez-Ericsson PI, Wilfong EM, Bacchetta M, Shaver CM, Ware LB, Salisbury ML, Van Kaer L, Banovich NE, Kropski JA, Blackwell TS.",
+    "journalTitle": "JCI Insight",
+    "issue": "17",
+    "journalVolume": "11",
+    "pubYear": "2026",
+    "journalIssn": "2379-3708",
+    "pageInfo": "e203080",
+    "pubType": "research-article; journal article; research support, n.i.h., extramural",
+    "isOpenAccess": "Y",
+    "inEPMC": "Y",
+    "inPMC": "Y",
+    "citedByCount": 0,
+    "hasReferences": "Y",
+    "hasTextMinedTerms": "Y",
+    "hasDbCrossReferences": "N",
+    "hasPDF": "Y",
+    "hasBook": "N",
+    "hasSuppl": "Y",
+    "hasLabsLinks": "N",
+    "hasTMAccessionNumbers": "Y",
+    "tmAccessionTypeList": {
+     "accessionType": [
+      "geo"
+     ]
+    },
+    "firstPublicationDate": "2026-09-08",
+    "firstIndexDate": "2026-09-09"
+   }
+  ]
+ }
+}

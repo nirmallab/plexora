@@ -1107,6 +1107,11 @@ def build(notebook_id, fmt, include="workflow"):
         return f"{name}.py", "text/x-python", script(document, work)
     if fmt == "ipynb":
         return f"{name}.ipynb", "application/x-ipynb+json", ipynb(document, work)
+    if fmt in ("verdicts", "verdicts.json"):
+        # Each verdict reproduced with SCIMAP Pro alone: the steps, then the judgement (reproduce.py).
+        from plexora.plugins.scimap.server import reproduce
+
+        return reproduce.build(notebook_id, fmt)
     if fmt == "html":
         return f"{name}.html", "text/html", report(document, work, _pictures(document, work))
     if fmt == "scimap":

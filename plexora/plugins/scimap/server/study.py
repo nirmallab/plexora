@@ -61,12 +61,10 @@ def _write(index) -> None:
 
 
 def available() -> bool:
-    """Whether the SCIMAP Pro installed can keep a study's record."""
-    try:
-        from scimappro.ai._inquiry import journal, study  # noqa: F401
-    except ImportError:
-        return False
-    return hasattr(journal, "settle")
+    """Whether a study's record can be kept: the record is Plexora's own, and reads each result through SCIMAP Pro."""
+    from plexora.intelligence import _scimappro
+
+    return _scimappro.available()
 
 
 # -- which study a notebook is in ---------------------------------------------------------------
@@ -147,7 +145,7 @@ def rename(study_id, title) -> dict:
 def join(notebook_id, study_id) -> dict:
     """Put a notebook in a study. Its questions move with it; its results are read again into the new record, where
     the same patients in two notebooks count once."""
-    from plexora.plugins.scimap.server import door, ideas, record, store
+    from plexora.plugins.scimap.server import door, record, store
 
     if not store.exists(notebook_id):
         raise store.UnknownNotebook(notebook_id)
@@ -159,13 +157,15 @@ def join(notebook_id, study_id) -> dict:
         if before == study_id:
             return get(study_id)
         book = record.load(notebook_id) if before else None
+        thought = record.load_ideas(notebook_id) if before else None
         if before:
             door.leave(notebook_id, before)
         index["notebooks"][notebook_id] = study_id
         _write(index)
         if book is not None:
             record.put(notebook_id, book)
-            record.keep_ideas(notebook_id, ideas.load(notebook_id))
+        if thought is not None:
+            record.keep_ideas(notebook_id, thought)
         if before:
             _tidy(before)
     return get(study_id)
@@ -203,8 +203,8 @@ def _tidy(study_id) -> None:
 
 def store_of(study_id):
     """The study's record, opened once in this process."""
-    from scimappro.ai._inquiry import mapping
-    from scimappro.ai._inquiry.store import InquiryStore
+    from plexora.intelligence.record import mapping
+    from plexora.intelligence.record.store import InquiryStore
 
     path = (folder(study_id) / "study.sqlite").resolve()
     with _lock:

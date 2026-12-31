@@ -9,8 +9,11 @@ notebook's ledger (questions.py) and the study's record (record.py) do, and this
 from __future__ import annotations
 
 import datetime
+import logging
 
 from plexora.plugins.scimap.server.adapter import RunError
+
+log = logging.getLogger("plexora.scimap.research")
 
 CHANGES = 8
 HOME_ROWS = 3
@@ -161,11 +164,19 @@ def why(notebook_id, hypothesis_id) -> dict:
             side = {"supports": "for", "challenges": "against", "contextual_support": "for",
                     "contextual_challenge": "against"}.get(link["role"], "neither")
             out[side].append(row)
+        from plexora.intelligence.record import lookagain
+
         wanted = {hypothesis_id, q["id"]}
-        for n in held.nodes("decision"):
-            if wanted & {e["dst"] for e in held.edgesFrom(n["id"], "about")}:
-                out["decisions"].append({"id": n["id"], "text": n["text"], "why": (n["props"] or {}).get("why"),
-                                         "by": _who(n["by"]), "at": _at(n["created_at"]), "reversed": n["state"] == "reversed"})
+        about = [n for n in held.nodes("decision") if wanted & {e["dst"] for e in held.edgesFrom(n["id"], "about")}]
+        try:
+            looks = lookagain.marks(held, about)
+        except Exception:  # noqa: BLE001 -- the decisions stand without the mark
+            log.warning("the decisions of %s were not checked again", hypothesis_id, exc_info=True)
+            looks = {}
+        for n in about:
+            out["decisions"].append({"id": n["id"], "text": n["text"], "why": (n["props"] or {}).get("why"),
+                                     "by": _who(n["by"]), "at": _at(n["created_at"]), "reversed": n["state"] == "reversed",
+                                     "look_again": looks.get(n["id"])})
         node = held.nodeRow(hypothesis_id) or {}
         kept = [w for w in (node.get("props") or {}).get("words") or []]
         out["history"] = [{**words.badge("untested"), "at": _at(node.get("created_at")), "said": None},
@@ -186,10 +197,52 @@ def why(notebook_id, hypothesis_id) -> dict:
         if other["id"] != h["id"]:
             out["rivals"].append({"id": other["id"], "text": other["text"], "detail": other["said"], "hypothesis": True,
                                   **{k: other[k] for k in ("shown", "word", "tone")}})
+    out["objections"] = _objections(notebook_id, asked, h, held)
+    return out
+
+
+#: What became of an objection, by its state; an open one says nothing until something ran.
+SETTLED_AS = {"ruled_out": "Ruled out", "run": "Ran: read what it shows", "addressed": "Dealt with",
+              "untestable": "Cannot be tested here"}
+
+
+def _rule(rule) -> str | None:
+    """What would rule an objection out, in words: the step and the settings the critic named."""
+    from plexora.plugins.scimap.server import tools
+
+    if not (rule or {}).get("tool"):
+        return None
+    name = (tools.TOOLS.get(rule["tool"]) or {}).get("name") or str(rule["tool"])
+    settings = "; ".join(f"{k}: {v}" for k, v in (rule.get("settings") or {}).items())
+    return f"a {name} step" + (f", {settings}" if settings else "")
+
+
+def _objections(notebook_id, asked, h, held) -> list:
+    """The objections to a hypothesis, each with what would rule it out, who raised it and when, what became of it,
+    and the agenda's move for it: run by code when a step can test it, else asked of the assistant."""
+    from plexora.intelligence.agenda import moves
+
+    from plexora.plugins.scimap.server import agenda
+
+    found = {}
+    try:
+        situation = {"questions": agenda.questions_of(asked["questions"]), **agenda._marks(notebook_id)}  # noqa: SLF001
+        found = {m["objection"]: m for m in moves.compute(situation)["moves"] if m.get("objection")}
+    except Exception:  # noqa: BLE001 -- the objections stand without their moves
+        log.warning("the moves of %s's objections were not worked out", h["id"], exc_info=True)
+    out = []
     for o in h["objections"]:
-        still = o["state"] == "open"
-        out["rivals"].append({"id": o["id"], "text": o["text"], "detail": o.get("note"), "hypothesis": False, "open": still,
-                              "word": "Still open" if still else "Dealt with", "tone": "warn" if still else "plain"})
+        critic = o.get("by") == "critic"
+        node = held.node(o["id"]) if critic and held is not None else None
+        answer = o.get("answer") or {}
+        word = SETTLED_AS.get(o["state"]) or (f"Still open: {answer['says']}" if answer.get("says") else None)
+        move = found.get(o["id"])
+        out.append({"id": o["id"], "text": o["text"], "note": o.get("note"), "rule": _rule(o.get("rule_out")),
+                    "by": "Critic" if critic else _who(o.get("by")),
+                    "at": _at((node or {}).get("created_at")) if critic else o.get("at"),
+                    "state": o["state"], "word": word, "tone": "plain" if o["state"] != "open" else "warn",
+                    "mine": not critic and o["state"] == "open",
+                    "move": {k: move.get(k) for k in ("id", "by", "kind", "message")} if move else None})
     return out
 
 
@@ -231,6 +284,8 @@ def _notebook_rows(notebooks_) -> list:
 
 def home(notebook_id) -> dict:
     """Everything the study's home shows, for the study this notebook is in (its own until it joins one)."""
+    from plexora.intelligence.belief import kinds
+
     from plexora.plugins.scimap.server import notes, questions, store, study, words
 
     card = notes.card(notebook_id)
@@ -250,7 +305,8 @@ def home(notebook_id) -> dict:
                        and h["shown"] in ("supported", "one_cohort", "against")]
             for h in settled:
                 established.append({"text": h["text"], "detail": h["said"], "notebook": one, "hypothesis": h["id"],
-                                    "pinned": h["pinned"], "badge": {k: h[k] for k in ("shown", "word", "tone")}})
+                                    "pinned": h["pinned"], "badge": {k: h[k] for k in ("shown", "word", "tone")},
+                                    "kind": kinds.WORDS.get(h.get("kind"))})
             if q["badge"] is None or q["state"] == "closed" or (settled and q["status"] == "answered"):
                 continue
             main = next((h for h in q["hypotheses"] if h["role"] == "main" and h not in settled), None)

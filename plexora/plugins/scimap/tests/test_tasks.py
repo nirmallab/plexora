@@ -102,3 +102,49 @@ def test_a_task_needs_words_and_a_known_kind(fresh):
     assert refused.status_code >= 400 and "answer first" in refused.json["message"]
     fresh.post("/tasks", task=made_["task"], do="cant")
     assert fresh.get("/tasks").json["tasks"]["done"][0]["answer"] == "Can't be done"
+
+
+def test_a_question_to_choose_from_is_asked_and_answered_with_one_of_its_choices(fresh):
+    asked = tasks.ask(fresh.id, "choose", "Which cells count as tumor?", "The data has no tumor type.",
+                      choices=["Epithelial", "Epithelial with Ki67", "Epithelial"],
+                      outcomes=[{"if": "Epithelial", "then": "Every epithelial cell is counted"},
+                                {"if": "Epithelial with Ki67", "then": "Only the dividing ones"}],
+                      by={"kind": "assistant"})
+    task, = fresh.get("/tasks").json["tasks"]["open"]
+    assert task["id"] == asked["task"] and task["kind"] == "choose" and not task["several"]
+    assert task["choices"] == ["Epithelial", "Epithelial with Ki67"]    # the same choice twice is one
+    assert task["outcomes"][1] == ["Epithelial with Ki67", "Only the dividing ones"] and task["cant"] == "You decide"
+    said = fresh.post("/tasks", task=task["id"], do="answer", value=["Epithelial", "Epithelial with Ki67"]).json["tasks"]
+    assert said["done"][0]["answer"] == "Epithelial"    # one answer was asked for
+
+
+def test_several_may_be_chosen_and_the_person_can_say_something_else(fresh):
+    asked = tasks.ask(fresh.id, "choose", "Which images leave out?", "Three look folded.", several=True,
+                      choices=["image 01", "image 04", "image 09"], by={"kind": "assistant"})
+    said = fresh.post("/tasks", task=asked["task"], do="answer", value=["image 01", "the one with the tear"]).json["tasks"]
+    assert said["done"][0]["answer"] == ["image 01", "the one with the tear"]
+
+
+def test_none_of_them_goes_alone_where_several_may_be_chosen(fresh):
+    asked = tasks.ask(fresh.id, "choose", "Which images are torn?", "Some look torn.", several=True,
+                      choices=["image 01", "image 04", "None of them"], by={"kind": "assistant"})
+    refused = fresh.post("/tasks", task=asked["task"], do="answer", value=["image 01", "None of them"])
+    assert refused.status_code >= 400 and "goes alone" in refused.json["message"]
+    said = fresh.post("/tasks", task=asked["task"], do="answer", value=["None of them"]).json["tasks"]
+    assert said["done"][0]["answer"] == ["None of them"]
+    assert tasks.alone("neither of these") and tasks.alone(" none ") and not tasks.alone("None that are folded")
+
+
+def test_you_decide_hands_the_choice_back(fresh):
+    asked = tasks.ask(fresh.id, "choose", "Median or mean?", "The two differ here.", choices=["Median", "Mean"],
+                      by={"kind": "assistant"})
+    said = fresh.post("/tasks", task=asked["task"], do="cant").json["tasks"]
+    assert said["done"][0]["answer"] == "You decide"
+
+
+@pytest.mark.parametrize("choices", [[], ["Only one"], ["a", "b", "c", "d", "e", "f"]])
+def test_a_question_to_choose_from_gives_two_to_five_choices(fresh, choices):
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    with pytest.raises(RunError):
+        tasks.ask(fresh.id, "choose", "Which?", "It matters.", choices=choices, by={"kind": "assistant"})

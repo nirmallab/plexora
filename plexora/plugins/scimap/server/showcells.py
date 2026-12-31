@@ -25,6 +25,16 @@ GAP = 12
 _COLORS = ("yellow", "gray", "cyan")
 
 
+def _has_image(project) -> bool:
+    """Whether a sample has an image to draw cells on: one made from a cell table alone has none."""
+    from plexora import api
+
+    try:
+        return bool((api.project_info(project).get("image") or {}).get("channels"))
+    except Exception:  # noqa: BLE001 -- unreadable: the gallery says why
+        return True
+
+
 def _refuse(message):
     raise RunError("invalid_input", message)
 
@@ -130,6 +140,9 @@ def show(notebook_id, group, *, column=None, image=None, n=CELLS, markers=None, 
     projects = {e["name"]: e["project"] for e in regions.images_of(document, work) if e.get("project")}
     if not id_column or not projects:
         _refuse("The cells of this data are not linked to an image, so there is no tissue to show them on.")
+    projects = {name: project for name, project in projects.items() if _has_image(project)}
+    if not projects:
+        _refuse("This data is a cell table with no images, so there is no tissue to show cells on. Read the numbers.")
     ids = _ids(path, id_column)
     held = {i: int((inside & (where == i)).sum()) for i in projects}
     if image:

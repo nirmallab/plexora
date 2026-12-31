@@ -22,8 +22,7 @@ const T0 = Date.now();
 const say = (m) => process.stderr.write(`${((Date.now() - T0) / 1000).toFixed(1)}s ${m}\n`);
 const out = { repo, failed: [], samples: [], steps: {} };
 const data = mkdtempSync(path.join(tmpdir(), "pxserver-"));
-const PYTHONPATH = [".", "../spatialagents/src", "../spatialbridge/src", "../biocognia-markers/src",
-                    "../biocognia-intelligence/src"].join(":");
+const PYTHONPATH = [".", "../spatialagents/src", "../spatialbridge/src", "../biocognia-markers/src"].join(":");
 const server = await new Promise((resolve, reject) => {
     const child = spawn(process.env.PLEXORA_PYTHON, ["-u", "-m", "plexora", "--no-browser", "--port", "0", "--data-dir", data],
         { cwd: repo, env: { ...process.env, PYTHONPATH, PLEXORA_DATA_PATH: data, PLEXORA_TELEMETRY: "off", PYTHONUNBUFFERED: "1" },

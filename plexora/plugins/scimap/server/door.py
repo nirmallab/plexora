@@ -1,6 +1,6 @@
 """The door between a notebook and its study's record: a notebook as the session SCIMAP Pro's record reads.
 
-SCIMAP Pro's investigation reads a session through one module (`scimappro.ai._inquiry.journal`): a log of finished
+SCIMAP Pro's investigation reads a session through one module (`plexora.intelligence.record.journal`): a log of finished
 runs, the table each run's result is in, and which results are out of date. `Door` answers those from a notebook, so
 the record works on notebook steps unchanged. A step made by hand and one the assistant made are the same to it.
 
@@ -16,7 +16,9 @@ What is evidence:
   a version put back counts again;
 - a step that also tests its result across samples (interaction does) gives two records, the images' and the samples'
   own (`<run>.<label>`), on the same patients, so they count once;
-- a summary with no SCIMAP Pro call behind it (Cell composition) is an observation: a description, never a test.
+- a summary with no SCIMAP Pro call behind it (Cell composition) is an observation: a description, never a test;
+- a Python step is a test only through a table its run left in the test shape (`pystep.test_of`), read by code; it
+  counts as a hypothesis's test only when declared before the run, and anything else it made is an observation.
 
 Reading is lazy, like the page's own summaries: `sync` runs when the questions, the study or the assistant ask, and
 costs one look at the notebook when nothing changed. It never holds up a run: while a step writes the file, the
@@ -36,6 +38,8 @@ MAX_LEVELS = 40
 #: Seconds a read waits for a step that is writing the file.
 WAIT = 2.0
 _lock = threading.RLock()
+#: What this thread is syncing (`syncing`).
+_here = threading.local()
 #: `{(record path, notebook): what was read}`: a sync with nothing new costs one look at the notebook.
 _seen: dict = {}
 
@@ -57,7 +61,7 @@ def _stamp(shown) -> tuple:
 
 
 class Door:
-    """One notebook, as `scimappro.ai._inquiry.journal` reads a session."""
+    """One notebook, as `plexora.intelligence.record.journal` reads a session."""
 
     def __init__(self, notebook_id, shown=None):
         from plexora.plugins.scimap.server import notebooks, store, study
@@ -97,6 +101,8 @@ class Door:
             if row["function"] is None:
                 row.update(function=f"notebook.{cell['tool']}", observation=True, label=cell["tool"], outputs=[],
                            arguments={k: v for k, v in (run.get("params") or {}).items() if k != "confirmed"})
+            elif cell["tool"] == "python":
+                self._script(row, cell, run)
             out.append(row)
             for label, call in later.items():
                 out.append({**base, "n": len(out) + 1, "execution_id": f"{ref}.{label}", "label": label,
@@ -107,6 +113,44 @@ class Door:
             for key, stamp in wrote.items():
                 writers[(key, stamp)] = ref
         return out
+
+    def _script(self, row, cell, run) -> None:
+        """A Python step's row: a test, read by code from the table its run left (`pystep.test_of`), else an
+        observation. It is a hypothesis's own test only when that test was written down before the run started."""
+        from plexora.plugins.scimap.server import notebooks, pystep
+
+        row["label"] = pystep.TOOL
+        test = None
+        if run.get("version"):
+            folder = notebooks._version_dir(self.notebook_id, cell, run["version"])  # noqa: SLF001
+            test = pystep.test_of(pystep.made_of(folder), notebooks.work_of(self.document, cell.get("data_id")))
+        if test is None:
+            row["observation"] = True
+            return
+        facts = self.facts(row["dataset"])
+        on_images = test["unit"] == facts.get("sample_column")
+        patients = (facts.get("patients") or {}) if on_images else {}
+        # Who it rests on, so that it is never read as a repeat of another result on the same patients.
+        individuals = sorted({patients.get(u, u) for u in test["units"]})
+        # Images of one patient are one patient: a test on images stands for patients only at one image a patient.
+        across = len(individuals) == len(test["units"])
+        row["script"] = {**{k: test[k] for k in ("columns", "rows", "unit", "n", "per_group")},
+                         "groups": [test["group"], test["reference"]], "individuals": individuals,
+                         "declared": across and self._declared_test(cell["id"], run)}
+
+    def _declared_test(self, cell_id, run) -> bool:
+        """Whether a hypothesis declared this step as its test before the run, and nothing on the page had shown the
+        row first."""
+        from plexora.plugins.scimap.server import record
+
+        if not hasattr(self, "_book"):
+            self._book = record.load(self.notebook_id)
+        for h in self._book["hypotheses"].values():
+            ran, test = h.get("ran") or {}, h.get("test")
+            if test and not test.get("seen_in") and cell_id in (ran.get("answer"), ran.get("cell")) \
+                    and (run.get("started_at") or 0) >= test["declared_at"]:
+                return True
+        return False
 
     def rows_of(self, cell_id) -> list:
         return [r for r in self.log if r["cell_id"] == cell_id]
@@ -218,8 +262,8 @@ class Door:
 def vocabulary(notebook_id, data_id="main", document=None) -> dict:
     """What a dataset holds, in the shape the record's cohorts and hypotheses read. From what the notebook already
     knows: the file is not opened."""
-    from scimappro.ai._inquiry import cohorts, mapping
-    from scimappro.ai._inquiry._text import digest, tokens
+    from plexora.intelligence.record import cohorts, mapping
+    from plexora.intelligence.record._text import digest, tokens
 
     from plexora.plugins.scimap.server import notebooks, store, tools
 
@@ -276,6 +320,12 @@ def seen_before(notebook_id, when) -> list:
 # -- keeping the record up to date ---------------------------------------------------------------
 
 
+def syncing(notebook_id) -> bool:
+    """Whether this thread is bringing the record up to date now. A result is put in the page's own words there
+    (`Door.describe`), which reads the questions, which ask for the record: the record as it is answers those."""
+    return notebook_id in getattr(_here, "ids", ())
+
+
 def sync(notebook_id, shown=None):
     """The study's record, brought up to date with the notebook's steps; None where none can be kept. A step whose
     result cannot be read is left for the next time and never stops the page."""
@@ -289,25 +339,31 @@ def sync(notebook_id, shown=None):
         return None
     with _lock:
         held = study.store_of(study.ensure(notebook_id))
+        if syncing(notebook_id):
+            return held
         key, stamp = (str(held.path), notebook_id), _stamp(shown)
         if _seen.get(key) == (stamp, held.revision()):
             return held
+        _here.ids = {*getattr(_here, "ids", ()), notebook_id}
         try:
             whole = _sync(notebook_id, held, shown)
         except Exception:  # noqa: BLE001 -- the page's own answers do not wait for the record
             log.exception("record of %s", notebook_id)
             return held
+        finally:
+            _here.ids = _here.ids - {notebook_id}
         if whole:
             _seen[key] = (stamp, held.revision())
         return held
 
 
 def _sync(notebook_id, held, shown) -> bool:
-    from scimappro.ai._inquiry import journal, mapping
+    from plexora.intelligence.record import journal, mapping
 
     door = Door(notebook_id, shown)
     whole = True
     try:
+        _same_data(notebook_id, held, door)
         for dataset in sorted({e["dataset"] for e in held.evidenceList() if _of(e["dataset"], notebook_id)}):
             journal.settle(door, held, dataset, aliasesFor=lambda c: mapping.aliasesFor(held, c))
         for row in door.log:
@@ -321,7 +377,35 @@ def _sync(notebook_id, held, shown) -> bool:
     finally:
         door.close()
     _link_tests(notebook_id, held, door)
+    from plexora.plugins.scimap.server import critic
+
+    critic.settle(held)  # an objection a run has since answered lets go, or stands, by code
     return whole
+
+
+def _same_data(notebook_id, held, door) -> None:
+    """A subset of the notebook's data is the same tissue, cut smaller: its results bear on a hypothesis about
+    the data as tests of it, never as another cohort's (which would drop a null and could read as a repeat)."""
+    from plexora.intelligence.record import actions, mapping, propagate
+
+    main = dataset_of(notebook_id)
+    parts = sorted({r["dataset"] for r in door.log if r["dataset"] != main and _of(r["dataset"], notebook_id)
+                    and held.relationship(main, r["dataset"]) is None})
+    if not parts:
+        return
+
+    def work(tx):
+        for part in parts:
+            because = {"kind": "cohort", "a": main, "b": part}
+            _row, diff = actions.relateCohorts(tx, main, part, "matched_same_specimen",
+                                               by={"kind": "system", "name": "plexora"},
+                                               aliasesFor=lambda c: mapping.aliasesFor(tx, c))
+            propagate.finish(tx, diff, because)
+
+    try:
+        held.transact(f"same-data:{notebook_id}:{','.join(parts)}", work, actor={"kind": "system", "name": "plexora"})
+    except Exception:  # noqa: BLE001 -- the record is kept without it, as before
+        log.warning("the subsets of %s were not tied to its data", notebook_id, exc_info=True)
 
 
 def _of(dataset, notebook_id) -> bool:
@@ -330,7 +414,7 @@ def _of(dataset, notebook_id) -> bool:
 
 def _link_tests(notebook_id, held, door) -> None:
     """Each hypothesis's own test linked to it, whatever its words matched: the step it was declared to run."""
-    from scimappro.ai._inquiry import propagate
+    from plexora.intelligence.record import propagate
 
     from plexora.plugins.scimap.server import record
 
@@ -362,6 +446,25 @@ def _link_tests(notebook_id, held, door) -> None:
         held.transact(f"tests:{notebook_id}:{held.revision()}", work, actor={"kind": "system", "name": "scimappro"})
 
 
+def declared(notebook_id, book=None) -> set:
+    """`{(hypothesis, execution ref)}`: the runs that are a hypothesis's own test, started after the test was
+    written down. Read from the notebook's document alone, for the count of what was tried."""
+    from plexora.plugins.scimap.server import lineage, record, store
+
+    book = book or record.load(notebook_id)
+    cells = {c["id"]: c for c in store.load(notebook_id)["cells"]}
+    out = set()
+    for h in book["hypotheses"].values():
+        ran, test = h.get("ran") or {}, h.get("test")
+        if not test:
+            continue
+        for cell_id in (ran.get("answer"), ran.get("cell")):
+            run = lineage.shown_run(cells[cell_id]) if cell_id in cells else None
+            if run and (run.get("started_at") or 0) >= test["declared_at"]:
+                out.add((h["id"], ref_of(notebook_id, run["run_id"])))
+    return out
+
+
 def leave(notebook_id, study_id) -> None:
     """A notebook leaves a study: its questions go with it, its results stop counting there."""
     from plexora.plugins.scimap.server import record, study
@@ -372,7 +475,7 @@ def leave(notebook_id, study_id) -> None:
     mine = [e for e in held.evidenceList() if _of(e["dataset"], notebook_id) and e["validity"] in ("valid", "duplicate")]
 
     def work(tx):
-        from scimappro.ai._inquiry import propagate
+        from plexora.intelligence.record import propagate
 
         record.write(tx, notebook_id, record.read(tx, notebook_id), record.empty())
         record.write_ideas(tx, notebook_id, {})

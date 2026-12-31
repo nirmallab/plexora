@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("scimappro")
 pytest.importorskip("spatialagents")
 
-from scimappro.ai._mcp import _lookup  # noqa: E402
+from plexora.intelligence import lookups as _lookup  # noqa: E402
 
 from plexora.plugins.scimap.server import assistant, ideas, lookups  # noqa: E402
 from plexora.plugins.scimap.server.adapter import RunError  # noqa: E402

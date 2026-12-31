@@ -161,6 +161,7 @@ window.ScimapRun = (function () {
                 disabled: credits !== null && credits < b, onclick: () => { budget = b; other.hidden = true; paintSeg(); } }, String(b))),
             h("button", { type: "button", role: "radio", "aria-checked": String(!other.hidden), onclick: () => { other.hidden = false; other.focus(); paintSeg(); } }, "Other"));
             paintSeg();
+            const held = this.setAside(offer.set_aside);
             this.ws.dialog((close) => {
                 const start = async () => {
                     const chosen = boxes.filter((b) => b.box.checked).map((b) => b.q.id);
@@ -175,6 +176,8 @@ window.ScimapRun = (function () {
                     const spend = other.hidden ? budget : parseInt(other.value, 10);
                     if (!spend) { other.focus(); return; }
                     try {
+                        // Patients set aside, or brought back: the person's decision, kept before the run looks at anything.
+                        if (held && held.changed()) await API.assistant.sayRun(this.id, held.body());
                         this.run = (await API.assistant.sayRun(this.id, { do: "start", objective: goal, questions: chosen, new: asked, budget: spend })).run;
                     } catch (err) { this.ws.refusal(err); return; }
                     close();
@@ -191,6 +194,7 @@ window.ScimapRun = (function () {
                         h("div", null, h("span.sm-r-label", null, "Questions"),
                             h("div.sm-r-questions", null, boxes.map(({ q, box }) => h("label.sm-r-q" + (q.can ? "" : ".is-off"), null, box,
                                 h("span", null, q.text, q.why ? h("small", null, q.why) : null))), extra)),
+                        held ? held.node : null,
                         h("div", null, h("span.sm-r-label", null, "It asks you first"),
                             h("p.sm-r-note", null, "Before changing your files, downloading more than 2 GB, or stating a difference between patient groups.")),
                         h("div.sm-r-spend", null, h("div", null, h("span.sm-r-label", null, "Budget"),
@@ -199,6 +203,38 @@ window.ScimapRun = (function () {
             }, { width: 600 });
         }
     }
+
+    /** Patients set aside for confirmation (server/holdout.py `offer`): the sheet's section, its choice, and what to
+     *  send when Start is pressed. Null when the offer could not be read. */
+    Run.prototype.setAside = function (said) {
+        if (!said) return null;
+        const head = h("span.sm-r-label", { "data-tooltip": "A find nobody wrote down first stays a trend until a test written down first "
+            + "confirms it in patients that did not suggest it. Set-aside patients stay out of every look until then." },
+        "Patients set aside for confirmation");
+        if (!said.can) {
+            return { changed: () => false, body: () => null, node: h("div.sm-r-held", null, head, h("p.sm-r-note", null, said.why || "Not offered for this cohort.")) };
+        }
+        const kept = said.held_per_group || {};
+        const groups = Object.keys(kept);
+        const out = groups.reduce((sum, g) => sum + (Number(kept[g]) || 0), 0);
+        const all = said.on ? null : groups.reduce((sum, g) => sum + (Number((said.per_group || {})[g]) || 0), 0);
+        const by = groups.map((g) => kept[g] + " from " + g).join(" and ");
+        let on = Boolean(said.on);
+        const option = (value, title, tip) => {
+            const input = h("input", { type: "radio", name: "sm-r-held", onchange: () => { on = value; paint(); } });
+            input.checked = on === value;
+            return { input, node: h("label.sm-r-opt", { "data-tooltip": tip }, input, h("span", null, title)) };
+        };
+        const set = option(true, all ? "Set aside " + out + " of " + all + " patients" : "Set aside " + out + " patients",
+            by + ", chosen by a fixed seed. Saved as your decision.");
+        const every = option(false, "Look at every patient", "Finds nobody wrote down first stay trends.");
+        const paint = () => [set, every].forEach((o) => o.node.classList.toggle("is-on", o.input.checked));
+        paint();
+        return { changed: () => on !== Boolean(said.on),
+            body: () => ({ do: "set_aside", on, group_by: said.group_by }),
+            node: h("div.sm-r-held", null, head,
+                h("div.sm-r-opts", { role: "radiogroup", "aria-label": "Patients set aside for confirmation" }, set.node, every.node)) };
+    };
 
     function seen(id) {
         try { return window.localStorage.getItem(SEEN) === id; } catch (err) { return false; }

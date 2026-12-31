@@ -14,7 +14,7 @@ import logging
 
 from flask import request
 
-from plexora.plugins.scimap.server import asked, door, notebooks, questions, record, store
+from plexora.plugins.scimap.server import asked, notebooks, questions, store
 from plexora.plugins.scimap.server.routes import _body, _guarded, _ok, scimap_bp
 
 log = logging.getLogger("plexora.scimap.questions")
@@ -25,9 +25,7 @@ def _say(notebook_id, forms=False, graph=False, findings=False, ideas=False):
         raise store.UnknownNotebook(notebook_id)
     asked.catch_up(notebook_id)
     shown = notebooks.view(notebook_id)
-    door.sync(notebook_id, shown)
-    out = questions.ledger(notebook_id, shown)
-    record.keep_words(notebook_id, [h for q in out["questions"] for h in q["hypotheses"]])
+    out = questions.ledger(notebook_id, shown)  # brings the study's record up to date and keeps the words
     if forms:
         out["forms"] = questions.forms(notebook_id, shown)
     if findings or ideas or graph:
@@ -124,3 +122,37 @@ def say_idea(notebook_id):
         if made.get("declared") and made.get("hypothesis"):
             _start(notebook_id, made["hypothesis"])
     return _ok(made=made, ledger=_say(notebook_id, ideas=True, findings=True))
+
+
+# -- what this study is (profile.py) -------------------------------------------------------------------------
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/profile", methods=["GET"])
+@_guarded
+def get_profile(notebook_id):
+    """The study's profile: each field with where it came from, its three lines and what is not known here."""
+    from plexora.plugins.scimap.server import profile
+
+    if not store.exists(notebook_id):
+        raise store.UnknownNotebook(notebook_id)
+    return _ok(**profile.view(notebook_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/profile", methods=["POST"])
+@_guarded
+def set_profile(notebook_id):
+    """`{field, value, why}`: a person's word for one field; `{field, clear: true}` takes it back."""
+    from plexora.plugins.scimap.server import profile
+
+    if not store.exists(notebook_id):
+        raise store.UnknownNotebook(notebook_id)
+    body = _body()
+    try:
+        if body.get("clear"):
+            return _ok(**profile.clear(notebook_id, str(body.get("field") or "")))
+        return _ok(**profile.correct(notebook_id, str(body.get("field") or ""), body.get("value"),
+                                     why=str(body.get("why") or "")))
+    except (ValueError, KeyError) as e:
+        from plexora.plugins.scimap.server.adapter import RunError
+
+        raise RunError("invalid_input", str(e)) from e

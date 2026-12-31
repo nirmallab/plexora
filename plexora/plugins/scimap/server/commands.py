@@ -4,7 +4,7 @@ An analysis is a step, and code of the assistant's own is a `python` step
 (pystep.py): both stay on the page and can be undone. What lies around the
 analysis -- downloading a table, unpacking an archive, running a program that
 is not Python -- needs the computer itself. BioCognia Intelligence has those
-tools (`biocognia_intelligence.computer`); this puts them in a notebook:
+tools (`plexora.intelligence.computer`); this puts them in a notebook:
 
 * the shell starts in the notebook's files folder (`pystep.files_of`), which
   is what a `python` step reads, so a file fetched here is used there;
@@ -57,10 +57,8 @@ def available() -> bool:
 
     if _work.mode() == "cooperative":
         return False
-    try:
-        from biocognia_intelligence import computer
-    except ImportError:
-        return False
+    from plexora.intelligence import computer
+
     return bool(computer.enabled())
 
 
@@ -82,7 +80,7 @@ def forget(notebook_id) -> None:
     if not (root / "computer" / "jobs").is_dir():
         return
     try:
-        from biocognia_intelligence import computer
+        from plexora.intelligence import computer
 
         computer.stop_all(root)
     except Exception:  # noqa: BLE001 -- the notebook goes either way
@@ -90,7 +88,7 @@ def forget(notebook_id) -> None:
 
 
 def _folder(notebook_id):
-    from biocognia_intelligence.folders import WorkspaceFolder
+    from plexora.intelligence.folders import WorkspaceFolder
 
     from plexora.plugins.scimap.server import pystep, store
 
@@ -105,7 +103,7 @@ def _folder(notebook_id):
 
 
 def _class():
-    from biocognia_intelligence import computer
+    from plexora.intelligence import computer
 
     class NotebookComputer(computer.ComputerTools):
         def __init__(self, root, *, notebook_id, stopped, **options):

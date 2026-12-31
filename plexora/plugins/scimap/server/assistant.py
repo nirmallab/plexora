@@ -302,9 +302,9 @@ def _limits_of_claims() -> str:
 
 def _skill(name) -> str:
     try:
-        from scimappro.ai import readSkill
+        from scimappro.catalog import skills as _skills
 
-        return str(readSkill(name) or "")
+        return str(_skills.readSkill(name) or "")
     except Exception:  # noqa: BLE001 -- a SCIMAP Pro without skills still answers
         return ""
 
@@ -312,19 +312,73 @@ def _skill(name) -> str:
 DISCLOSURE = "Answers are written by AI. Check them against the steps they cite."
 
 
-def profile():
+#: Hold a finished answer to its steps before the turn ends and let the model answer again once (`_answer_problem`).
+#: The page sets the first answer aside on the runner's `revising` event, with why (`set_aside`).
+ANSWER_RETRY = True
+#: What the last answer check found, by notebook: said with the `set_aside` event that follows `revising`.
+_DOUBTED: dict = {}
+#: The study card in place of the turns history compaction drops: at most this many characters.
+CARD_CHARS = 4_000
+
+
+def _card_of(notebook_id):
+    """What stands in for the dropped turns: the study's card (the objective, the question in hand with its
+    hypotheses and words, what was tried, what waits on the person), so no question is lost to compaction."""
+    def made(dropped):
+        from plexora.plugins.scimap.server import profile as study_profile
+
+        return study_profile.card(notebook_id, budget=CARD_CHARS)
+
+    return made
+
+
+def _answer_problem(notebook_id):
+    """The answer check (answercheck.py) as the runner asks it: a note to answer again with, or None."""
+    def check(text):
+        from plexora.plugins.scimap.server import answercheck
+
+        found = answercheck.after_answer(notebook_id, text)
+        doubts = (found or {}).get("doubts") or []
+        if not doubts:
+            return None
+        _DOUBTED[notebook_id] = doubts[:4]
+        said = "; ".join(f"\"{d['text']}\" {d['why']}" for d in doubts[:4])
+        return ("[Before this answer is shown: the steps do not hold all of it. " + said + ". Answer again from the "
+                "steps, saying only what they hold; run nothing new.]")
+
+    return check
+
+
+def short_why(doubts) -> str:
+    """The first doubt's reason in a few words, for the page's line: "it compares groups of samples, and ...". """
+    why = " ".join(str((doubts or [{}])[0].get("why") or "").split())
+    first = re.split(r"(?<=[.!?])\s+", why, maxsplit=1)[0].rstrip(".!? ")
+    return (first[:1].lower() + first[1:])[:160] if first else ""
+
+
+def profile(notebook_id=None):
+    import dataclasses
+
     from spatialagents.runner import ChatProfile
     from spatialagents.tools import LIST_SKILLS, SERVER_INFO
 
     from plexora.ai.harness.prefix import subagent_brief
 
+    hooks = {}
+    if notebook_id is not None:
+        # A runtime without the hooks runs without them: the plain summary, and the check after the answer.
+        known = {f.name for f in dataclasses.fields(ChatProfile)}
+        if "summarize" in known:
+            hooks["summarize"] = _card_of(notebook_id)
+        if ANSWER_RETRY and "check_answer" in known:
+            hooks["check_answer"] = _answer_problem(notebook_id)
     return ChatProfile(
         prefix=prefix, subagent_brief=subagent_brief, disclosure=DISCLOSURE, turn_task="chat.turn",
         subagent_task="chat.subagent", feature="chat",
         summary_heading="[Summary of the earlier conversation, made when it grew long]",
         tool_descriptions={LIST_SKILLS: "SCIMAP Pro's guides: name and when to read each.",
                            SERVER_INFO: "Which SCIMAP Pro and Plexora this is, and what this conversation may do."},
-        **({"programs": True} if _programs() else {}))
+        **hooks, **({"programs": True} if _programs() else {}))
 
 
 # -- its tools -------------------------------------------------------------------------------
@@ -593,7 +647,7 @@ def _backend_class():
 
         def skills(self):
             try:
-                from scimappro.ai import _skills
+                from scimappro.catalog import skills as _skills
 
                 return [{"name": r["name"], "title": r["name"].replace("-", " "), "when": r.get("description") or ""}
                         for r in _skills.summaries()]
@@ -787,13 +841,20 @@ def _service_class():
             self._session = session
             store = _store_class()(self.root)
             store.heard = self._heard
+            # The answer may be as long as the task allows (the runtime's own default is a quarter of it), and each
+            # call is traced beside the conversations, on this computer: what a role or a move cost is counted there.
+            runner_options = {"max_tokens": _turn_tokens(), **(runner_options or {})}
             super().__init__(store, gateway_factory=gateway_factory or _gateway, backend_factory=self._backend_of,
-                             profile=profile(), offload_root=self.root / "results", runner_options=runner_options)
+                             profile=profile(notebook_id), offload_root=self.root / "results",
+                             runner_options=runner_options,
+                             trace=_trace_at(self.root))
             self._turns: dict = {}
             #: Conversations whose last turn has said its last word.
             self._over: set = set()
             #: Conversations known to hold this Plexora's tools and instructions (`_renew`).
             self._renewed: set = set()
+            #: The tasks being left for the person, by tool call: said in the conversation once left (`task`).
+            self._asking: dict = {}
 
         # -- what a conversation is given
 
@@ -933,6 +994,16 @@ def _service_class():
                 self.note(cid, f"[Standing instructions from the person: {words}]" if words
                           else "[Standing instructions withdrawn: none apply now.]")
                 facts["told_words"] = words
+            try:
+                from plexora.plugins.scimap.server import profile
+
+                study = "\n".join(profile.lines(self.notebook_id))
+            except Exception:  # noqa: BLE001 -- the conversation goes on without it
+                study = record.get("told_study") or ""
+            if study != (record.get("told_study") or ""):
+                if study:
+                    self.note(cid, f"[What this study is, read from the data and what the person said:\n{study}]")
+                facts["told_study"] = study
             people = notes.person_index()
             if people != (record.get("told_people") or ""):
                 self.note(cid, f"[What this person asked you to remember, in every notebook:\n{people}]" if people
@@ -965,6 +1036,11 @@ def _service_class():
                 self._cited(cid, event.get("text"))
             if event.get("event") == "done":
                 self._checked(cid, event.get("text"))
+            if event.get("event") == "revising" and not event.get("agent"):
+                # The first answer did not hold to its steps: the page sets it aside, saying why.
+                doubts = _DOUBTED.pop(self.notebook_id, [])
+                self.store.append_event(cid, {"event": "set_aside", "why": short_why(doubts), "doubts": doubts})
+            self._asked(cid, event)
             if event.get("event") == "anchor":
                 self._over.discard(cid)
             if event.get("event") == "turn_finished":
@@ -980,6 +1056,9 @@ def _service_class():
                     from plexora.plugins.scimap.server import usage
 
                     usage.turn_ended(held)
+                    from plexora.plugins.scimap.server import learning
+
+                    learning.note_turn(self.notebook_id, self, cid, held)  # the study's ledger; never raises
                 if held is not None and held.stop_at:
                     self.store.append_event(cid, {"event": "limit", "reached": held.stop_at, "turn": held.number})
                     held.stop_at = None
@@ -987,6 +1066,20 @@ def _service_class():
                 from plexora.plugins.scimap.server import ideas
 
                 ideas.after_turn(self.notebook_id)
+
+        def _asked(self, cid, event):
+            """A task left for the person (`scimap_ask_person`): the conversation names it, so the page shows it there."""
+            kind = event.get("event")
+            if kind == "tool_call" and event.get("tool") == "scimap_ask_person" and not event.get("agent"):
+                title = " ".join(str((event.get("arguments") or {}).get("title") or "").split())[:200]
+                if title:
+                    self._asking[event.get("tool_use_id")] = title
+            elif kind == "tool_result" and event.get("tool_use_id") in self._asking:
+                title = self._asking.pop(event.get("tool_use_id"))
+                if event.get("ok") is not False:
+                    from plexora.plugins.scimap.server import tasks
+
+                    self.store.append_event(cid, {"event": "task", "task": tasks._id(self.notebook_id, title)})  # noqa: SLF001
 
         def said(self, cid) -> list:
             """What the person wrote in this conversation: an address they gave may be opened (lookups.py)."""
@@ -1123,6 +1216,26 @@ def _service_class():
             return rows
 
     return NotebookChat
+
+
+def _turn_tokens() -> int:
+    """The most a conversation turn may write: the `chat.turn` task's own cap (plexora/ai/tasks.yaml)."""
+    try:
+        from plexora.ai import tasks
+
+        return int(tasks.tasks()["chat.turn"].max_tokens)
+    except Exception:  # noqa: BLE001 -- the runtime's default then
+        return 8192
+
+
+def _trace_at(root):
+    try:
+        from plexora.ai.harness.trace import TraceStore
+
+        return TraceStore(Path(root) / "trace.sqlite")
+    except Exception:  # noqa: BLE001 -- a conversation runs untraced
+        log.warning("the conversations of %s are not traced", root, exc_info=True)
+        return None
 
 
 def parted(text) -> tuple:

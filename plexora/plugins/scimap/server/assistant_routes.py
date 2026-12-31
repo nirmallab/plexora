@@ -173,7 +173,7 @@ def _conversation(chat, given) -> str:
 #: What an event tells the page. Usage and the model's own bookkeeping stay out: the ring reads the balance.
 SHOWN = ("anchor", "user_message", "turn_started", "text_delta", "text", "tool_call", "tool_result", "step", "show", "file", "viewer", "note", "live",
          "approval_requested", "approval_decided", "error", "retrying", "paused", "stopped", "limit", "decided", "checklist",
-         "done", "turn_finished", "control", "cites", "sources", "checks")
+         "done", "turn_finished", "control", "cites", "sources", "checks", "revising", "set_aside", "task")
 
 
 @_route("/events", methods=["GET"])
@@ -185,7 +185,10 @@ def assistant_events(notebook_id):
     after = max(0, request.args.get("after", 0, type=int) or 0)
     wait = 0.0 if _work.mode() == "cooperative" else min(WAIT_S, max(0.0, request.args.get("wait", 0, type=float)))
     said = chat.events(cid, after, wait if chat.running(cid) and cid not in chat._over else 0.0)  # noqa: SLF001
-    return _ok(conversation=cid, events=[e for e in said["events"] if e.get("event") in SHOWN], after=said["after"],
+    from plexora.plugins.scimap.server import summaries
+
+    shown = summaries.answers_look_again(notebook_id, [e for e in said["events"] if e.get("event") in SHOWN])
+    return _ok(conversation=cid, events=shown, after=said["after"],
                running=said["running"] and cid not in chat._over,  # noqa: SLF001
                pending=said["control"]["pending_approvals"])
 
@@ -244,7 +247,7 @@ def assistant_run(notebook_id):
         raise store.UnknownNotebook(notebook_id)
     if request.args.get("offer") == "1":
         _chat(notebook_id)
-        return _ok(offer=runs.offer(notebook_id))
+        return _ok(offer={**runs.offer(notebook_id), "set_aside": _set_aside(notebook_id)})
     from plexora.plugins.scimap.server import jobs
 
     jobs.saw(notebook_id)
@@ -257,6 +260,19 @@ def assistant_run(notebook_id):
     return _ok(run=said)
 
 
+def _set_aside(notebook_id) -> dict | None:
+    """What the sheet offers about setting patients aside for confirmation (`holdout.offer`); None where it cannot say."""
+    from plexora.plugins.scimap.server import holdout
+
+    try:
+        return holdout.offer(notebook_id)
+    except Exception:  # noqa: BLE001 -- the sheet opens without it
+        import logging
+
+        logging.getLogger(__name__).warning("the set-aside offer of %s was not read", notebook_id, exc_info=True)
+        return None
+
+
 @_route("/run", methods=["POST"])
 def assistant_run_control(notebook_id):
     from plexora.plugins.scimap.server import runs
@@ -264,6 +280,12 @@ def assistant_run_control(notebook_id):
     _chat(notebook_id)
     body = _body()
     do = str(body.get("do") or "")
+    if do == "set_aside":
+        # Patients set aside for confirmation, chosen on the sheet: a person's decision, off unless chosen.
+        from plexora.plugins.scimap.server import holdout
+
+        return _ok(set_aside=holdout.choose(notebook_id, bool(body.get("on")), group_by=body.get("group_by"),
+                                            why=body.get("why"), by={"kind": "person"}))
     if do == "start":
         return _ok(run=runs.start(notebook_id, body.get("objective"), body.get("questions") or [], body.get("budget"),
                                      new=body.get("new") or []))

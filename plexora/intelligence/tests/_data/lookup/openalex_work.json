@@ -1,0 +1,644 @@
+{
+ "id": "https://openalex.org/W4308868327",
+ "doi": "https://doi.org/10.3389/fimmu.2022.1015283",
+ "display_name": "Spatial architecture of regulatory T-cells correlates with disease progression in patients with nasopharyngeal cancer",
+ "publication_year": 2022,
+ "cited_by_count": 21,
+ "primary_topic": {
+  "display_name": "Cancer Immunotherapy and Biomarkers",
+  "field": {
+   "display_name": "Medicine"
+  },
+  "domain": {
+   "display_name": "Health Sciences"
+  }
+ },
+ "abstract_inverted_index": {
+  "Background:": [
+   0
+  ],
+  "The": [
+   1,
+   63,
+   79,
+   96,
+   133,
+   233
+  ],
+  "prognostic": [
+   2,
+   26,
+   195
+  ],
+  "significance": [
+   3
+  ],
+  "of": [
+   4,
+   28,
+   40,
+   52,
+   68,
+   89,
+   93,
+   98,
+   147,
+   214,
+   217,
+   226,
+   231,
+   252
+  ],
+  "tumor-infiltrating": [
+   5
+  ],
+  "lymphocytes": [
+   6
+  ],
+  "(TILs)": [
+   7
+  ],
+  "and": [
+   8,
+   32,
+   47,
+   65,
+   107,
+   140,
+   149,
+   161,
+   180,
+   189,
+   220,
+   255
+  ],
+  "programmed": [
+   9
+  ],
+  "cell": [
+   10
+  ],
+  "death-ligand": [
+   11
+  ],
+  "1": [
+   12
+  ],
+  "(PD-L1)": [
+   13
+  ],
+  "in": [
+   14,
+   35,
+   113,
+   144
+  ],
+  "nasopharyngeal": [
+   15
+  ],
+  "carcinoma": [
+   16
+  ],
+  "(NPC)": [
+   17
+  ],
+  "is": [
+   18
+  ],
+  "controversial.": [
+   19
+  ],
+  "This": [
+   20,
+   244
+  ],
+  "study": [
+   21,
+   245
+  ],
+  "aims": [
+   22
+  ],
+  "to": [
+   23,
+   58,
+   84,
+   187
+  ],
+  "investigate": [
+   24
+  ],
+  "the": [
+   25,
+   48,
+   53,
+   74,
+   86,
+   145,
+   208,
+   221,
+   249
+  ],
+  "value": [
+   27
+  ],
+  "TIL": [
+   29,
+   69
+  ],
+  "infiltration": [
+   30,
+   70,
+   125
+  ],
+  "composition": [
+   31
+  ],
+  "spatial": [
+   33,
+   66
+  ],
+  "architecture": [
+   34
+  ],
+  "NPC.": [
+   36
+  ],
+  "Methods:": [
+   37
+  ],
+  "A": [
+   38
+  ],
+  "total": [
+   39
+  ],
+  "121": [
+   41
+  ],
+  "patients": [
+   42,
+   55,
+   114
+  ],
+  "with": [
+   43,
+   115,
+   129,
+   175
+  ],
+  "NPC": [
+   44,
+   198
+  ],
+  "were": [
+   45,
+   56,
+   71,
+   110,
+   169,
+   191
+  ],
+  "included": [
+   46,
+   54
+  ],
+  "archived": [
+   49
+  ],
+  "tumor": [
+   50
+  ],
+  "tissues": [
+   51
+  ],
+  "retrieved": [
+   57
+  ],
+  "construct": [
+   59
+  ],
+  "a": [
+   60
+  ],
+  "tissue": [
+   61
+  ],
+  "microarray.": [
+   62
+  ],
+  "density": [
+   64
+  ],
+  "distribution": [
+   67
+  ],
+  "analyzed": [
+   72
+  ],
+  "using": [
+   73
+  ],
+  "multiplex": [
+   75
+  ],
+  "fluorescent": [
+   76
+  ],
+  "immunohistochemistry": [
+   77
+  ],
+  "staining.": [
+   78
+  ],
+  "Gcross": [
+   80
+  ],
+  "function": [
+   81
+  ],
+  "was": [
+   82,
+   126,
+   246
+  ],
+  "calculated": [
+   83
+  ],
+  "quantify": [
+   85
+  ],
+  "relative": [
+   87
+  ],
+  "proximity": [
+   88,
+   146,
+   186
+  ],
+  "any": [
+   90
+  ],
+  "two": [
+   91
+  ],
+  "types": [
+   92
+  ],
+  "cells.": [
+   94
+  ],
+  "Findings:": [
+   95
+  ],
+  "densities": [
+   97
+  ],
+  "regulatory": [
+   99
+  ],
+  "T-cells": [
+   100,
+   103
+  ],
+  "(Tregs),": [
+   101
+  ],
+  "effector": [
+   102
+  ],
+  "(Teffs),": [
+   104
+  ],
+  "PD-L1+": [
+   105,
+   108,
+   123,
+   141
+  ],
+  "Treg,": [
+   106
+  ],
+  "Teffs": [
+   109
+  ],
+  "significantly": [
+   111,
+   137
+  ],
+  "higher": [
+   112,
+   122
+  ],
+  "unfavorable": [
+   116,
+   134
+  ],
+  "outcomes.": [
+   117,
+   177
+  ],
+  "Multivariate": [
+   118
+  ],
+  "analysis": [
+   119
+  ],
+  "revealed": [
+   120
+  ],
+  "that": [
+   121,
+   236
+  ],
+  "Treg": [
+   124,
+   139,
+   142,
+   163,
+   165,
+   179
+  ],
+  "independently": [
+   127
+  ],
+  "associated": [
+   128
+  ],
+  "inferior": [
+   130
+  ],
+  "patient": [
+   131
+  ],
+  "outcome.": [
+   132
+  ],
+  "group": [
+   135
+  ],
+  "had": [
+   136
+  ],
+  "stronger": [
+   138
+  ],
+  "engagement": [
+   143,
+   158,
+   166
+  ],
+  "TCs": [
+   148
+  ],
+  "cytotoxic": [
+   150
+  ],
+  "T": [
+   151
+  ],
+  "lymphocyte": [
+   152
+  ],
+  "(CTLs).": [
+   153
+  ],
+  "Furthermore,": [
+   154
+  ],
+  "increased": [
+   155
+  ],
+  "GTC:Treg": [
+   156
+  ],
+  "(Treg": [
+   157
+  ],
+  "surrounding": [
+   159,
+   167
+  ],
+  "TCs)": [
+   160
+  ],
+  "GCTL:PD-L1+": [
+   162
+  ],
+  "(PD-L1+": [
+   164
+  ],
+  "CTLs)": [
+   168
+  ],
+  "identified": [
+   170,
+   192
+  ],
+  "as": [
+   171,
+   182,
+   184,
+   193
+  ],
+  "independent": [
+   172
+  ],
+  "factors": [
+   173
+  ],
+  "correlated": [
+   174
+  ],
+  "poor": [
+   176
+  ],
+  "Interpretation:": [
+   178
+  ],
+  "PD-L1+Treg": [
+   181
+  ],
+  "well": [
+   183
+  ],
+  "their": [
+   185
+  ],
+  "TC": [
+   188
+  ],
+  "CTL": [
+   190
+  ],
+  "potential": [
+   194
+  ],
+  "biomarker": [
+   196
+  ],
+  "for": [
+   197,
+   204
+  ],
+  "patients.": [
+   199
+  ],
+  "Funding:": [
+   200
+  ],
+  "CAMS": [
+   201
+  ],
+  "Innovation": [
+   202
+  ],
+  "Fund": [
+   203,
+   213
+  ],
+  "Medical": [
+   205,
+   253,
+   258
+  ],
+  "Sciences": [
+   206,
+   254
+  ],
+  "(2021-I2M-C&T-B-070),": [
+   207
+  ],
+  "Beijing": [
+   209
+  ],
+  "Hope": [
+   210
+  ],
+  "Run": [
+   211
+  ],
+  "Special": [
+   212
+  ],
+  "Cancer": [
+   215
+  ],
+  "Foundation": [
+   216,
+   225
+  ],
+  "China": [
+   218,
+   227
+  ],
+  "(LC2021L06),": [
+   219
+  ],
+  "National": [
+   222
+  ],
+  "Natural": [
+   223
+  ],
+  "Science": [
+   224
+  ],
+  "grant": [
+   228
+  ],
+  "(81172125).": [
+   229
+  ],
+  "Declaration": [
+   230
+  ],
+  "Interest:": [
+   232
+  ],
+  "authors": [
+   234
+  ],
+  "declare": [
+   235
+  ],
+  "they": [
+   237
+  ],
+  "have": [
+   238
+  ],
+  "no": [
+   239
+  ],
+  "competing": [
+   240
+  ],
+  "interests.": [
+   241
+  ],
+  "Ethical": [
+   242
+  ],
+  "Approval": [
+   243
+  ],
+  "approved": [
+   247
+  ],
+  "by": [
+   248
+  ],
+  "Chinese": [
+   250
+  ],
+  "Academy": [
+   251
+  ],
+  "Peking": [
+   256
+  ],
+  "Union": [
+   257
+  ],
+  "College": [
+   259
+  ],
+  "Ethics": [
+   260
+  ],
+  "Committee.": [
+   261
+  ]
+ },
+ "open_access": {
+  "is_oa": true,
+  "oa_status": "gold",
+  "oa_url": "https://www.frontiersin.org/articles/10.3389/fimmu.2022.1015283/pdf",
+  "any_repository_has_fulltext": true
+ },
+ "primary_location": {
+  "landing_page_url": "https://doi.org/10.3389/fimmu.2022.1015283",
+  "source": {
+   "display_name": "Frontiers in Immunology"
+  }
+ },
+ "type": "article",
+ "authorships": [
+  {
+   "author": {
+    "display_name": "Fengge Zhou"
+   }
+  },
+  {
+   "author": {
+    "display_name": "Gulidanna Shayan"
+   }
+  },
+  {
+   "author": {
+    "display_name": "Shiran Sun"
+   }
+  }
+ ]
+}

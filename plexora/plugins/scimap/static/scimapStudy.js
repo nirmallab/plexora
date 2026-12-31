@@ -13,6 +13,8 @@ window.ScimapStudy = (function () {
 
     const badge = (b) => window.ScimapQuestions.badge(b.word, b.tone);
     const many = (n, one, more) => n + " " + (n === 1 ? one : more || one + "s");
+    // "today" and "yesterday" inside a line, other days as named.
+    const when = (at) => { const d = window.ScimapQuestions.day(at); return d === "Today" || d === "Yesterday" ? d.toLowerCase() : d; };
     const link = (label, onclick) => h("button.sm-q-link.is-inline", { type: "button", onclick }, label);
 
     class Home {
@@ -64,8 +66,11 @@ window.ScimapStudy = (function () {
                     s.study.id ? iconButton("rename", "Rename the study", () => this.rename()) : null),
                 h("p", null, [many(c.notebooks, "notebook"), c.people ? many(c.people, c.unit.replace(/s$/, ""), c.unit) : null,
                     c.public ? many(c.public, "public cohort") : null].filter(Boolean).join(" · "))),
-                h("span.sm-spacer"), ...EXTRAS.map((fn) => fn(this))),
+                h("span.sm-spacer"), ...EXTRAS.map((fn) => fn(this)),
+                s.available ? button("Usage and lessons", { icon: "bars", onclick: () => this.openUsage() }) : null),
                 this.objective(s.objective),
+                s.about ? this.about(s.about) : null,
+                s.about && s.about.gap ? this.gap(s.about.gap) : null,
                 h("div.sm-s-grid", null,
                     this.list("Established", null, s.established, (r) => this.claim(r), "Nothing yet. A finding stands here once a test across samples holds."),
                     this.list("Open questions", link("New question", () => { this.views.ask(); }), s.open, (r) => this.claim(r), "No open question."),
@@ -103,8 +108,78 @@ window.ScimapStudy = (function () {
                 if (other) this.ws.goNotebook(r.notebook);
                 else this.views.show("questions", r.hypothesis || undefined);
             };
-            return h("button.sm-s-row", { type: "button", onclick: go }, h("span.sm-s-text", null, r.text,
+            return h("button.sm-s-row", { type: "button", onclick: go }, r.kind ? h("span.sm-s-kind", null, r.kind) : null, h("span.sm-s-text", null, r.text,
                 r.detail || other ? h("small", null, [r.detail, other ? "In " + this.said.titles[r.notebook] : null].filter(Boolean).join(" ")) : null), badge(r.badge));
+        }
+
+        // -- what this study is ------------------------------------------------------------
+
+        /** "What this study is": each line with where it came from, corrected in place. The assistant reads it. */
+        about(a) {
+            return h("section.sm-q-card.sm-s-card.sm-s-about", { "data-list": "What this study is" },
+                h("div.sm-w-head", null, h("h2", { "data-tooltip": "The assistant reads this before it answers" }, "What this study is")),
+                a.lines.map((ln) => this.line(ln)));
+        }
+
+        line(ln) {
+            const name = h("span.sm-s-field", null, ln.name);
+            if (this.editing === ln.field) return h("div.sm-s-line.is-editing", { "data-field": ln.field }, name, this.editor(ln));
+            const from = ln.said ? "You said" + (ln.at ? ", " + when(ln.at) : "") : ln.from;
+            return h("div.sm-s-line", { "data-field": ln.field }, name,
+                h("span.sm-s-text", { "data-tooltip": from || null }, h("span" + (ln.known ? "" : ".is-none"), null, ln.text)),
+                link("Correct", () => { this.editing = ln.field; this.views.paint(); }));
+        }
+
+        editor(ln) {
+            const e = ln.edit;
+            const input = e.kind === "choice"
+                ? h("select.sm-input.sm-s-edit", { "aria-label": ln.name }, e.options.map(([v, w]) => h("option", { value: v, selected: v === e.value || null }, w)))
+                : h("input.sm-input.sm-s-edit", { type: "text", value: e.value, placeholder: e.hint || "", "aria-label": ln.name, "data-keep": "profile-" + ln.field, maxlength: "500" });
+            const save = () => {
+                const said = input.value.trim();
+                const names = said.split(",").map((x) => x.trim()).filter(Boolean);
+                if (e.kind === "choice") return this.correct(ln, { value: said });
+                if (e.kind === "part") return said ? this.correct(ln, { value: { [e.part]: e.part === "markers" ? names : said } }) : this.cancel();
+                return names.length ? this.correct(ln, { value: names }) : ln.said ? this.correct(ln, { clear: true }) : this.cancel();
+            };
+            input.addEventListener("keydown", (ev) => {
+                if (ev.key === "Enter") { ev.preventDefault(); save(); }
+                if (ev.key === "Escape") this.cancel();
+            });
+            setTimeout(() => { if (input.isConnected) input.focus(); }, 0);
+            return [input, button("Save", { kind: "primary", onclick: save }), button("Cancel", { onclick: () => this.cancel() })];
+        }
+
+        cancel() { this.editing = null; this.views.paint(); }
+
+        async correct(ln, body) {
+            try {
+                await API.sayProfile(this.id, Object.assign({ field: ln.field }, body));
+                this.editing = null;
+                await this.again();
+            } catch (err) { this.ws.refusal(err); }
+        }
+
+        /** The first thing not known here, and, when a free source can say, what it says. */
+        gap(g) {
+            const found = this.found && this.found.index === g.index && this.found.text === g.text ? this.found : null;
+            return h("section.sm-q-card.sm-s-card.sm-s-gap", null,
+                h("div.sm-s-gap-head", null, h("div.sm-s-text", { "data-tooltip": [g.detail, g.lookup ? "A search is free." : null].filter(Boolean).join(" ") || null }, g.text),
+                    g.lookup && !found ? button(this.looking ? "Looking…" : "Look it up", { disabled: Boolean(this.looking), onclick: () => this.lookUp(g) }) : null),
+                found ? h("div.sm-s-found", null, found.rows.length ? found.rows.map((r) => h(r.url ? "a.sm-s-source" : "div.sm-s-source",
+                    r.url ? { href: r.url, target: "_blank", rel: "noopener noreferrer" } : null, h("strong", null, r.title), r.detail ? h("span", null, r.detail) : null)) : null,
+                found.note ? h("p.sm-s-note", null, found.note) : null) : null);
+        }
+
+        async lookUp(g) {
+            this.looking = true;
+            this.views.paint();
+            try {
+                const said = await API.lookUp(this.id, g.index);
+                this.found = { index: g.index, text: g.text, rows: said.found || [], note: said.note };
+            } catch (err) { this.ws.refusal(err); }
+            this.looking = false;
+            this.views.paint();
         }
 
         notebook(n) {
@@ -198,6 +273,54 @@ window.ScimapStudy = (function () {
             home.said.opportunities.length ? home.said.opportunities.map((o) => home.opportunity(o))
                 : h("p.sm-q-none", null, "Nothing noticed yet. Another analysis may lead to one.")],
     };
+    // What the study's model calls cost by role this week, and the lessons it keeps (server/learning.py).
+    PAGES.usage = (home) => {
+        const u = home.spent;
+        const rows = home.lessonRows;
+        const lessonsNote = null;
+        return [
+            h("div.sm-q-title", null, h("div", null, h("h1", null, "Usage and lessons"), h("p", null, home.said.study.title + " · this week"))),
+            h("section.sm-q-card.sm-s-card.sm-u-usage", null,
+                h("div.sm-w-head", null, h("h2", null, "Usage by role"), u ? h("span.sm-s-note", null,
+                    n1(u.credits) + " credits · " + many(u.calls, "call") + " · " + many(u.failed, "tool") + " failed") : null),
+                !u ? h("p.sm-w-none", null, home.spentFailed || "Reading…")
+                    : [h("div.sm-u-row.is-head", null, h("span.sm-u-role", null, "Role"), h("span.sm-u-num", null, "Calls"),
+                        h("span.sm-u-num", null, "Credits"), h("span.sm-u-num", null, "Failed")),
+                    u.rows.map((r) => h("div.sm-u-row", { "data-role": r.role }, h("span.sm-u-role.sm-s-text", { "data-tooltip": r.does || null }, r.word),
+                        h("span.sm-u-num", null, String(r.calls)), h("span.sm-u-num", null, n1(r.credits)), h("span.sm-u-num", null, String(r.failed))))]),
+            h("section.sm-q-card.sm-s-card.sm-u-lessons", null,
+                h("div.sm-w-head", null, h("h2", { "data-tooltip": "Advice on how to work, never evidence" }, "Lessons"), lessonsNote),
+                !rows ? h("p.sm-w-none", null, home.lessonsFailed || "Reading…")
+                    : rows.length ? rows.map((l) => h("div.sm-u-lesson", { "data-lesson": l.id },
+                        h("div.sm-s-text", { "data-tooltip": [l.from, l.at ? when(l.at) : null, l.scope].filter(Boolean).join(" · ") }, l.text,
+                            l.look_again ? h("span.sm-u-look", { "data-tooltip": l.look_again }, icon("refresh", "xs"), h("span", null, "Needs another look")) : null),
+                        h("div.sm-u-acts", null, l.can_widen ? link("Use in other studies", () => home.sayLesson({ do: "promote", id: l.id })) : null,
+                            link("Forget", () => home.sayLesson({ do: "forget", id: l.id })))))
+                        : h("p.sm-w-none", null, "No lessons kept.")),
+        ];
+    };
+    const n1 = (v) => {
+        const x = Math.round((Number(v) || 0) * 10) / 10;
+        return x.toLocaleString("en-US", { maximumFractionDigits: 1 });
+    };
+    Home.prototype.openUsage = async function () {
+        this.spent = null; this.lessonRows = null; this.spentFailed = null; this.lessonsFailed = null;
+        this.go("usage");
+        const [spent, lessons] = await Promise.all([
+            API.spend(this.id).then((r) => r.page, (err) => { this.spentFailed = "Usage could not be read: " + err.message; return null; }),
+            API.lessons(this.id).then((r) => r.rows, (err) => { this.lessonsFailed = "Lessons could not be read: " + err.message; return null; })]);
+        if (this.ws.destroyed) return;
+        this.spent = spent;
+        this.lessonRows = lessons;
+        if (this.at === "usage") this.views.paint();
+    };
+    Home.prototype.sayLesson = async function (body) {
+        try {
+            this.lessonRows = (await API.sayLesson(this.id, body)).rows;
+        } catch (err) { this.ws.refusal(err); }
+        if (this.at === "usage") this.views.paint();
+    };
+
     const CARDS = [];
     const EXTRAS = [];
     // What other files read with the home, each `(home) => Promise`, so it opens drawn in one go.

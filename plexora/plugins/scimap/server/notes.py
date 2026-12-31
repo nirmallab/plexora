@@ -57,7 +57,9 @@ def _text(value, what, most=1000) -> str:
 
 def quoted(quote, said) -> bool:
     """Whether the person wrote these words in this conversation."""
-    from scimappro.ai._mcp._claims import quoteFound
+    from scimappro.catalog import claims as _claims
+
+    quoteFound = _claims.quoteFound
 
     return len(str(quote or "").split()) >= QUOTE_WORDS and any(quoteFound(quote, line) for line in said or ())
 
@@ -86,11 +88,25 @@ def card(notebook_id) -> dict:
     held = _held(notebook_id)
     if held is None:
         return out
-    from scimappro.ai._inquiry import study as research
+    from plexora.intelligence.record import study as research
 
-    said = research.card(held)
+    said = _looked(held, research.card(held))
     return {**out, "study": study.get(study.of(notebook_id)), **{k: said[k] for k in ("objective", "decisions", "lessons")},
             "patients": _patients(notebook_id, held)}
+
+
+def _looked(held, said) -> dict:
+    """The card with "Needs another look" on each decision and lesson whose result went out of date since
+    (`record.lookagain`): the reason under `look_again`. Nothing is rewritten; the mark goes when the result counts again."""
+    from plexora.intelligence.record import lookagain
+
+    try:
+        for key in ("decisions", "lessons"):
+            for row in said.get(key) or ():
+                row.update(lookagain.of(held, held.node(row["id"])))
+    except Exception:  # noqa: BLE001 -- the card shows without the marks
+        log.warning("the look-again marks were not read", exc_info=True)
+    return said
 
 
 def _patients(notebook_id, held) -> list:
@@ -111,7 +127,7 @@ def _patients(notebook_id, held) -> list:
 def people() -> list:
     """The notes about the person, newest first."""
     try:
-        from scimappro.ai._mcp import _memory
+        from plexora.intelligence import memory as _memory
 
         return [{k: n.get(k) for k in ("id", "type", "title", "text", "why", "how_to_apply", "created_at")}
                 for n in _memory.list_notes() if n.get("type") != "study"]
@@ -133,17 +149,20 @@ def told(notebook_id) -> dict | None:
     held = _held(notebook_id)
     if held is None:
         return None
-    from scimappro.ai._inquiry import study as research
+    from plexora.intelligence.record import study as research
 
-    said = research.card(held)
+    said = _looked(held, research.card(held))
     out = {}
     if said["objective"]:
         out["objective"] = said["objective"]["text"]
     made = [d for d in said["decisions"] if d["state"] != "reversed"][-TOLD:]
     if made:
-        out["decided"] = [f"{d['text']} ({d['id']})" + (f": {d['why']}" if d.get("why") else "") for d in made]
+        out["decided"] = [f"{d['text']} ({d['id']})" + (f": {d['why']}" if d.get("why") else "")
+                          + (f" [Needs another look: {d['look_again']}]" if d.get("look_again") else "") for d in made]
     if said["lessons"]:
-        out["did_not_work"] = [n["text"] + (f" ({n['applies']})" if n.get("applies") else "") for n in said["lessons"][-TOLD:]]
+        out["did_not_work"] = [n["text"] + (f" ({n['applies']})" if n.get("applies") else "")
+                               + (f" [Needs another look: {n['look_again']}]" if n.get("look_again") else "")
+                               for n in said["lessons"][-TOLD:]]
     others = [o for o in study.get(study.of(notebook_id))["notebooks"] if o["id"] != notebook_id]
     if others:
         out["also_in_this_study"] = [f"{p['title']}: " + ({"same": "the same patients", "some": "some of the same patients",
@@ -159,14 +178,14 @@ def told(notebook_id) -> dict | None:
 
 def objective(notebook_id, text, *, why="", success="") -> dict:
     """What the study is for: a person's to say, from the page."""
-    from scimappro.ai._inquiry import study as research
+    from plexora.intelligence.record import study as research
 
     return _asked(research.setObjective, _held(notebook_id, make=True), _text(text, "what the study is for"), by="user",
                   why=str(why or ""), success=str(success or ""))
 
 
 def _asked(fn, *args, **kw):
-    from scimappro.ai._inquiry.actions import ActionError
+    from plexora.intelligence.record.actions import ActionError
 
     try:
         return fn(*args, **kw)
@@ -178,7 +197,7 @@ def _asked(fn, *args, **kw):
 def say(notebook_id, do, *, text=None, why=None, instead=(), id=None, applies=None, quote=None, notebook=None,  # noqa: A002
         patients=None, title=None, by=None, said=()) -> dict:
     """One thing written down. `by`: who says so; `said`: what the person wrote in the conversation it comes from."""
-    from scimappro.ai._inquiry import study as research
+    from plexora.intelligence.record import study as research
 
     if do not in DOES:
         raise _bad(f"do is one of {', '.join(DOES)}.")
@@ -215,7 +234,7 @@ def _settle(notebook_id, id_, text, by) -> dict:
 
 
 def _remember(text, title, why) -> dict:
-    from scimappro.ai._mcp import _memory
+    from plexora.intelligence import memory as _memory
 
     text = _text(text, "what to remember", 600)
     title = " ".join(str(title or "").split()) or text
@@ -228,7 +247,7 @@ def _remember(text, title, why) -> dict:
 
 
 def _forget(id_) -> dict:
-    from scimappro.ai._mcp import _memory
+    from plexora.intelligence import memory as _memory
 
     if id_ not in {n["id"] for n in people()} or not _memory.forget(id_):
         raise _bad("There is no such note. The outline lists the notes with their ids.")
@@ -237,7 +256,7 @@ def _forget(id_) -> dict:
 
 def _relate(notebook_id, held, other, patients) -> dict:
     """Whether another notebook of the study holds the same patients. Results of the same people never count twice."""
-    from scimappro.ai._inquiry import actions, cohorts, mapping, propagate
+    from plexora.intelligence.record import actions, cohorts, mapping, propagate
 
     from plexora.plugins.scimap.server import door, study
 

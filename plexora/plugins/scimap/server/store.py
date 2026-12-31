@@ -355,6 +355,16 @@ def put_meta(notebook_id, key, value) -> None:
                     (str(key), json.dumps(value, default=_jsonable)))
 
 
+def drop_meta(notebook_id, key) -> None:
+    """Remove `key`: `get_meta` then gives its default."""
+    path = _db_path(notebook_id)
+    if not path.is_file():
+        raise UnknownNotebook(notebook_id)
+    with _lock, closing(_connect(path)) as con:
+        con.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
+        con.execute("DELETE FROM meta WHERE key = ?", (str(key),))
+
+
 def update_meta(notebook_id, key, change, default=None):
     """Load `key`, `change(value)` -> new value, store it -- atomically with
     respect to every other writer in this process. Returns the new value."""

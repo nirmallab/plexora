@@ -10,10 +10,8 @@ A hypothesis carries one of seven words, each with a meaning a person can hold i
     too_little   the data cannot say, for example fewer than 3 patients in an arm
     untested     no step has looked at it
 
-Two sources are joined, and the careful one wins. The notebook works out each declared test from its steps as they are
-now (questions.py). The study's record (SCIMAP Pro's `_inquiry`) knows what other notebooks and cohorts found, which
-explanations still stand, and which patients were counted twice. Only the record can say "Supported", and it can take a
-notebook's own "supported" down to weak or mixed; it never raises a test that did not hold.
+Which word a hypothesis carries is decided once, by the engine (`plexora.intelligence.belief.shown`), from what
+the study's record holds; this module only says it.
 
 What a step is doing (running, failed, out of date) is said in its place: those are states of the work, not findings.
 """
@@ -40,52 +38,16 @@ FINDINGS = ("supported", "one_cohort", "weak", "mixed", "against", "too_little",
 #: Strongest first: a question reads as the strongest of its main hypotheses.
 ORDER = ("supported", "one_cohort", "mixed", "weak", "against", "too_little", "untested")
 #: How a sentence came to be, said after it.
-KINDS = {"observed": "Observed", "tested": "Tested", "reading": "Reading", "assumed": "Assumed", "known": "Known"}
+KINDS = {"observed": "Observed", "tested": "Tested", "repeated": "Repeated", "reading": "Reading", "assumed": "Assumed",
+         "known": "Known"}
 #: Reasons of the record that keep a claim at weak, and how each is said.
 CAPS = {"assumption_open": "something that could explain it away is still open",
         "rival_standing": "another explanation has not been ruled out",
         "premise_untested": "something it rests on is not established",
         "premise_undermined": "something it rests on did not hold",
         "unit_mismatch": "it was counted in something other than patients"}
-#: A result this close to the line, going the way it was said to go, points that way.
-NEAR_Q, NEAR_P = .1, .05
-
-
 def _names(reasons) -> set:
     return {str(r).partition(":")[0] for r in reasons or ()}
-
-
-def near(verdict) -> bool:
-    """Whether a test that did not settle a hypothesis still points its way."""
-    row = verdict.get("row") or {}
-    if (row.get("effect") or 0) * (verdict.get("sign") or 0) <= 0:
-        return False
-    q, p = verdict.get("q"), row.get("p")
-    return (q is not None and q <= NEAR_Q) or (p is not None and p <= NEAR_P)
-
-
-def of(verdict, record=None, *, held=False, trend=0) -> str:
-    """The word's id for one hypothesis: `verdict` from questions.py, `record` the study's assessment of it
-    (`{status, reasons}`) or None, `held` whether an objection to it is open, `trend` questions._leans."""
-    status = verdict["status"]
-    if status in ("running", "outdated", "failed", "gone"):
-        return status
-    if status in ("untested", "seen_first"):
-        return "untested"
-    said, reasons = (record or {}).get("status"), _names((record or {}).get("reasons"))
-    if status == "too_few":
-        return "too_little"
-    if status == "against":
-        return "mixed" if said in ("mixed", "supported") else "against"
-    if status == "unsettled":
-        if (verdict.get("short") or [None])[0] == "design":
-            return "too_little"  # however large: the groups cannot be told from their batches
-        return "weak" if trend > 0 or near(verdict) else "too_little"
-    if said in ("mixed", "contradicted"):
-        return "mixed"
-    if held or reasons & set(CAPS):
-        return "weak"
-    return "supported" if said == "supported" and "independent_replication" in reasons else "one_cohort"
 
 
 def question(rows) -> str:
@@ -112,7 +74,7 @@ def why(shown, verdict, record=None, *, held=False) -> str:
     if shown == "against":
         return "A test that could have shown it went the other way."
     if shown == "mixed":
-        return "Results disagree."
+        return verdict["turns"]["text"] if verdict.get("turns") else "Results disagree."
     if shown == "weak":
         caps = [CAPS[r] for r in CAPS if r in reasons]
         if held and CAPS["assumption_open"] not in caps:
@@ -136,12 +98,22 @@ def why(shown, verdict, record=None, *, held=False) -> str:
     return ""
 
 
-def of_record(status, reasons=()) -> str:
-    """The word for a claim known only from the record (another notebook's)."""
-    return {"supported": "supported" if "independent_replication" in _names(reasons) else "one_cohort",
-            "contradicted": "against", "mixed": "mixed", "insufficient": "too_little",
-            "weak": "one_cohort" if "single_group" in _names(reasons) and not _names(reasons) & set(CAPS) else "weak",
-            }.get(status, "untested")
+#: Words that say a step has looked at the statement and what it found.
+_FOUND = ("supported", "one_cohort", "mixed", "weak", "against")
+
+
+def kind(shown, verdict, record_kind=None) -> str | None:
+    """The kind a hypothesis is shown with, never at odds with its word. The record's kind stands where it agrees;
+    a word that says something was found is not "assumed" (the record had not caught up, or judged by another
+    rule): it is observed when its row was on the page before the test was written down, else tested. Nothing
+    tested is assumed."""
+    if record_kind in ("known", "reading"):
+        return record_kind
+    if shown in _FOUND and record_kind in (None, "assumed"):
+        return "observed" if (verdict or {}).get("status") == "seen_first" else "tested"
+    if shown == "untested" and record_kind is None:
+        return "assumed"
+    return record_kind
 
 
 def badge(shown) -> dict:

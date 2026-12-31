@@ -37,7 +37,7 @@ window.ScimapTalk = (function () {
         get_all_gates: "read the gates",
         list_rois: "read the ROIs",
         get_qc_results: "read the quality checks",
-        scimap_ask_person: "left you a task",
+        scimap_ask_person: "left you a task in For you",
         "computer.environments": "looked at this computer",
         "computer.run_command": "ran a command",
         "computer.jobs": "looked at a running command",
@@ -129,6 +129,7 @@ window.ScimapTalk = (function () {
             break;
         case "text_delta":
             if (e.agent) break;
+            if (!(last && last.kind === "text" && last.live)) turn.revising = null;
             if (last && last.kind === "text" && last.live) {
                 last.raw += e.text || "";
                 last.text = unsaid(last.raw);
@@ -144,7 +145,32 @@ window.ScimapTalk = (function () {
                 break;
             }
             if (last && last.kind === "text" && last.live) { last.text = e.text; last.live = false; }
-            else add({ kind: "text", text: e.text, live: false });
+            else { turn.revising = null; add({ kind: "text", text: e.text, live: false }); }
+            break;
+        case "revising": {
+            // The answer did not hold to its steps and is written again: the first one is set aside, never shown as final.
+            if (e.agent) break;
+            const first = [...turn.items].reverse().find((i) => i.kind === "text" && !i.aside);
+            if (first) { first.live = false; first.aside = { why: "" }; }
+            turn.revising = { why: "" };
+            break;
+        }
+        case "set_aside": {
+            const first = [...turn.items].reverse().find((i) => i.kind === "text" && i.aside);
+            if (first) { first.aside.why = e.why || ""; first.aside.doubts = (e.doubts || []).slice(); }
+            if (turn.revising) turn.revising.why = e.why || "";
+            break;
+        }
+        case "task":
+            // A task left for the person: shown where it was left, as well as under For you.
+            if (turn.items.some((i) => i.kind === "task" && i.task === e.task)) break;
+            // The card says it: the folded line about leaving it does not too.
+            {
+                const call = turn.items.flatMap((i) => i.kind === "work" ? i.calls : []).reverse()
+                    .find((c) => c.tool === "scimap_ask_person" && c.ok !== false && !c.held);
+                if (call) call.held = "task";
+            }
+            add({ kind: "task", task: e.task });
             break;
         case "note":
             // What was found and what comes next, written by the server: left out where the model said it itself.
@@ -153,7 +179,7 @@ window.ScimapTalk = (function () {
             break;
         case "cites": {
             const said = [...turn.items].reverse().find((i) => i.kind === "text");
-            if (said) said.cites = Object.assign({}, e.steps);
+            if (said) { said.cites = Object.assign({}, e.steps); said.look = e.look_again || null; }
             break;
         }
         case "sources": {
@@ -339,7 +365,7 @@ window.ScimapTalk = (function () {
 
     /** The words a turn ended on: the text a summary cell is made of, when the server kept one (summaries.py). */
     function closing(turn) {
-        return (turn && [...turn.items].reverse().find((i) => i.kind === "text")) || null;
+        return (turn && [...turn.items].reverse().find((i) => i.kind === "text" && !i.aside)) || null;
     }
 
     /** A summary in one line: its first sentence, plain. */

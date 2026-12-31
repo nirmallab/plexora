@@ -1,0 +1,327 @@
+{
+ "results": [
+  {
+   "entryType": "UniProtKB reviewed (Swiss-Prot)",
+   "primaryAccession": "Q9BZS1",
+   "proteinDescription": {
+    "recommendedName": {
+     "fullName": {
+      "value": "Forkhead box protein P3"
+     }
+    },
+    "alternativeNames": [
+     {
+      "fullName": {
+       "value": "Scurfin"
+      }
+     }
+    ],
+    "contains": [
+     {
+      "recommendedName": {
+       "fullName": {
+        "value": "Forkhead box protein P3, C-terminally processed"
+       }
+      }
+     },
+     {
+      "recommendedName": {
+       "fullName": {
+        "value": "Forkhead box protein P3 41 kDa form"
+       }
+      }
+     }
+    ]
+   },
+   "genes": [
+    {
+     "geneName": {
+      "value": "FOXP3"
+     },
+     "synonyms": [
+      {
+       "value": "IPEX"
+      }
+     ],
+     "orfNames": [
+      {
+       "value": "JM2"
+      }
+     ]
+    }
+   ],
+   "comments": [
+    {
+     "texts": [
+      {
+       "evidences": [
+        {
+         "evidenceCode": "ECO:0000250",
+         "source": "UniProtKB",
+         "id": "Q99JB6"
+        },
+        {
+         "evidenceCode": "ECO:0000269",
+         "source": "PubMed",
+         "id": "15790681"
+        },
+        {
+         "evidenceCode": "ECO:0000269",
+         "source": "PubMed",
+         "id": "17360565"
+        },
+        {
+         "evidenceCode": "ECO:0000269",
+         "source": "PubMed",
+         "id": "17377532"
+        },
+        {
+         "evidenceCode": "ECO:0000269",
+         "source": "PubMed",
+         "id": "18354202"
+        },
+        {
+         "evidenceCode": "ECO:0000269",
+         "source": "PubMed",
+         "id": "18368049"
+        },
+        {
+         "evidenceCode": "ECO:0000269",
+         "source": "PubMed",
+         "id": "21458306"
+        },
+        {
+         "evidenceCode": "ECO:0000269",
+         "source": "PubMed",
+         "id": "23169781"
+        },
+        {
+         "evidenceCode": "ECO:0000269",
+         "source": "PubMed",
+         "id": "24835996"
+        },
+        {
+         "evidenceCode": "ECO:0000269",
+         "source": "PubMed",
+         "id": "30513302"
+        },
+        {
+         "evidenceCode": "ECO:0000269",
+         "source": "PubMed",
+         "id": "32644293"
+        },
+        {
+         "evidenceCode": "ECO:0000303",
+         "source": "PubMed",
+         "id": "23947341"
+        },
+        {
+         "evidenceCode": "ECO:0000303",
+         "source": "PubMed",
+         "id": "24354325"
+        },
+        {
+         "evidenceCode": "ECO:0000303",
+         "source": "PubMed",
+         "id": "24722479"
+        }
+       ],
+       "value": "Transcriptional regulator which is crucial for the development and inhibitory function of regulatory T-cells (Treg) (PubMed:17377532, PubMed:21458306, PubMed:23947341, PubMed:24354325, PubMed:24722479, PubMed:24835996, PubMed:30513302, PubMed:32644293). Plays an essential role in maintaining homeostasis of the immune system by allowing the acquisition of full suppressive function and stability of the Treg lineage, and by directly modulating the expansion and function of conventional T-cells (PubMed:23169781). Can act either as a transcriptional repressor or a transcriptional activator depending on its interactions with other transcription factors, histone acetylases and deacetylases (PubMed:17377532, PubMed:21458306, PubMed:23947341, PubMed:24354325, PubMed:24722479). The suppressive activity of Treg involves the coordinate activation of many genes, including CTLA4 and TNFRSF18 by FOXP3 along with repression of genes encoding cytokines such as interleukin-2 (IL2) and interferon-gamma (IFNG) (PubMed:17377532, PubMed:21458306, PubMed:23947341, PubMed:24354325, PubMed:24722479). Inhibits cytokine production and T-cell effector function by repressing the activity of two key transcription factors, RELA and NFATC2 (PubMed:15790681). Mediates transcriptional repression of IL2 via its association with histone acetylase KAT5 and histone deacetylase HDAC7 (PubMed:17360565). Can activate the expression of TNFRSF18, IL2RA and CTLA4 and repress the expression of IL2 and IFNG via its association with transcription factor RUNX1 (PubMed:17377532). Inhibits the differentiation of IL17 producing helper T-cells (Th17) by antagonizing RORC function, leading to down-regulation of IL17 expression, favoring Treg development (PubMed:18368049). Inhibits the transcriptional activator activity of RORA (PubMed:18354202). Can repress the expression of IL2 and IFNG via its association with transcription factor IKZF4 (By similarity)"
+      }
+     ],
+     "commentType": "FUNCTION"
+    },
+    {
+     "commentType": "SUBCELLULAR LOCATION",
+     "note": {
+      "texts": [
+       {
+        "evidences": [
+         {
+          "evidenceCode": "ECO:0000250",
+          "source": "UniProtKB",
+          "id": "Q99JB6"
+         },
+         {
+          "evidenceCode": "ECO:0000269",
+          "source": "PubMed",
+          "id": "22678915"
+         }
+        ],
+        "value": "Predominantly expressed in the cytoplasm in activated conventional T-cells whereas predominantly expressed in the nucleus in regulatory T-cells (Treg). The 41 kDa form derived by proteolytic processing is found exclusively in the chromatin fraction of activated Treg cells (By similarity)"
+       }
+      ]
+     },
+     "subcellularLocations": [
+      {
+       "location": {
+        "evidences": [
+         {
+          "evidenceCode": "ECO:0000255",
+          "source": "PROSITE-ProRule",
+          "id": "PRU00089"
+         },
+         {
+          "evidenceCode": "ECO:0000269",
+          "source": "PubMed",
+          "id": "17360565"
+         },
+         {
+          "evidenceCode": "ECO:0000269",
+          "source": "PubMed",
+          "id": "18354202"
+         },
+         {
+          "evidenceCode": "ECO:0000269",
+          "source": "PubMed",
+          "id": "22678915"
+         },
+         {
+          "evidenceCode": "ECO:0000269",
+          "source": "PubMed",
+          "id": "23396208"
+         },
+         {
+          "evidenceCode": "ECO:0000269",
+          "source": "PubMed",
+          "id": "23973222"
+         },
+         {
+          "evidenceCode": "ECO:0000269",
+          "source": "PubMed",
+          "id": "23973223"
+         },
+         {
+          "evidenceCode": "ECO:0000269",
+          "source": "PubMed",
+          "id": "32644293"
+         }
+        ],
+        "value": "Nucleus",
+        "id": "SL-0191"
+       }
+      },
+      {
+       "location": {
+        "evidences": [
+         {
+          "evidenceCode": "ECO:0000269",
+          "source": "PubMed",
+          "id": "22678915"
+         }
+        ],
+        "value": "Cytoplasm",
+        "id": "SL-0086"
+       }
+      }
+     ]
+    }
+   ],
+   "keywords": [
+    {
+     "id": "KW-0002",
+     "category": "Technical term",
+     "name": "3D-structure"
+    },
+    {
+     "id": "KW-0007",
+     "category": "PTM",
+     "name": "Acetylation"
+    },
+    {
+     "id": "KW-0010",
+     "category": "Molecular function",
+     "name": "Activator"
+    },
+    {
+     "id": "KW-0025",
+     "category": "Coding sequence diversity",
+     "name": "Alternative splicing"
+    },
+    {
+     "id": "KW-0963",
+     "category": "Cellular component",
+     "name": "Cytoplasm"
+    },
+    {
+     "id": "KW-0219",
+     "category": "Disease",
+     "name": "Diabetes mellitus"
+    },
+    {
+     "id": "KW-0225",
+     "category": "Disease",
+     "name": "Disease variant"
+    },
+    {
+     "id": "KW-0238",
+     "category": "Molecular function",
+     "name": "DNA-binding"
+    },
+    {
+     "id": "KW-1017",
+     "category": "PTM",
+     "name": "Isopeptide bond"
+    },
+    {
+     "id": "KW-0479",
+     "category": "Ligand",
+     "name": "Metal-binding"
+    },
+    {
+     "id": "KW-0539",
+     "category": "Cellular component",
+     "name": "Nucleus"
+    },
+    {
+     "id": "KW-0597",
+     "category": "PTM",
+     "name": "Phosphoprotein"
+    },
+    {
+     "id": "KW-1267",
+     "category": "Technical term",
+     "name": "Proteomics identification"
+    },
+    {
+     "id": "KW-1185",
+     "category": "Technical term",
+     "name": "Reference proteome"
+    },
+    {
+     "id": "KW-0678",
+     "category": "Molecular function",
+     "name": "Repressor"
+    },
+    {
+     "id": "KW-0804",
+     "category": "Biological process",
+     "name": "Transcription"
+    },
+    {
+     "id": "KW-0805",
+     "category": "Biological process",
+     "name": "Transcription regulation"
+    },
+    {
+     "id": "KW-0832",
+     "category": "PTM",
+     "name": "Ubl conjugation"
+    },
+    {
+     "id": "KW-0862",
+     "category": "Ligand",
+     "name": "Zinc"
+    },
+    {
+     "id": "KW-0863",
+     "category": "Domain",
+     "name": "Zinc-finger"
+    }
+   ],
+   "extraAttributes": {
+    "uniParcId": "UPI000012ADED"
+   }
+  }
+ ]
+}

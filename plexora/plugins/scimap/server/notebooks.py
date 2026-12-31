@@ -759,12 +759,14 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
         from plexora.plugins.scimap.server import pieceprojects
 
         pieceprojects.mark_once({**document, "id": notebook_id}, work)
-        try:
-            _check_outside(notebook_id, document, work)
-        except Exception:  # noqa: BLE001 -- the page always opens
-            import logging
+    # Every reader, the assistant and a run included, not only the page: a table changed outside Plexora leaves the
+    # steps that read it out of date for all of them. One stat of the file when nothing moved.
+    try:
+        _check_outside(notebook_id, document, work)
+    except Exception:  # noqa: BLE001 -- the page always opens
+        import logging
 
-            logging.getLogger(__name__).exception("outside-write check of %s", notebook_id)
+        logging.getLogger(__name__).exception("outside-write check of %s", notebook_id)
     status = install.probe()
     main_roles = tools.column_roles(document, work)
     # New steps start on `data_current`: what they can do, and the roles of
@@ -837,7 +839,7 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
     from plexora.plugins.scimap.server import images as _images, palette
 
     out = {"notebook": {**document, "cells": cells, "deleted": deleted, "data_pending": pending_data(document),
-                        summaries.KEY: summaries.public(document)},
+                        summaries.KEY: summaries.public(document, cells)},
            "working": _public_work(work),
            # The projects the viewer opens on: a piece's own after Separate samples (images.viewer_projects).
            "viewer_projects": _images.viewer_projects(document, work),
@@ -1510,6 +1512,22 @@ def _upstream(cell, document, seen) -> dict | None:
             if state == "outdated":
                 return {"reason": f"{tools.TOOLS.get(maker['tool'], {}).get('name', 'A step')} is out of date, "
                                   f"and this subset keeps cells by its {column}.", "input": column}
+    else:
+        # Any other step that reads a column made by a step now out of date (Cell types after its gates
+        # changed, say) cannot be read as current either: its comparison would rest on labels about to change.
+        data_id = cell.get("data_id") or MAIN
+        for _field, column in sorted(((shown.get("effective") or {}).get("inputs") or {}).items()):
+            if not isinstance(column, str) or not column:
+                continue
+            maker, _run = lineage.producer(document, column, data_id)
+            if maker is None or maker["id"] in seen:
+                continue
+            state, why, derived = _shown_state(maker, document, {}, seen)
+            if (why or {}).get("derived") and (derived or {}).get("not_in_file"):
+                continue  # its column was written over: this step's own reads say whether it read what is there now
+            if state == "outdated":
+                return {"reason": f"{tools.TOOLS.get(maker['tool'], {}).get('name', 'A step')} is out of date, "
+                                  f"and this step reads its {column}.", "input": column}
     data_id = cell.get("data_id") or MAIN
     if data_id != MAIN:
         made_by = (data_object(document, data_id) or {}).get("cell_id")
@@ -1548,6 +1566,21 @@ def _shown_state(cell, document, work, _seen=frozenset()) -> tuple:
     state, why = lineage.done_state(cell, facet_changed, gates_changed, lambda: lineage.stale_of(derived),
                                     lambda: _upstream(cell, document, _seen))
     return state, why, derived
+
+
+def step_states(notebook_id) -> list:
+    """Each step as `{id, state, cause}`, judged as the page judges it (`_shown_state`), without the rest of the
+    view: for prose that cites steps by number (an answer in the conversation), so it can say a step it rests on
+    went out of date."""
+    document = store.load(notebook_id)
+    out = []
+    for cell in document["cells"]:
+        try:
+            state, why, _derived = _shown_state(cell, document, work_for(document, cell))
+        except Exception:  # noqa: BLE001 -- a step that cannot be judged is not said to be out of date
+            state, why = "idle", None
+        out.append({"id": cell["id"], "state": state, "cause": (why or {}).get("reason") if isinstance(why, dict) else None})
+    return out
 
 
 def auto_values(tool_id, params, work) -> dict:
@@ -1593,8 +1626,8 @@ def run_cost(tool_id, params, work) -> dict | None:
     count = params.get(field, default)
     try:
         count = int(count or 0)
-        from scimappro.ai import _registry
-        from scimappro.ai._mcp import _costs
+        from scimappro.catalog import registry as _registry
+        from scimappro.catalog import costs as _costs
 
         seconds, basis, _ = _costs.estimate(_registry.get(key), int(work.get("n_cells") or 0),
                                             len(work.get("markers") or ()) or 1,

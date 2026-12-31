@@ -234,6 +234,8 @@ internal:
   - PLEXORA_BENCH_CHROME
   - PLEXORA_BENCH_FLUSH
   - PLEXORA_CLI_REEXEC
+  - PLEXORA_AI_SEARCH                 # notebook assistant: open web search on or off
+  - PLEXORA_INTELLIGENCE_DIR          # where the engine keeps notes and lookups (tests)
   - PLEXORA_CONTRIBUTION_SERVER
   - PLEXORA_DESKTOP
   - PLEXORA_DESKTOP_CWD

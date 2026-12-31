@@ -185,3 +185,25 @@ def test_a_saved_file_is_the_line_about_it():
                 'const t=R.turns[1];say(t.items.map(i=>i.kind));say(t.items.filter(i=>i.kind==="work").map(T.workWords));say([T.size(1200),T.size(22e6),T.size(3.4e9)])')
     assert kinds == ["work", "file", "work"] and words == ["", "A file was not saved"]
     assert sizes == ["1 KB", "22 MB", "3.4 GB"]
+
+
+def test_an_answer_written_again_sets_the_first_aside_and_never_closes_on_it():
+    said, = run("""
+const E=[{event:"anchor",after:"a",turn:1},{event:"user_message",text:"q"},{event:"text_delta",text:"Yes, 87%"},
+ {event:"text",text:"Yes, 87% [step 2]"},{event:"cites",steps:{2:"b"},look_again:null},{event:"revising",text:"Yes",why:"[Before..."},
+ {event:"set_aside",why:"87% is not in step 2",doubts:[{why:"87% is not in step 2."}]}].map((e,i)=>({seq:i+1,...e}));
+const S=T.reduce(T.blank(),E);const t=S.turns[0];const r1=t.revising&&t.revising.why;
+T.reduce(S,[{seq:20,event:"text_delta",text:"Counted"},{seq:21,event:"text",text:"Counted by patient [step 2]"},
+ {seq:22,event:"cites",steps:{2:"b"},look_again:"Step 2 is out of date."},{seq:23,event:"tool_call",tool:"scimap_ask_person",tool_use_id:"k",arguments:{}},
+ {seq:24,event:"tool_result",tool_use_id:"k",ok:true},{seq:25,event:"task",task:"tk_1"},{seq:26,event:"task",task:"tk_1"},
+ {seq:27,event:"turn_finished"}]);
+const texts=t.items.filter(i=>i.kind==="text");
+say([r1, t.revising, texts.map(i=>[i.text, i.aside ? i.aside.why : null, i.look || null]), T.closing(t).text,
+ t.items.filter(i=>i.kind==="task").map(i=>i.task), t.items.filter(i=>i.kind==="work").map(i=>T.workWords(i))]);
+""")
+    revising, after, texts, closing, tasks, work = said
+    assert work == [""]  # the card stands for the line about leaving it
+    assert revising == "87% is not in step 2" and after is None
+    assert texts == [["Yes, 87% [step 2]", "87% is not in step 2", None], ["Counted by patient [step 2]", None, "Step 2 is out of date."]]
+    assert closing == "Counted by patient [step 2]"
+    assert tasks == ["tk_1"]

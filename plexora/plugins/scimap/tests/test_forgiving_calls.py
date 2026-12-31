@@ -695,6 +695,21 @@ def test_a_marker_is_compared_in_every_cell_type_by_one_test(hands):  # noqa: F8
     assert all(h["why"].startswith(f"{marker} in {k}: ") for h, k in zip(said["asked"]["hypotheses"], kinds)), said["asked"]
 
 
+def test_a_judged_question_heads_the_comparison_with_what_was_written_down(hands):  # noqa: F811
+    work = notebooks.work_of(store.load(hands.world.id))
+    kind = str(next(c for c in work["columns"] if "type" in c["name"].lower())["categories"][0])
+    asked = _done(hands("scimap_analyze", tool="composition", params={}, between={"by": "arm", "replicate": "patient"},
+                        question=f"Is {kind} more common in responders?",
+                        hypotheses=[{"text": f"{kind} is more common", "row": [kind], "expect": "more", "group": "responder"}]))
+    head = "Asked, and written down before the run: "
+    assert "how_to_read" in asked["asked"], asked["asked"]
+    said = asked["comparison"]["result"]
+    assert said.startswith(head) and f"Verdict: {asked['asked']['hypotheses'][0]['verdict']}." in said
+    assert "a screen nobody asked about: " in said
+    plain = _done(hands("scimap_analyze", tool="composition", params={}, between={"by": "arm", "replicate": "patient"}))
+    assert "asked" not in plain and not plain["comparison"]["result"].startswith(head)
+
+
 def test_a_functions_matrix_is_the_one_asked_for(hands):  # noqa: F811
     from plexora.plugins.scimap.server import catalog, functionstep
 
@@ -1814,3 +1829,8 @@ def test_the_patches_of_the_aggregates_step_are_places(finer):
     assert ((held["Size of Tumor nest"] == "Large Tumor nest") == ((held["agg"] == "Tumor") & (held["agg_patch"] == "1.0"))).all()
     again = _done(hands("scimap_analyze", tool="composition", only={"outside Tumor nest": True}))
     assert not again.get("cells_named"), "read once, used again"
+
+
+def test_a_cell_table_with_no_images_says_there_is_no_tissue_to_show(hands):  # noqa: F811
+    lost = hands("scimap_show_cells", group="B cell")
+    assert not lost["ok"] and "cell table with no images" in str(lost), lost

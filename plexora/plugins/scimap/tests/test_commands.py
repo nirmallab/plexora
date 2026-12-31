@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip("scimappro")
 pytest.importorskip("spatialagents")
-pytest.importorskip("biocognia_intelligence.computer")
+pytest.importorskip("plexora.intelligence.computer")
 
 from plexora.plugins.scimap.server import agentsteps, assistant, commands, notebooks, pystep, store  # noqa: E402
 from plexora.plugins.scimap.tests import demo_assistant  # noqa: E402
@@ -31,7 +31,7 @@ def backend(world):
 @pytest.fixture
 def theirs(tmp_path, monkeypatch):
     """A folder of the person's: pytest's own lie in the temporary folder, where deleting is routine."""
-    from biocognia_intelligence import computer
+    from plexora.intelligence import computer
 
     monkeypatch.setattr(computer, "_temp_dirs", lambda: ())
     return tmp_path
@@ -146,3 +146,15 @@ def test_a_risky_command_waits_for_the_person_even_when_it_works_by_itself(world
         assert not gone.exists()
     finally:
         demo_assistant.SCRIPTS.pop(0)
+
+
+def test_a_broken_install_of_the_computer_tools_is_said_not_hidden(monkeypatch):
+    """They are Plexora's own: one that cannot be imported is a fault, not "this computer has none"."""
+    import sys
+
+    from plexora import intelligence
+
+    monkeypatch.delattr(intelligence, "computer", raising=False)
+    monkeypatch.setitem(sys.modules, "plexora.intelligence.computer", None)
+    with pytest.raises(ImportError):
+        commands.available()

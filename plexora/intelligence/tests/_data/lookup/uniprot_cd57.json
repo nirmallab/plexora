@@ -1,0 +1,294 @@
+{
+ "results": [
+  {
+   "entryType": "UniProtKB reviewed (Swiss-Prot)",
+   "primaryAccession": "Q9P2W7",
+   "proteinDescription": {
+    "recommendedName": {
+     "fullName": {
+      "evidences": [
+       {
+        "evidenceCode": "ECO:0000305"
+       }
+      ],
+      "value": "Galactosylgalactosylxylosylprotein 3-beta-glucuronosyltransferase 1"
+     },
+     "ecNumbers": [
+      {
+       "evidences": [
+        {
+         "evidenceCode": "ECO:0000250",
+         "source": "UniProtKB",
+         "id": "O35789"
+        }
+       ],
+       "value": "2.4.1.135"
+      }
+     ]
+    },
+    "alternativeNames": [
+     {
+      "fullName": {
+       "value": "Beta-1,3-glucuronyltransferase 1"
+      }
+     },
+     {
+      "fullName": {
+       "value": "Glucuronosyltransferase P"
+      },
+      "shortNames": [
+       {
+        "evidences": [
+         {
+          "evidenceCode": "ECO:0000250",
+          "source": "UniProtKB",
+          "id": "O35789"
+         }
+        ],
+        "value": "GlcAT-P"
+       }
+      ]
+     },
+     {
+      "fullName": {
+       "value": "UDP-GlcUA:glycoprotein beta-1,3-glucuronyltransferase"
+      },
+      "shortNames": [
+       {
+        "value": "GlcUAT-P"
+       }
+      ]
+     }
+    ]
+   },
+   "genes": [
+    {
+     "geneName": {
+      "evidences": [
+       {
+        "evidenceCode": "ECO:0000312",
+        "source": "HGNC",
+        "id": "HGNC:921"
+       }
+      ],
+      "value": "B3GAT1"
+     },
+     "synonyms": [
+      {
+       "value": "GLCATP"
+      }
+     ]
+    }
+   ],
+   "comments": [
+    {
+     "texts": [
+      {
+       "evidences": [
+        {
+         "evidenceCode": "ECO:0000250",
+         "source": "UniProtKB",
+         "id": "O35789"
+        }
+       ],
+       "value": "Involved in the biosynthesis of L2/HNK-1 carbohydrate epitope on glycoproteins. Can also play a role in glycosaminoglycan biosynthesis. Substrates include asialo-orosomucoid (ASOR), asialo-fetuin, and asialo-neural cell adhesion molecule. Requires sphingomyelin for activity: stearoyl-sphingomyelin was the most effective, followed by palmitoyl-sphingomyelin and lignoceroyl-sphingomyelin. Activity was demonstrated only for sphingomyelin with a saturated fatty acid and not for that with an unsaturated fatty acid, regardless of the length of the acyl group"
+      }
+     ],
+     "commentType": "FUNCTION"
+    },
+    {
+     "commentType": "SUBCELLULAR LOCATION",
+     "molecule": "Isoform 1",
+     "subcellularLocations": [
+      {
+       "location": {
+        "evidences": [
+         {
+          "evidenceCode": "ECO:0000250",
+          "source": "UniProtKB",
+          "id": "O35789"
+         }
+        ],
+        "value": "Golgi apparatus membrane",
+        "id": "SL-0134"
+       },
+       "topology": {
+        "evidences": [
+         {
+          "evidenceCode": "ECO:0000250",
+          "source": "UniProtKB",
+          "id": "O35789"
+         }
+        ],
+        "value": "Single-pass type II membrane protein",
+        "id": "SL-9906"
+       }
+      },
+      {
+       "location": {
+        "evidences": [
+         {
+          "evidenceCode": "ECO:0000250",
+          "source": "UniProtKB",
+          "id": "O35789"
+         }
+        ],
+        "value": "Secreted",
+        "id": "SL-0243"
+       }
+      }
+     ]
+    },
+    {
+     "commentType": "SUBCELLULAR LOCATION",
+     "molecule": "Isoform 2",
+     "subcellularLocations": [
+      {
+       "location": {
+        "evidences": [
+         {
+          "evidenceCode": "ECO:0000250",
+          "source": "UniProtKB",
+          "id": "O35789"
+         }
+        ],
+        "value": "Golgi apparatus membrane",
+        "id": "SL-0134"
+       },
+       "topology": {
+        "evidences": [
+         {
+          "evidenceCode": "ECO:0000250",
+          "source": "UniProtKB",
+          "id": "O35789"
+         }
+        ],
+        "value": "Single-pass type II membrane protein",
+        "id": "SL-9906"
+       }
+      },
+      {
+       "location": {
+        "evidences": [
+         {
+          "evidenceCode": "ECO:0000250",
+          "source": "UniProtKB",
+          "id": "O35789"
+         }
+        ],
+        "value": "Endoplasmic reticulum membrane",
+        "id": "SL-0097"
+       }
+      },
+      {
+       "location": {
+        "evidences": [
+         {
+          "evidenceCode": "ECO:0000250",
+          "source": "UniProtKB",
+          "id": "O35789"
+         }
+        ],
+        "value": "Secreted",
+        "id": "SL-0243"
+       }
+      }
+     ]
+    },
+    {
+     "texts": [
+      {
+       "value": "Mainly expressed in the brain"
+      }
+     ],
+     "commentType": "TISSUE SPECIFICITY"
+    }
+   ],
+   "keywords": [
+    {
+     "id": "KW-0002",
+     "category": "Technical term",
+     "name": "3D-structure"
+    },
+    {
+     "id": "KW-0025",
+     "category": "Coding sequence diversity",
+     "name": "Alternative splicing"
+    },
+    {
+     "id": "KW-0256",
+     "category": "Cellular component",
+     "name": "Endoplasmic reticulum"
+    },
+    {
+     "id": "KW-0325",
+     "category": "PTM",
+     "name": "Glycoprotein"
+    },
+    {
+     "id": "KW-0333",
+     "category": "Cellular component",
+     "name": "Golgi apparatus"
+    },
+    {
+     "id": "KW-0464",
+     "category": "Ligand",
+     "name": "Manganese"
+    },
+    {
+     "id": "KW-0472",
+     "category": "Cellular component",
+     "name": "Membrane"
+    },
+    {
+     "id": "KW-0479",
+     "category": "Ligand",
+     "name": "Metal-binding"
+    },
+    {
+     "id": "KW-0597",
+     "category": "PTM",
+     "name": "Phosphoprotein"
+    },
+    {
+     "id": "KW-1267",
+     "category": "Technical term",
+     "name": "Proteomics identification"
+    },
+    {
+     "id": "KW-1185",
+     "category": "Technical term",
+     "name": "Reference proteome"
+    },
+    {
+     "id": "KW-0964",
+     "category": "Cellular component",
+     "name": "Secreted"
+    },
+    {
+     "id": "KW-0735",
+     "category": "Domain",
+     "name": "Signal-anchor"
+    },
+    {
+     "id": "KW-0808",
+     "category": "Molecular function",
+     "name": "Transferase"
+    },
+    {
+     "id": "KW-0812",
+     "category": "Domain",
+     "name": "Transmembrane"
+    },
+    {
+     "id": "KW-1133",
+     "category": "Domain",
+     "name": "Transmembrane helix"
+    }
+   ],
+   "extraAttributes": {
+    "uniParcId": "UPI0000073281"
+   }
+  }
+ ]
+}

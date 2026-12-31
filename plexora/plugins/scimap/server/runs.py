@@ -7,16 +7,22 @@ steer or pause it.
     control(id, do, ...)   pause | resume | steer {text} | undo | add {credits} | finish
     state(id)              what the message box's strip shows
 
-One move is one assistant turn on one question, limited to what is left of the budget. Code chooses the move: the
-first question not yet settled, unless the person steered it. It stops by itself when
+Code chooses each move from the agenda (`agenda.py`, the engine's `agenda.moves`), unless the person steered it: the
+first move on the chosen questions, by tier, that is not waiting on the person and not one this run already made to no
+effect. A move is a step when code can make it (a declared test, a rerun, a check with a named rule-out, a first look):
+it runs without the model and costs no credits. Otherwise it is one assistant turn, limited to what is left of the
+budget, told exactly what to do (frame the question, add a rival, declare a test, find a check). It stops by the
+engine's rules (`agenda.stop`):
 
-    the budget is spent             "Stopped at the budget"
-    every question is settled       "Finished"
-    two moves changed nothing       "Finished": nothing more comes from going on the same way
-    what is left waits for a person an approval it asked for
+    the budget is spent                     "Stopped at the budget"
+    every question is settled               "Finished"
+    what is left waits on the person        it waits; a task answered starts it again
+    nothing here can move what is left      "Finished": the data cannot take it further
+    two moves changed nothing               "Finished": nothing more comes from going on the same way
 
-Every move is kept in the run's ledger (move, question, credits, seconds, steps, how it ended): the budget reads it, and
-the person can open it.
+A move changed something when a word moved, a hypothesis, a declared test or an objection was added or settled, or a
+code move kept a step. Every move is kept in the run's ledger (move, question, who made it, credits, seconds, steps,
+how it ended): the budget reads it, and the person can open it.
 """
 
 from __future__ import annotations
@@ -64,8 +70,12 @@ def _change(notebook_id, fn) -> dict:
 
 
 def _settled(q) -> bool:
-    main = [h for h in q["hypotheses"] if h.get("role", "main") == "main"] or q["hypotheses"]
-    return bool(main) and all(h.get("shown") in SETTLED for h in main)
+    """Whether nothing is left to work on, by the agenda's one rule (`agenda.moves.settled`): a person closed the
+    question, every main hypothesis a person has not set aside has its word, or a question with no hypothesis was
+    answered by a description. What a person rejected or closed is never reopened by a run or a job."""
+    from plexora.intelligence.agenda import moves
+
+    return moves.settled(q)
 
 
 def _questions(notebook_id) -> list:
@@ -232,40 +242,61 @@ def _end(run, why) -> None:
 # -- the moves -------------------------------------------------------------------------------
 
 
-def _next(run, asked, held=frozenset()) -> tuple:
-    """The next move: what the person steered it to, else the first chosen question not yet settled and not held up
-    by a task for the person (`held`)."""
+def _tried(run) -> dict:
+    """`{move id: {times, changed}}` of the moves this run made."""
+    out: dict = {}
+    for m in run.get("moves") or ():
+        if m.get("move"):
+            held = out.setdefault(m["move"], {"times": 0, "changed": False})
+            held["times"] += 1
+            held["changed"] = held["changed"] or bool(m.get("changed"))
+    return out
+
+
+def _next(run, asked, held=frozenset(), found=None) -> tuple:
+    """`(kind, question, message, move)`: what the person steered it to, else the agenda's first move on the chosen
+    questions (`agenda.moves.pick`) that is not held up by a task (`held`) and not one this run made without anything
+    changing. `found`: the agenda, when the caller computed it."""
+    from plexora.intelligence.agenda import moves
+    from plexora.plugins.scimap.server import agenda
+
     if run.get("steer"):
-        return "steer", None, run["steer"]["text"]
-    by_id = {q["id"]: q for q in asked}
-    for qid in run["questions"]:
-        q = by_id.get(qid)
-        if q is not None and not _settled(q) and qid not in held:
-            tries = sum(1 for m in run["moves"] if m.get("question") == qid)
-            return "question", q, _message(run, q, tries)
-    return None, None, None
+        return "steer", None, run["steer"]["text"], None
+    if found is None:
+        found = moves.compute({"questions": agenda.questions_of(asked), "held": sorted(held)})
+    move = moves.pick(found["moves"], questions=run["questions"], tried=_tried(run))
+    if move is None:
+        return None, None, None, None
+    q = next((q for q in asked if q["id"] == move.get("question")), None)
+    return move["kind"], q, _message(run, q, move), move
 
 
-def _message(run, q, tries) -> str:
+def _message(run, q, move) -> str:
     said = [f"[A run on the objective: {run['objective']}. Work by yourself; the person is not waiting on this "
-            f"message.] Work on this question: {q['text']}"]
-    if q["hypotheses"]:
-        said.append("Its hypotheses: " + "; ".join(f"{h['text']} ({h['word']})" for h in q["hypotheses"]) + ".")
-    if tries:
-        said.append("It was worked on before and is still open: test what could explain it away, or how robust it "
-                    "is (leave one patient out, another radius), instead of repeating the same analysis.")
+            "message.]"]
+    if q is not None:
+        said.append(f"The question: {q['text']}")
+        if q["hypotheses"]:
+            said.append("Its hypotheses: " + "; ".join(f"{h['text']} ({h['word']})" for h in q["hypotheses"]) + ".")
+    said.append(move.get("message") or move["title"])
     said.append(f"At most {MOVE_STEPS} analyses, then say in a few sentences where it stands.")
     return " ".join(said)
 
 
-def _words(kind, q, text) -> str:
+def _words(kind, q, text, move=None) -> str:
     if kind == "steer":
         return text[:120]
-    return f"Working on: {q['text']}"
+    if move is not None and move.get("by") == "code":
+        return move["title"][:160]
+    return f"Working on: {q['text']}" if q is not None else (move or {}).get("title", "")[:160]
 
 
-def _status(asked, ids) -> dict:
-    return {q["id"]: [h.get("shown") for h in q["hypotheses"]] for q in asked if q["id"] in ids}
+def _status(asked, ids) -> str:
+    """What counts as a change: words, hypotheses, declared tests and open objections of the run's questions."""
+    from plexora.intelligence.agenda import stop
+    from plexora.plugins.scimap.server import agenda
+
+    return stop.fingerprint(agenda.questions_of([q for q in asked if q["id"] in ids]))
 
 
 def _work_on(notebook_id, run_id) -> None:
@@ -290,11 +321,6 @@ def _ledger(notebook_id, run_id) -> None:
     _change(notebook_id, lambda r: r.update(noted=len(r["moves"])))
 
 
-def _open(run, asked) -> list:
-    by_id = {q["id"]: q for q in asked}
-    return [i for i in run["questions"] if i in by_id and not _settled(by_id[i])]
-
-
 def after_task(notebook_id) -> None:
     """A task was answered: a run that waited only for the person goes on."""
     from plexora.plugins.scimap.server import jobs
@@ -306,7 +332,8 @@ def after_task(notebook_id) -> None:
 
 
 def _loop(notebook_id, run_id) -> None:
-    from plexora.plugins.scimap.server import assistant, credits, jobs, tasks
+    from plexora.intelligence.agenda import stop
+    from plexora.plugins.scimap.server import agenda, assistant, credits, jobs, learning, tasks
 
     chat = assistant.service(notebook_id)
     while True:
@@ -319,36 +346,59 @@ def _loop(notebook_id, run_id) -> None:
             return
         asked = _questions(notebook_id)
         left = run["budget"] - run["used"]
-        if left <= 0 or (run["moves"] and left < move_cost(run["moves"])):
-            # A move limits new analyses, not what one turn costs: one that likely overruns is not started.
-            _change(notebook_id, lambda r: _end(r, "budget"))
-            return
         held = tasks.blocked(notebook_id)
-        kind, q, text = _next(run, asked, held)
-        if kind is None:
-            if any(qid in held for qid in _open(run, asked)):
+        found = agenda.compute(notebook_id, asked, full=False)
+        # A move limits new analyses, not what one turn costs: one that likely overruns is not started.
+        ended = stop.check(questions=agenda.questions_of(asked), chosen=run["questions"], agenda=found,
+                           moves_made=run["moves"], left=left, move_cost=move_cost(run["moves"]), held=held,
+                           steered=bool(run.get("steer")), still=STILL, most=MOST_MOVES)
+        kind, q, text, chosen = (None, None, None, None) if ended else _next(run, asked, held, found)
+        if ended is None and kind is None:
+            ended = {"ended": "no_progress"}  # every move left was made already, to no effect
+        if ended:
+            if ended["ended"] == "tasks":
                 # Everything left waits for the person: the run goes on when a task is answered (after_task).
                 _change(notebook_id, lambda r: r.update(state="waiting", ended="tasks", move=None))
             else:
-                _change(notebook_id, lambda r: _end(r, "settled"))
+                _change(notebook_id, lambda r, why=ended["ended"]: _end(r, why))
             return
-        if len(run["moves"]) >= MOST_MOVES or _still(run):
-            _change(notebook_id, lambda r: _end(r, "no_progress"))
-            return
+        before = _status(asked, run["questions"])
+        if chosen is not None and chosen["by"] == "code":
+            # A step, not a turn: no model and no credits.
+            started = time.monotonic()
+            _change(notebook_id, lambda r: r.update(move=_words(kind, q, text, chosen), move_from=None))
+            did = agenda.act(notebook_id, chosen, by={"kind": "agent", "name": ORIGIN})
+            after = _status(_questions(notebook_id), run["questions"])
+            move = {"at": _now(), "kind": kind, "move": chosen["id"], "by": "code",
+                    "question": chosen.get("question"), "text": _words(kind, q, text, chosen), "credits": 0.0,
+                    "seconds": round(time.monotonic() - started, 1), "steps": did["steps"],
+                    "changed": after != before or bool(did["steps"] and did["state"] not in ("failed", "refused")),
+                    "ended": "failed" if did["error"] else "done", "error": did["error"]}
+            def kept(r, move=move):
+                if r is not None and r["id"] == run_id:
+                    r["moves"].append(move)
+                    r["move"] = None
+
+            learning.note_move(notebook_id, {**run, "conversation": None}, move)
+            _change(notebook_id, kept)
+            continue
         if not credits.state(assistant._GATEWAY, refresh=True)["can_send"]:  # noqa: SLF001
             _change(notebook_id, lambda r: _end(r, "budget"))
             return
-        before = _status(asked, run["questions"])
+        if chosen is not None:
+            # What this kind of move should know, found by code from the study's profile.
+            told = agenda.guide(notebook_id, chosen, q["text"] if q else "")
+            text = f"{text} {told}" if told else text
         # It works in the conversation that is open: what that one had cost before is not the run's.
         cid = run.get("conversation") or chat.current()
         cid = cid if cid and chat.store.exists(cid) else None
         spent_before = _charged(chat, cid)
         limits = {**chat.settings()["limits"], "steps": MOVE_STEPS, "credits": max(1, int(left))}
         started = time.monotonic()
-        _change(notebook_id, lambda r: r.update(move=_words(kind, q, text), move_from=spent_before,
+        _change(notebook_id, lambda r: r.update(move=_words(kind, q, text, chosen), move_from=spent_before,
                                                 steer=None if kind == "steer" else r.get("steer")))
         sent = chat.ask(text, conversation_id=cid, limits=limits, origin=ORIGIN, question=q["id"] if q else None,
-                        said=_words(kind, q, text) if kind != "steer" else None)
+                        said=_words(kind, q, text, chosen) if kind != "steer" else None)
         cid = sent["conversation_id"]
         _change(notebook_id, lambda r: r.update(conversation=cid))
         while not chat.wait(cid, 1.0):
@@ -363,9 +413,11 @@ def _loop(notebook_id, run_id) -> None:
         after_asked = _questions(notebook_id)
         after = _status(after_asked, run["questions"])
         steps = _steps(chat, cid)
-        move = {"at": _now(), "kind": kind, "question": q["id"] if q else None, "text": _words(kind, q, text),
+        move = {"at": _now(), "kind": kind, "move": (chosen or {}).get("id"), "by": "model",
+                "question": q["id"] if q else None, "text": _words(kind, q, text, chosen),
                 "credits": round(spent, 2), "seconds": round(time.monotonic() - started, 1), "steps": steps,
                 "changed": after != before, "ended": "done"}
+        learning.note_move(notebook_id, {**run, "conversation": cid}, move)
 
         def keep(r, move=move, spent=spent):
             if r is None or r["id"] != run_id:
@@ -383,11 +435,6 @@ def move_cost(moves) -> float:
     """What a move has cost: the median of the moves given that spent anything, 0 when none did."""
     paid = [float(m.get("credits") or 0) for m in moves or [] if (m.get("credits") or 0) > 0]
     return statistics.median(paid) if paid else 0.0
-
-
-def _still(run) -> bool:
-    last = run["moves"][-STILL:]
-    return len(last) == STILL and not any(m["changed"] or m["steps"] for m in last) and not run.get("steer")
 
 
 def _charged(chat, cid) -> int:

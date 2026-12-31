@@ -218,6 +218,13 @@ class Expected:
         for one in self.ids:
             questions.failed(self.notebook_id, one, why)
 
+    def _argued(self, rows) -> dict:
+        try:
+            return _argue(self.notebook_id, rows, self.ids)
+        except Exception:  # noqa: BLE001 -- a critic never stops a verdict being told
+            log.warning("the critic was not asked", exc_info=True)
+            return {}
+
     def ended(self, said) -> dict:
         """What the run says about them, for the assistant: `{question, hypotheses, not_written}`."""
         from plexora.plugins.scimap.server import questions
@@ -227,14 +234,32 @@ class Expected:
         rows = {}
         if self.ids:
             rows = {h["id"]: h for q in questions.ledger(self.notebook_id)["questions"] for h in q["hypotheses"]}
+        argued = self._argued(rows)
         out = {"question": self.question,
-               "hypotheses": [{"text": rows[i]["text"], "verdict": rows[i]["word"], "why": rows[i]["said"]}
+               "hypotheses": [{"text": rows[i]["text"], "verdict": rows[i]["word"], "why": rows[i]["said"],
+                               **({"objections": argued[i]} if argued.get(i) else {})}
                               for i in self.ids if i in rows], "not_written": self.refused}
         if any(rows[i]["status"] in ("supported", "against", "unsettled") for i in self.ids if i in rows):
             out["how_to_read"] = ("The verdicts answer the question, and the page shows them: the answer agrees with "
                                   "them. Each was written down before the run, so its p-value stands by itself. The "
                                   "adjusted p-values in the table are for the rows nobody asked about.")
         return {k: v for k, v in out.items() if v}
+
+
+def _argue(notebook_id, rows, ids) -> dict:
+    """`{hypothesis: [objection]}` from the critic, for the hypotheses that just became supported and are due
+    (`critic.argue`): what else could explain each, and the run that would rule it out. Empty with the switch off."""
+    from plexora.plugins.scimap.server import critic
+
+    out = {}
+    for one in ids:
+        row = rows.get(one)
+        if not row or row["status"] != "supported":
+            continue
+        made = critic.argue(notebook_id, one)
+        if made and made["objections"]:
+            out[one] = [{k: o.get(k) for k in ("says", "state", "rule_out") if o.get(k)} for o in made["objections"]]
+    return out
 
 
 def _question_for(notebook_id, by, said) -> str | None:

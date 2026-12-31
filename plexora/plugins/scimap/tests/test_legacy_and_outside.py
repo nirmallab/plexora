@@ -323,9 +323,9 @@ def test_architecture_r5_05_qa_r5_05_opening_or_focusing_the_page_sees_an_outsid
     nb, clus, comp, _v1, path = _setup(client)
     _ok(client.get(f"{API}/{nb}?check=1"))  # opened: nothing moved
     _scramble(path)
-    # A poll does not open the file.
-    assert _cells(client, nb)[clus]["state"] == "done"
-    # The page comes back into focus: one stat, then the file is observed.
+    # Any read of the notebook sees it, a poll included: one stat, then the file is observed.
+    assert _cells(client, nb)[clus]["stale"]["derived"] == "needs_fixing"
+    # The page coming back into focus says the same.
     cells = {c["id"]: c for c in _ok(client.get(f"{API}/{nb}?check=1"))["view"]["notebook"]["cells"]}
     assert cells[clus]["stale"]["derived"] == "needs_fixing"
     assert cells[clus]["stale"]["reason"] == "Its result groups was changed by a program outside Plexora."

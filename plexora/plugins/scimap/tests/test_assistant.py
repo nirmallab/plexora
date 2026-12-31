@@ -380,7 +380,7 @@ def test_the_model_is_not_told_a_step_changes_the_persons_file(world):
 
 
 def _compared(rows, groups=("late", "none", "onset"), unit="image"):
-    columns = ["type", "group", "effect", "lo", "hi", "points", "p", "padj"]
+    columns = ["type", "group", "effect", "lo", "hi", "points", "p", "padj", "test"][:len(rows[0])]
     return {"table": {"columns": [{"key": k} for k in columns], "rows": rows},
             "contract": {"effect": "log2ShareRatio", "reference": groups[0], "groups": list(groups),
                          "per_group": [8] * len(groups), "n": 8 * len(groups), "unit": unit}}
@@ -422,6 +422,24 @@ def test_images_of_one_patient_never_support_a_claim_about_a_group(monkeypatch, 
     # One image a patient: the image is the patient, and the direction asked is the direction found.
     assert _verdict(monkeypatch, [row], _tissue(8))[0] == "supported"
     assert _verdict(monkeypatch, [row], _tissue(8), group="none")[0] == "against"
+
+
+def test_the_verdict_rules_hear_which_test_gave_a_row(monkeypatch):
+    """`insufficient` is SCIMAP Pro's word for too few samples to test: that is said, not "nothing was found"."""
+    from plexora.intelligence import _scimappro
+
+    found = ["beta", "none", 3., 2., 4., 7.5, .0003, .001, "mannwhitneyu"]
+    short = ["beta", "none", 3., None, None, 7.5, None, None, "insufficient"]
+    assert [r["test"] for r in questions.tested_rows("compare", _compared([found, short]))] == [found[-1], short[-1]]
+    heard, judge = [], _scimappro.verdict.judge
+
+    def listening(*args, **kw):
+        heard.append(kw["cohort"]["test"])
+        return judge(*args, **kw)
+
+    monkeypatch.setattr(_scimappro.verdict, "judge", listening)
+    said = [_verdict(monkeypatch, [row], _tissue(8))[0] for row in (found, short, short[:-1])]
+    assert said == ["supported", "too_few", "unsettled"] and heard == ["mannwhitneyu", "insufficient", ""]
 
 
 def test_a_p_value_across_three_groups_does_not_say_which_differs(monkeypatch):

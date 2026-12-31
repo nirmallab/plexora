@@ -17,6 +17,10 @@
     GET  /api/notebooks/<id>/jobs           the background jobs (jobs.py); PATCH {on, limit, hours, jobs: {key: bool}}
     POST /api/notebooks/<id>/here           the page is open (every minute; {hidden} behind other tabs): what happened while away
     POST /api/notebooks/<id>/away           it was read: not told again
+    GET  /api/notebooks/<id>/usage          what the moves cost, by role and kind, and the calls of each conversation
+                                            (learning.py; ?conversation= for one)
+    GET  /api/notebooks/<id>/lessons        the study's lessons and the ones that hold across studies
+    POST /api/notebooks/<id>/lessons        {id, do: promote {scope: data_kind | everywhere} | forget}
     GET  /api/notebooks/<id>/tasks          For you (tasks.py): {open, done, done_count}
     POST /api/notebooks/<id>/tasks          {task, do: answer {value} | cant | later | open}
                                             or {conversation, approval, decision: approve | deny}
@@ -76,8 +80,22 @@ def _there(notebook_id):
 def get_home(notebook_id):
     from plexora.plugins.scimap.server import research
 
+    from plexora.plugins.scimap.server import profile
+
     _there(notebook_id)
-    return _ok(home=research.home(notebook_id))
+    home = research.home(notebook_id)
+    home["about"] = profile.about(notebook_id)
+    return _ok(home=home)
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/profile/lookup", methods=["POST"])
+@_guarded
+def look_up_gap(notebook_id):
+    """`{index}`: what the free sources say on one thing the study card says is not known here."""
+    from plexora.plugins.scimap.server import profile
+
+    _there(notebook_id)
+    return _ok(**profile.look_up(notebook_id, _body().get("index") or 0))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/changed", methods=["GET"])
@@ -137,6 +155,46 @@ def set_jobs(notebook_id):
 
     _there(notebook_id)
     return _ok(jobs=jobs.configure(notebook_id, _body()))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/usage", methods=["GET"])
+@_guarded
+def get_usage(notebook_id):
+    from flask import request
+
+    from plexora.plugins.scimap.server import learning
+
+    _there(notebook_id)
+    conversation = request.args.get("conversation") or None
+    return _ok(usage=learning.usage(notebook_id, conversation=conversation),
+               page=None if conversation else learning.spend(notebook_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/lessons", methods=["GET"])
+@_guarded
+def get_lessons(notebook_id):
+    from plexora.plugins.scimap.server import learning
+
+    _there(notebook_id)
+    return _ok(lessons=learning.lessons(notebook_id), rows=learning.listing(notebook_id))
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/lessons", methods=["POST"])
+@_guarded
+def set_lesson(notebook_id):
+    from plexora.plugins.scimap.server import learning
+
+    _there(notebook_id)
+    body = _body()
+    lesson, do = str(body.get("id") or ""), body.get("do")
+    if do == "promote":
+        learning.widen(notebook_id, lesson, str(body.get("scope") or "data_kind"))
+    elif do == "forget":
+        if not learning.drop(notebook_id, lesson):
+            raise RunError("invalid_input", "There is no such lesson.")
+    else:
+        raise RunError("invalid_input", "A lesson can be promoted or forgotten.")
+    return _ok(lessons=learning.lessons(notebook_id), rows=learning.listing(notebook_id))
 
 
 @scimap_bp.route("/api/notebooks/<notebook_id>/here", methods=["POST"])

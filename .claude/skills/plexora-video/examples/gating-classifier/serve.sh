@@ -14,7 +14,7 @@ LIC=$("$PY" -c "from platformdirs import user_config_dir; print(user_config_dir(
 rm -rf "$W/data-$R" "$W/home-$R"; mkdir -p "$W/data-$R" "$W/home-$R"
 cd "$SRC"
 HOME="$W/home-$R" BIOCOGNIA_DIR="$LIC" PLEXORA_LIBRARY_PATH="" PLEXORA_DATA_PATH="$W/data-$R" \
-PYTHONPATH="$SRC:$B/spatialagents/src:$B/spatialbridge/src:$B/biocognia-markers/src:$B/biocognia-intelligence/src" \
+PYTHONPATH="$SRC:$B/spatialagents/src:$B/spatialbridge/src:$B/biocognia-markers/src" \
   nohup "$PY" -m plexora --port "$PORT" --no-browser --no-token > "$W/server-$R.log" 2>&1 &
 echo $! > "$W/server.pid"
 for i in $(seq 300); do curl -sf -o /dev/null http://127.0.0.1:$PORT/ && { echo "server up ($R)"; exit 0; }; sleep 1; done

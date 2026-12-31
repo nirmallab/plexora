@@ -27,6 +27,9 @@ OWNER = "scimappro"
 NOTEBOOK_OWNER = "scimap"
 #: How long an agent's call waits for its run before answering "still running".
 WAIT_SECONDS = 600
+#: A row nobody asked about is told as "seen along the way" from this p by itself: the smallest a test of 6 samples
+#: against 6 can give is 0.002, and a screen of a hundred rows crosses 0.01 by chance alone.
+SEEN_ALONG_P = 0.005
 
 
 def _error(code, message, detail=None):
@@ -513,11 +516,11 @@ def assistant_specs(Base, common):
                                     "holds the groups (response), or what splits every image in parts (an ROI, inside or outside one), "
                                     "compared inside each image. Or a number of each sample that the result is to follow "
                                     "(age, \"share of Ki67+ in Tumor\", \"density of T cell\").")
-        replicate: str | None = Field(None, description="What counts as one sample: the patient column when a "
-                                                        "patient has several images. Left out: the notebook's own.")
+        replicate: str | None = Field(None, description="The patient column when a patient has several images; "
+                                                        "\"unknown\" when none tells. Left out: the notebook's.")
         test: str | None = Field(None, description='"compare" (the default), "association" or "survival".')
-        settings: dict[str, Any] = Field(default_factory=dict, description="Other settings of that tool, such as "
-                                                                           "{\"adjust\": [\"age\"]} to hold age equal.")
+        settings: dict[str, Any] = Field(default_factory=dict, description="Its other settings: {\"adjust\": [\"age\"]} "
+                                                                           "holds age equal.")
 
         @model_validator(mode="before")
         @classmethod
@@ -563,13 +566,12 @@ def assistant_specs(Base, common):
                                                           "a second step, testing across samples.")
         only: dict[str, list[str] | dict[str, Any] | bool | str] | str | None = Field(
             None, description='Run it on these cells only: a column and the values to keep, such as {"cell_type": '
-                              '["Macrophage"]}, all but some, {"patient": {"not": ["P06"]}}, or cells in words, {"PD-L1+": '
+                              '["Macrophage"]}, all but some, {"patient": {"not": ["P06"], "from_now_on": "why"}} (out of later steps too), or cells in words, {"PD-L1+": '
                               'true}, {"inside Tumor nest": true}. Samples are values of the image column.')
         cell_id: str | None = Field(None, description="Change and rerun this step instead of adding one.")
-        after: str | None = Field(None, description="Put the new step after this cell_id. Left out: at the end.")
-        role: Literal["result", "check"] = Field("result", description='"check": supporting work, folded away on '
-                                                 "the page.")
-        agreed: bool = Field(False, description="Only after the person agreed to what a needs_answer reply asked.")
+        after: str | None = Field(None, description="The new step goes after this cell_id.")
+        role: Literal["result", "check"] = Field("result", description='"check": supporting work, folded on the page.')
+        agreed: bool = Field(False, description="Only after the person agreed to a needs_answer reply.")
         confirm: bool = Field(False, description="True: the person asked for this analysis.")
         on_clash: Literal["overwrite", "keep_both"] | None = None
         skip_quality: bool = Field(False, description="True only when the person said to leave the quality check out.")
@@ -951,11 +953,19 @@ def assistant_specs(Base, common):
 
     def _asked_analysis(call, data):
         data = agentsteps.placed_right(data.get("tool"), data)
+        left = None
+        standing, data = agentsteps.from_now_on(data)
+        if standing:    # first: where new steps start is read after it
+            left = agentsteps.leave_out(data["notebook_id"], standing["cells"], standing["why"], by=author(call),
+                                        on_step=_heard(call))
+            if not data.get("tool") and not data.get("cell_id"):
+                return left
         now = store.load(data["notebook_id"]).get("data_current") or notebooks.MAIN
         if not data.get("cell_id"):
             data = agentsteps.inside_images(data["notebook_id"], data)
         try:
-            return _asked_on(call, data)
+            out = _asked_on(call, data)
+            return {"left_out": left["left_out"], **out} if left and isinstance(out, dict) else out
         finally:
             # A spatial step asked for on one cell type ran on the cells around it too: new steps start where they did.
             after = store.load(data["notebook_id"])
@@ -979,6 +989,7 @@ def assistant_specs(Base, common):
         if between:
             between = {k: v for k, v in {**(between.get("settings") or {}), **between}.items()
                        if v is not None and k != "settings"}
+        agentsteps.unit_known(between, data.get("params"))
         expected = None
         tool = data.get("tool") or next((c["tool"] for c in store.load(data["notebook_id"])["cells"]
                                          if c["id"] == data.get("cell_id")), None)
@@ -997,8 +1008,12 @@ def assistant_specs(Base, common):
             expected = asked.Expected(data["notebook_id"], author(call), tool=tool, params=data.get("params"),
                                       only=data.get("only"), between=between, question=data["question"],
                                       hypotheses=data.get("hypotheses"))
+        from plexora.plugins.scimap.server import holdout
+
         try:
-            out = _analyzed(call, data, between, expected.heard(_heard(call)) if expected else _heard(call))
+            # Patients set aside for confirmation are read only by a test written down first that asks for them alone.
+            with holdout.confirming(data["notebook_id"], data.get("only"), expected):
+                out = _analyzed(call, data, between, expected.heard(_heard(call)) if expected else _heard(call))
         except Exception as exc:
             if expected:
                 expected.failed(getattr(exc, "message", None) or str(exc))
@@ -1006,8 +1021,42 @@ def assistant_specs(Base, common):
         if expected and isinstance(out, dict):
             # First: what the person asked, judged by the test written down for it. The table after it is corrected
             # for every row, most of which nobody asked about.
-            out = {"asked": expected.ended(out), **out}
+            out = {"asked": (said := expected.ended(out)), **out}
+            beside = out.get("comparison")
+            if said.get("how_to_read") and isinstance(beside, dict) and isinstance(beside.get("result"), str):
+                # The screen's own headline ("of 89 pairs, none") read as the answer to what was asked (2026-12-30).
+                lead = " ".join(f"{h['why']} Verdict: {h['verdict']}." for h in said.get("hypotheses") or [] if h.get("why"))
+                out["comparison"] = {**beside, "result": f"Asked, and written down before the run: {lead} Every other "
+                                                         f"row is a screen nobody asked about: {beside['result']}"}
+            along = _seen_along(out, [h.get("row") or [] for h in data.get("hypotheses") or []])
+            if along:
+                out["asked"] = {**out["asked"], "seen_along_the_way": along}
         return {**({"read_as": read} if read else {}), **({"cells_named": sets} if sets else {}), **out} if isinstance(out, dict) else out
+
+    def _seen_along(out, asked_rows) -> str | None:
+        """The strongest row of a screen that nobody asked about, when it stands out by itself: worth one sentence in
+        the answer, as something seen and not as a finding. A screen read only for the asked row loses it."""
+        table = (out.get("comparison") or {}).get("table") or out.get("table") or {}
+        columns = [str(c).casefold() for c in table.get("columns") or []]
+        if "p" not in columns or len(table.get("rows") or []) < 2:
+            return None
+        at, adjusted = columns.index("p"), columns.index("adjusted p") if "adjusted p" in columns else None
+        asked = [[str(n).casefold() for n in row] for row in asked_rows if row]
+
+        def is_asked(label):
+            return any(all(n in label.casefold() for n in row) for row in asked)
+
+        rows = [r for r in table["rows"] if isinstance(r[at], (int, float)) and not is_asked(str(r[0]))]
+        if not rows:
+            return None
+        best = min(rows, key=lambda r: r[at])
+        if best[at] > SEEN_ALONG_P:
+            return None
+        counted = table.get("of") or len(table["rows"])
+        after = f", {best[adjusted]:.2g} once all {counted} rows are counted" if adjusted is not None and isinstance(best[adjusted], (int, float)) else ""
+        return (f"{best[0]}: p {best[at]:.2g} by itself{after}. Nobody asked about it and nothing was written down "
+                "first: say it in one sentence as something seen along the way that a new test would have to "
+                "confirm, never as a finding.")
 
     def _analyzed(call, data, between, on_step):
         return agentsteps.analyze(
@@ -1141,9 +1190,13 @@ def assistant_specs(Base, common):
                 raise _error("invalid_input", refused)
             return functionstep.describe(data["function"])
         try:
-            return registry.record(str(data.get("tool") or ""))
+            out = registry.record(str(data.get("tool") or ""))
         except KeyError:
             raise _error("invalid_input", registry.check(data.get("tool"), {})[0]) from None
+        from plexora.plugins.scimap.server import profile
+
+        here = profile.for_tool(data.get("notebook_id"), out["tool"])
+        return {**out, "for_this_study": here} if here else out
 
     def search(call, inp):
         from plexora.plugins.scimap.server import viewertools

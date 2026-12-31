@@ -88,7 +88,7 @@ def test_errors_come_back_in_the_protocols_shape(peer):
     assert invalid.value.code == "invalid_input"
 
 
-def test_an_image_is_imported_over_mcp_as_biocognia_intelligence_hands_it(peer, tmp_path):
+def test_an_image_is_imported_over_mcp_as_a_bridge_peer_hands_it(peer, tmp_path):
     from spatialbridge.errors import BridgeError
 
     from tests.agent_fixtures import blob_scene, write_image_pyramid

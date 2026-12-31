@@ -60,12 +60,12 @@ Order: what makes answers right, then what saves the person work, then the app a
 
 ### 6. The rest of Plexora and the computer
 - [ ] Plexora's AI quality check, drawing regions and moving the viewer, from the conversation. It only reads these today.
-- [x] Commands and files on this computer (`commands.py` over `biocognia_intelligence.computer`, owner 2026-12-29). Routine work runs unasked, risky work asks, a switch in the assistant's settings.
+- [x] Commands and files on this computer (`commands.py` over `plexora.intelligence.computer`, owner 2026-12-29; moved out of the app 2026-12-30). Routine work runs unasked, risky work asks, a switch in the assistant's settings.
 
 ### 7. Retiring the app
 - [ ] `scimappro` and `biocognia` open the notebook. `plexora --start scimap` exists; the SCIMAP Pro name, logo and installer do not.
 - [ ] Existing workspaces open as notebooks, or are kept readable.
-- [ ] Plexora and SCIMAP Pro depend on the `biocognia-intelligence` package; SCIMAP Pro's web search (`ddgs`) reaches a Plexora install only through it. Move both before removing it.
+- [x] Plexora and SCIMAP Pro no longer depend on the `biocognia-intelligence` package or register in the app (2026-12-30): the computer tools live in `plexora.intelligence`, and Plexora names SCIMAP Pro's `search` extra itself for `ddgs`.
 - [ ] `biocognia connect`, `doctor`, `list` and the Tools menu's product states have a home.
 - [ ] Which licence pays for plans; whether SCIMAP Pro Starter includes the notebook.
 - [ ] The skill-improvement loop (`_harness/improve`): keep in SCIMAP Pro or drop.

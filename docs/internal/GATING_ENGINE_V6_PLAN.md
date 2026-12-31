@@ -321,7 +321,7 @@ Fail: revert the merge and record the result.
 
 - Make v6 the default, or opt-in for one release (the person decides).
 - Docs:
-  - regenerate `plexora_intelligence/guest.json`;
+  - regenerate `plexora_intelligence/guest.json` (gone since 2026-12-30: Plexora no longer registers in the BioCognia Intelligence app);
   - update the skills (gate-image, gate-review), SKILL.md and
     AUTOMATIC_GATING.md;
   - write a new GATING_ENGINE_V6.md.

@@ -1,6 +1,6 @@
 """Looking things up for the notebook's assistant: papers, the open web, what a marker is, a page the person gave.
 
-The searches are SCIMAP Pro's (`scimappro.ai._mcp._lookup`), run on this computer: Europe PMC and OpenAlex for
+The searches are SCIMAP Pro's (`plexora.intelligence.lookups`), run on this computer: Europe PMC and OpenAlex for
 papers, UniProt for markers, the public search engines through `ddgs` for the web. None costs credits. What is here
 is what makes them the notebook's:
 
@@ -39,7 +39,7 @@ WEB_NOTE = "Web pages are the weakest source: say it is a web page, and prefer a
 
 def _lookup():
     try:
-        from scimappro.ai._mcp import _lookup as found
+        from plexora.intelligence import lookups as found
     except ImportError:
         raise RunError("unavailable", "Update SCIMAP Pro to look things up.") from None
     return found

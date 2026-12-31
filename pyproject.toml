@@ -49,17 +49,6 @@ dependencies = [
     # (imported only when a Pro feature or the licence status is asked for)
     # and locates its files with platformdirs.
     "biocognia>=0.1.5,<0.2",
-    # Biocognia Intelligence (the `biocognia` app), installed with every
-    # BioCognia product: Plexora registers in it (plexora_intelligence/) and,
-    # in a SCIMAP Pro workspace, its tools -- its Pro AI gating and QC on a Pro
-    # licence -- join the conversation over the bridge. Stdlib-only at import;
-    # it adds the MCP SDK through spatialbridge[mcp], which the ai extra
-    # already brings. 0.3 may also have Plexora's licence pay for a
-    # workspace's conversation (`pay()`) and label its images (`classify`);
-    # 0.2 ignores both. 0.3.1 hands Plexora an image a person adds to a
-    # workspace (`imports()`, the `import_image` guest tool); 0.3.0 only
-    # labels it.
-    "biocognia-intelligence>=0.3.7,<0.4",
     # The marker graph SCIMAP Pro reads too (`plexora.ai.vocabulary` builds
     # its entries from it, `autogate.biology` its tissue and disease
     # contexts): markers, their relations and the overlay a user or an agent
@@ -159,12 +148,19 @@ dependencies = [
     # licence, like the biocognia client above. Stdlib-only at import; it adds
     # pydantic and pyyaml, both already here.
     "spatialagents>=0.2.8,<0.3",
+    # SCIMAP Pro runs every analysis of the notebook (plugins/scimap) and judges
+    # each test (`scimappro.evidence`); the engine reads its function catalog
+    # (`scimappro.catalog`). Named here since the BioCognia Intelligence app,
+    # which used to bring it, is gone. 0.1.48 is the first release with the two
+    # public names. Its ai extra brings the MCP SDK, search the open web search
+    # and PDF reader.
+    "scimappro[ai,bridge,search]>=0.1.48,<0.2",
     # Which images, masks and tables under a folder belong together
     # (server/models/dataset_plan.py, import_proposal's name rules): the
     # grouping rules, shared with SCIMAP Pro so both pair a folder the same
     # way. Core because the dataset builder is. Stdlib-only at import without
     # its `mcp` extra; the bridge extra below adds that.
-    "spatialbridge>=0.2.5,<0.3",
+    "spatialbridge[mcp]>=0.2.5,<0.3",
     # Called at import of the package itself (plexora/__init__.py), to cap the
     # BLAS thread pool before sklearn deadlocks in a threaded server.
     "threadpoolctl>=3.6.0",
@@ -296,6 +292,13 @@ ai = [
 bridge = [
     "spatialbridge[mcp]>=0.2.5,<0.3",
 ]
+# Open web search and reading a PDF for the notebook's assistant
+# (plexora/intelligence/lookups.py). Paper search in the public indexes needs
+# neither; both are imported only when used, and the error names this extra.
+search = [
+    "ddgs>=9,<10",
+    "pypdf>=7.2,<8",
+]
 # Video Studio's server-side encoder (plexora/plugins/video_studio): an ffmpeg
 # binary, run only as a separate process -- never imported or linked. The
 # browser encodes MP4 itself where it can (WebCodecs); this is what writes MP4,
@@ -326,11 +329,6 @@ video_studio = "plexora.plugins.video_studio:PLUGIN"
 [project.entry-points.jupyter_serverproxy_servers]
 plexora = "plexora.proxy:setup_plexora"
 
-# Biocognia Intelligence (the `biocognia` app) reads this without importing
-# Plexora: its tools join a conversation in another product's workspace.
-[project.entry-points."biocognia.products"]
-plexora = "plexora_intelligence:PRODUCT"
-
 [tool.setuptools.packages.find]
 include = ["plexora*"]
 # Namespace discovery is ON (the default) and must stay on: plexora/server and
@@ -339,7 +337,7 @@ include = ["plexora*"]
 # looks successful. The cost of leaving it on is that discovery also sweeps up
 # any directory holding a .py file -- client/node_modules ships a vendored
 # flatted/python/flatted.py -- hence excluding by path rather than by switch.
-exclude = ["plexora.client*", "plexora.plugins.*.tests*"]
+exclude = ["plexora.client*", "plexora.plugins.*.tests*", "plexora.intelligence.tests*"]
 
 [tool.setuptools.package-data]
 # ** throughout, deliberately: "client/templates/*.html" was single-level and
@@ -374,15 +372,14 @@ plexora = [
     "ai/skills/**/*.md",
     # The AI tasks a gateway call names (plexora/ai/tasks.py).
     "ai/tasks.yaml",
+    # What each role of the engine is told (plexora/intelligence/roles.py).
+    "intelligence/critic/roles/*.md",
 ]
-# The tools Plexora offers as a guest in Biocognia Intelligence
-# (tools/intelligence_manifest.py writes it).
-plexora_intelligence = ["guest.json"]
 
 [tool.pytest.ini_options]
 # Bundled plugins keep their tests beside their code, so a plugin is one
 # self-contained directory. Core tests stay in tests/.
-testpaths = ["tests", "plexora/plugins"]
+testpaths = ["tests", "plexora/plugins", "plexora/intelligence"]
 # Per test, in seconds (pytest-timeout). Generous on purpose: the slowest real
 # tests build whole projects on a 2-vCPU runner. It exists to turn a hang into
 # a failure with a traceback, not to police speed -- that is the `perf` marker.

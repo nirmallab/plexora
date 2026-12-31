@@ -1,0 +1,375 @@
+{
+ "version": "6.9",
+ "hitCount": 1,
+ "request": {
+  "queryString": "ext_id:42884143 AND src:MED",
+  "internalQuery": "ext_id:42884143 AND src:MED",
+  "resultType": "CORE",
+  "cursorMark": "*",
+  "pageSize": 1,
+  "sort": "",
+  "synonym": false
+ },
+ "resultList": {
+  "result": [
+   {
+    "id": "42884143",
+    "source": "MED",
+    "pmid": "42884143",
+    "pmcid": "PMC13665336",
+    "fullTextIdList": {
+     "fullTextId": [
+      "PMC13665336"
+     ]
+    },
+    "doi": "10.3390/ijms27198900",
+    "title": "Prehabilitation as a Strategy to Modulate the Tumor Microenvironment in Pancreatic Cancer.",
+    "authorString": "Sandeep S, Schutt J, Allenson K, Stubbins R, Zheng J, Chen SH, Dhala A.",
+    "authorList": {
+     "author": [
+      {
+       "fullName": "Sandeep S",
+       "lastName": "Sandeep",
+       "firstName": "Sanjna",
+       "initials": "S",
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Texas A&M School of Engineering Medicine, Texas A&M University, Houston, TX 77030, USA."
+         },
+         {
+          "affiliation": "Department of Surgery, Houston Methodist Hospital, Houston, TX 77030, USA."
+         }
+        ]
+       }
+      },
+      {
+       "fullName": "Schutt J",
+       "lastName": "Schutt",
+       "firstName": "Jason",
+       "initials": "J",
+       "authorId": {
+        "type": "ORCID",
+        "value": "0009-0009-4070-708X"
+       },
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Texas A&M School of Engineering Medicine, Texas A&M University, Houston, TX 77030, USA."
+         },
+         {
+          "affiliation": "Department of Surgery, Houston Methodist Hospital, Houston, TX 77030, USA."
+         }
+        ]
+       }
+      },
+      {
+       "fullName": "Allenson K",
+       "lastName": "Allenson",
+       "firstName": "Kelvin",
+       "initials": "K",
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Department of Surgery, Houston Methodist Hospital, Houston, TX 77030, USA."
+         }
+        ]
+       }
+      },
+      {
+       "fullName": "Stubbins R",
+       "lastName": "Stubbins",
+       "firstName": "Renee",
+       "initials": "R",
+       "authorId": {
+        "type": "ORCID",
+        "value": "0000-0003-3534-0235"
+       },
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Houston Methodist Neal Cancer Center, Houston, TX 77030, USA."
+         }
+        ]
+       }
+      },
+      {
+       "fullName": "Zheng J",
+       "lastName": "Zheng",
+       "firstName": "Junjun",
+       "initials": "J",
+       "authorId": {
+        "type": "ORCID",
+        "value": "0000-0003-0334-1890"
+       },
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Immunomonitoring Core, Houston Methodist Neal Cancer Center, Houston, TX 77030, USA."
+         }
+        ]
+       }
+      },
+      {
+       "fullName": "Chen SH",
+       "lastName": "Chen",
+       "firstName": "Shu-Hsia",
+       "initials": "SH",
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Immunomonitoring Core, Houston Methodist Neal Cancer Center, Houston, TX 77030, USA."
+         }
+        ]
+       }
+      },
+      {
+       "fullName": "Dhala A",
+       "lastName": "Dhala",
+       "firstName": "Atiya",
+       "initials": "A",
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "Department of Surgery, J.C. Walter Jr. Transplant Center, Center for Critical Care, Houston Methodist Hospital, Houston, TX 77030, USA."
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "authorIdList": {
+     "authorId": [
+      {
+       "type": "ORCID",
+       "value": "0000-0003-0334-1890"
+      },
+      {
+       "type": "ORCID",
+       "value": "0000-0003-3534-0235"
+      },
+      {
+       "type": "ORCID",
+       "value": "0009-0009-4070-708X"
+      }
+     ]
+    },
+    "journalInfo": {
+     "issue": "19",
+     "volume": "27",
+     "journalIssueId": 4289906,
+     "dateOfPublication": "2026 Oct",
+     "monthOfPublication": 10,
+     "yearOfPublication": 2026,
+     "journal": {
+      "medlineAbbreviation": "Int J Mol Sci",
+      "title": "International journal of molecular sciences",
+      "essn": "1422-0067",
+      "issn": "1422-0067",
+      "nlmid": "101092791",
+      "isoabbreviation": "Int J Mol Sci"
+     },
+     "printPublicationDate": "2026-10-01"
+    },
+    "pubYear": "2026",
+    "pageInfo": "8900",
+    "abstractText": "Multimodal prehabilitation aims to enhance resilience to cancer therapy through exercise, nutrition, and psychological optimization. While prehabilitation can improve physical condition and functional status, its biologic influence on the tumor microenvironment (TME) remains poorly characterized. In pancreatic ductal adenocarcinoma (PDAC), the TME is dominated by immunosuppressive and desmoplastic features that limit immune cell infiltration and therapeutic efficacy. As an exploratory pilot analysis, this study characterized the cellular composition, spatial relationships, and functional signaling of the pancreatic TME in patients who underwent prehabilitation prior to surgical resection and those who did not. Tumor samples from eight patients (four prehabilitation, four control) were analyzed with a 34-plex protein panel using Imaging Mass Cytometry (IMC), categorizing the tumor-immune landscape and functional status at the single-cell resolution. Prehabilitation tumors demonstrated reduced neutrophil and epithelial/tumor cell density and enrichment of Natural Killer (NK), CD4<sup>+</sup>, and CD8<sup>+</sup> T cells. Spatial analysis revealed an immune-permissive architecture in prehabilitation tumors, in contrast to immune-resistant patterns in controls. Functional marker analysis showed reduced activation and pro-tumor signaling in immunosuppressive populations, including Tregs (HLADR, pAkt, pNF\u03baB) and Collagen<sup>+</sup> CAFs (NOS2, pERK, pNF\u03baB, pSTAT3). These preliminary findings raise the possibility that prehabilitation is associated with an immune-permissive TME in PDAC, supporting further investigation of its immunomodulatory potential in larger, prospectively designed cohorts.",
+    "affiliation": "Texas A&M School of Engineering Medicine, Texas A&M University, Houston, TX 77030, USA.",
+    "publicationStatus": "epublish",
+    "language": "eng",
+    "pubModel": "Electronic",
+    "pubTypeList": {
+     "pubType": [
+      "research-article",
+      "Journal Article"
+     ]
+    },
+    "meshHeadingList": {
+     "meshHeading": [
+      {
+       "majorTopic_YN": "N",
+       "descriptorName": "Killer Cells, Natural",
+       "meshQualifierList": {
+        "meshQualifier": [
+         {
+          "majorTopic_YN": "N",
+          "abbreviation": "IM",
+          "qualifierName": "immunology"
+         }
+        ]
+       }
+      },
+      {
+       "majorTopic_YN": "N",
+       "descriptorName": "Humans"
+      },
+      {
+       "majorTopic_YN": "Y",
+       "descriptorName": "Carcinoma, Pancreatic Ductal",
+       "meshQualifierList": {
+        "meshQualifier": [
+         {
+          "majorTopic_YN": "N",
+          "abbreviation": "IM",
+          "qualifierName": "immunology"
+         },
+         {
+          "majorTopic_YN": "N",
+          "abbreviation": "PA",
+          "qualifierName": "pathology"
+         },
+         {
+          "majorTopic_YN": "N",
+          "abbreviation": "TH",
+          "qualifierName": "therapy"
+         }
+        ]
+       }
+      },
+      {
+       "majorTopic_YN": "Y",
+       "descriptorName": "Pancreatic Neoplasms",
+       "meshQualifierList": {
+        "meshQualifier": [
+         {
+          "majorTopic_YN": "N",
+          "abbreviation": "IM",
+          "qualifierName": "immunology"
+         },
+         {
+          "majorTopic_YN": "N",
+          "abbreviation": "ME",
+          "qualifierName": "metabolism"
+         },
+         {
+          "majorTopic_YN": "N",
+          "abbreviation": "PA",
+          "qualifierName": "pathology"
+         },
+         {
+          "majorTopic_YN": "N",
+          "abbreviation": "TH",
+          "qualifierName": "therapy"
+         }
+        ]
+       }
+      },
+      {
+       "majorTopic_YN": "Y",
+       "descriptorName": "Preoperative Care",
+       "meshQualifierList": {
+        "meshQualifier": [
+         {
+          "majorTopic_YN": "N",
+          "abbreviation": "MT",
+          "qualifierName": "methods"
+         }
+        ]
+       }
+      },
+      {
+       "majorTopic_YN": "N",
+       "descriptorName": "Signal Transduction"
+      },
+      {
+       "majorTopic_YN": "N",
+       "descriptorName": "Aged"
+      },
+      {
+       "majorTopic_YN": "N",
+       "descriptorName": "Middle Aged"
+      },
+      {
+       "majorTopic_YN": "N",
+       "descriptorName": "Female"
+      },
+      {
+       "majorTopic_YN": "N",
+       "descriptorName": "Male"
+      },
+      {
+       "majorTopic_YN": "Y",
+       "descriptorName": "Tumor Microenvironment",
+       "meshQualifierList": {
+        "meshQualifier": [
+         {
+          "majorTopic_YN": "N",
+          "abbreviation": "IM",
+          "qualifierName": "immunology"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "keywordList": {
+     "keyword": [
+      "Pancreatic Ductal Adenocarcinoma",
+      "Tumor Microenvironment",
+      "Imaging Mass Cytometry",
+      "Multimodal Prehabilitation",
+      "Spatial Immune Profiling"
+     ]
+    },
+    "subsetList": {
+     "subset": [
+      {
+       "code": "IM",
+       "name": "Index Medicus"
+      }
+     ]
+    },
+    "fullTextUrlList": {
+     "fullTextUrl": [
+      {
+       "availability": "Subscription required",
+       "availabilityCode": "S",
+       "documentStyle": "doi",
+       "site": "DOI",
+       "url": "https://doi.org/10.3390/ijms27198900"
+      },
+      {
+       "availability": "Open access",
+       "availabilityCode": "OA",
+       "documentStyle": "html",
+       "site": "Europe_PMC",
+       "url": "https://europepmc.org/articles/PMC13665336"
+      },
+      {
+       "availability": "Open access",
+       "availabilityCode": "OA",
+       "documentStyle": "pdf",
+       "site": "Europe_PMC",
+       "url": "https://europepmc.org/articles/PMC13665336?pdf=render"
+      }
+     ]
+    },
+    "isOpenAccess": "Y",
+    "inEPMC": "Y",
+    "inPMC": "Y",
+    "citedByCount": 0,
+    "hasReferences": "Y",
+    "hasTextMinedTerms": "Y",
+    "hasDbCrossReferences": "N",
+    "hasPDF": "Y",
+    "hasBook": "N",
+    "hasSuppl": "Y",
+    "hasLabsLinks": "N",
+    "hasData": "Y",
+    "license": "cc by",
+    "authMan": "N",
+    "epmcAuthMan": "N",
+    "nihAuthMan": "N",
+    "hasTMAccessionNumbers": "N",
+    "dateOfCompletion": "2026-10-16",
+    "dateOfCreation": "2026-10-16",
+    "dateOfRevision": "2026-10-20",
+    "electronicPublicationDate": "2026-10-07",
+    "firstPublicationDate": "2026-10-07",
+    "firstIndexDate": "2026-10-19",
+    "fullTextReceivedDate": "2026-10-16",
+    "hasEvaluations": "N"
+   }
+  ]
+ }
+}

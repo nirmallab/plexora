@@ -29,7 +29,7 @@ cd "$SRC"
 env -u BIOCOGNIA_DIR -u BIOCOGNIA_TOKEN -u PLEXORA_LICENSE_FILE -u SCIMAPPRO_LICENSE_FILE \
   -u PLEXORA_DATA_PATH -u PLEXORA_LIBRARY_PATH \
   HOME="$W/home" PLEXORA_FEATURES_URL=off BIOCOGNIA_SERVER="http://127.0.0.1:9" \
-  PYTHONPATH="$SRC:$B/spatialagents/src:$B/spatialbridge/src:$B/biocognia-markers/src:$B/biocognia-intelligence/src" \
+  PYTHONPATH="$SRC:$B/spatialagents/src:$B/spatialbridge/src:$B/biocognia-markers/src" \
   nohup "$PY" -m plexora --port "$PORT" --no-browser --no-token > "$W/server.log" 2>&1 &
 echo $! > "$W/server.pid"
 for i in $(seq 300); do curl -sf -o /dev/null http://127.0.0.1:$PORT/ && { echo "server up"; exit 0; }; sleep 1; done

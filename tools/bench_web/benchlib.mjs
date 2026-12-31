@@ -37,7 +37,7 @@ export const CHROME = process.env.PLEXORA_CHROME || ({
 }[process.platform] || "/usr/bin/google-chrome");
 export const PY = process.env.PLEXORA_PYTHON || "python3";
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-export const PYTHONPATH = ["spatialagents/src", "spatialbridge/src", "biocognia-markers/src", "biocognia-intelligence/src"]
+export const PYTHONPATH = ["spatialagents/src", "spatialbridge/src", "biocognia-markers/src"]
     .map((p) => path.join(REPO, "..", p)).concat([REPO]).join(":");
 export const S = process.env.PLEXORA_BENCH_WORK || path.join(tmpdir(), "plexora-bench-web");
 mkdirSync(path.join(S, "out"), { recursive: true });

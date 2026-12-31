@@ -471,6 +471,8 @@ button.sm-as-cite:hover { background: #d6dde8; }
 a.sm-as-cite.is-source { background: none; border: 1px solid #ccd5e2; display: inline-block; max-width: 220px; overflow: hidden; text-decoration: none; text-overflow: ellipsis; vertical-align: -4px; }
 a.sm-as-cite.is-source:hover { background: #eef2f7; }
 .sm-as-unfounded { color: var(--text-secondary); font-size: 12.5px; line-height: 18px; }
+.sm-as-look { margin: 0; padding: 6px 12px; color: var(--text-secondary); font-size: 12.5px; line-height: 18px; border-top: 1px solid var(--border-subtle, var(--border)); }
+.sm-as-look strong { color: var(--text-primary); font-weight: 600; }
 .sm-as-cite.is-gone { cursor: default; opacity: 0.6; text-decoration: line-through; }
 
 .sm-as-fold, .sm-as-checks {
@@ -885,7 +887,6 @@ button.sm-f-card { cursor: pointer; font: inherit; font-size: 13px; text-align: 
 .sm-q-from.is-far { cursor: default; }
 .sm-q-from.is-far:hover { color: var(--text-secondary); text-decoration: none; }
 .sm-q-next { padding-top: 9px; }
-.sm-q-next-why { color: var(--text-secondary); display: block; font-size: 12.5px; line-height: 18px; }
 .sm-q-link.is-inline { align-self: center; flex: none; margin: 0; }
 
 .sm-w-head { align-items: center; display: flex; gap: 12px; justify-content: space-between; min-height: 24px; }
@@ -1010,6 +1011,10 @@ button.sm-insp-changed:hover span { text-decoration: underline; text-decoration-
 .sm-t-radios { display: flex; flex-wrap: wrap; gap: 8px 22px; }
 .sm-t-radios label { align-items: center; color: var(--sm-ink); cursor: pointer; display: inline-flex; font-size: 13.5px; gap: 8px; }
 .sm-t-radios input[type="radio"] { accent-color: var(--sm-primary, #2b324b); height: 15px; margin: 0; width: 15px; }
+.sm-t-options { display: flex; flex-direction: column; gap: 8px; }
+.sm-t-option { align-items: flex-start; color: var(--sm-ink); cursor: pointer; display: flex; font-size: 13.5px; gap: 8px; line-height: 20px; }
+.sm-t-option input { flex: none; height: 15px; margin: 3px 0 0; width: 15px; }
+.sm-t-option small { color: var(--text-secondary); display: block; font-size: 12.5px; line-height: 18px; }
 .sm-t-more { display: flex; gap: 8px; max-width: 460px; }
 .sm-t-more[hidden] { display: none; }
 .sm-t-more .sm-input { flex: 1; }
@@ -1051,3 +1056,35 @@ button.sm-insp-changed:hover span { text-decoration: underline; text-decoration-
 .sm-j-away-row small { color: var(--text-secondary); display: block; font-size: 12.5px; }
 .sm-j-badge { background: var(--sm-desk, #f4f5f8); border-radius: 6px; color: var(--text-secondary); flex: none; font-size: 12px; line-height: 20px; padding: 0 8px; }
 .sm-j-badge.is-changed { background: #e0f2fe; color: #075985; }
+
+/* Conversation and set-aside (intelligence engine boards) */
+.sm-as-doubts { background: none; border-radius: 0; border-top: 1px solid var(--sm-line, #e4e7ee); color: var(--sm-ink); font-size: 13px; line-height: 20px; margin-top: 10px; padding: 9px 0 0; }
+.sm-as-doubts-head { color: var(--text-secondary); font-size: 12px; font-weight: 500; margin-bottom: 4px; }
+.sm-as-doubts p { margin: 0; }
+.sm-as-look { align-items: center; border-top: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0 0; padding: 0; }
+.sm-as-look-row { padding: 6px 16px 0; }
+.sm-as-look-tag { align-items: center; background: #fff; border: 1px solid var(--sm-line-strong, #ccd2dd); border-radius: 5px; color: var(--sm-ink); display: inline-flex; flex: none; font-size: 12px; font-weight: 500; gap: 5px; line-height: 18px; padding: 0 7px; white-space: nowrap; }
+.sm-as-look-why { color: var(--text-secondary); font-size: 12.5px; line-height: 19px; }
+.sm-as-revising { align-items: center; color: var(--sm-ink); display: flex; font-size: 13px; gap: 9px; line-height: 20px; padding: 2px 4px; }
+.sm-as-revising-dot { animation: sm-r-beat 1.6s ease-in-out infinite; background: #0284c7; border-radius: 50%; flex: none; height: 7px; width: 7px; }
+@media (prefers-reduced-motion: reduce) { .sm-as-revising-dot { animation: none; } }
+.sm-as-aside { padding: 0 4px; }
+.sm-as-aside-line { align-items: center; color: var(--text-secondary); display: flex; font-size: 12.5px; gap: 10px; line-height: 19px; }
+.sm-as-aside-line > span { flex: 1; min-width: 0; }
+.sm-as-aside-show { background: none; border: 0; color: var(--text-secondary); cursor: pointer; flex: none; font-family: inherit; font-size: 12.5px; font-weight: 500; padding: 0; }
+.sm-as-aside-show:hover { color: var(--sm-ink); }
+.sm-as-aside-text { border-left: 2px solid var(--sm-line, #e4e7ee); color: var(--text-secondary); font-size: 13px; line-height: 20px; margin-top: 6px; padding: 2px 0 2px 12px; text-decoration: line-through; }
+.sm-as-aside-text p { margin: 0 0 4px; }
+.sm-as-task { align-items: flex-start; background: #fff; border: 1px solid var(--sm-line-strong, #ccd2dd); border-radius: 12px; display: flex; gap: 12px; padding: 12px 16px; }
+.sm-as-task-tag { background: var(--sm-desk, #f1f3f7); border-radius: 5px; color: var(--text-secondary); flex: none; font-size: 11.5px; font-weight: 500; line-height: 18px; margin-top: 1px; padding: 0 7px; }
+.sm-as-task-body { flex: 1; min-width: 0; }
+.sm-as-task-body > strong { color: var(--sm-ink); display: block; font-size: 13.5px; font-weight: 500; line-height: 20px; }
+.sm-as-task-body > p { color: var(--text-secondary); font-size: 12.5px; line-height: 19px; margin: 0; }
+.sm-as-task-body .sm-t-choices, .sm-as-task-body > .sm-as-actions { margin-top: 9px; }
+.sm-r-held .sm-r-note { color: var(--text-secondary); font-size: 13px; margin-bottom: 10px; }
+.sm-r-opts { display: flex; flex-direction: column; gap: 8px; }
+.sm-r-opt { align-items: flex-start; border: 1px solid var(--sm-line, #e4e7ee); border-radius: 9px; color: var(--sm-ink); cursor: pointer; display: flex; font-size: 13.5px; gap: 10px; line-height: 20px; padding: 9px 12px; }
+.sm-r-opt.is-on { background: #f7f8fb; border-color: var(--sm-primary, #2b324b); }
+.sm-r-opt input[type="radio"] { accent-color: var(--sm-primary, #2b324b); flex: none; height: 15px; margin: 3px 0 0; width: 15px; }
+.sm-r-opt small { color: var(--text-secondary); display: block; font-size: 12.5px; line-height: 18px; }
+.sm-r-held .sm-r-note:last-child { margin-bottom: 0; }

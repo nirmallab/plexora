@@ -5,7 +5,7 @@ window.ScimapTasks = (function () {
     const { h, icon, button } = window.ScimapDom;
     const API = window.ScimapApi;
     const Study = window.ScimapStudy;
-    const ICONS = { look: "image", info: "help", experiment: "flask", approve: "shield" };
+    const ICONS = { look: "image", info: "help", experiment: "flask", approve: "shield", choose: "help" };
     const LOOKED = "scimap.task.looked.";
 
     const many = (n, one, more) => n + " " + (n === 1 ? one : more || one + "s");
@@ -38,7 +38,8 @@ window.ScimapTasks = (function () {
 
     // -- one task ------------------------------------------------------------------------
 
-    function card(home, t) {
+    /** What answers a task: its buttons or choices, on the For you page and in the conversation. */
+    function controls(home, t) {
         const off = home.busy === t.id || home.busy === t.task;
         const answer = (value) => say(home, { task: t.id, do: "answer", value });
         const cant = t.cant ? button(t.cant, { kind: t.kind === "experiment" ? "quiet" : null, disabled: off, onclick: () => say(home, { task: t.id, do: "cant" }) }) : null;
@@ -60,9 +61,16 @@ window.ScimapTasks = (function () {
                 cant);
         } else if (t.kind === "info") {
             act = choices(home, t, off, answer);
+        } else if (t.kind === "choose") {
+            act = choose(t, off, answer, cant);
         } else {
             act = h("div.sm-as-actions", null, button("Add the result", { disabled: off, onclick: () => result(home, t) }), cant);
         }
+        return act;
+    }
+
+    function card(home, t) {
+        const act = controls(home, t);
         const later = t.state === "later";
         return h("section.sm-q-card.sm-t-card" + (later ? ".is-later" : ""), { "data-task": t.id },
             h("div.sm-t-head", null, icon(ICONS[t.kind] || "help", "sm"), h("h2", null, t.title),
@@ -70,7 +78,7 @@ window.ScimapTasks = (function () {
             h("div.sm-t-body", null,
                 h("p", null, [t.detail, t.why].filter(Boolean).join(" ")),
                 t.in && t.notebook !== home.id ? h("p.sm-s-note", null, "In " + t.in) : null,
-                t.outcomes.length ? h("dl.sm-t-outcomes", null, t.outcomes.map(([w, then]) => [h("dt", null, w), h("dd", null, then)])) : null,
+                t.outcomes.length && t.kind !== "choose" ? h("dl.sm-t-outcomes", null, t.outcomes.map(([w, then]) => [h("dt", null, w), h("dd", null, then)])) : null,
                 later ? h("div.sm-as-actions", null, button("Back to it", { onclick: () => say(home, { task: t.id, do: "open" }) })) : act));
     }
 
@@ -84,6 +92,43 @@ window.ScimapTasks = (function () {
             h("div.sm-t-radios", null, t.choices.map((c) => h("label", null, h("input", { type: "radio", name, disabled: off, onchange: () => {
                 if (/^some/i.test(c)) { more.hidden = false; which.focus(); } else answer(c);
             } }), h("span", null, /^some$/i.test(c) ? "Some: choose them" : c)))), more);
+    }
+
+    /** A question with answers to choose from: one, or several, each with what it would change; or something else,
+     *  in the person's own words. Nothing is sent until Answer. */
+    function choose(t, off, answer, cant) {
+        const name = "task-" + t.id;
+        const then = Object.fromEntries(t.outcomes.map(([w, text]) => [w.replace(/^If /i, "").toLowerCase(), text]));
+        const own = h("input.sm-input", { type: "text", maxlength: "300", placeholder: "Your answer", "aria-label": "Something else", disabled: true });
+        const send = button("Answer", { kind: "primary", disabled: true, onclick: () => {
+            const said = picked();
+            if (said.length) answer(t.several ? said : said[0]);
+        } });
+        const boxes = [];
+        const picked = () => boxes.filter((b) => b.input.checked).map((b) => (b.own ? own.value.trim() : b.value)).filter(Boolean);
+        const changed = () => {
+            const other = boxes.find((b) => b.own);
+            own.disabled = off || !other.input.checked;
+            more.hidden = !other.input.checked;    // the box is there only once "Something else" is chosen
+            send.disabled = off || !picked().length;
+        };
+        // "None of them" goes alone (tasks.ALONE): ticking it unticks the others, and ticking another unticks it.
+        const alone = (value) => /^(none( of (them|these|those|the above))?|neither( of (them|these))?|nothing|not known)\.?$/i.test(String(value).trim());
+        const option = (value, isOwn) => {
+            const input = h("input", { type: t.several ? "checkbox" : "radio", name, disabled: off, onchange: () => {
+                if (t.several && input.checked) boxes.forEach((b) => { if (b.input !== input && (alone(value) || alone(b.value))) b.input.checked = false; });
+                changed(); if (isOwn && input.checked) own.focus();
+            } });
+            boxes.push({ input, value, own: isOwn });
+            return h("label.sm-t-option", null, input,
+                h("span", null, isOwn ? "Something else" : value, !isOwn && then[value.toLowerCase()] ? h("small", null, then[value.toLowerCase()]) : null));
+        };
+        own.addEventListener("input", changed);
+        const more = h("div.sm-t-more", { hidden: true }, own);
+        return h("div.sm-t-choices", { role: t.several ? "group" : "radiogroup", "aria-label": t.title },
+            h("div.sm-t-options", null, t.choices.map((c) => option(c, false)), option("", true)),
+            more,
+            h("div.sm-as-actions", null, send, cant));
     }
 
     /** An experiment's result, in words. */
@@ -151,5 +196,5 @@ window.ScimapTasks = (function () {
         try { paintChip(ws, (await API.tasks(ws.notebookId)).tasks.open.length); } catch (err) { /* no chip */ }
     }
 
-    return { count, paintChip, open };
+    return { count, paintChip, open, controls };
 })();

@@ -780,7 +780,7 @@ def import_image(call, inp):
     """The project that shows this image, made from it when there is none.
 
     What another application calls when a person adds an image to its
-    workspace (Biocognia Intelligence, through `plexora_intelligence`). A
+    workspace. A
     project already showing this file -- matched on the file, however its path
     is spelled, as quick view matches it -- is answered as it is, its mask and
     table left alone. Otherwise one is made from the image, with the mask and

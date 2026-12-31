@@ -62,7 +62,7 @@ class Server(asyncssh.SSHServer):
 def environment(home: Path) -> dict:
     repo = Path(__file__).resolve().parents[2]
     siblings = [repo.parent / name / "src" for name in
-                ("spatialagents", "spatialbridge", "biocognia-markers", "biocognia-intelligence")]
+                ("spatialagents", "spatialbridge", "biocognia-markers")]
     return {
         **os.environ,
         "HOME": str(home),

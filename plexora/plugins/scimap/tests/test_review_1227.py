@@ -12,6 +12,7 @@ import pytest
 pytest.importorskip("scimappro")
 pytest.importorskip("spatialagents")
 
+from plexora.intelligence.belief.shown import of as shown_of  # noqa: E402
 from plexora.plugins.scimap.server import agentsteps, asked, narration, notebooks, panelcheck, questions, runner  # noqa: E402
 from plexora.plugins.scimap.server.runner import RunError  # noqa: E402
 from tests.helpers import use_data_root  # noqa: E402
@@ -185,8 +186,8 @@ def test_a_difference_that_may_be_the_batch_says_so_wherever_it_is_read(notebook
     line = next(f for f in notebooks.view(notebook)["workflow"]["found"] if "PDL1" in f["text"])
     assert said["caution"] in line["text"] and "adjusted p" in line["full"] and "adjusted p" not in line["text"]
     v = {"status": "unsettled", "short": ["design", "Each arm is its own batch."], "row": {"effect": 1, "p": .001}, "sign": 1}
-    assert words.of(v, trend=1) == "too_little" and words.why("too_little", v) == "Each arm is its own batch."
-    assert words.of({**v, "short": None}) == "weak"
+    assert shown_of(v, trend=1) == "too_little" and words.why("too_little", v) == "Each arm is its own batch."
+    assert shown_of({**v, "short": None}) == "weak"
 
 
 def test_plain_lines_for_distances_and_what_only_describes():

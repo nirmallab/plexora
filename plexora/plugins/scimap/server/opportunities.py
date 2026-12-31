@@ -121,7 +121,11 @@ def follow(notebook_id, idea_id) -> dict:
     if study.available():
         study.join(made, study.ensure(notebook_id))
     said = questions.record(made, "question", text=idea.get("question") or idea["text"], by={"kind": "person"})
-    questions.record(made, "hypothesis", question=said["question"], text=idea["text"], role="main", by={"kind": "person"})
+    put = questions.record(made, "hypothesis", question=said["question"], text=idea["text"], role="main",
+                           by={"kind": "person"})
+    # The new notebook reads the same samples that suggested the idea: they cannot also confirm it. Kept on the
+    # hypothesis itself, so rewording it or adding steps does not lose the caveat.
+    questions.suggested_here(made, put["hypothesis"], {"notebook": notebook_id, "idea": idea_id})
     store.put_meta(made, FOLLOWED, {"notebook": notebook_id, "idea": idea_id, "text": idea["text"], "at": time.time()})
     ideas.act(notebook_id, idea_id, "started")
     return {"notebook": made}

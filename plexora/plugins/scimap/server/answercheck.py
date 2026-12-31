@@ -202,7 +202,7 @@ def _near(value, decimals, held, rough) -> bool:
 
 def _stated(sentence) -> list:
     """The numbers a sentence states as measured: `(value, decimals, percent, written, rough, ratio)`."""
-    from scimappro.ai._mcp import _claims
+    from scimappro.catalog import claims as _claims
 
     bare = _CONFIDENCE.sub("", _NAME.sub(lambda m: " " * len(m.group(0)), _SOURCE.sub("", _CITE.sub("", sentence))))
     out, at = [], 0
@@ -261,8 +261,8 @@ _COMMON = {"yes", "non", "not", "the", "and", "with", "high", "low", "none", "ce
 
 def _compares(sentence, terms) -> bool:
     """Whether it sets groups of samples against each other. "The largest group of cells" does not."""
-    from scimappro.ai import _scope
-    from scimappro.ai._mcp import _claims
+    from scimappro.catalog import scope as _scope
+    from scimappro.catalog import claims as _claims
 
     words = set(re.findall(r"[a-z0-9]+", sentence.lower().replace("-", " ")))
     arms = {w for w in _claims.GROUP_WORDS if w.startswith(("respond", "nonrespond", "treated", "untreated", "control", "arm"))}
@@ -272,7 +272,7 @@ def _compares(sentence, terms) -> bool:
 
 def check(notebook_id, text, facts=None) -> dict:
     """`facts`: what the writer was told about the data (the outline's `data`), whose numbers need no step."""
-    from scimappro.ai._mcp import _claims
+    from scimappro.catalog import claims as _claims
 
     from plexora.plugins.scimap.server import store
 

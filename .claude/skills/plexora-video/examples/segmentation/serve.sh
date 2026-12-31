@@ -24,7 +24,7 @@ DR=${PV_DATA_ROOT:-$W/data-$R}
 # (not from pip or the worker), as the desktop app's Python has none.
 cd "$SRC"
 PV_HIDE_TORCH=1 HOME="$W/home-$R" BIOCOGNIA_DIR="$LIC" PLEXORA_LIBRARY_PATH="" PLEXORA_DATA_PATH="$DR" \
-PYTHONPATH="$X/first-run:$SRC:$B/spatialagents/src:$B/spatialbridge/src:$B/biocognia-markers/src:$B/biocognia-intelligence/src" \
+PYTHONPATH="$X/first-run:$SRC:$B/spatialagents/src:$B/spatialbridge/src:$B/biocognia-markers/src" \
   nohup "$PY" -m plexora --port "$PORT" --no-browser --no-token > "$W/server-$R.log" 2>&1 &
 echo $! > "$W/server.pid"
 for i in $(seq 300); do curl -sf -o /dev/null http://127.0.0.1:$PORT/ && { echo "server up ($R)"; exit 0; }; sleep 1; done

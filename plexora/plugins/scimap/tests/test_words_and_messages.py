@@ -325,7 +325,7 @@ def test_principles_25_folded_settings_away_from_their_default_show_on_the_face(
 
 def test_wp10_left_a_long_shuffled_run_says_so_before_it_starts(monkeypatch):
     pytest.importorskip("scimappro")  # SCIMAP Pro's own behaviour; skips without it
-    from scimappro.ai._mcp import _costs
+    from scimappro.catalog import costs as _costs
 
     seen = {}
 
