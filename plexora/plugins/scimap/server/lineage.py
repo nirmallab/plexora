@@ -380,7 +380,7 @@ def holds(cell, match) -> bool:
 # result_of}`: the key `(file, data, slot, name)`, the bridge's content stamp
 # of that section when the run finished, and the step (and the result) that
 # made it. Reads come from what SCIMAP Pro recorded at run time (its ledger,
-# `sm.ai.lineage`), else from what it predicts for the call (`sm.ai.reads`),
+# `catalog.dataset.lineage`), else from what it predicts for the call (`catalog.dataset.reads`),
 # plus the columns the step was given. Writes come from the adapter's
 # `written` sections and the ledger, never from the form.
 #
@@ -494,14 +494,14 @@ def _ledger_reads(path, call, ran):
     """`(reads, writes, source)` of one call, in bridge sections."""
     reads_, writes, source = set(), set(), "predicted"
     try:
-        import scimappro.ai as _ai
+        from scimappro.catalog import dataset as _dataset
     except Exception:  # noqa: BLE001
-        _ai = None
+        _dataset = None
     label = call.get("label")
     record = None
-    if _ai is not None and label and callable(getattr(_ai, "lineage", None)):
+    if _dataset is not None and label and callable(getattr(_dataset, "lineage", None)):
         try:
-            record = _ai.lineage(str(path), label)
+            record = _dataset.lineage(str(path), label)
         except Exception:  # noqa: BLE001 -- no ledger record: predicted
             record = None
     if record and record.get("readsRecorded") and record.get("function") == call.get("key"):
@@ -509,9 +509,9 @@ def _ledger_reads(path, call, ran):
         reads_ |= {section(s) for s in record.get("reads") or []}
         writes |= {section(w.get("spec") or w.get("key")) for w in record.get("writes") or []}
         writes |= {section(w.get("spec")) for w in record.get("alsoWrote") or []}
-    elif _ai is not None and callable(getattr(_ai, "reads", None)) and call.get("key"):
+    elif _dataset is not None and callable(getattr(_dataset, "reads", None)) and call.get("key"):
         try:
-            said = _ai.reads(call["key"], str(path), call.get("kwargs") or {})
+            said = _dataset.reads(call["key"], str(path), call.get("kwargs") or {})
             reads_ |= {section(s) for s in said.get("reads") or []}
             writes |= {section(s) for s in said.get("writes") or []}
             writes |= {section(s) for s in said.get("may_write") or []}

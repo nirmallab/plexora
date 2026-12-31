@@ -390,7 +390,7 @@ def _matches(document) -> dict | None:
 
 def pairs(document, markers) -> dict:
     """`{channel: [{a, b, why, source, confidence}]}`: the marker graph's partners for the biplot
-    (SCIMAP Pro's `sm.ai.gatePairs`), with the Cell types step's matches when it has them. Empty when
+    (SCIMAP Pro's `catalog.dataset.gatePairs`), with the Cell types step's matches when it has them. Empty when
     the installed SCIMAP Pro has no `gatePairs` or the graph cannot be read: the page keeps its own
     default then."""
     from plexora.plugins.scimap.server import install
@@ -399,7 +399,7 @@ def pairs(document, markers) -> dict:
     if not markers or not install.supports("gate_pairs"):
         return {}
     try:
-        out = scimappro().ai.gatePairs([str(m) for m in markers], matches=_matches(document))
+        out = scimappro().catalog.dataset.gatePairs([str(m) for m in markers], matches=_matches(document))
     except Exception:  # noqa: BLE001 -- a suggestion only; the step works without it
         return {}
     wanted = {str(m) for m in markers}

@@ -40,7 +40,7 @@ Last updated: 2026-12-31.
 | Gateway `research` run type; removing `scimappro.chat.*`/`.plan.*` (item 13) | Prices come from live runs; released SCIMAP Pro still calls the 19 tasks | After live runs and the SCIMAP Pro retirements |
 | `plexora.chat.critic` in production | Written 2026-12-31 (32 tasks, `sha256:7d55505b…`). `chat.arrange` is on main, not in production; a sync from main removes `critic` | Land this branch before any sync |
 | Live runs on credits | A small amount allowed once everything is built | Your go |
-| Versions | Plexora names `scimappro[ai,bridge,search]>=0.1.48` (a guess). It also needs a spatialagents release with the runner hooks | Confirm at release, then `uv lock` |
+| Versions | Plexora needs SCIMAP Pro 0.1.48 (`scimappro[ai,bridge,search]>=0.1.48,<0.2`, `install.MIN_VERSION`), the first with `scimappro.catalog.dataset`, and spatialagents 0.3 (`>=0.3,<0.4`). `uv.lock` still pins the released ones | Release spatialagents 0.3.0 and SCIMAP Pro 0.1.48 first, then `uv lock` |
 | Literature survey | Stopped by safeguards on 12-30 | Rerun if wanted |
 | Defect 12 platform deploy | Tool-result cache marks and the usage default, on `fix/defect-12` (`a5bd387`). No D1 change | Land it, then deploy `workers/ai` |
 

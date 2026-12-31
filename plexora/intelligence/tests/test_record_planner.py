@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from scimappro.ai import _registry
+from scimappro.catalog import registry as _registry
 from plexora.intelligence.record import actions, journal, planner
 from plexora.intelligence.tests._cases import Rig, fake
 
@@ -149,7 +149,7 @@ def test_a_person_stop_means_no_proposals(rig):
 
 def test_what_is_never_proposed_takes_no_place_from_what_can_be(monkeypatch):
     """New plots and longer descriptions once pushed `tl.compareGroups` out of the eight hits a claim gets."""
-    from scimappro.ai import _search
+    from scimappro.catalog import search as _search
 
     hits = [f"pl.plot{i}" for i in range(9)] + ["io.exportCells", "hl.viewImage", "tl.compareGroups"]
     monkeypatch.setattr(_search, "search", lambda text, limit: [{"key": k} for k in hits[:limit]])

@@ -1,7 +1,7 @@
 """What the notebook page reads about its working file, kept on disk beside the notebook.
 
 A notebook opens with three readings of its working file: `working.describe` (its columns, keys and
-matrices), SCIMAP Pro's reading of the data (`modes.advice`: `sm.ai.roadmap` and `sm.ai.recipe`, seconds
+matrices), SCIMAP Pro's reading of the data (`modes.advice`: `catalog.datafacts.roadmap` and `catalog.datafacts.recipe`, seconds
 on a large file) and the cells' spacing (`datacard._spacing`). Each is kept in memory for as long as the
 server runs; kept here as well, the first open after a restart answers from disk instead of reading the
 file again.

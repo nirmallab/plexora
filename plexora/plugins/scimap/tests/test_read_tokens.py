@@ -334,9 +334,9 @@ def test_qa_state_10_a_tool_with_no_output_key_writes_nothing(monkeypatch):
 
 
 def test_comp_r4_01_record_takes_ledger_reads_and_drops_what_was_not_there(monkeypatch):
-    import scimappro.ai as _ai
+    from scimappro.catalog import dataset as _dataset
 
-    monkeypatch.setattr(_ai, "lineage", lambda path, label: {
+    monkeypatch.setattr(_dataset, "lineage", lambda path, label: {
         "function": "tl.umap", "readsRecorded": True,
         "reads": ["layers:log", "obsm:auto", "obsp:connectivities", "uns:scimappro"],
         "writes": [{"spec": "obsm:umap"}], "alsoWrote": [{"spec": "obsp:connectivities"}]})

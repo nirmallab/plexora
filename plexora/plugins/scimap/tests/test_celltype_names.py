@@ -25,8 +25,8 @@ QA_RULES = [{"name": "Tfh", "pos": ["cd3", "PD-1"]}, {"name": "Prolif B", "pos":
             {"name": "T (CD3E)", "pos": ["CD3E"]}]
 
 sm = pytest.importorskip("scimappro")
-needs = pytest.mark.skipif(not hasattr(getattr(sm, "ai", None), "matchMarkers"),
-                           reason="needs SCIMAP Pro 0.1.35 (sm.ai.matchMarkers)")
+needs = pytest.mark.skipif(not hasattr(sm.catalog.dataset, "matchMarkers"),
+                           reason="needs SCIMAP Pro 0.1.48 (catalog.dataset.matchMarkers)")
 
 
 def _doc(monkeypatch, gated=TONSIL):
@@ -100,7 +100,7 @@ def test_qa_r5_02_a_name_that_reads_as_two_channels_is_refused():
 
 
 def test_qa_r5_02_spelling_alone_needs_no_marker_graph(monkeypatch):
-    # An older SCIMAP Pro without sm.ai.matchMarkers: case and dashes still read, an alias is refused.
+    # An older SCIMAP Pro without catalog.dataset.matchMarkers: case and dashes still read, an alias is refused.
     monkeypatch.setattr(phenostep.Names, "_match", lambda self, names: {})
     names = phenostep.Names(WORK)
     assert phenostep.clean_rows([{"name": "T", "pos": ["cd-3", "pd 1"]}], WORK, names=names)[0]["pos"] == \

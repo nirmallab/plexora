@@ -105,7 +105,7 @@ NORMALIZED_LAYER = "normalized"
 READS_LOG = frozenset({"cluster", "umap", "markers", "expression", "svg", "pca"})
 #: The steps that read the expression graph PCA & neighbors builds, on counts data.
 READS_GRAPH = frozenset({"cluster", "umap"})
-#: The steps whose defaults are SCIMAP Pro's standard workflow for the data (`sm.ai.recipe`).
+#: The steps whose defaults are SCIMAP Pro's standard workflow for the data (`catalog.datafacts.recipe`).
 COUNTS_TOOLS = frozenset({"normalize", "pca", "svg"})
 #: D10: what a UMAP step with no seed says under its Seed field.
 UMAP_NO_SEED = "No seed: the layout will differ each run. Add a seed for a reproducible layout."
@@ -3391,7 +3391,7 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
     called, so an export writes exactly this."""
     tool = TOOLS[tool_id]
     # On counts data a step opens with SCIMAP Pro's standard workflow for the
-    # data (`sm.ai.recipe`): its arguments are the defaults, the form's fields
+    # data (`catalog.datafacts.recipe`): its arguments are the defaults, the form's fields
     # the person's own.
     said = None
     if _rna(work):

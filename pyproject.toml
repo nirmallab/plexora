@@ -147,7 +147,7 @@ dependencies = [
     # extra, because Auto Gating and Auto QC are core features gated by the
     # licence, like the biocognia client above. Stdlib-only at import; it adds
     # pydantic and pyyaml, both already here.
-    "spatialagents>=0.2.8,<0.3",
+    "spatialagents>=0.3,<0.4",
     # SCIMAP Pro runs every analysis of the notebook (plugins/scimap) and judges
     # each test (`scimappro.evidence`); the engine reads its function catalog
     # (`scimappro.catalog`). Named here since the BioCognia Intelligence app,

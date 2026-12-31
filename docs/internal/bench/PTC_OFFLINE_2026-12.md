@@ -82,3 +82,5 @@ rejects the needed content blocks today. The local tool keeps results on the mac
 PYTHONPATH=~/softwares/biocognia/spatialagents-ptc/src \
   ~/miniconda3/envs/plexora/bin/python tools/bench_ptc.py --all --jobs 4 --timeout 300 --out <folder>
 ```
+
+The benchmark scripts were removed with SCIMAP Pro's harness on 2026-12-31; they are in git history before that.

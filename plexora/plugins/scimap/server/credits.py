@@ -1,8 +1,9 @@
 """What the assistant has to work with: its licence and its credits.
 
-One wallet pays for every BioCognia product's AI, and a call is filed under
-the licence that made it: Plexora's when it covers the assistant, else SCIMAP
-Pro's (`payer`). The wallet itself is `plexora.ai.credits`, shared with every
+One wallet pays for every BioCognia product's AI. The licence that pays is
+Plexora's when it covers the assistant, else SCIMAP Pro's (`payer`); either
+way the calls are Plexora's tasks (`plexora.chat.turn`), as the assistant is
+Plexora's. The wallet itself is `plexora.ai.credits`, shared with every
 other part of Plexora that asks a model something; this is the notebook's own
 door to it, which opens on the `notebook_ai` entitlement.
 
@@ -63,11 +64,12 @@ def payer() -> str | None:
 
 def _scimappro_gateway():
     from biocognia.gateway import TokenSource
-    from spatialagents.gateway import GatewayClient
 
+    from plexora.ai.harness.gateway import GatewayClient
     from plexora.plugins.scimap.server import licence
 
-    return GatewayClient(TokenSource(licence._licensing()))  # noqa: SLF001
+    # SCIMAP Pro's licence pays; Plexora's client names the tasks (`plexora.*`, never `scimappro.*`).
+    return GatewayClient(tokens=TokenSource(licence._licensing()))  # noqa: SLF001
 
 
 def gateway():

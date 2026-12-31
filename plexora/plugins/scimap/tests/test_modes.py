@@ -24,7 +24,7 @@ def _said(mode, states=None, recipe=None):
     return {"facts": {"mode": mode}, "states": states or {}, "recipe": recipe or {}}
 
 
-#: A recipe shaped as `sm.ai.recipe` returns it for a cell-resolved spatial transcriptomics dataset.
+#: A recipe shaped as `catalog.datafacts.recipe` returns it for a cell-resolved spatial transcriptomics dataset.
 ST_CELL = {"template": "st-cell", "parameters": {"maxDistance": 53.7, "nPcs": 20},
            "plans": {"baseline": [
                {"id": "qc-metrics", "function": "pp.qcMetrics", "arguments": {"imageId": "{imageColumn}"}},

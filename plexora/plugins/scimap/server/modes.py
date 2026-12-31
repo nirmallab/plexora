@@ -3,12 +3,12 @@
 Plexora orchestrates; SCIMAP Pro decides. For the notebook's data this module
 asks SCIMAP Pro three things, once per file state (`advice`):
 
-    sm.ai.roadmap   which catalogue analyses fit the data: a tool whose
-                    analysis is `not_applicable` is not listed
-    sm.ai.recipe    the standard workflow for the data (st-cell, st-spot,
-                    imaging-single ...): each counts step's default arguments
-                    and the order "Suggested next" offers them in
-    sm.ai.facts     what the data is (inside the roadmap's answer): the words
+    catalog.datafacts.roadmap   which catalogue analyses fit the data: a tool whose
+                                analysis is `not_applicable` is not listed
+    catalog.datafacts.recipe    the standard workflow for the data (st-cell, st-spot,
+                                imaging-single ...): each counts step's default arguments
+                                and the order "Suggested next" offers them in
+    catalog.datafacts.facts     what the data is (inside the roadmap's answer): the words
 
 Plexora's part is only the wiring -- which tool carries out which catalogue
 analysis (`ANALYSIS`) and makes which call (`FUNCTIONS`), how a field maps to
@@ -26,7 +26,7 @@ import threading
 
 from plexora.plugins.scimap.server import facts, lexicon, tools
 
-#: The catalogue analysis each tool carries out: `sm.ai.roadmap` says whether it fits the data. A tool with none
+#: The catalogue analysis each tool carries out: `catalog.datafacts.roadmap` says whether it fits the data. A tool with none
 #: is always listed.
 ANALYSIS = {"gating": "annotate-cells-gating", "celltypes": "annotate-cells-gating",
             "normalize": "normalize-counts", "pca": "reduce-dimensions",
@@ -183,7 +183,7 @@ _lock = threading.Lock()
 def advice(document, work) -> dict:
     """`{facts, states, recipe}` for the notebook's data, from SCIMAP Pro; cached on the data's file, its state,
     Plexora's records and the person's correction. `states` and `recipe` are empty when SCIMAP Pro has not read
-    the data (no file yet, or a release without `sm.ai.roadmap`).
+    the data (no file yet, or a release without `catalog.datafacts.roadmap`).
 
     A full reading of a file is also kept beside the notebook (`keep`), under the file's path, modification
     time and size, the context and the feature count: the first open after a restart answers from there."""
@@ -269,7 +269,7 @@ def _reading(path, context, n_features) -> tuple[dict, bool]:
         try:
             import scimappro as sm
 
-            resolved = sm.ai.roadmap(path, context=context)
+            resolved = sm.catalog.datafacts.roadmap(path, context=context)
             out["facts"] = facts.reduce(resolved.get("dataset_facts") or {})
             out["states"] = {k: v.get("state") for k, v in (resolved.get("states") or {}).items()}
             out["recipe"] = _recipe(sm, path, context)
@@ -286,13 +286,13 @@ _recipes: dict = {}
 
 
 def _recipe(sm, path, context) -> dict:
-    """`sm.ai.recipe`, kept per file and context: the workflow a dataset gets does not change step by step, and
+    """`catalog.datafacts.recipe`, kept per file and context: the workflow a dataset gets does not change step by step, and
     reading its parameters measures the cells' spacing."""
     key = json.dumps([path, context], sort_keys=True, default=str)
     if key not in _recipes:
         if len(_recipes) > 16:
             _recipes.clear()
-        _recipes[key] = sm.ai.recipe(path, context=context)
+        _recipes[key] = sm.catalog.datafacts.recipe(path, context=context)
     return _recipes[key]
 
 

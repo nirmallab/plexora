@@ -1,7 +1,7 @@
 """Nothing of the retired research stack remains in Plexora (plan of 2026-12-30, stage M6).
 
-    - No Plexora file imports SCIMAP Pro's research record, harness or MCP modules (`scimappro.ai._inquiry`,
-      `_harness`, `_mcp`): the notebook and the engine read SCIMAP Pro through `scimappro.catalog` and
+    - No Plexora file imports `scimappro.ai`, which keeps only older names for released Plexora: the notebook
+      and the engine read SCIMAP Pro through `scimappro.catalog` and
       `scimappro.evidence` only. Tests and tools count too; a deferred import is still an import.
     - No file names the BioCognia Intelligence app's modules or its product entry point.
     - The gateway tasks Plexora registers are its own.
@@ -20,17 +20,15 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SKIP_DIRS = {"node_modules", ".git", ".venv", "__pycache__", "build", "dist", ".mypy_cache", ".pytest_cache"}
-RETIRED = re.compile(r"^scimappro\.ai\._(inquiry|harness|mcp)(\.|$)")
+RETIRED = re.compile(r"^scimappro\.ai(\.|$)")
 #: Files that still import a retired module, and why. Each goes with the module it reads; an entry nothing needs any
 #: more fails the test, so the list only shrinks.
-KNOWN = {
-    "tools/bench_ptc.py": "benchmarks SCIMAP Pro's own harness (scripted calls); retires with the harness (M5)",
-    "tools/bench_ptc_live.py": "the same benchmark through the gateway; retires with the harness (M5)",
-}
+KNOWN: dict = {}
 #: The app's module names and its product entry point.
 APP = re.compile(r"\b(biocognia_intelligence|plexora_intelligence|scimappro_intelligence)\b|biocognia\.products")
-#: Text that may say these names: the running list of what is not built, and planning history.
-APP_ALLOWED = ("docs/internal/",)
+#: Text that may say these names: the running list of what is not built, planning history, and the fresh-install
+#: check, which names them to make sure they are absent.
+APP_ALLOWED = ("docs/internal/", "tools/fresh_install_check.sh")
 TEXT = {".py", ".toml", ".cfg", ".ini", ".sh", ".yaml", ".yml", ".json", ".md", ".txt", ".js", ".html"}
 
 
@@ -59,7 +57,7 @@ def _imported(path):
             yield node.lineno, node.args[0].value
 
 
-def test_no_plexora_file_imports_the_retired_record_harness_or_mcp_modules():
+def test_no_plexora_file_imports_scimappro_ai():
     offenders, used = [], set()
     for rel, path in _files({".py"}):
         if rel == "tests/test_nothing_legacy_remains.py":

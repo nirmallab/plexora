@@ -1,6 +1,6 @@
 """The two questions the investigation may put to a model, and how the answers are checked.
 
-`plan.intake` -- what a person's question asks: its intent, its scope in the
+The intake -- what a person's question asks: its intent, its scope in the
 dataset's own terms, which of the retrieved candidate claims it is about (by
 id, from an enum: the model cannot invent one), and at most three competing
 hypotheses, each with a prediction and the observables that would show it.
@@ -9,7 +9,7 @@ offered, an observable the dataset does not measure, or a number the packet
 did not contain; a `reuse` that is not an identical claim becomes `attach`.
 Without a model, or after a failed repair, the deterministic intake stands.
 
-`plan.narrate` -- the account of one revision in a few plain sentences, each
+The narration -- the account of one revision in a few plain sentences, each
 citing the cards it rests on (an enum again). `acceptNarration` refuses a
 sentence that cites nothing, writes a number its cards do not hold, or uses
 a status word other than its card's. Without a model, `compile.narrative`
@@ -17,8 +17,7 @@ stands.
 
 Neither answer authorises anything: an interpretation is shown to the
 person, who confirms; a narration is words beside a change already made.
-Task ids are passed in (the harness owns them), so this module imports
-nothing from the harness.
+Task ids are passed in (`roles.TASKS`), so this module calls no model itself.
 """
 
 from __future__ import annotations

@@ -1,7 +1,7 @@
 """What the notebook's data is, and so which tools, words and defaults it gets.
 
 The notebook never decides on its own whether an analysis fits the data:
-SCIMAP Pro does (`sm.ai.facts`, `sm.ai.roadmap`), so the sidebar and the
+SCIMAP Pro does (`catalog.datafacts.facts`, `catalog.datafacts.roadmap`), so the sidebar and the
 agent give the same answer. This module gathers what Plexora knows that the
 file does not say, hands it to SCIMAP Pro as context, and reduces the answer
 to what the page needs:
@@ -16,11 +16,11 @@ Two moments:
   (`tenx_matrix.read_provenance`: bins, cells or spots, Space Ranger's
   microns per pixel and bin size, as written), the project's pixel size.
   Plexora derives nothing from them.
-- `sm.ai.facts` reads the data with that context -- the working file after
+- `catalog.datafacts.facts` reads the data with that context -- the working file after
   Prepare, the project's own AnnData before it -- cached on the file's
   modification time. Everything else (the modality of an unstamped table,
   raw counts, the panel) is SCIMAP Pro's reading. A SCIMAP Pro without
-  `sm.ai.facts` (0.1.28) gets the records alone, and nothing is guessed:
+  `catalog.datafacts.facts` (0.1.28) gets the records alone, and nothing is guessed:
   the mode stays unknown unless the records name it.
 
 A person's correction (`override`: modality, resolution, coordinate_unit)
@@ -28,7 +28,7 @@ wins over everything, as SCIMAP Pro treats the study context.
 
 The coordinates' unit is read from a record, never from the numbers: the
 working record Prepare wrote (which takes it from the SCIMAP Pro reader's own
-record, `sm.ai.readerRecord`), else what Plexora knows of the table. A table
+record, `catalog.dataset.readerRecord`), else what Plexora knows of the table. A table
 Plexora read from an image's segmentation is in that image's pixels
 (`microns_per_unit` = the pixel size); a Xenium run is in micrometres
 (`readXenium` writes them as they are). The unit is then checked against the
@@ -324,8 +324,8 @@ def _number(value) -> float | None:
 # -- the answer --------------------------------------------------------------------------------------------------
 
 def detect(path=None, *, context=None, n_features=None) -> dict:
-    """The facts of the AnnData at `path` as `sm.ai.facts` reads them with `context` (or, with no file or no
-    `sm.ai.facts`, the context alone), reduced to `KEEP` plus `mode`, `chip` and `source` (`scimappro` or
+    """The facts of the AnnData at `path` as `catalog.datafacts.facts` reads them with `context` (or, with no file or no
+    `catalog.datafacts.facts`, the context alone), reduced to `KEEP` plus `mode`, `chip` and `source` (`scimappro` or
     `records`)."""
     context = dict(context or {})
     key = None
@@ -349,11 +349,8 @@ def detect(path=None, *, context=None, n_features=None) -> dict:
 
 def _from_scimappro(path, context) -> dict | None:
     try:
-        import scimappro as sm
+        from scimappro.catalog.datafacts import facts as reader
 
-        reader = getattr(getattr(sm, "ai", None), "facts", None)
-        if reader is None:
-            return None
         found = reader(str(path), context=context)
     except ValueError as problem:
         # Facts that contradict each other (a correction the file refutes): said, and the records stand.
@@ -366,7 +363,7 @@ def _from_scimappro(path, context) -> dict | None:
 
 
 def reduce(found) -> dict:
-    """SCIMAP Pro's facts (`sm.ai.facts`) as the page and the tools read them: `KEEP`, `mode`, `chip`."""
+    """SCIMAP Pro's facts (`catalog.datafacts.facts`) as the page and the tools read them: `KEEP`, `mode`, `chip`."""
     out = {key: found.get(key) for key in KEEP}
     out["elements"] = {k: v for k, v in (found.get("elements") or {}).items() if k != "var"}
     out["source"] = "scimappro"

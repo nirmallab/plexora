@@ -24,7 +24,7 @@ BASE = {"exists": True, "markers": ["CD3", "CD8"], "images": ["a"], "layers": ["
         "columns": [{"name": "condition", "n": 2}, {"name": "leiden_r1", "n": 4}], "uns": []}
 COUNTS = {**BASE, "data_mode": "st-cell", "layers": ["raw", "X", "log"], "obsm": ["X_pca"]}
 
-#: A recipe shaped as `sm.ai.recipe` returns it for cell-resolved spatial transcriptomics (as test_modes.ST_CELL).
+#: A recipe shaped as `catalog.datafacts.recipe` returns it for cell-resolved spatial transcriptomics (as test_modes.ST_CELL).
 RECIPE = {"facts": {"mode": "st-cell"}, "states": {}, "recipe": {"plans": {"baseline": [
     {"id": "normalize", "function": "pp.normalizeTotal"},
     {"id": "log", "function": "pp.transform"},

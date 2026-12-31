@@ -179,9 +179,9 @@ def test_a_new_step_starts_from_the_tissue_gating_was_given(monkeypatch):
 # -- with SCIMAP Pro ----------------------------------------------------------------------------------------------
 
 sm = pytest.importorskip("scimappro")
-needs = pytest.mark.skipif(not hasattr(getattr(sm, "ai", None), "matchMarkers")
+needs = pytest.mark.skipif(not hasattr(sm.catalog.dataset, "matchMarkers")
                            or not hasattr(getattr(getattr(sm, "hl", None), "markerGraph", None), "checkWorkflow"),
-                           reason="needs SCIMAP Pro with ai.matchMarkers and hl.markerGraph.checkWorkflow")
+                           reason="needs SCIMAP Pro with catalog.dataset.matchMarkers and hl.markerGraph.checkWorkflow")
 
 
 @needs

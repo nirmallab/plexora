@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 #: The oldest SCIMAP Pro whose API this plugin is written against.
-MIN_VERSION = (0, 1, 28)
+MIN_VERSION = (0, 1, 48)
 
 
 def _parse(text):
@@ -157,11 +157,11 @@ NEEDS = {
                        "Image QC and the size and nuclear-stain checks need a newer SCIMAP Pro "
                        "(tl.labelCells with where)."),
     # What the data is, which analyses fit it and the standard workflow for it
-    # (`sm.ai.facts`, `sm.ai.roadmap`, `sm.ai.recipe`): what the notebook lists
+    # (`catalog.datafacts`: `facts`, `roadmap`, `recipe`): what the notebook lists
     # and the defaults of the counts steps.
-    "advice": (("ai.recipe", None), "Spatial transcriptomics needs a newer SCIMAP Pro (sm.ai.recipe)."),
-    # The Gate (data) biplot's default partner: markers of cells that never overlap (`sm.ai.gatePairs`).
-    "gate_pairs": (("ai.gatePairs", None), "Suggested gate pairs need a newer SCIMAP Pro (sm.ai.gatePairs)."),
+    "advice": (("catalog.datafacts.recipe", None), "Spatial transcriptomics needs SCIMAP Pro 0.1.48 or newer."),
+    # The Gate (data) biplot's default partner: markers of cells that never overlap (`catalog.dataset.gatePairs`).
+    "gate_pairs": (("catalog.dataset.gatePairs", None), "Suggested gate pairs need SCIMAP Pro 0.1.48 or newer."),
     "svg_plot": (("pl.spatiallyVariableFeatures", None),
                  "Spatially variable genes needs a newer SCIMAP Pro (pl.spatiallyVariableFeatures)."),
     # The Cell Type Builder's helpers (QA-R5-10): an older SCIMAP Pro answers this, not an AttributeError.
@@ -172,11 +172,11 @@ NEEDS = {
                        "Needs SCIMAP Pro 0.1.35 or newer (hl.markerGraph.checkWorkflow)."),
     "workflow_tissue": (("hl.markerGraph.fromWorkflow", "tissue"),
                         "Needs SCIMAP Pro 0.1.35 or newer (hl.markerGraph.fromWorkflow with tissue)."),
-    "match_markers": (("ai.matchMarkers", None), "Needs SCIMAP Pro 0.1.35 or newer (sm.ai.matchMarkers)."),
+    "match_markers": (("catalog.dataset.matchMarkers", None), "Marker names need SCIMAP Pro 0.1.48 or newer."),
     # The species the tissue is from (the Cell Type Builder's Context): a mouse panel reads the marker graph's
     # mouse variants of states (GL7 on germinal-centre B cells and Tfh). Every species-aware call ships together.
-    "species": (("ai.markerCoverage", "species"),
-                "Choosing a species needs a newer SCIMAP Pro (sm.ai.markerCoverage with species)."),
+    "species": (("catalog.dataset.markerCoverage", "species"),
+                "Choosing a species needs SCIMAP Pro 0.1.48 or newer."),
     # Which automatic cell-type rules made a result (D17, BIOLOGIST-R5-08): a kept Cell types result is reused
     # only under the same rules (`engine_version`).
     "engine": (("hl.markerGraph.engine", None), "Needs SCIMAP Pro 0.1.35 or newer (hl.markerGraph.engine)."),
@@ -188,8 +188,9 @@ NEEDS = {
                   "The clusters themselves are unchanged."),
 }
 
-#: Not registry functions: answered from the package itself (`scimappro.ai`, `scimappro.hl.markerGraph`).
-_MODULES = {"ai.": "scimappro.ai", "hl.markerGraph.": "scimappro.hl.markerGraph", "hl.rois.": "scimappro.hl.rois"}
+#: Not registry functions: answered from the package itself (`scimappro.catalog`, `scimappro.hl.markerGraph`).
+_MODULES = {"catalog.datafacts.": "scimappro.catalog.datafacts", "catalog.dataset.": "scimappro.catalog.dataset",
+            "hl.markerGraph.": "scimappro.hl.markerGraph", "hl.rois.": "scimappro.hl.rois"}
 
 
 def _module_supports(module, attr, name) -> bool:
@@ -197,7 +198,12 @@ def _module_supports(module, attr, name) -> bool:
     import inspect
 
     try:
-        fn = getattr(importlib.import_module(module), attr, None)
+        try:
+            found = importlib.import_module(module)
+        except ImportError:  # a name the package loads on use (`scimappro.catalog.datafacts`)
+            parent, _, child = module.rpartition(".")
+            found = getattr(importlib.import_module(parent), child)
+        fn = getattr(found, attr, None)
         if not callable(fn):
             return False
         return name is None or name in inspect.signature(fn).parameters

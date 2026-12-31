@@ -89,7 +89,7 @@ def _fold(text) -> str:
 class Names:
     """Marker names as a person wrote them, read as this panel's channels. Never drops a name: a name is the
     channel spelled so, else the one channel it folds to (case, dashes, spaces: "cd3", "PD-1"), else the one
-    channel SCIMAP Pro's marker graph gives the same marker (`sm.ai.matchMarkers`: aliases and gene names,
+    channel SCIMAP Pro's marker graph gives the same marker (`catalog.dataset.matchMarkers`: aliases and gene names,
     "Ki-67" -> KI67, "CD3E" -> CD3; the person's own matches count). A name that reads as no channel, or as
     two, is a problem with the closest channels as suggestions; the caller refuses the rule.
 
@@ -109,7 +109,7 @@ class Names:
         try:
             from plexora.plugins.scimap.server.adapter import scimappro
 
-            rows = scimappro().ai.matchMarkers(list(names)).get("rows") or []
+            rows = scimappro().catalog.dataset.matchMarkers(list(names)).get("rows") or []
         except Exception:  # noqa: BLE001 - an older SCIMAP Pro: no alias reading, names must fold to a channel
             return {}
         return {str(r.get("channel")): (r.get("id") if r.get("state") == "matched" else None,
@@ -373,7 +373,7 @@ def species_kw(species, *, strict=False) -> dict:
 
 
 def _given(work, matches) -> dict:
-    """The person's matches as `sm.ai.markerCoverage(matches=)` takes them: "not" or "" sets a channel aside."""
+    """The person's matches as `catalog.dataset.markerCoverage(matches=)` takes them: "not" or "" sets a channel aside."""
     channels = [str(c) for c in work.get("markers") or []]
     return {str(ch): ("not_a_marker" if v in (None, "", "not") else str(v)) for ch, v in (matches or {}).items()
             if str(ch) in channels}
@@ -391,7 +391,7 @@ def auto_reads(work, p) -> list:
     what the builder warns about (`builder_data`'s `reads`)."""
     given = _given(work, (p or {}).get("matches"))
     channels = [str(c) for c in work.get("markers") or []]
-    coverage = getattr(_sm().ai, "markerCoverage", None)
+    coverage = getattr(_sm().catalog.dataset, "markerCoverage", None)
     if coverage is None:
         # A SCIMAP Pro without it: every channel not set aside counts as read, so none is gated by GMM unasked.
         return [c for c in channels if given.get(c) != "not_a_marker"]
@@ -469,7 +469,7 @@ _MATCHED_BY = {"id": "exact", "alias": "alias", "normalised": "spelling", "gene"
 
 
 def _match_row(r) -> dict:
-    """One `sm.ai.matchMarkers` row in the builder's shape: `{ch, st, to, by}` matched, `{ch, st, opts:
+    """One `catalog.dataset.matchMarkers` row in the builder's shape: `{ch, st, to, by}` matched, `{ch, st, opts:
     [[name, score]]}` to check, `{ch, st, why}` not a marker or unmatched."""
     row = {"ch": r["channel"], "st": r["state"]}
     if r["state"] == "matched":
@@ -487,7 +487,7 @@ def _match_row(r) -> dict:
 def builder_data(work, *, tissue=None, disease=None, matches=None, species=None) -> dict:
     """What the Cell Type Builder reads for one step, all from SCIMAP Pro.
 
-    - `match`: `sm.ai.matchMarkers` on the panel, one row per channel;
+    - `match`: `catalog.dataset.matchMarkers` on the panel, one row per channel;
     - `text`: the knowledge base's cell types for this panel and context as workflow text, every type written
       as its own rule (`hl.markerGraph.workflow(form="text", rules=True)`, channel names), with the person's
       matches applied (`markers=`): the builder's starting tree and its reference for what a bare name means;
@@ -500,14 +500,15 @@ def builder_data(work, *, tissue=None, disease=None, matches=None, species=None)
     channels = list(work.get("markers") or [])
     context = disease or tissue or None
     picked = species_kw(species if species in SPECIES else None)
-    rows = [_match_row(r) for r in (sm.ai.matchMarkers(channels).get("rows") or [])]
+    rows = [_match_row(r) for r in (sm.catalog.dataset.matchMarkers(channels).get("rows") or [])]
     if matches is None:
         # Before the person has chosen: SCIMAP Pro's closest marker for each channel to check, so the tree
         # holds the types those would give (the builder hides them until the match is confirmed).
         matches = {r["ch"]: r["opts"][0][0] for r in rows if r["st"] == "check" and r.get("opts")}
     given = {str(ch): ("not_a_marker" if v in (None, "", "not") else str(v)) for ch, v in matches.items()
              if str(ch) in channels}
-    cover = sm.ai.markerCoverage(channels, tissue=context, modality="protein", matches=given or None, **picked)
+    cover = sm.catalog.dataset.markerCoverage(channels, tissue=context, modality="protein", matches=given or None,
+                                              **picked)
     text = sm.hl.markerGraph.workflow(channels, tissue=context, modality="protein", form="text", rules=True,
                                       names="channel", markers=cover.get("markers_given") or None, **picked)
     unresolvable = {u["name"]: (u.get("why") or {}).get("text") or "" for u in
@@ -732,7 +733,7 @@ def read(work, source) -> dict:
 
 
 def markers(query, limit=12) -> list:
-    """Knowledge-base markers close to what a person types, best first (`sm.ai.matchMarkers` on the text): the
+    """Knowledge-base markers close to what a person types, best first (`catalog.dataset.matchMarkers` on the text): the
     builder's marker search. `[[name, other name it matched by or ""]]`."""
     query = str(query or "").strip()[:60]
     if not query:
@@ -742,7 +743,7 @@ def markers(query, limit=12) -> list:
     # then SCIMAP Pro's own match for what a name does not hold (another name, a spelling: panCK).
     names = sorted((n for n in _marker_classes() if bare in _bare(n)),
                    key=lambda n: (not _bare(n).startswith(bare), len(n), n.lower()))
-    row = (_sm().ai.matchMarkers([query], limit=limit).get("rows") or [{}])[0]
+    row = (_sm().catalog.dataset.matchMarkers([query], limit=limit).get("rows") or [{}])[0]
     found = [[n, ""] for n in names]
     if row.get("state") == "matched" and row.get("canonical"):
         hit = row["canonical"]

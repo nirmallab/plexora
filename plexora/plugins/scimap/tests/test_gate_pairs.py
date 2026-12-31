@@ -1,7 +1,7 @@
 """WP20 (owner request 2026-11-30): the Gate (data) biplot opens on a pair the marker graph says never overlaps.
 
 "In gate on data, use biocognia-markers if there are matches to set pairs upfront in the biplot, generally
-anti-correlated markers." The pairs are SCIMAP Pro's (`sm.ai.gatePairs`); Plexora sends them through the step's
+anti-correlated markers." The pairs are SCIMAP Pro's (`catalog.dataset.gatePairs`); Plexora sends them through the step's
 setup, and the page picks the second marker from them. Tests are named after the request (OWNER_REQ_WP20).
 """
 
@@ -35,7 +35,7 @@ def _setup(monkeypatch, document):
 
 def test_OWNER_REQ_WP20_setup_carries_the_marker_graph_pairs(monkeypatch):
     if not install.supports("gate_pairs"):
-        pytest.skip("this SCIMAP Pro has no sm.ai.gatePairs")
+        pytest.skip("this SCIMAP Pro has no catalog.dataset.gatePairs")
     setup = _setup(monkeypatch, {"cells": []})
     pairs = setup["pairs"]
     assert pairs["CD3"][0]["b"] == "CD20" and pairs["CD20"][0]["b"] == "CD3"
@@ -49,7 +49,7 @@ def test_OWNER_REQ_WP20_setup_carries_the_marker_graph_pairs(monkeypatch):
 
 def test_OWNER_REQ_WP20_the_cell_types_matches_are_used(monkeypatch):
     if not install.supports("gate_pairs"):
-        pytest.skip("this SCIMAP Pro has no sm.ai.gatePairs")
+        pytest.skip("this SCIMAP Pro has no catalog.dataset.gatePairs")
     document = {"cells": [{"tool": "celltypes", "params": {"matches": {"CD20": "not", "CD3": "m:cd3"}}}]}
     pairs = _setup(monkeypatch, document)["pairs"]
     assert "CD20" not in pairs

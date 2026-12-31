@@ -987,13 +987,13 @@ def _joined_spacing(calls):
 
 
 def _reader_facts(path) -> dict:
-    """What the SCIMAP Pro reader recorded in the file (`sm.ai.readerRecord`), as the working record keeps
+    """What the SCIMAP Pro reader recorded in the file (`catalog.dataset.readerRecord`), as the working record keeps
     it: the coordinates' unit and scale, what each matrix holds, the controls set aside. `{}` when the
     installed SCIMAP Pro cannot say."""
     try:
         import scimappro as sm
 
-        found = sm.ai.readerRecord(str(path))
+        found = sm.catalog.dataset.readerRecord(str(path))
     except Exception:  # noqa: BLE001 -- an older SCIMAP Pro records nothing
         return {}
     return _reader_fields(found)

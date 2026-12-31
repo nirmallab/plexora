@@ -23,9 +23,9 @@ pytest.importorskip("scimappro")
 
 @pytest.fixture(scope="module")
 def registry():
-    import scimappro.ai as _ai
+    from scimappro.catalog import registry as _registry
 
-    return _ai.registry()["functions"]
+    return _registry.load()["functions"]
 
 
 def _legacy_availability(tool_id, document, work, status) -> dict:

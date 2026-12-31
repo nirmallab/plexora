@@ -8,7 +8,7 @@ three actions (`record`, `test`, `ledger`).
 
 What is stored is only what someone said, in the study's record (record.py). What the
 data says is worked out each time it is asked for, from the steps as they are
-now, by SCIMAP Pro's own verdict code (`scimappro.ai._harness.verdict`), so a
+now, by the record's verdict rules (`plexora.intelligence.record.verdicts`), so a
 rerun changes the answer and a removed step takes it away:
 
     supported        the declared row goes the declared way, over samples, after
@@ -22,7 +22,7 @@ rerun changes the answer and a removed step takes it away:
     untested, running, failed, gone
 
 An open objection (`critique`) keeps a supported hypothesis from being called
-settled until somebody marks it addressed: the rule of SCIMAP Pro's own ledger.
+settled until somebody marks it addressed, as the record rules.
 """
 
 from __future__ import annotations

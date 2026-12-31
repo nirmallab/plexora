@@ -113,10 +113,12 @@ def test_a_turn_runs_between_requests_and_the_page_is_told_as_it_goes(caps, serv
 
 def test_the_stand_ins_go_once_spatialagents_takes_a_spawn_and_a_sleep():
     """plexora/browser/agents.py replaces spatialagents' `threading` and
-    `time` because it has no hook for them. When the installed spatialagents
-    has one (`spatialagents.runtime`), `install()` uses it, and PATCHED and
-    the stand-ins are dead code: remove them."""
-    assert not agents.hooked(), "spatialagents.runtime exists: drop agents.PATCHED and the stand-ins"
+    `time` because it has no hook for them. When spatialagents has one, use
+    it there, and PATCHED and the stand-ins go."""
+    import importlib.util
+
+    assert importlib.util.find_spec("spatialagents.runtime") is None, \
+        "spatialagents takes a spawn and a sleep now: use it in agents.install, drop PATCHED and the stand-ins"
 
 
 @pytest.mark.pro

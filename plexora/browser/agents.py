@@ -30,7 +30,6 @@ started here.
 from __future__ import annotations
 
 import importlib
-import importlib.util
 import threading as _threading
 import time as _time
 import types
@@ -43,7 +42,6 @@ PATCHED = {
     "spatialagents.runner": ("threading", "time"),
     "spatialagents.approvals": ("time",),
     "spatialagents.orchestrator": ("threading", "time", "ThreadPoolExecutor"),
-    "spatialagents.plans": ("threading", "time"),
 }
 
 #: The keeper loop of `ChatProfile.keep_warm`: never started here (above).
@@ -109,20 +107,9 @@ THREADING = _stand_in(_threading, Thread=Thread)
 TIME = _stand_in(_time, sleep=_work.pause)
 
 
-def hooked() -> bool:
-    """Whether the installed spatialagents takes a product's spawn and sleep
-    itself (then nothing here is needed)."""
-    return importlib.util.find_spec("spatialagents.runtime") is not None
-
-
 def install() -> dict:
     """Give spatialagents' modules the stand-ins; returns `{module: names}`
-    for what was replaced (empty when spatialagents has its own hook)."""
-    if hooked():
-        from spatialagents import runtime
-
-        runtime.configure(spawn=_work.spawn, sleep=_work.pause, executor=_pool)
-        return {}
+    for what was replaced."""
     replaced = {}
     for name, attributes in PATCHED.items():
         try:

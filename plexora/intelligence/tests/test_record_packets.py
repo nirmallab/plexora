@@ -1,21 +1,16 @@
-"""The two questions the investigation may put to a model: schemas a gateway
-accepts, answers checked deterministically (no invented candidate, marker or
-number; no status drift), one repair, and the deterministic path when the
-answer still fails."""
+"""The two questions the investigation may put to a model
+(`plexora.intelligence.record.packets`): schemas a gateway accepts, answers
+checked deterministically (no invented candidate, marker or number; no status
+drift), one repair, and the deterministic path when the answer still fails."""
 
 from __future__ import annotations
 
 import pytest
+from spatialagents.schema import structured
 
-pytest.importorskip("spatialagents.workspace")
-
-from spatialagents.schema import structured  # noqa: E402
-from spatialagents.testing import FakeGateway, client  # noqa: E402
-from spatialagents.workspace.packets import run_packet  # noqa: E402
-
-from plexora.intelligence import roles  # noqa: E402
-from plexora.intelligence.record import actions, compile, packets  # noqa: E402
-from plexora.intelligence.tests._cases import Rig, fake  # noqa: E402
+from plexora.intelligence import roles
+from plexora.intelligence.record import actions, compile, packets
+from plexora.intelligence.tests._cases import Rig, fake
 
 #: The tasks a host sends these packets as: the engine's own roles, never SCIMAP Pro's harness tasks.
 INTAKE, NARRATE = roles.TASKS["analyst"], roles.TASKS["scout"]
@@ -121,24 +116,17 @@ def test_a_narration_must_cite_and_keep_to_its_cards(rig):
     assert told and all(item["cites"] for item in told)
 
 
-def test_a_round_trip_through_the_gateway_repairs_once_then_stands(rig):
+def test_an_intake_is_repaired_once_then_the_rules_stand(rig):
     intake = intakeOf(rig, "Is the proportion of Treg cells higher in R than NR?")
     packet = packets.intakePacket(intake, rig.facts(), task=INTAKE)
-    replies = [answer(scope={**answer()["scope"], "population": "Mast cells"}), answer()]
-    kept = {}
-
-    def accept(given):
-        found, problems = packets.acceptIntake(intake, given, rig.facts())
-        kept["value"] = found
-        return problems
-    with FakeGateway(lambda packet_, body: replies.pop(0)) as gateway:
-        result = run_packet(client(gateway, product="scimappro"), [], packet, accept, run_id="ws.intake.1",
-                            kind="intake")
-    assert result["calls"] == 2 and result["problems"] == [] and kept["value"]["decision"] == "create"
-    with FakeGateway(lambda packet_, body: answer(scope={**answer()["scope"], "population": "Mast"})) as gateway:
-        result = run_packet(client(gateway, product="scimappro"), [], packet, accept, run_id="ws.intake.2",
-                            kind="intake")
-    assert result["calls"] == 2 and result["problems"]                  # the deterministic intake stands
+    assert packet["task"] == INTAKE
+    wrong = answer(scope={**answer()["scope"], "population": "Mast cells"})
+    found, problems = packets.acceptIntake(intake, wrong, rig.facts())
+    assert problems                                                     # sent back once
+    found, problems = packets.acceptIntake(intake, answer(), rig.facts())
+    assert problems == [] and found["decision"] == "create"
+    # Still wrong after the repair: the deterministic intake stands.
+    assert packets.fallbackIntake(intake)["by"] == "rules"
 
 
 def test_a_narration_may_quote_the_proposition_its_card_shows(monkeypatch):

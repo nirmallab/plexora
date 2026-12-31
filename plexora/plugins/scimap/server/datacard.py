@@ -16,7 +16,7 @@ then with a picture, never refused:
 to any of them (a new Prepare, a unit change, an adoption) asks again.
 
 Adoption (`adopt`): the results found in the imported file -- from SCIMAP Pro's own ledger
-(`sm.ai.existing`), the embeddings in obsm, and columns named for clusters, cell types or neighborhoods --
+(`catalog.dataset.existing`), the embeddings in obsm, and columns named for clusters, cell types or neighborhoods --
 are recorded in `document["adopted"][data_id][slot]`; `tools.column_roles` then gives an adopted column
 its role before any step's, so the guide and the tools treat them as done. Run details, exports and the
 file's own record say they came "from the imported file".
@@ -128,10 +128,9 @@ def _cached(name, work, compute, where=None, depends=()):
 
 def _ledger(work):
     def read():
-        import scimappro as sm
+        from scimappro.catalog.dataset import existing
 
-        reader = getattr(getattr(sm, "ai", None), "existing", None)
-        return reader(str(work["path"]), detail=True) if reader else None
+        return existing(str(work["path"]), detail=True)
     return _cached("existing", work, read)
 
 

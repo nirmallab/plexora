@@ -19,7 +19,7 @@ Whoever wrote it, a model or a person, the rules are the same:
 fails is shown as an interpretation with the reason beside it, and the unit and n of a computed sentence come from the
 result's own record. `hold` does both and looks every number up.
 
-Ported from SCIMAP Pro's `ai/_mcp/_claims.py`, without what reads a session or a plan: a host hands over the results
+Ported from SCIMAP Pro's `ai/_mcp/_claims.py`, without what reads a session: a host hands over the results
 (`Source`), the numbers they recorded and the sources its searches returned (`lookups`). `gate` runs the same rules on
 a whole answer before it is shown.
 """
@@ -37,7 +37,7 @@ CHECKED = ("computed", "interpretation")
 
 #: Words that name groups of samples rather than things inside one image.
 #: A comparison word alone ("more T cells than B cells") is a description of
-#: an image; beside one of these, or beside the plan's own grouping, it is a
+#: an image; beside one of these, or beside the study's own grouping, it is a
 #: claim about a cohort.
 GROUP_WORDS = frozenset("""
 responders responder nonresponder nonresponders treated untreated control
@@ -179,7 +179,7 @@ def check(sentences, found, *, terms=frozenset(), sources=None):
         unknown = [item for item in cites if item not in found]
         if unknown:
             problem("unknown_citation",
-                    f"cites {unknown}, which no finished step of this plan wrote. "
+                    f"cites {unknown}, which no finished run wrote. "
                     f"Cite one of {sorted(found)}.")
         strangers = [item["id"] for item in sourced if item["id"] not in sources]
         if strangers:
@@ -231,12 +231,11 @@ def check(sentences, found, *, terms=frozenset(), sources=None):
 
 #: What `settle` writes beside a sentence that still fails a rule.
 CAVEATS = {
-    "uncited": "No result of this plan is cited for it.",
-    "unknown_citation": "It cited a result this plan did not produce.",
+    "uncited": "No result is cited for it.",
+    "unknown_citation": "It cited a result no run produced.",
     "statistic_without_unit": ("The unit of replication behind this statistic was not "
                                "recorded, so it cannot be checked."),
-    "comparison_without_cohort_evidence": ("No test across independent samples in this "
-                                           "plan supports this comparison."),
+    "comparison_without_cohort_evidence": "No test across independent samples supports this comparison.",
     "kind": "It was not labelled as computed, interpretation, background or proposed.",
     "cause_as_computed": "A run measures an association; the cause is read into it.",
     "background_unsourced": "Not looked up: no source from this session's searches.",

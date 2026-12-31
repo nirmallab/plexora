@@ -528,9 +528,9 @@ def matrix(registry=None) -> list:
     requires, gives, given_by}`. `given_by` names, per required slot, the
     functions whose outputs give it (templated names match any)."""
     if registry is None:
-        import scimappro.ai as _ai
+        from scimappro.catalog import registry as _registry
 
-        registry = _ai.registry()
+        registry = _registry.load()
     functions = registry.get("functions") or registry
     classes = classification()
     gives = {}

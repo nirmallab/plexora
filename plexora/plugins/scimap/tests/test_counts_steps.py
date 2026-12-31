@@ -1,6 +1,6 @@
 """The counts steps with real SCIMAP Pro: Normalize, PCA & neighbors, then Clustering and Spatially variable
 genes, on a small table shaped like a Xenium run (raw counts, a targeted panel, two cell kinds placed in two halves
-of the tissue). Every call is SCIMAP Pro's; on a release without `sm.ai.recipe` the steps run with the tool
+of the tissue). Every call is SCIMAP Pro's; on a release without `catalog.datafacts.recipe` the steps run with the tool
 table's own defaults.
 """
 
@@ -54,7 +54,7 @@ def test_normalize_then_cluster_and_rank_spatial_genes(counts_file):
     from plexora.plugins.scimap.server import install
 
     if not install.supports("advice"):
-        pytest.skip("the counts steps need a SCIMAP Pro with sm.ai.recipe (and graphs that flush in memory)")
+        pytest.skip("the counts steps need a SCIMAP Pro with catalog.datafacts.recipe (and graphs that flush in memory)")
     document = {"cells": []}
     work = _work(counts_file)
     assert tools.availability("cluster", document, work, {"installed": True, "compatible": True})["reason"] == \

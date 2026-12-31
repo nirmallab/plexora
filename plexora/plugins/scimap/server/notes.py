@@ -12,8 +12,8 @@ What may be written by whom is decided here, by code:
                              follows the person into every notebook, and who a patient is decides what counts as proof.
                              Text the assistant read somewhere can therefore never write either.
 
-Notes about the person are SCIMAP Pro's (`ai/_mcp/_memory.py`), one set for every notebook. The rest is the study's
-record (`study.store_of`).
+Notes about the person are the engine's one memory (`plexora.intelligence.memory`), one set for every notebook. The
+rest is the study's record (`study.store_of`).
 """
 
 from __future__ import annotations
