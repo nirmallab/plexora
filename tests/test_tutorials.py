@@ -306,8 +306,8 @@ def test_every_notebook_part_names_a_tool_or_a_sheet():
     # Two sheets and headings, a view with a row of its own, and two steps of the guided analysis.
     extra = {"notebook", "data", "density", "name_neighborhoods", "neighborhood_composition"}
     assert names - extra <= set(tools.TOOLS)
-    # Every tool has a video but the three that run code.
-    without = {"function", "custom_plot", "python", "gating"}
+    # Every tool has a video but the three that run code and Outline regions, which has none yet.
+    without = {"function", "custom_plot", "python", "gating", "outline"}
     assert set(tools.TOOLS) - names == without
     assert "gating.thresholding" in parts, "Gate in the viewer opens the Thresholding tool's video"
 
