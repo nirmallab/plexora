@@ -125,7 +125,9 @@ def spent(balance_micro) -> None:
         if body is not None and body.get("account"):
             used = int(body["account"].get("available_micro") or 0) - int(balance_micro)
             if used > 0:
-                body["rows"] = [*body["rows"], {"day": time.strftime("%Y-%m-%d", time.gmtime()), "charged_micro": used}]
+                row = {"day": time.strftime("%Y-%m-%d", time.gmtime()), "charged_micro": used}
+                body["rows"] = [*body["rows"], row]
+                body["org_rows"] = [*body.get("org_rows", ()), row]
             body["account"]["available_micro"] = int(balance_micro)
 
 
@@ -144,11 +146,17 @@ def _fetch(client) -> dict:
         return {"refused": CODES.get(exc.code, "offline"), "message": str(exc)}
     except Exception as exc:  # noqa: BLE001 -- no network, no balance
         return {"refused": "offline", "message": str(exc)}
+    return {"account": dict(account), "rows": _usage(client, "mine"), "org_rows": _usage(client, "org")}
+
+
+def _usage(client, scope) -> list:
+    """The last `DAYS` days' usage rows: `mine`, what this person used (the line under the ring), or `org`, what
+    the wallet paid for (the ring's share). Each is asked for by name, as the gateway's default is not the same in
+    every deployed version."""
     try:
-        rows = client.usage(DAYS).get("rows") or []
+        return client.json("GET", f"/v1/ai/usage?days={DAYS}&{scope}=1").get("rows") or []
     except Exception:  # noqa: BLE001 -- a balance without its history is still a balance
-        rows = []
-    return {"account": dict(account), "rows": rows}
+        return []
 
 
 def _cap_reached(account) -> bool:
@@ -185,17 +193,18 @@ def standing(client_factory, *, refresh=False, turns=(), say=None) -> dict:
     left = max(0, int(account.get("available_micro") or 0))
     days = _by_day(body.get("rows") or ())
     used = sum(d["micro"] for d in days)
+    paid = sum(d["micro"] for d in _by_day(body.get("org_rows") or ()))
     costs = [int(t) for t in turns if t]
     typical = max(CREDIT_MICRO, sorted(costs)[len(costs) // 2] if costs else TYPICAL_CREDITS * CREDIT_MICRO)
     questions = left // typical
     if _cap_reached(account):
         name = "cap"
     elif left < CREDIT_MICRO:
-        name = "out" if used or costs or account.get("prepaid_micro") or account.get("allowance_period") else "never"
+        name = "out" if paid or costs or account.get("prepaid_micro") or account.get("allowance_period") else "never"
     else:
         name = "low" if questions < LOW_QUESTIONS else "ok"
     return {**say(name, account), "credits": _credits(left), "used": _credits(used), "days_counted": DAYS,
-            "share": round(left / (left + used), 4) if left + used else 0.0,
+            "share": round(left / (left + paid), 4) if left + paid else 0.0,
             "questions": int(questions) if costs else None,
             "days": [{"day": d["day"], "credits": round(d["micro"] / CREDIT_MICRO, 1)} for d in days]}
 
