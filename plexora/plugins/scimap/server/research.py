@@ -44,6 +44,11 @@ def _studied(notebook_id):
 # -- what changed --------------------------------------------------------------------------------
 
 
+#: What a lesson came from, by its kind (`record.study.LESSON_KINDS`).
+LESSON_WORDS = {"failed": "Did not work", "uninformative": "Told nothing", "misleading": "Misled",
+                "not_measurable": "Could not be measured", "corrected": "You corrected it"}
+
+
 def changed(notebook_id, asked=None, *, everywhere=False) -> list:
     """`[{text, detail, at, hypothesis?, idea?, notebook}]`, newest first. A first word counts from "not tested"."""
     from plexora.plugins.scimap.server import words
@@ -75,7 +80,8 @@ def changed(notebook_id, asked=None, *, everywhere=False) -> list:
                     "detail": ("Decision taken back: " + ((n["props"] or {}).get("reversed_why") or "")) if back
                     else f"Decided by {'you' if _who(n['by']) == 'You' else 'the assistant'}"})
     for n in held.nodes("lesson"):
-        out.append({"kind": "lesson", "text": n["text"], "detail": "Did not work", "at": _at(n["created_at"])})
+        out.append({"kind": "lesson", "text": n["text"], "detail": LESSON_WORDS.get(n.get("kind"), "Lesson"),
+                    "at": _at(n["created_at"])})
     return sorted((c for c in out if c["at"]), key=lambda c: -c["at"])
 
 
