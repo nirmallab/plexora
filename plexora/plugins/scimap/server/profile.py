@@ -299,6 +299,18 @@ def _lessons_for(notebook_id, functions) -> list:
     return [*own, *learning.shared_for(notebook_id)]
 
 
+def lesson_lines(notebook_id) -> list:
+    """The lessons this study's model reads with every turn (`context.cards.lessons`); none with no record."""
+    from plexora.intelligence.context import cards
+
+    held = _store(notebook_id)
+    if held is None:
+        return []
+    from plexora.plugins.scimap.server import learning
+
+    return cards.lessons(held, profile=of(notebook_id), shared=learning.shared_for(notebook_id))
+
+
 def card(notebook_id, question_id=None, budget=6000) -> str:
     """The study as a model reads it, from the record alone (`context.cards`); empty with no record."""
     from plexora.intelligence.context import cards

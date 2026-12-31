@@ -297,6 +297,12 @@ def _named(profile, name, nothing) -> str:
     return f"{american(text)} (not confirmed)" if held.get("from") == "inferred" else american(text)
 
 
+def _labeled(profile, name, nothing) -> str:
+    """A known disease or tissue with its field named ("tissue: colorectal cancer"): one value alone reads as either."""
+    said = _named(profile, name, nothing)
+    return f"{name}: {said}" if ((profile or {}).get(name) or {}).get("value") else said
+
+
 def lines(profile) -> list:
     """The profile in three lines: what it is, how it was sampled, what was measured."""
     if not profile:
@@ -304,8 +310,8 @@ def lines(profile) -> list:
     design = (profile.get("design") or {}).get("value") or {}
     panel = (profile.get("panel") or {}).get("value") or {}
     first = "Data: " + ", ".join([_named(profile, "modality", "kind of data not known"),
-                                  _named(profile, "disease", "disease not known"),
-                                  _named(profile, "tissue", "tissue not known"),
+                                  _labeled(profile, "disease", "disease not known"),
+                                  _labeled(profile, "tissue", "tissue not known"),
                                   _named(profile, "species", "species not known")]) + "."
     samples, units = design.get("samples") or 0, design.get("units") or 0
     named = bool(UNIT.search(str(design.get("unit") or "")))

@@ -310,6 +310,8 @@ def _skill(name) -> str:
 
 
 DISCLOSURE = "Answers are written by AI. Check them against the steps they cite."
+#: A turn a restart cut off, as the conversation ends it (`close_cut_off`).
+INTERRUPTED = "This answer stopped when Plexora closed. Send your message again to go on."
 
 
 #: Hold a finished answer to its steps before the turn ends and let the model answer again once (`_answer_problem`).
@@ -855,6 +857,33 @@ def _service_class():
             self._renewed: set = set()
             #: The tasks being left for the person, by tool call: said in the conversation once left (`task`).
             self._asking: dict = {}
+            #: What a conversation is being told (`_catch_up`), kept as told once a call that carried it succeeded:
+            #: a turn refused, or cut off by a restart, loses its notes, and the next turn tells them again.
+            self._telling: dict = {}
+            #: Conversations this process has looked at for a turn a restart cut off (`close_cut_off`).
+            self._looked_over: set = set()
+
+        def note(self, conversation_id, text):
+            """A note for the model's next turn, once: one still waiting is not queued again."""
+            if text in (self.store.load(conversation_id).get("notes") or []):
+                return
+            super().note(conversation_id, text)
+
+        def close_cut_off(self, cid):
+            """A turn a restart cut off ends on its last event: say why, and end it, so the page does not wait."""
+            if cid in self._looked_over or self.running(cid):
+                return
+            self._looked_over.add(cid)
+            last = None
+            for event in self.store.events(cid):
+                if event.get("event") in ("turn_started", "turn_finished"):
+                    last = event["event"]
+            if last != "turn_started":
+                return
+            self.store.append_event(cid, {"event": "error", "code": "interrupted", "message": INTERRUPTED})
+            self.store.append_event(cid, {"event": "turn_finished", "state": "idle"})
+            if self.store.load(cid).get("state") == "running":
+                self.mark(cid, state="idle")
 
         # -- what a conversation is given
 
@@ -906,6 +935,8 @@ def _service_class():
             cid = conversation_id or self.current()
             if cid and not self.store.exists(cid):
                 cid = None
+            if cid:
+                self.close_cut_off(cid)
             if not cid:
                 cid = self.start(policy, title=_title(said or text))["conversation_id"]
                 self.mark(cid, notebook_id=self.notebook_id)
@@ -1004,13 +1035,21 @@ def _service_class():
                 if study:
                     self.note(cid, f"[What this study is, read from the data and what the person said:\n{study}]")
                 facts["told_study"] = study
+            try:
+                taught = "\n".join(profile.lesson_lines(self.notebook_id))
+            except Exception:  # noqa: BLE001 -- the conversation goes on without them
+                taught = record.get("told_lessons") or ""
+            if taught != (record.get("told_lessons") or ""):
+                self.note(cid, f"[What corrections on this study taught, advice on how to work, never evidence:\n{taught}]"
+                          if taught else "[The lessons told earlier no longer apply.]")
+                facts["told_lessons"] = taught
             people = notes.person_index()
             if people != (record.get("told_people") or ""):
                 self.note(cid, f"[What this person asked you to remember, in every notebook:\n{people}]" if people
                           else "[The notes about this person were removed.]")
                 facts["told_people"] = people
             if facts:
-                self.mark(cid, **facts)
+                self._telling[cid] = {**self._telling.get(cid, {}), **facts}
 
         def turn(self, cid) -> Turn:
             held = self._turns.get(cid)
@@ -1028,6 +1067,9 @@ def _service_class():
                 credits.refused(event.get("reason"))
             if event.get("event") == "usage":
                 credits.spent(event.get("balance_micro"))
+                told = None if event.get("agent") else self._telling.pop(cid, None)
+                if told:
+                    self.mark(cid, **told)
                 held = self._turns.get(cid)
                 if held is not None:
                     held.call = int(event.get("charged_micro") or 0)
