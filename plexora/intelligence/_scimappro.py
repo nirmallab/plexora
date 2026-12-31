@@ -27,7 +27,6 @@ _WHERE = {
     "_inspect": ("scimappro.catalog", "inspect"),
     "_context": ("scimappro.catalog", "context"),
     "_facts": ("scimappro.catalog", "facts"),
-    "_plans": ("scimappro.catalog", "plans"),
     "_planning": ("scimappro.catalog", "planning"),
     "_skills": ("scimappro.catalog", "skills"),
     "verdict": ("scimappro.evidence", "verdict"),

@@ -238,9 +238,9 @@ _PROFILES: dict = {}
 
 def _categoricals(session, table) -> list:
     try:
-        from .._scimappro import _plans
+        from .._scimappro import _planning
 
-        return [c.get("name") if isinstance(c, dict) else c for c in _plans.candidateColumns(table)][:8]
+        return [c.get("name") if isinstance(c, dict) else c for c in _planning.candidateColumns(table)][:8]
     except Exception:  # noqa: BLE001
         return []
 
