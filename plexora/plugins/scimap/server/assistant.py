@@ -681,7 +681,10 @@ def _backend_class():
             from plexora.agent import registry
             from plexora.plugins.scimap.server import answercheck, usage
 
-            if not approved and self._waits(self._needs(tool, arguments)):
+            told = dict(self._agreed)    # a price is agreed when the person is asked, never by this look
+            alone = not approved and self._waits(self._needs(tool, arguments))
+            self._agreed = told
+            if alone:
                 arguments = self.declined(tool, arguments)
                 if arguments is None:
                     return {"ok": False, "error": {"code": "needs_person", "message": NOBODY, "detail": None,
