@@ -846,12 +846,18 @@ _PIECES = re.compile(r"^quality_.+_(piece|part)$")
 LABELLED = ("labels", "clusters", "neighborhoods")
 #: The most sample columns, and groups of one, the outline spells out.
 DESIGN_COLUMNS, DESIGN_GROUPS = 6, 8
+#: How columns cross: the pairs said, and the most groups a column of a pair may have.
+CROSSED, CROSS_GROUPS = 3, 3
 
 
 def design(rows) -> list:
     """How many images, and how many patients, stand behind each group of a sample column: what a comparison
     between its groups can rest on. `rows`: `{image: {column: value}}`. With one patient a stage, a difference
-    between stages cannot be told from one between patients, and only this says so."""
+    between stages cannot be told from one between patients, and only this says so.
+
+    Then how the columns cross (`CROSSED` pairs of columns with few groups): two columns with the same counts a group
+    (7 and 6 images each) were read as one split, and an answer said the genotype could not be told from the staining
+    run when each run held both (2027-01-01)."""
     from plexora.plugins.scimap.server import headlines, tools
 
     values: dict = {}
@@ -873,7 +879,17 @@ def design(rows) -> list:
             parts.append(f"{group} {headlines.count(len(images), 'image')}" + (
                 f" from {headlines.count(len(who), str(unit).replace('_', ' '))}" if unit else ""))
         out.append(f"{column}: {', '.join(parts)}")
-    return out[:DESIGN_COLUMNS]
+    out = out[:DESIGN_COLUMNS]
+    few = [c for c in (line.split(":")[0] for line in out) if len(set(values[c].values())) <= CROSS_GROUPS]
+    for n, (a, b) in enumerate((a, b) for i, a in enumerate(few) for b in few[i + 1:]):
+        if n >= CROSSED:
+            break
+        met: dict = {}
+        for image, group in values[a].items():
+            if image in values[b]:
+                met[group, values[b][image]] = met.get((group, values[b][image]), 0) + 1
+        out.append(f"{a} with {b}, images: " + ", ".join(f"{x} and {y} {k}" for (x, y), k in sorted(met.items())))
+    return out
 
 
 def _design(notebook_id) -> list:

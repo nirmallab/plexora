@@ -365,6 +365,9 @@ def test_the_outline_says_how_many_patients_stand_behind_each_group(world):
     assert agentsteps.design(one_each) == ["stage: a 4 images from 1 patient, b 4 images from 1 patient, "
                                            "c 4 images from 1 patient"]
     assert agentsteps.design({}) == []
+    # Two columns with the same counts a group are not one split: how they cross is said.
+    crossed = {f"i{n}": {"status": "ko" if n < 7 else "wt", "run": "K2" if n in (0, 1, 2, 3, 7, 8, 9) else "X7"} for n in range(13)}
+    assert agentsteps.design(crossed)[-1] == "status with run, images: ko and K2 4, ko and X7 3, wt and K2 3, wt and X7 3"
 
 
 def test_the_model_is_not_told_a_step_changes_the_persons_file(world):
