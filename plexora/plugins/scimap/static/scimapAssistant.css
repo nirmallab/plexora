@@ -514,6 +514,8 @@
 button.sm-as-cite:hover { background: #d6dde8; }
 a.sm-as-cite.is-source { background: none; border: 1px solid #ccd5e2; display: inline-block; max-width: 220px; overflow: hidden; text-decoration: none; text-overflow: ellipsis; vertical-align: -4px; }
 a.sm-as-cite.is-source:hover { background: #eef2f7; }
+.sm-as-tested { margin: 6px 0 0; font-size: 12.5px; line-height: 18px; }
+.sm-as-tested strong { font-weight: 600; }
 .sm-as-unfounded { color: var(--text-secondary); font-size: 12.5px; line-height: 18px; }
 .sm-as-look { margin: 0; padding: 6px 12px; color: var(--text-secondary); font-size: 12.5px; line-height: 18px; border-top: 1px solid var(--border-subtle, var(--border)); }
 .sm-as-look strong { color: var(--text-primary); font-weight: 600; }

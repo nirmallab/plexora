@@ -4839,6 +4839,17 @@ def summary(notebook_id, cell_id, refresh=False) -> dict:
         ran = ((_shown_run(shown) or {}).get("effective") or {}) if document else {}
     except Exception:  # noqa: BLE001
         ran = {}
+    try:
+        # How it was tested, by code, from the step's own table and call (howtested.py): on the step, and under an
+        # answer that cites it.
+        from plexora.plugins.scimap.server import howtested
+
+        number = next((i for i, c in enumerate(document["cells"], 1) if c["id"] == cell_id), None) if document else None
+        how = howtested.of(body, ran, number)
+    except Exception:  # noqa: BLE001 -- a result never fails for want of it
+        how = None
+    if how:
+        body = {**body, "how_tested": how}
     doubt = workflow._caution(document, shown) if document else None  # noqa: SLF001
     if doubt:  # each group is its own batch: said on the comparison itself, whoever ran it
         body = {**body, "notes": [{"kind": "design", "text": doubt}, *(body.get("notes") or ())]}

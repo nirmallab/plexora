@@ -25,7 +25,7 @@ import re
 
 import numpy as np
 
-from plexora.plugins.scimap.server import resultpairs
+from plexora.plugins.scimap.server import howtested, resultpairs
 
 #: The most points sent to the page for a scatter. Above it a stratified sample
 #: is drawn and the page says so ("Showing 200,000 of 2,031,446").
@@ -2590,7 +2590,7 @@ def compare_summary(path, label, work, eff=None):
                     + [_num(100 * v if percent and (v := _finite_num(row.get(m))) is not None else row.get(m),
                             2 if percent else 4) for m in means]
                     + [_num(row.get(m), 0) for m in counts]
-                    + [str(row.get("test") or "")]
+                    + [howtested.test_words(row.get("test"))]
                     + ([_follows(row)] if follows else [])
                     + ([_no_fold(row, groups, params, sample)] if floors else []))
     n = params.get("nReplicates")
@@ -2746,7 +2746,7 @@ def association_summary(path, label, work, eff):
              _num(r.get("auc_high"), 2)]
             + ([] if hand else [_num(r.get("pval_adj"), 4), _num(r.get("pval"), 4)])
             + [median(r.get("medianResponder")), median(r.get("medianNonResponder")),
-               _num(r.get("nResponder"), 0), _num(r.get("nNonResponder"), 0), str(r.get("test") or "")]
+               _num(r.get("nResponder"), 0), _num(r.get("nNonResponder"), 0), howtested.test_words(r.get("test"))]
             for r in order]
     columns = ([{"key": "feature", "label": _tested_word(what, pairs)},
                 {"key": "higher", "label": "Higher in"},

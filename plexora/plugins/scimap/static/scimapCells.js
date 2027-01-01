@@ -1571,7 +1571,9 @@ window.ScimapCells = (function () {
         if ((body.unit && body.unit.text) || scope) {
             // QA-R5-12, BEGINNER-03: the cells it puts back are said with the unit, one click from the filtered data.
             // ROIs and Subset sort cells, they measure nothing: no unit to state.
-            const unit = (!["regions", "subset"].includes(cell.tool) && body.unit && body.unit.text) || "";
+            // A tested step says how: the test, the samples and the p in one sentence of the server's (howtested.py),
+            // which holds what the unit line says.
+            const unit = (!["regions", "subset"].includes(cell.tool) && ((body.how_tested && body.how_tested.text) || (body.unit && body.unit.text))) || "";
             parts.push(h("p.sm-unit" + (body.unit && body.unit.hand ? ".is-hand" : "") + (scope ? ".has-scope" : ""), null,
                 unit, scope ? h("span.sm-unit-scope", null, (unit ? " · " : "") + scopeWords(scope)) : null,
                 scope ? scopeSwitch(cell, ctx, scope) : null));
