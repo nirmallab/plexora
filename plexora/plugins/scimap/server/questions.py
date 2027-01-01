@@ -641,6 +641,7 @@ def tested_rows(tool, body) -> list:
                  "p": r.get("p"), "q": r.get("p_adjusted"), "n": r.get("n_replicates") or across.get("n"),
                  "smallest": across.get("n"), "of": "chance", "unit": "image", "scale": "log2",
                  "chance": contract.get("chance_model"), "together": r["log_ratio"] > 0,
+                 "test": across.get("test") if r.get("p") is not None else None, "tested_unit": across.get("unit"),
                  "agree": [r.get("above"), r.get("n_images")]} for r in body.get("pairs") or []
                 if r.get("log_ratio") is not None]
     if tool == "polarization":
@@ -977,9 +978,13 @@ def _patients(notebook_id, declared, row) -> dict | None:
 def _shared(notebook_id, declared, row) -> str | None:
     """What the images of each group share, where a test counted images and no patient was found by what a person
     said or by a column's name: a count, whatever the column is called. It holds nothing down."""
+    return shared_by(notebook_id, _groups_by(declared), row)
+
+
+def shared_by(notebook_id, by, row) -> str | None:
+    """`_shared` for a row compared between the groups of the sample column `by`."""
     from plexora.plugins.scimap.server import designcheck, store, tools
 
-    by = _groups_by(declared)
     if not by or row.get("unit") != "image" or not row.get("against"):
         return None
     try:
@@ -1558,12 +1563,22 @@ def findings(notebook_id, shown=None, asked=None) -> list:
             or (contract.get("p_read") and (contract.get("across_images") or {}).get("tested")))
         n = unit.get("n") if unit.get("unit") != "cell" else unit.get("n_images")
         name = str(unit.get("unit") if unit.get("unit") not in (None, "cell") else "image").replace("_", " ")
+        # Pairs of cell types set against chance: the model, the test across the samples, and whether any pair passed.
+        pairs = [r for r in body.get("pairs") or body.get("null") or () if isinstance(r, dict) and "log_ratio" in r]
+        chance = None
+        if tested and pairs and contract.get("chance_model"):
+            across = contract.get("across_images") or {}
+            chance = {"model": contract["chance_model"], "test": across.get("test"), "n": across.get("n"),
+                      "unit": across.get("unit") or "image", "way": "distance" if not body.get("pairs") else "neighbors",
+                      "passing": sum(1 for r in pairs if not r.get("floored") and r.get("p_adjusted") is not None
+                                     and r["p_adjusted"] < headlines.ALPHA)}
         out.append({"cell_id": cell["id"], "number": number, "name": agentsteps.step_name(cell),
                     "strong": head.get("strong") or "", "rest": head.get("rest") or "",
                     "strength": "trend" if few else "tested" if tested else "described",
                     # Tested, and nothing in it passed: a result, but not a finding to lead with.
                     **({"clear": False, "groups": [str(g) for g in contract.get("groups") or ()][:2]}
-                       if tested and contract.get("passing") == 0 else {}),
+                       if tested and (contract.get("passing") == 0 or (chance and not chance["passing"])) else {}),
+                    **({"chance": chance} if chance else {}),
                     "over": f"{n} {name}{'' if n == 1 else 's'}" if n else None, "outdated": cell["state"] == "outdated",
                     "by": by.get("kind") or "person", "questions": about.get(cell["id"], []),
                     "hypotheses": claims.get(cell["id"], []), "on": _part(document, cell["id"])})

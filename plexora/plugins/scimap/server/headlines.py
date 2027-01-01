@@ -55,6 +55,16 @@ LABEL_SHUFFLE = "randomLabels"
 SHUFFLE_SAID = ("Against shuffled labels: cell types in clumps, or sharing a compartment, give this by themselves.")
 
 
+#: A chance model in the words the Research page's evidence says it with.
+CHANCE_WORDS = {LABEL_SHUFFLE: "Against shuffled labels",
+                "independentPatterns": "Against each cell type's own pattern, shifted across the tissue"}
+
+
+def chance_words(model) -> str:
+    """"Against shuffled labels"; a model with no words here is "Against chance"."""
+    return CHANCE_WORDS.get(str(model or ""), "Against chance")
+
+
 def chance_model(params, measured=True) -> str | None:
     """The chance model a result was measured against: the one its record names (`nullModel`), else shuffled labels,
     the only one before SCIMAP Pro recorded it. None where nothing was set against chance."""
@@ -3497,7 +3507,7 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None, lost=None, d
             "notes": [{"text": t, "kind": "caveat"} for t in notes]}
 
 
-__all__ = ["ALPHA", "untested", "COUNT_FLOOR", "LABEL_SHUFFLE", "SHUFFLE_SAID", "chance_model", "not_tested", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "association",
+__all__ = ["ALPHA", "untested", "COUNT_FLOOR", "LABEL_SHUFFLE", "SHUFFLE_SAID", "chance_model", "chance_words", "not_tested", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "association",
            "compare", "compare_described", "composition", "feature_name", "floored", "rank_compare", "step_words", "survival", "survival_groups",
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",

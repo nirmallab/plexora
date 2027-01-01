@@ -48,7 +48,7 @@ def _say(notebook_id, forms=False, graph=False, findings=False, ideas=False):
             from plexora.plugins.scimap.server import cards
 
             # The page's two tabs: one card for each result, and what the data has not answered (cards.py).
-            out["research"] = cards.build(out, out["findings"]["highlights"], thinking)
+            out["research"] = cards.build(out, out["findings"]["highlights"], thinking, cards.behind(notebook_id, shown))
         if graph:
             out["map"] = questions.graph(notebook_id, shown, out, found, thinking)
     return out

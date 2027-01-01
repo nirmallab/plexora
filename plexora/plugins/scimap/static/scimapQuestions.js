@@ -405,7 +405,8 @@ window.ScimapQuestions = (function () {
                 onclick: () => this.openStep(s.cell_id) }, "Step " + s.number)]);
             const said = e.answer ? e.answer.text.split("\n\n") : [];
             return h("div.sm-r-evidence", null,
-                e.plot ? h("div.sm-r-plot", null, this.plotOf(c)) : null,
+                // A card whose values cannot be drawn keeps no empty column for them.
+                e.plot && this.plots.get(c.id + " " + (this.seen || "")) !== false ? h("div.sm-r-plot", null, this.plotOf(c)) : null,
                 h("dl.sm-r-rows", null,
                     e.rows.map((r) => row(r.label, r.steps ? steps(r.steps) : r.text)),
                     tried ? row("In all", tried.text, "tried") : null,

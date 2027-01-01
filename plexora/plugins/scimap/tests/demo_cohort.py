@@ -16,8 +16,9 @@ TYPES = {"CD4 T cell": ("CD3", "CD4"), "CD8 T cell": ("CD3", "CD8"), "Treg": ("C
          "B cell": ("CD20",), "Macrophage": ("CD68",), "Tumor": ("PanCK",), "Stroma": ("SMA",)}
 
 
-def write(path, patients=12, cells=500, seed=7) -> Path:
-    """An .h5ad with `phenotype`, `patient`, `arm`, positions in µm and marker values."""
+def write(path, patients=12, cells=500, seed=7, each=1) -> Path:
+    """An .h5ad with `phenotype`, `patient`, `arm`, positions in µm and marker values. `patients`: how many images;
+    `each`: images a patient, one after the other, so with 2 every patient has an image in each arm."""
     import anndata as ad
     import numpy as np
     import pandas as pd
@@ -42,7 +43,7 @@ def write(path, patients=12, cells=500, seed=7) -> Path:
         values.append(level)
         obs.append(pd.DataFrame({"CellID": range(1, cells + 1), "X_centroid": xy[:, 0], "Y_centroid": xy[:, 1],
                                  "Area": rng.normal(90, 12, cells), "imageid": f"image_{p + 1:02d}",
-                                 "patient": f"P{p + 1:02d}", "arm": "responder" if responder else "non-responder",
+                                 "patient": f"P{p // each + 1:02d}", "arm": "responder" if responder else "non-responder",
                                  "phenotype": kinds}))
     table = pd.concat(obs, ignore_index=True)
     table.index = [f"{i}_{c}" for i, c in zip(table["imageid"], table["CellID"])]
@@ -60,7 +61,7 @@ def notebook(root, name="demo", **kw) -> str:
     from plexora import api
     from plexora.plugins.scimap.server import notebooks, runner
 
-    table = write(Path(root) / "cohort.h5ad", **kw)
+    table = write(Path(root) / ("cohort.h5ad" if name == "demo" else f"{name}.h5ad"), **kw)
     api.create_table_project(str(table), name=name, split_by="imageid")
     dataset = next(d["id"] for d in api.list_datasets() if len(d.get("projects") or ()) == (kw.get("patients") or 12))
     made = notebooks.create("dataset", dataset, "Cohort", workflow_mode="custom")["id"]

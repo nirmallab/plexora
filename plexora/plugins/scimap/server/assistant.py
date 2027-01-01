@@ -1558,7 +1558,7 @@ def _service_class():
         def _tested(self, cid, text):
             """How each tested step behind the answer was tested, written by code (howtested.py) and kept under it:
             the steps it cites, and in execution mode, where the closing line names steps without citing them, the
-            steps the turn made."""
+            steps the turn made or used as they stood."""
             from plexora.plugins.scimap.server import howtested, store
 
             try:
@@ -1567,7 +1567,14 @@ def _service_class():
                 ids = [cells[n - 1]["id"] for n in sorted(numbers) if 1 <= n <= len(cells)]
                 held = self._turns.get(cid)
                 if executes(self.notebook_id) and held is not None:
-                    ids += [c for c in held.steps if c not in ids]
+                    try:
+                        events = list(self.store.events(cid))
+                    except Exception:  # noqa: BLE001 -- the steps it made are still said
+                        events = []
+                    start = max((i for i, e in enumerate(events) if e.get("event") == "anchor"), default=0)
+                    used = [e.get("cell_id") for e in events[start:] if e.get("event") == "step" and e.get("stage") == "reused"]
+                    here = {c["id"] for c in cells}
+                    ids += [c for c in dict.fromkeys([*held.steps, *used]) if c in here and c not in ids]
                 found = howtested.for_cells(self.notebook_id, ids)
             except Exception:  # noqa: BLE001 -- an answer never fails for want of it
                 log.debug("how the steps were tested could not be read", exc_info=True)

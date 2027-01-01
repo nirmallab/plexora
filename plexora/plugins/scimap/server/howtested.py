@@ -1,6 +1,8 @@
 """How a step was tested, written by code: one record for each tested step, and one plain sentence made from it.
 
     of(body, effective, step)      the record of a step's summary, or None where the step tested nothing
+                                   (`feature`: of that row of its table, where the step holds it, else of its
+                                   leading row)
     said(record)                   its sentence
     for_cells(notebook_id, ids)    `{cell_id: record}` of the tested steps among `ids`
     test_words(name)               a test's name as the page says it ("mannwhitney": "Mann–Whitney test")
@@ -20,7 +22,8 @@ from __future__ import annotations
 
 #: SCIMAP Pro's names of its tests, in words.
 TESTS = {
-    "mannwhitney": "Mann–Whitney test", "wilcoxon": "Wilcoxon signed-rank test", "pairedT": "Paired t-test",
+    "mannwhitney": "Mann–Whitney test", "wilcoxon": "Wilcoxon signed-rank test", "signed-rank": "Wilcoxon signed-rank test",
+    "exact": "Exact rank test", "pairedT": "Paired t-test",
     "oneSampleT": "One-sample t-test", "ttest": "t-test", "welch": "Welch t-test", "kruskal": "Kruskal–Wallis test",
     "anova": "ANOVA", "fisher": "Fisher exact test", "chi2": "Chi-squared test", "spearman": "Spearman rank correlation",
     "pearson": "Pearson correlation", "kendall": "Kendall rank correlation", "coxPH": "Cox regression",
@@ -55,7 +58,14 @@ def _number(row, at):
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value else None
 
 
-def of(body, effective=None, step=None) -> dict | None:
+def _is(row, feature) -> bool:
+    """Whether a table's row is the one named `feature`: by its first cell, or "CD8 T cell in Tumor" by its first
+    cell and another."""
+    name, _, inside = str(feature).partition(" in ")
+    return bool(row) and (str(row[0]) == str(feature) or (bool(inside) and str(row[0]) == name and inside in map(str, row[1:])))
+
+
+def of(body, effective=None, step=None, feature=None) -> dict | None:
     body = body if isinstance(body, dict) else {}
     contract = body.get("contract") if isinstance(body.get("contract"), dict) else {}
     unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
@@ -65,7 +75,9 @@ def of(body, effective=None, step=None) -> dict | None:
         return None
     p_at, adj_at = _column(columns, ("p", "pval"), ("p",)), _column(columns, ("padj", "pval_adj"), ("adjusted p",))
     test_at = _column(columns, ("test",), ("test",))
-    lead = next((r for r in table.get("rows") or [] if _number(r, p_at) is not None or _number(r, adj_at) is not None), None)
+    read = [r for r in table.get("rows") or [] if _number(r, p_at) is not None or _number(r, adj_at) is not None]
+    mine = next((r for r in read if _is(r, feature)), None) if feature is not None else None
+    lead = mine or next(iter(read), None)
     if lead is None:
         return None
     effective = effective if isinstance(effective, dict) else {}
@@ -84,7 +96,7 @@ def of(body, effective=None, step=None) -> dict | None:
     adjusted = [str(c).removeprefix(_ADJUST) for c in kwargs.get("covariates") or []]
     family = contract.get("n_tests") or sum(1 for r in table.get("rows") or [] if _number(r, p_at) is not None)
     record = {
-        "step": step, "feature": str(lead[0]) if lead else None,
+        "step": step, "feature": str(feature) if mine else str(lead[0]),
         "test_name": name, "test_words": test_words(name) if name else None,
         "unit_words": unit.get("unit") or contract.get("unit"), "n": unit.get("n") or contract.get("n"),
         "groups": groups, "paired_by": kwargs.get("pairBy") or None, "adjusted_for": adjusted,

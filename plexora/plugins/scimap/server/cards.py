@@ -31,10 +31,6 @@ WAITING = ("untested", "running", "failed", "gone")
 #: The Ideas tab's sections, in order.
 SECTIONS = (("asked", "Your questions"), ("not_in", "Not in the papers read"), ("known", "Builds on earlier work"),
             ("unread", "From the findings"), ("needs", "Needs more than this data"))
-#: A test's name as a paper would write it, where a result names its test.
-TESTS = {"mannwhitney": "Mann–Whitney", "wilcoxon": "Wilcoxon", "ttest": "t-test", "kruskal": "Kruskal–Wallis",
-         "signed-rank": "Wilcoxon signed-rank", "signedrank": "Wilcoxon signed-rank", "exact": "exact rank test",
-         "permutation": "permutation test"}
 
 
 def _cap(text) -> str:
@@ -55,58 +51,83 @@ def _many(unit, n) -> str:
 
 
 def _test_name(*named) -> str | None:
+    """A test's name in the words every table and step says it with (`howtested.test_words`)."""
+    from plexora.plugins.scimap.server import howtested
+
     for name in named:
-        text = str(name or "").strip()
-        if text and text not in ("adjusted", "insufficient"):
-            key = text.split(",")[0].split(" across")[0].strip().lower()
-            return TESTS.get(key, TESTS.get(key.replace(" ", "").replace("-", ""), text.split(",")[0]))
+        text = str(name or "").strip().split(",")[0].split(" across")[0].strip()
+        key = howtested._NAMES.get(text, text)  # noqa: SLF001 -- a table says the words, a contract the name
+        if text and key not in howtested.NOT_RUN:
+            return howtested.test_words(key)
     return None
 
 
-def how_tested(row, tool, *, judged=None, step=None) -> dict | None:
+def how_tested(row, tool, *, judged=None, step=None, record=None) -> dict | None:
     """How one result was tested, as a record code wrote: `{test_words, test_name, unit_words, n, groups, paired_by,
     adjusted_for, p, p_adjusted, tests_in_family, family_words, effect, interval, step, tested}`.
 
     The only place the page's Test and Chance rows and its "Tested in N" are worded from. `row`: a tested row
-    (`questions.tested_rows`); `judged`: a hypothesis's verdict facts, where the row was declared beforehand."""
+    (`questions.tested_rows`); `record`: the step's own record of how it was tested (`howtested.of`), where it has
+    one: the test, the unit, the count in each group, the pairing and the adjustment are then the step's, and the p
+    too when the record is of this row, so the page says what the step says. `judged`: a hypothesis's verdict facts,
+    where the row was declared beforehand: what the p was corrected for is then the hypotheses tested."""
+    from plexora.plugins.scimap.server import headlines
+
     del tool
     if not row:
         return None
-    judged = judged or {}
-    n, unit = row.get("n"), row.get("unit") or "sample"
+    judged, record = judged or {}, record or {}
+    own = bool(record) and record.get("feature") == row.get("label")
+    unit = record.get("unit_words") or row.get("tested_unit") or row.get("unit") or "sample"
+    n = record.get("n") or row.get("n")
     of, against = row.get("of"), row.get("against")
-    paired = bool(row.get("place")) or judged.get("paired")
+    paired = bool(record.get("paired_by") or row.get("place") or judged.get("paired"))
     if of == "chance":
-        words = "Against chance"
+        words = headlines.chance_words(row.get("chance")) if row.get("chance") else "Against chance"
     elif paired and against:
         words = f"{_cap(str(of))} against {against} of the same {_many(unit, 2)}"
     elif against:
         words = f"{_cap(str(of))} against {against}, each {_many(unit, 1)} counted once"
     else:
         words = f"Across the {_many(unit, 2)}"
-    p_adjusted = judged.get("q") if judged.get("q") is not None else row.get("q")
+    sizes = {g["name"]: g["n"] for g in record.get("groups") or ()}
+    groups = [{"name": str(g), "n": sizes.get(str(g))} for g in (of, against) if g and against]
+    p, q = (record.get("p"), record.get("p_adjusted")) if own else (row.get("p"), row.get("q"))
     if judged.get("whole"):
-        family, family_words = judged["whole"], "rows compared"
+        p_adjusted, family, family_words = judged.get("q"), judged["whole"], "rows compared"
     elif judged.get("corrected"):
-        family, family_words = judged.get("family"), "hypotheses tested"
-    elif not judged and row.get("q") is not None and (row.get("tests") or 0) > 1:
-        family, family_words = row["tests"], "comparisons in this step"
+        p_adjusted, family, family_words = judged.get("q"), judged.get("family"), "hypotheses tested"
+    elif not judged and own and q is not None and (record.get("tests_in_family") or 0) > 1:
+        p_adjusted, family, family_words = q, record["tests_in_family"], "comparisons in this step"
+    elif not judged and q is not None and (row.get("tests") or 0) > 1:
+        p_adjusted, family, family_words = q, row["tests"], "comparisons in this step"
     else:
-        family, family_words = None, None
-    p = row.get("p")
-    return {"test_words": words, "test_name": _test_name(row.get("test")), "unit_words": _many(unit, n or 2), "n": n,
-            "groups": [{"name": str(g), "n": None} for g in (of, against) if g and against],
-            "paired_by": unit if paired else None, "adjusted_for": [str(c) for c in row.get("held_equal") or judged.get("adjust") or ()],
+        p_adjusted, family, family_words = None, None, None
+    return {"test_words": words, "test_name": record.get("test_words") or _test_name(row.get("test")),
+            "unit_words": _many(unit, n or 2), "n": n, "groups": groups, "paired_by": unit if paired else None,
+            "adjusted_for": [str(c) for c in record.get("adjusted_for") or row.get("held_equal") or judged.get("adjust") or ()],
             "p": p, "p_adjusted": p_adjusted if family else None, "tests_in_family": family, "family_words": family_words,
             "effect": row.get("effect"), "interval": [row.get("lo"), row.get("hi")], "step": step,
             "tested": (p_adjusted if p_adjusted is not None else p) is not None}
 
 
+def _counted(how) -> str | None:
+    """"6 and 5 patients" for two groups, "9 patients" for the same patients twice or where a group's count is not
+    known."""
+    sizes = [g["n"] for g in how["groups"]]
+    if how["paired_by"] or len(sizes) != 2 or None in sizes:
+        return f"{how['n']} {how['unit_words']}" if how["n"] else None
+    return f"{sizes[0]} and {sizes[1]} {how['unit_words']}"
+
+
 def _tested_in(how, word=None) -> str | None:
-    """"Tested in 14 patients"; where no test ran, "Seen in 4 images"; a paired result is "9 patients", never 9 vs 9."""
+    """"Tested in 14 patients"; where no test ran, "Seen in 4 images"; a paired result is "9 patients, each compared
+    with itself", never 9 vs 9."""
     if not how or not how.get("n"):
         return None
-    return f"{'Tested' if how['tested'] and word != 'too_little' else 'Seen'} in {how['n']} {how['unit_words']}"
+    tested = how["tested"] and word != "too_little"
+    return f"{'Tested' if tested else 'Seen'} in {how['n']} {how['unit_words']}" + (
+        ", each compared with itself" if tested and how["paired_by"] else "")
 
 
 def _rows(row, tool, how, steps=()) -> list:
@@ -127,7 +148,9 @@ def _rows(row, tool, how, steps=()) -> list:
             out.append({"label": "Result", "text": _cap(str(row["size"]))})
     if how:
         test = how["test_words"] + (", with " + " and ".join(how["adjusted_for"]) + " held equal" if how["adjusted_for"] else "")
-        out.append({"label": "Test", "text": test + (f" ({how['test_name']})" if how["test_name"] else "")})
+        counted = _counted(how)
+        out.append({"label": "Test", "text": test + (f" ({how['test_name']})" if how["test_name"] else "")
+                    + (f", {counted}" if counted else "")})
         p = how["p_adjusted"] if how["p_adjusted"] is not None else how["p"]
         if p is not None:
             out.append({"label": "Chance", "text": f"p {p_text(p)}" + (
@@ -240,14 +263,28 @@ def _checks_of(h) -> list:
     judged = h.get("judged") or {}
     out = []
     if h.get("mark"):
-        out.append({"text": h["mark"]["text"]})
+        out.append({"text": h["mark"]["text"], "fact": True})
     out += [{"text": o["text"], "objection": o["id"]} for o in h.get("objections") or () if o.get("state") == "open"]
     if judged.get("short"):
-        out.append({"text": judged["short"][1]})
+        out.append({"text": judged["short"][1], "fact": True})
     for key in ("shared", "turns"):
         if judged.get(key):
-            out.append({"text": judged[key]})
+            out.append({"text": judged[key], "fact": True})
     return out
+
+
+def _fact(checks) -> bool:
+    """Whether code found one of these in the data or the design of the samples (a batch that matches the groups, a
+    patient in two groups, images counted where nothing says whose they are). The page never shows its solid word
+    above one: a doubt somebody thought of (an objection, an idea) lowers nothing."""
+    return any(c.get("fact") for c in checks)
+
+
+def _by_chance(row) -> list | None:
+    """`questions._by_chance_alone`: why a pair set against shuffled labels settles nothing, `[kind, sentence]`."""
+    from plexora.plugins.scimap.server import questions
+
+    return questions._by_chance_alone(row) if row else None  # noqa: SLF001
 
 
 def _doubts(checks, cells, finding=None) -> list:
@@ -276,7 +313,7 @@ def _waits(h) -> bool:
     return h["status"] in WAITING and not h.get("judged")
 
 
-def _claim_card(q, group, checks, lead_of_question, earlier, titles, by_row) -> dict:
+def _claim_card(q, group, checks, lead_of_question, earlier, titles, by_row, behind) -> dict:
     """One result that hypotheses were written down for: the main one leads, the others are inside its evidence."""
     from plexora.plugins.scimap.server import words
 
@@ -286,8 +323,11 @@ def _claim_card(q, group, checks, lead_of_question, earlier, titles, by_row) -> 
     shown = h["shown"] if h["shown"] in ORDER else "untested"
     step = h["steps"][-1] if h["steps"] else None
     found = by_row.get((step["cell_id"] if step else None, row.get("label")))
+    of_step = behind(step["cell_id"], row.get("label")) if step and row else {}
     how = how_tested(row, tool, judged={**judged, "paired": bool((h.get("test") or {}).get("than")),
-                                        "adjust": ((h.get("test") or {}).get("between") or {}).get("adjust")}, step=step)
+                                        "adjust": ((h.get("test") or {}).get("between") or {}).get("adjust")}, step=step,
+                     record=of_step.get("record"))
+    by_chance = (judged.get("short") or [None])[0] in ("chance", "chance_alone")
     seen_first = h["status"] == "seen_first" or bool((h.get("test") or {}).get("seen_in"))
     title = h["text"]
     if shown in ("not_shown", "against") and row:
@@ -299,6 +339,8 @@ def _claim_card(q, group, checks, lead_of_question, earlier, titles, by_row) -> 
         sentence = "It was seen before a test was written down, so these samples cannot confirm it."
     elif shown == "against" and judged.get("same"):
         sentence = "It supposed no difference, and a test found one."
+    elif by_chance:
+        sentence = judged["short"][1]
     elif shown == "not_shown":
         sentence = _missed(row)
     elif shown == "one_cohort":
@@ -315,11 +357,16 @@ def _claim_card(q, group, checks, lead_of_question, earlier, titles, by_row) -> 
         marks.append({"word": "Out of date", "tone": "warn", "tip": "A step it rests on changed since it was tested"})
     if seen_first:
         marks.append({"word": "Seen first", "tone": "plain", "tip": "Chosen after its result was on the page"})
+    mine = _unique([*(c for x in group for c in _checks_of(x)),
+                    *({"text": t, "fact": True} for t in of_step.get("facts") or ()),
+                    *_doubts(checks, cells, found["id"] if found else None)])
     return {
-        "id": f"h:{h['id']}", "kind": "claim", "shown": shown, **words.page(shown, bool(h.get("mark"))), "marks": marks,
+        "id": f"h:{h['id']}", "kind": "claim", "shown": shown, **words.page(shown, bool(h.get("mark")) or _fact(mine)),
+        "marks": marks,
         "tested": None if h["status"] == "outdated" else _tested_in(how, shown),
         "title": _ends(title), "sentence": sentence,
-        "checks": _unique([*(c for x in group for c in _checks_of(x)), *_doubts(checks, cells, found["id"] if found else None)]),
+        # What the sentence already says is not said again under it.
+        "checks": [c for c in mine if c["text"] != _ends(sentence)],
         "earlier": earlier.get(found["id"]) if found else None,
         "action": {"do": "test", "label": "Test again", "hypothesis": h["id"]} if h["status"] == "outdated" else {"do": "evidence"},
         "hypothesis": h["id"], "question": q["id"], "cell_id": cells[-1] if cells else None,
@@ -334,7 +381,7 @@ def _claim_card(q, group, checks, lead_of_question, earlier, titles, by_row) -> 
             "question": {"id": q["id"], "text": q["text"], "state": q.get("state")}}}
 
 
-def _step_card(h, checks, earlier, titles) -> dict:
+def _step_card(h, checks, earlier, titles, behind) -> dict:
     """What a step found with no hypothesis written down for it."""
     from plexora.plugins.scimap.server import words
 
@@ -342,18 +389,40 @@ def _step_card(h, checks, earlier, titles) -> dict:
     word = words.page_of_strength(h["strength"], h.get("clear", True))
     row = h.get("row") or {}
     step = {"cell_id": h["cell_id"], "number": h["number"], "name": h["step"]}
-    how = how_tested(row, h["tool"], step=step) if h["strength"] == "tested" else None
+    tested = h["strength"] == "tested"
+    of_step = behind(h["cell_id"], row.get("label")) if tested and row else {}
+    chance = h.get("chance") or {}
+    # A step of pairs against chance with no one pair to lead says its chance model and its test all the same.
+    tested_as = row or ({"of": "chance", "chance": chance["model"], "test": chance.get("test"), "n": chance.get("n"),
+                         "tested_unit": chance.get("unit")} if chance else {})
+    how = how_tested(tested_as, h["tool"], step=step, record=of_step.get("record")) if tested else None
+    sentence = mine["sentence"]
+    held = None
+    if tested and h.get("clear", True):
+        from plexora.plugins.scimap.server import headlines
+
+        held = _by_chance(row) or (["chance", headlines.SHUFFLE_SAID] if not row and chance.get("model") == headlines.LABEL_SHUFFLE else None)
+    if held:
+        # Against shuffled labels a pair settles nothing (the hypotheses' rule, `questions._by_chance_alone`): together
+        # leans, apart shows nothing.
+        shown = "weak" if held[0] == "chance" else "not_shown"
+        word, sentence = {"shown": shown, **words.page(shown), "tip": held[1]}, held[1]
+    facts = [*([h["caution"]] if h.get("caution") else []), *(of_step.get("facts") or ())]
+    doubts = _unique([*({"text": t, "fact": True} for t in facts), *_doubts(checks, [h["cell_id"]], h["id"])])
+    if _fact(doubts):
+        word = {**word, **words.page(word["shown"], True)}
+    over = f"{'Tested' if tested else 'Seen'} in {h['over']}" if h.get("over") and h["strength"] != "described" else None
     return {
         "id": f"f:{h['id']}", "kind": "step", **word,
         "marks": [{"word": "Out of date", "tone": "warn", "tip": "A step it rests on changed since it ran"}] if h.get("outdated") else [],
-        "tested": f"{'Tested' if h['strength'] == 'tested' else 'Seen'} in {h['over']}" if h.get("over") and h["strength"] != "described" else None,
+        "tested": (_tested_in(how) if row else None) or over,
         # A title says what was measured: a rewording stands in only where the step's own line reads like an analysis.
-        "title": mine["title"] if mine["built"] else titles.get(h["id"]) or mine["title"], "sentence": mine["sentence"],
-        "checks": _unique([*([{"text": h["caution"]}] if h.get("caution") else []), *_doubts(checks, [h["cell_id"]], h["id"])]),
+        "title": mine["title"] if mine["built"] else titles.get(h["id"]) or mine["title"], "sentence": sentence,
+        "checks": doubts,
         "earlier": earlier.get(h["id"]),
         "action": {"do": "ask", "label": "Test this", "step": step} if h["strength"] == "described" else {"do": "evidence"},
         "hypothesis": None, "question": None, "cell_id": h["cell_id"],
-        "evidence": {"rows": _rows(row, h["tool"], how, [step]), "plot": bool(row and row.get("against")),
+        "evidence": {"rows": _rows(row, h["tool"], how, [step]), "plot": bool(row and row.get("against")) and h["strength"] != "described",
                      "claims": [], "limits": [], "answer": None, "question": None}}
 
 
@@ -418,10 +487,51 @@ def _idea_card(i) -> dict:
             "basis": i.get("basis") or [], "test": i.get("test"), "by": i.get("by")}
 
 
-def build(asked, found, thinking) -> dict:
+def behind(notebook_id, shown=None):
+    """What a card reads from the step it stands on: `(cell_id, label) -> {record, facts}`.
+
+    `record`: the step's own record of how it was tested (`howtested.of`), of the row named `label` where the step's
+    table holds it. `facts`: what code found in the design of the samples behind that test, each a sentence: the images
+    of a group share a patient or a block nobody named, or each image was counted where nothing says whose it is."""
+    from plexora.plugins.scimap.server import agentsteps, howtested, notebooks, questions, store, story
+
+    shown = shown or notebooks.view(notebook_id)
+    cells = {c["id"]: (n, c) for n, c in enumerate(shown["notebook"]["cells"], 1)}
+    kept: dict = {}
+
+    def step(cell_id):
+        if cell_id not in kept:
+            number, cell = cells.get(cell_id) or (None, None)
+            run = notebooks._shown_run(cell) or {} if cell else {}  # noqa: SLF001
+            body = (store.get_result(notebook_id, run["run_id"]) if run.get("run_id") else None) or {}
+            kept[cell_id] = (number, cell, run.get("effective") or {}, body)
+        return kept[cell_id]
+
+    def read(cell_id, label=None) -> dict:
+        try:
+            number, cell, effective, body = step(cell_id)
+            if not body:
+                return {}
+            facts = []
+            if cell["tool"] in story.COMPARES:
+                unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
+                told = questions.shared_by(notebook_id, (effective.get("inputs") or {}).get("by"),
+                                           {"unit": unit.get("unit"), "against": True})
+                guessed = agentsteps.images_as_samples(store.load(notebook_id), body)
+                facts = [t for t in (told, guessed) if t]
+            return {"record": howtested.of(body, effective, number, feature=label), "facts": facts}
+        except Exception:  # noqa: BLE001 -- a card stands on its row without them
+            log.info("nothing read behind %s of %s", cell_id, notebook_id, exc_info=True)
+            return {}
+
+    return read
+
+
+def build(asked, found, thinking, behind=None) -> dict:
     """`{findings, ideas: {sections}, counts}`. `asked`: the ledger; `found`: story.highlights, in the order they
-    lead; `thinking`: ideas.state."""
+    lead; `thinking`: ideas.state; `behind`: what each card's step holds (`behind(notebook_id)`)."""
     thinking = thinking or {}
+    behind = behind or (lambda cell_id, label=None: {})
     checks, earlier, titles = thinking.get("checks") or [], thinking.get("earlier") or {}, thinking.get("titles") or {}
     by_row = {(h["cell_id"], (h.get("row") or {}).get("label")): h for h in found if h.get("row")}
     cards, questions, claimed = [], [], set()
@@ -436,7 +546,7 @@ def build(asked, found, thinking) -> dict:
             groups.setdefault((cell, label) if label else (h["id"],), []).append(h)
             claimed.add((cell, label))
         for n, group in enumerate(groups.values()):
-            cards.append(_claim_card(q, group, checks, n == 0, earlier, titles, by_row))
+            cards.append(_claim_card(q, group, checks, n == 0, earlier, titles, by_row, behind))
         if not q["hypotheses"] and q.get("answer"):
             cards.append(_answer_card(q))
         questions += _asked_cards(q)
@@ -447,7 +557,7 @@ def build(asked, found, thinking) -> dict:
         # A step's finding that a hypothesis is about is that hypothesis's card: the same result is not said twice.
         if (row and (h["cell_id"], row.get("label")) in claimed) or (mine and not row):
             continue
-        cards.append(_step_card(h, checks, earlier, titles))
+        cards.append(_step_card(h, checks, earlier, titles, behind))
     cards.sort(key=lambda c: (bool(c["marks"]) and c["marks"][0]["word"] == "Out of date", ORDER.index(c["shown"])))
     ideas = [_idea_card(i) for i in thinking.get("ideas") or () if not i.get("tested") and not i.get("step")]
     sections = [{"id": "asked", "title": dict(SECTIONS)["asked"], "cards": questions}] + [
@@ -539,6 +649,19 @@ def _read_groups(notebook_id, cell_id, run_id, label):
     if len(here) != 1:
         return None
     unit = str(params.get("replicateBy") or "")
+    pair = str(params.get("pairBy") or "")
+    if pair and unit == f"{pair}::{by}" and len(groups) == 2:
+        # The same patients in both groups: a sample is "patient::group", and the two values of a patient are joined.
+        held: dict = {}
+        for sample, value in frame[here[0]].items():
+            who, _, group = str(sample).rpartition("::")
+            if group in groups and isinstance(value, (int, float)) and math.isfinite(value):
+                held.setdefault(who, {})[group] = round(float(value), 4)
+        both = [v for v in held.values() if len(v) == 2]
+        if len(both) < 2:
+            return None
+        return {"label": label, "unit": pair.replace("_", " "), "paired": True,
+                "groups": [{"name": g, "values": [v[g] for v in both]} for g in groups]}
     unit = None if unit == str(work.get("image_column") or "imageid") else unit
     samples = strata.per_unit(tools._sample_rows(document), unit)  # noqa: SLF001
     out = {g: [] for g in groups}

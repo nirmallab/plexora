@@ -12,6 +12,7 @@ row that stands out (`questions.tested_rows`); any other step gives its headline
 
 from __future__ import annotations
 
+import math
 import re
 
 #: The page's sections, in order: a theme and the question it answers.
@@ -101,7 +102,7 @@ def _stands_out(row, trend) -> bool:
 
 #: What a highlight keeps of the row it was read from: what the Research page words its size and its evidence from.
 _ROW = ("label", "names", "effect", "lo", "hi", "scale", "of", "against", "p", "q", "n", "smallest", "unit", "agree",
-        "way", "test", "groups", "place", "size", "tests", "measure", "held_equal")
+        "way", "test", "groups", "place", "size", "tests", "measure", "held_equal", "chance", "together", "tested_unit")
 
 
 def _kept(row) -> dict:
@@ -182,19 +183,34 @@ def _distances(body) -> list:
     """The distances against chance, as `questions.tested_rows` gives a pair's neighbors; a type to its own cells and
     the types with few cells left out, as the step's own headline leaves them."""
     kinds = body.get("kinds") or {}
+    contract = body.get("contract") if isinstance(body.get("contract"), dict) else {}
+    across = contract.get("across_images") or {}
     out = []
     for r in body.get("null") or []:
         a, b = str(r.get("from")), str(r.get("to"))
         if a == b or r.get("log_ratio") is None or not all((kinds.get(k) or {}).get("large", True) for k in (a, b)):
             continue
         out.append({"names": [a, b], "label": f"{a} to {b}", "effect": r["log_ratio"], "q": r.get("p_adjusted"),
-                    "p": r.get("p"), "scale": "log2", "agree": [r.get("below") or 0, r.get("n_images") or 0]})
+                    "p": r.get("p"), "scale": "log2", "agree": [r.get("below") or 0, r.get("n_images") or 0],
+                    # Closer than chance is together, as more neighbors than chance is.
+                    "chance": contract.get("chance_model"), "together": r["log_ratio"] < 0,
+                    "n": r.get("n_replicates") or across.get("n"), "tested_unit": across.get("unit"),
+                    "test": across.get("test") if r.get("p") is not None else None})
     return out
 
 
 def _described(tool, body) -> dict | None:
     """What a step that only describes shows, where its headline is a count of things."""
     kinds, pooled = body.get("categories") or [], body.get("pooled_pcts") or []
+    contract = body.get("contract") if isinstance(body.get("contract"), dict) else {}
+    ratio, reference = contract.get("lead_ratio"), contract.get("reference") or []
+    if contract.get("not_tested") and contract.get("lead") and len(reference) == 1 \
+            and isinstance(ratio, (int, float)) and ratio > 0:
+        # Groups set side by side with no test between them: the largest ratio, as a difference somebody saw.
+        said = _between({"label": str(contract["lead"]), "effect": math.log2(ratio), "scale": "log2",
+                         "of": str(contract.get("lead_sample")), "against": str(reference[0]),
+                         "measure": str(contract.get("effect") or "") or None})
+        return {**said, "detail": f"{said['detail']} Not tested."}
     if tool == "composition" and kinds and len(kinds) == len(pooled) and not body.get("split"):
         share, most = max((p, str(k)) for p, k in zip(pooled, kinds) if typed(k)) if any(map(typed, kinds)) else (0, "")
         if not most or re.search(r"_\d+$", most):
@@ -226,8 +242,11 @@ def _nothing_clear(found) -> dict:
     if most.startswith("No "):
         named = re.search(r"The largest: (.+?)(?: \(|[.;] |\.?$)", _tidy(found.get("rest") or ""))
         most = named.group(1) if named else ""
-    return {"title": f"No clear difference{between}", "detail": f"The largest: {most}." if most else "", "way": None,
-            "stat": None}
+    chance = found.get("chance") or {}
+    title = f"No clear difference{between}" if not chance else \
+        "No pair of cell types is closer or farther apart than chance" if chance.get("way") == "distance" else \
+        "No pair of cell types stands out from chance"
+    return {"title": title, "detail": f"The largest: {most}." if most else "", "way": None, "stat": None}
 
 
 def _as_asked(claim, found) -> dict:
@@ -317,7 +336,8 @@ def highlights(notebook_id, shown=None, found=None) -> list:
         if caution:
             kept = [{**said, "detail": f"{said['detail']} {caution}", "caution": caution} for said in kept]
         mine = []
-        unclear = "clear" in f and not kept
+        # Nothing passed, or (pairs against chance) none that did is large enough to lead with.
+        unclear = ("clear" in f or bool(f.get("chance"))) and not kept
         if unclear:
             settled = next((c for c in f["hypotheses"] if c.get("tone") == "good"), None)
             kept, unclear = [_as_asked(settled, f) if settled else _nothing_clear(f)], not settled
@@ -328,7 +348,8 @@ def highlights(notebook_id, shown=None, found=None) -> list:
                          "tool": cell["tool"], "theme": _THEME.get(cell["tool"], "other"), "pair": None, "groups": None,
                          **said,
                          **({"clear": False} if unclear else {}),
-                         **{k: f[k] for k in ("strength", "over", "outdated", "by", "questions")}, "hypotheses": []})
+                         **{k: f[k] for k in ("strength", "over", "outdated", "by", "questions")},
+                         **({"chance": f["chance"]} if f.get("chance") else {}), "hypotheses": []})
         # A hypothesis stands under the highlight that names its cell types, else under the step's first.
         for claim in f["hypotheses"]:
             text = claim["text"].casefold()

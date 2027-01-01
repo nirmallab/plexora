@@ -141,7 +141,7 @@ def test_a_hypothesis_and_its_rival_are_one_card_and_the_step_does_not_say_it_ag
         assert not re.search(r"\d|\bp\b|Mann", text), text
     rows = {r["label"]: r.get("text") for r in card["evidence"]["rows"]}
     assert rows["Result"] == "Nearly twice as common in untreated as in treated (1.8, likely 1.7 to 2.3)"
-    assert rows["Test"] == "Untreated against treated, each patient counted once (Mann–Whitney)" and rows["Chance"] == "p 0.0043"
+    assert rows["Test"] == "Untreated against treated, each patient counted once (Mann–Whitney test), 11 patients" and rows["Chance"] == "p 0.0043"
     assert card["evidence"]["rows"][-1] == {"label": "From", "steps": [STEP]}
     assert out["findings"][1]["title"] == "Fibroblast cells are about half as common in untreated as in treated."
 
@@ -159,18 +159,133 @@ def test_how_a_result_was_tested_is_one_record():
     how = cards.how_tested({**ROW, "q": 0.011, "tests": 5, "held_equal": ["center"]}, "compare", step=STEP)
     assert set(how) == {"test_words", "test_name", "unit_words", "n", "groups", "paired_by", "adjusted_for", "p", "p_adjusted",
                         "tests_in_family", "family_words", "effect", "interval", "step", "tested"}
-    assert (how["test_name"], how["n"], how["unit_words"], how["p_adjusted"], how["tests_in_family"]) == ("Mann–Whitney", 11, "patients", 0.011, 5)
+    assert (how["test_name"], how["n"], how["unit_words"], how["p_adjusted"], how["tests_in_family"]) == ("Mann–Whitney test", 11, "patients", 0.011, 5)
     rows = {r["label"]: r.get("text") for r in cards._rows({**ROW, "q": 0.011, "tests": 5}, "compare", how, [STEP])}  # noqa: SLF001
-    assert rows["Test"].endswith("with center held equal (Mann–Whitney)")
+    assert rows["Test"].endswith("with center held equal (Mann–Whitney test), 11 patients")
     assert rows["Chance"] == "p 0.011, allowing for the 5 comparisons in this step"
     # Two values of each patient: one count of patients, never one for each side.
     paired = cards.how_tested({**ROW, "of": "edge", "against": "inside", "n": 9, "test": "wilcoxon"}, "compare", judged={"paired": True})
     assert paired["paired_by"] == "patient" and paired["test_words"] == "Edge against inside of the same patients"
-    assert cards._tested_in(paired) == "Tested in 9 patients"  # noqa: SLF001
+    assert cards._tested_in(paired) == "Tested in 9 patients, each compared with itself"  # noqa: SLF001
+    assert cards._rows(ROW, "compare", paired)[1]["text"] == (  # noqa: SLF001
+        "Edge against inside of the same patients (Wilcoxon signed-rank test), 9 patients")
     # With no p there was no test: it is seen, not tested.
     seen = cards.how_tested({**ROW, "p": None}, "compare")
     assert seen["tested"] is False and cards._tested_in(seen) == "Seen in 11 patients"  # noqa: SLF001
     assert cards.how_tested(None, "compare") is None
+
+
+# -- the step's own record of how it was tested is the card's ------------------------------------------------
+
+TABLE = {"columns": [{"key": "type", "label": "Cell type"}, {"key": "effect", "label": "Share ratio (log2)", "num": True},
+                     {"key": "lo", "label": "95% low"}, {"key": "hi", "label": "95% high"}, {"key": "padj", "label": "Adjusted p"},
+                     {"key": "p", "label": "p"}, {"key": "test", "label": "Test"}],
+         "rows": [["Fibroblast", -1.26, -1.6, -0.9, 0.0009, 0.0003, "Mann–Whitney test"],
+                  ["Tumor cell", 0.85, 0.77, 1.2, 0.011, 0.0043, "Mann–Whitney test"]]}
+BODY = {"table": TABLE, "unit": {"unit": "patient", "n": 11, "describes": False},
+        "contract": {"groups": ["treated", "untreated"], "per_group": [6, 5], "n_tests": 7}}
+
+
+def _behind(body=BODY, effective=None, facts=()):
+    from plexora.plugins.scimap.server import howtested
+
+    return lambda cell_id, label=None: {"record": howtested.of(body, effective or {"key": "tl.compareGroups", "kwargs": {}}, 3,
+                                                               feature=label), "facts": list(facts)}
+
+
+def test_a_card_says_the_test_the_unit_the_counts_and_the_p_of_its_steps_own_record():
+    from plexora.plugins.scimap.server import howtested
+
+    card = cards.build({"questions": [], "order": []}, [_finding(row={**ROW, "p": 0.5})], {}, _behind())["findings"][0]
+    rows = {r["label"]: r.get("text") for r in card["evidence"]["rows"]}
+    # The row's own line of the step's table, not the step's leading row, and not what the card's row happened to hold.
+    record = howtested.of(BODY, {"kwargs": {}}, 3, feature="Tumor cell")
+    assert (record["feature"], record["p"], record["p_adjusted"]) == ("Tumor cell", 0.0043, 0.011)
+    assert howtested.of(BODY, {"kwargs": {}}, 3)["feature"] == "Fibroblast"
+    assert rows["Test"] == "Untreated against treated, each patient counted once (Mann–Whitney test), 5 and 6 patients"
+    assert rows["Chance"] == "p 0.011, allowing for the 7 comparisons in this step"
+    assert card["tested"] == "Tested in 11 patients"
+    # The same words, counts and p as the step's own line.
+    assert record["test_words"] in rows["Test"] and "p 0.0043; 0.011 after correcting for 7 tests" in record["text"]
+    assert "(6 treated, 5 untreated)" in record["text"]
+    # A hypothesis written down beforehand: the same test and counts, its p allowed for the hypotheses tested.
+    h = _hypothesis("h1", "Treated patients have fewer tumor cells.", "main", "one_cohort",
+                    judged={"row": dict(ROW), "tool": "compare", "q": 0.0086, "family": 2, "corrected": True})
+    declared = {r["label"]: r.get("text") for r in cards.build(_asked(h), [], {}, _behind())["findings"][0]["evidence"]["rows"]}
+    assert declared["Test"] == rows["Test"] and declared["Chance"] == "p 0.0086, allowing for the 2 hypotheses tested"
+
+
+def test_the_same_patients_in_both_groups_are_said_as_compared_with_themselves():
+    body = {**BODY, "unit": {"unit": "patient", "n": 9, "describes": False},
+            "contract": {"groups": ["treated", "untreated"], "per_group": [9, 9], "n_tests": 7},
+            "table": {**TABLE, "rows": [["Tumor cell", 0.85, 0.77, 1.2, 0.027, 0.0039, "Wilcoxon signed-rank test"]]}}
+    paired = _behind(body, {"key": "tl.compareGroups", "kwargs": {"pairBy": "patient", "replicateBy": "patient::arm"}})
+    card = cards.build({"questions": [], "order": []}, [_finding()], {}, paired)["findings"][0]
+    rows = {r["label"]: r.get("text") for r in card["evidence"]["rows"]}
+    assert card["tested"] == "Tested in 9 patients, each compared with itself"
+    assert rows["Test"] == "Untreated against treated of the same patients (Wilcoxon signed-rank test), 9 patients"
+    assert rows["Chance"] == "p 0.027, allowing for the 7 comparisons in this step"
+
+
+PAIR = {"label": "T cell next to B cell", "names": ["T cell", "B cell"], "effect": -0.9, "p": 0.002, "q": 0.004, "n": 10,
+        "of": "chance", "unit": "image", "tested_unit": "patient", "scale": "log2", "chance": "randomLabels", "together": False,
+        "test": "signed-rank", "agree": [0, 10], "tests": 2}
+
+
+def _pair(**more):
+    row = {**PAIR, **more}
+    return _finding("c4:0", cell="c4", title="T cells and B cells keep apart", row=row, tool="interaction", groups=None,
+                    over="10 patients")
+
+
+@pytest.mark.parametrize("more, page, said", [
+    ({}, "No difference seen", "sit in clumps are apart by themselves"),
+    ({"effect": 0.9, "together": True}, "Hint", "share a compartment are together more by themselves")])
+def test_a_pair_against_shuffled_labels_is_never_solid(more, page, said):
+    card = cards.build({"questions": [], "order": []}, [_pair(**more)], {})["findings"][0]
+    assert card["page"] == page and said in card["sentence"] and card["tested"] == "Tested in 10 patients"
+    rows = {r["label"]: r.get("text") for r in card["evidence"]["rows"]}
+    assert rows["Test"] == "Against shuffled labels (Wilcoxon signed-rank test), 10 patients"
+    assert rows["Chance"] == "p 0.004, allowing for the 2 comparisons in this step"
+    # Written down beforehand it is the record's word, never the solid one, and the reason is said once.
+    shown, kind = ("weak", "chance") if more else ("not_shown", "chance_alone")
+    from plexora.plugins.scimap.server import questions
+
+    why = questions._by_chance_alone({**PAIR, **more})  # noqa: SLF001
+    assert why[0] == kind
+    h = _hypothesis("h1", "T cells avoid B cells.", "main", shown, judged={"row": {**PAIR, **more}, "tool": "interaction", "short": why})
+    claim = cards.build(_asked(h), [], {})["findings"][0]
+    assert claim["page"] == page and claim["sentence"] == why[1] and not claim["checks"]
+
+
+def test_a_pair_under_another_chance_model_says_that_model_and_holds():
+    card = cards.build({"questions": [], "order": []}, [_pair(chance="independentPatterns")], {})["findings"][0]
+    assert card["page"] == "Solid"
+    assert card["evidence"]["rows"][1]["text"] == (
+        "Against each cell type's own pattern, shifted across the tissue (Wilcoxon signed-rank test), 10 patients")
+
+
+@pytest.mark.parametrize("fact", [
+    "Each image counted as one sample. No column says which images are one patient.",
+    "Images were counted as separate samples: 16 images share 8 values of block, and early0 is in both stage groups."])
+def test_a_fact_code_found_in_the_design_holds_a_solid_card_at_hint(fact):
+    found = _finding(over="11 images")
+    card = cards.build({"questions": [], "order": []}, [found], {}, _behind(facts=[fact]))["findings"][0]
+    assert (card["page"], card["page_tone"]) == ("Hint", "warn") and card["checks"] == [{"text": fact, "fact": True}]
+    h = _hypothesis("h1", "Treated patients have fewer tumor cells.", "main", "one_cohort")
+    claim = cards.build(_asked(h), [], {}, _behind(facts=[fact]))["findings"][0]
+    assert claim["page"] == "Hint" and claim["shown"] == "one_cohort", "the record's word is not lowered"
+    assert claim["checks"][0] == {"text": fact, "fact": True}
+    # A batch that matches the groups, from the design check.
+    batch = "This could be the batch: each arm group is its own batch."
+    assert cards.build({"questions": [], "order": []}, [_finding(caution=batch)], {})["findings"][0]["page"] == "Hint"
+    # A doubt somebody thought of lowers nothing: the card stays solid with its Check first.
+    idea = {"id": "i1", "text": "Older patients may be in one arm.", "about": ["c3:0"], "basis": [], "test": None}
+    thought = cards.build({"questions": [], "order": []}, [found], {"checks": [idea]})["findings"][0]
+    assert thought["page"] == "Solid" and thought["checks"][0]["idea"] == "i1"
+    # A word that does not hold is not raised or changed by a fact.
+    flat = cards.build({"questions": [], "order": []}, [_finding(clear=False)], {}, _behind(facts=[fact]))["findings"][0]
+    assert flat["page"] == "No difference seen"
 
 
 def test_a_difference_only_described_reads_not_tested_and_offers_a_test():

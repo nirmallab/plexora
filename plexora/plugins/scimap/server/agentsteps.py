@@ -327,6 +327,28 @@ def between(body) -> bool:
     return bool(contract.get("tested")) or unit.get("describes") is False
 
 
+#: Said with a test that counted images where nothing says which patient an image is from.
+IMAGES_AS_SAMPLES = "Each image counted as one sample. No column says which images are one patient."
+
+
+def images_as_samples(document, body) -> str | None:
+    """`IMAGES_AS_SAMPLES` for a test between samples that counted each image once where no column a person named,
+    and none named for the patient, says which images are one patient: a guess nobody confirmed. Else None."""
+    from plexora.plugins.scimap.server import headlines, notebooks, tools
+
+    unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
+    if not between(body) or (unit.get("n_images") or 0) <= 1:
+        return None
+    try:
+        work = notebooks.work_of(document, document.get("data_current"))
+        if unit.get("unit") == headlines._words(work).get("sample") \
+                and not tools.unit_said(document, work, tools.column_roles(document, work)):  # noqa: SLF001
+            return IMAGES_AS_SAMPLES
+    except Exception:  # noqa: BLE001 -- the result is told without it
+        pass
+    return None
+
+
 def _few(body) -> str | None:
     """How many images or patients stand behind a result between cell types, when they are few: the count, and nothing
     about what a test on them can show. That depends on the design and the effect, and is the reader's to weigh."""
@@ -408,17 +430,9 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS, about=None) -> dict:
         # A fact, as it stands: the groups were set side by side, a test across them could run, and none did.
         names = [str(g) for g in gap["groups"]]
         out["not_tested"] = f"A comparison between {', '.join(names[:-1])} and {names[-1]} can be tested; none was run."
-    unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
-    if out["tested_between_samples"] and (unit.get("n_images") or 0) > 1:
-        from plexora.plugins.scimap.server import headlines, tools
-
-        try:
-            work = notebooks.work_of(document, document.get("data_current"))
-            if unit.get("unit") == headlines._words(work).get("sample") \
-                    and not tools.unit_said(document, work, tools.column_roles(document, work)):  # noqa: SLF001
-                out["sample"] = "Each image counted as one sample. No column says which images are one patient."
-        except Exception:  # noqa: BLE001 -- the result is told without it
-            pass
+    guessed = images_as_samples(document, body)
+    if guessed:
+        out["sample"] = guessed
     if cell["tool"] == "regions":
         out.update(_labeled(notebook_id, cell_id))
     if cell["tool"] in ("regions", "outline", "aggregates") and out["saved_as"]:

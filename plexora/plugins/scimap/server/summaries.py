@@ -26,7 +26,7 @@ log = logging.getLogger("plexora.scimap.summaries")
 
 KEY = "summaries"
 #: What a summary holds that its words are drawn with (scimapAssistant.js `prose`).
-_WORDS = ("text", "cites", "sources", "unfounded", "checks")
+_WORDS = ("text", "cites", "tested", "sources", "unfounded", "checks")
 MAX_TEXT = 20000
 _ENDED_OTHERWISE = frozenset({"stopped", "paused", "error"})
 _ORDERED = re.compile(r"^\s*\d+[.)]\s+", re.M)
@@ -50,6 +50,9 @@ def read(events) -> list:
             now["said"] = {"text": str(e["text"]).strip()[:MAX_TEXT], "after": now["made"][-1:]}
         elif kind == "cites" and now["said"]:
             now["said"]["cites"] = {str(k): v for k, v in (e.get("steps") or {}).items()}
+        elif kind == "tested" and now["said"]:
+            # How each tested step behind the answer was tested (howtested.py), as under the answer itself.
+            now["said"]["tested"] = dict(e.get("steps") or {})
         elif kind == "sources" and now["said"]:
             now["said"].update(sources=e.get("sources") or {}, unfounded=list(e.get("unfounded") or ()))
         elif kind == "checks" and now["said"]:
