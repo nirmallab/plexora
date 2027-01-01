@@ -217,18 +217,19 @@ def test_computational_r5_03_two_images_by_three_patients_is_n_3(monkeypatch, ro
     assert chosen["across"] == {"replicate": "condition", "n": 2}
 
 
-def test_computational_r5_03_a_patient_column_alone_is_the_unit_and_a_crossed_one_is_not(monkeypatch, roles):
+def test_computational_r5_03_a_patient_column_is_the_unit_whichever_groups_its_images_are_in(monkeypatch, roles):
     roles.update({"patient": "samples"})
     work = {"images": sorted(ROWS), "image_column": "imageid", "columns": [{"name": "patient", "n": 3}]}
     monkeypatch.setattr(tools, "_sample_rows", lambda document: {k: {"patient": v["patient"]}
                                                                  for k, v in ROWS.items()})
     assert tools.replicate_for({}, work, roles) == "patient"
-    # Paired: every patient in both arms. The patient does not nest in the arm, so the image stays the unit.
+    # Paired: every patient in both arms. A test against chance still counts each patient once (2027-01-01: the image
+    # became the unit without a word, and the same design between groups was false 27.8% of the time).
     crossed = {f"i{k}": {"patient": f"P{k % 3}", "condition": "ctrl" if k < 3 else "trt"} for k in range(6)}
     monkeypatch.setattr(tools, "_sample_rows", lambda document: crossed)
     roles.update({"condition": "samples"})
     work["columns"].append({"name": "condition", "n": 2})
-    assert tools.replicate_for({}, work, roles) == "imageid"
+    assert tools.replicate_for({}, work, roles) == "patient"
 
 
 def test_computational_r5_03_expression_between_regions_uses_the_same_resolver(monkeypatch, roles):

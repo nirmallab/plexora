@@ -523,7 +523,8 @@ def assistant_specs(Base, common):
                                                         "\"unknown\" when none tells. Left out: the notebook's.")
         test: str | None = Field(None, description='"compare" (the default), "association" or "survival".')
         settings: dict[str, Any] = Field(default_factory=dict, description="Its other settings: {\"adjust\": [\"age\"]} "
-                                                                           "holds age equal.")
+                                                                           "holds age equal; {\"pair\": \"patient\"} compares "
+                                                                           "the same patients in both groups with themselves.")
 
         @model_validator(mode="before")
         @classmethod

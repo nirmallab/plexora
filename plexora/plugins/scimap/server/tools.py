@@ -3878,6 +3878,18 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                     raise ValueError(f"Paired by compares two groups; {by} has {len(tally)}.")
                 kwargs["pairBy"] = pair
                 inputs["pair"] = pair
+            same = None
+            if not pair and not (p.get("replicate") and replicate == image):  # naming the image is taken at one's word
+                same = _one_group_each(document, work, roles, by, replicate, pair, tally)
+            if same:
+                # The same patients in both groups: each against themselves, a patient's images of a group together
+                # (as two places of the same images are compared, `_in_two_places`).
+                pair, replicate = same["unit"], same["unit"]
+                kwargs.update(pairBy=pair, replicateBy=f"{pair}::{by}")
+                if install_has("tl.compareGroups", "includeSamples"):
+                    kwargs["includeSamples"] = [f"{u}::{g}" for u in same["both"] for g in tally]
+                inputs["pair"] = pair
+                tally = {g: len(same["both"]) for g in tally}
             strata = _sample_field(p, "strata", roles, work, by, replicate)
             if strata:
                 if not install_has("tl.compareGroups", "strataBy"):
@@ -3903,6 +3915,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                 # stand among differences in share.
                 kwargs["method"] = "mannwhitney" if reference or len(tally) == 2 else "kruskal"
             display = {"what": what, "groups": tally, **read,
+                       # The pairing was code's, from the sample details: said with the result.
+                       **({"paired_by_code": same["said"]} if same else {}),
                        **({"without": [g for g in every if g not in tally]} if only else {}),
                        **({"adjust": adjust} if adjust else {})}
             left_out = leave_one_out(label, sum(tally.values()),
@@ -5016,14 +5030,117 @@ def _nested_replicate(tallies, groupings):
     return None
 
 
+def known_unit(document, work, roles) -> str | None:
+    """The sample column that says which patient an image is from, where that is known and some patient has several
+    images: the one a person named (the study's profile), else (a default) one named for the unit and for nothing
+    else. Whether its patients sit inside the groups of another column is not asked: a patient is one whichever
+    groups their images are in."""
+    from plexora.plugins.scimap.server import designcheck
+
+    _c, tallies, groupings = _tallies(document, work, roles)
+
+    def repeats(column):
+        counts = tallies[column][0]
+        return bool(counts) and max(counts.values()) > 1
+
+    said = _declared_unit(document)
+    if said in tallies:
+        return said if repeats(said) else None
+    return next((c for c in groupings if _UNIT_NAME.search(str(c)) and not _TRAIT_NAME.search(str(c))
+                 and not designcheck.TECHNICAL.search(str(c)) and repeats(c)), None)
+
+
+def unit_said(document, work, roles) -> bool:
+    """Whether anything says which patient an image is from: a column a person named, or one named for the unit. Where
+    nothing does, images counted as samples are a guess nobody confirmed."""
+    from plexora.plugins.scimap.server import designcheck
+
+    _c, tallies, _g = _tallies(document, work, roles)
+    return _declared_unit(document) in tallies or any(
+        counts and _UNIT_NAME.search(str(c)) and not _TRAIT_NAME.search(str(c)) and not designcheck.TECHNICAL.search(str(c))
+        for c, (counts, _m) in tallies.items())
+
+
 def replicate_for(document, work, roles) -> str:
     """The replicate every tool with a replicate field starts from (Compare,
     Cell-cell interaction's cross-image test, Expression between regions):
-    compare_prefill's nested-patient rule, else the image column
-    (COMPUTATIONAL-R5-03). A choice in the step's settings wins."""
+    the patient a person named, else compare_prefill's nested-patient rule, else a column named for the patient
+    whichever groups its images are in, else the image column (COMPUTATIONAL-R5-03). A choice in the step's
+    settings wins."""
     image = (work or {}).get("image_column") or "imageid"
     _c, tallies, groupings = _tallies(document, work, roles)
-    return _nested_replicate(tallies, groupings) or image
+    unit = known_unit(document, work, roles)
+    if unit and unit == _declared_unit(document):
+        return unit
+    return _nested_replicate(tallies, groupings) or unit or image
+
+
+def _declared_unit(document):
+    from plexora.plugins.scimap.server import designcheck
+
+    held = (document or {}).get("id")
+    return str(designcheck.declared(held).get("unit") or "") or None if held else None
+
+
+def in_several_groups(document, work, by, unit, groups=None) -> dict:
+    """`{patient: [groups]}` for the values of `unit` whose images fall in more than one group of `by` (of `groups`,
+    when only some are compared), over the images the data has."""
+    rows = _sample_rows(document)
+    images = [str(i) for i in (work or {}).get("images") or () if str(i) in rows] or list(rows)
+    held = {}
+    for img in images:
+        row = rows.get(img) or {}
+        who, group = str(row.get(unit) or "").strip(), str(row.get(by) or "").strip()
+        if who and group and (groups is None or group in groups):
+            held.setdefault(who, set()).add(group)
+    return {who: sorted(g) for who, g in sorted(held.items()) if len(g) > 1}
+
+
+def _one_group_each(document, work, roles, by, replicate, pair, tally):
+    """What a comparison between groups does where the data say a patient has images in more than one of them: those
+    images are not separate samples, and the patient belongs to no one group. None where nobody does.
+
+    Two groups, and at least half the patients (MIN_SAMPLES or more) in both: the same patients twice, so the test is
+    paired, each patient against themselves; `{unit, both, left_out, said}`. A patient in one group only has no pair
+    and is left out, by name. Fewer in both, or three groups or more (no test here takes repeated visits): refused,
+    with who is in several groups."""
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    image = (work or {}).get("image_column") or "imageid"
+    unit = known_unit(document, work, roles)
+    if not unit or unit in (by, pair) or replicate not in (image, unit):
+        return None
+    compared = set(tally) if tally else None
+    crossing = in_several_groups(document, work, by, unit, compared)
+    if not crossing:
+        return None
+    rows = _sample_rows(document)
+    everyone = sorted({who for r in rows.values() if (who := str((r or {}).get(unit) or "").strip())
+                       and (compared is None or str((r or {}).get(by) or "").strip() in compared)})
+    named = list(crossing)
+    groups = sorted({g for held in crossing.values() for g in held})
+    detail = {"reason": "unit_in_several_groups", "by": by, "unit": unit, "crossing": named[:20], "of": len(everyone)}
+    title = "One patient, several groups"
+    if len(tally or groups) > 2:
+        raise RunError("invalid_input",
+                       f"{len(named)} of {len(everyone)} values of {unit} have images in more than one group of {by}, so "
+                       "the groups are not separate samples, and no test here takes three or more visits of the same "
+                       f"patients. Compare two groups at a time (Groups): each {unit} is then compared with itself.",
+                       detail, title=title)
+    both = f"both {groups[0]} and {groups[1]}"
+    if len(named) >= max(MIN_SAMPLES, len(everyone) / 2) and install_has("tl.compareGroups", "pairBy"):
+        left = [who for who in everyone if who not in crossing]
+        said = (f"Paired by {unit} because {'all ' if not left else ''}{len(named)} "
+                f"{'' if not left else f'of {len(everyone)} '}have images in {both}: each is compared with itself."
+                + (f" Left out, in one group only: {_and(left[:5])}{f' and {len(left) - 5} more' if len(left) > 5 else ''}."
+                   if left else ""))
+        return {"unit": unit, "both": named, "left_out": left, "said": said}
+    said = _and(named[:3]) + (f" and {len(named) - 3} more" if len(named) > 3 else "")
+    one = len(named) == 1
+    raise RunError("invalid_input",
+                   f"{said} {'has' if one else 'have'} images in {both}, so images cannot be counted as separate "
+                   f"samples, and {unit} cannot be counted once. Leave {'its' if one else 'their'} images of one group "
+                   f"out, or correct {by} in Sample details.", detail, title=title)
 
 
 def replicate_count(document, work, replicate) -> int:
@@ -5046,7 +5163,8 @@ def compare_prefill(document, work, roles) -> dict:
     (`replicate_for`, the rule every tool with a replicate field shares)."""
     image = (work or {}).get("image_column") or "imageid"
     candidates, tallies, groupings = _tallies(document, work, roles)
-    replicate = _nested_replicate(tallies, groupings) or image
+    said = known_unit(document, work, roles)
+    replicate = (said if said and said == _declared_unit(document) else None) or _nested_replicate(tallies, groupings) or image
     # A column named for the unit (patient, donor, subject) is never proposed as the thing to compare (PR-6),
     # even when its values happen to group several images; the person can still pick it.
     ranked = sorted((c for c in groupings if c != replicate and not _UNIT_NAME.search(str(c))),

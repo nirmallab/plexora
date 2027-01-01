@@ -2549,6 +2549,9 @@ def compare_summary(path, label, work, eff=None):
                               f"left out: no more patterned than the control probes in {kept['least']} {sample}s or more. "
                               "Values tests the ones you name.", "kind": "caveat"})
     notes = [*_one_apart(path, label, params, [r["feature"] for r in records]), *notes]
+    chosen = ((eff or {}).get("display") or {}).get("paired_by_code")
+    if chosen:
+        notes.insert(0, {"text": chosen, "kind": "caveat"})
     lacking = int(_finite_num(params.get("nWithoutCovariates")) or 0)
     if lacking:
         one, many = headlines._replicate_word(params.get("replicateBy"), sample)  # noqa: SLF001

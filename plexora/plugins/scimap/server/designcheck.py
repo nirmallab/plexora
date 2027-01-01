@@ -15,6 +15,8 @@ called:
                              (medium): nothing can tell the two apart, and a result about one is held at "Weak". One
                              column under two spellings, or a pair a person's list of batches leaves out (low)
     few_patients             a group with fewer than three patients
+    in_two_groups            a patient with images in more than one group (high): those images are not separate
+                             samples, and the patient belongs to no one group
 
 Which column is the patient and which are batches is what a person said (`declared`: the study's profile). A column's
 name is only the default for counting patients where nobody said; it never decides what lines up.
@@ -153,6 +155,16 @@ def warnings(rows, said=None) -> list:
                     f"{len(set(columns[o].values()))} values of {_plain(o)}. Images that share one may not be "
                     f"independent, and part of a difference between the groups could be the {_plain(o)}.")
     for g, patients in grouping.items():
+        if _batch(g) or unit is None or len(set(who.values())) == len(who):
+            continue
+        several = sorted({p for p in set(who.values()) if sum(p in held for held in patients.values()) > 1})
+        if several:
+            n, of = len(several), len(set(who.values()))
+            add("in_two_groups", "high", (g, unit),
+                f"{n} of {of} {many} {'has' if n == 1 else 'have'} images in more than one {_plain(g)} group: "
+                + ", ".join(several[:3]) + (f", and {n - 3} more" if n > 3 else "")
+                + f". Images of one {word} are not separate samples.")
+    for g, patients in grouping.items():
         if _batch(g):
             continue
         few = sorted(((len(p), v) for v, p in patients.items() if len(p) < MIN_PATIENTS))
@@ -179,6 +191,29 @@ def nested(rows, by, said=None) -> list:
         found.append((column, values, len(held)))
     first = str((said or {}).get("unit") or "")
     return sorted(found, key=lambda f: (f[0] != first, -f[1]))
+
+
+def crossing(rows, by) -> list:
+    """`[(column, values, images, [value, ...])]`: the columns finer than the groups of `by` whose values hold several
+    images, most of them inside one group and some (named) in more than one, the finest first. What the images may
+    share where it does not sit cleanly inside the groups, whatever it is called. A column whose values are mostly in
+    several groups is a grouping of its own (a site, a sex), and is not listed."""
+    columns = _columns(rows)
+    groups = columns.get(str(by or ""))
+    if not groups:
+        return []
+    found = []
+    for column, held in columns.items():
+        values = len(set(held.values()))
+        if column == by or not len(set(groups.values())) < values < len(held):
+            continue
+        spans: dict = {}
+        for image in held.keys() & groups.keys():
+            spans.setdefault(held[image], set()).add(groups[image])
+        several = sorted(v for v, g in spans.items() if len(g) > 1)
+        if several and 2 * len(several) < len(spans):
+            found.append((column, values, len(held), several))
+    return sorted(found, key=lambda f: -f[1])
 
 
 def declared(notebook_id) -> dict:

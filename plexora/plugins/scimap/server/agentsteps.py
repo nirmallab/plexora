@@ -403,6 +403,17 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS, about=None) -> dict:
         + ([everyimage.NAME] if everyimage.table(notebook_id, body) else []),
         "saved_as": (((notebooks._shown_run(cell) or {}).get("effective") or {}).get("label")),  # noqa: SLF001
     }
+    unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
+    if out["tested_between_samples"] and (unit.get("n_images") or 0) > 1:
+        from plexora.plugins.scimap.server import headlines, tools
+
+        try:
+            work = notebooks.work_of(document, document.get("data_current"))
+            if unit.get("unit") == headlines._words(work).get("sample") \
+                    and not tools.unit_said(document, work, tools.column_roles(document, work)):  # noqa: SLF001
+                out["sample"] = "Each image counted as one sample. No column says which images are one patient."
+        except Exception:  # noqa: BLE001 -- the result is told without it
+            pass
     if cell["tool"] == "regions":
         out.update(_labeled(notebook_id, cell_id))
     if cell["tool"] in ("regions", "outline", "aggregates") and out["saved_as"]:

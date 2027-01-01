@@ -980,9 +980,15 @@ def _shared(notebook_id, declared, row) -> str | None:
     if not by or row.get("unit") != "image" or not row.get("against"):
         return None
     try:
-        found = designcheck.nested(tools._sample_rows(store.load(notebook_id)), by)  # noqa: SLF001
+        rows = tools._sample_rows(store.load(notebook_id))  # noqa: SLF001
+        found, across = designcheck.nested(rows, by), designcheck.crossing(rows, by)
     except Exception:  # noqa: BLE001 -- judged without it
         return None
+    if not found and across:
+        column, values, images, several = across[0]
+        return (f"Images were counted as separate samples: {images} images share {values} values of {column}, and "
+                f"{', '.join(several[:3])}{' and others' if len(several) > 3 else ''} {'is' if len(several) == 1 else 'are'} "
+                f"in both {by} groups.")
     if not found:
         return None
     column, values, images = found[0]

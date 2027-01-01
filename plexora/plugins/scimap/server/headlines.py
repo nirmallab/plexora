@@ -512,9 +512,9 @@ def without_place(feature, params) -> str:
 
 
 def in_pairs(params) -> bool:
-    """Whether a comparison is of two places of the same images."""
-    params = params or {}
-    return bool(params.get("pairBy")) and "::" in str(params.get("replicateBy") or "")
+    """Whether a comparison sets each patient (or image) against itself: two places of the same images, the same
+    patients before and after."""
+    return bool((params or {}).get("pairBy"))
 
 
 def fold_words(by, samples, references) -> dict:

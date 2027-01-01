@@ -205,8 +205,11 @@ def test_the_page_form_offers_either_way_and_the_sample_the_notebook_compares_by
     assert offered["unit"] == "patient" == offered["patients"][0]
     rows = tools._sample_rows(store.load(world.id))  # noqa: SLF001
     first = next(iter(rows.values()))["patient"]
-    monkeypatch.setattr(tools, "_sample_rows", lambda document: {i: {**r, "patient": first} for i, r in rows.items()})
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: {i: {**r, "patient": ""} for i, r in rows.items()})
     assert questions.forms(world.id)["unit"] is None, "each image is a sample and no column says the same: the form starts from none"
+    # Every image from one patient, in both groups: the patient is the sample whichever group an image is in.
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: {i: {**r, "patient": first} for i, r in rows.items()})
+    assert questions.forms(world.id)["unit"] == "patient"
     monkeypatch.setattr(tools, "replicate_for", lambda *a: "patient")
     assert questions.forms(world.id)["unit"] == "patient", "images nest in it: the notebook's comparisons use it"
     monkeypatch.setattr(tools, "replicate_for", lambda *a: 1 / 0)
