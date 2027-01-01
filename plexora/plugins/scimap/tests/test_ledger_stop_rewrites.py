@@ -289,3 +289,14 @@ def test_a_turn_that_ran_nothing_starts_no_round(world, mind, monkeypatch):  # n
     world.settled(world.ask("Compare the groups"))
     _idle(world)
     assert not started and not [c for c in world.cells() if c["tool"] != "prepare"]
+
+
+def test_a_call_stop_cut_does_not_measure_the_next_one():
+    """A cut call's row holds no tokens: the next job's budget was sized on it and its first call did not fit."""
+    from plexora.plugins.scimap.server import spending
+
+    cut = {"run_id": "cv_1", "at": 0, "charged_micro": None, "input_uncached": 0, "cache_read": 0, "cache_write": 0, "output_tokens": 0}
+    assert spending.size([cut]) == spending.START and spending.size([cut], "cv_1") == spending.START
+    whole = {**cut, "cache_write": 9_000, "output_tokens": 300, "charged_micro": 50_000}
+    assert spending.size([whole, cut], "cv_1") == 9_000 + 300 + spending.ADDED
+    assert spending.a_move([cut]) == spending.a_move([])

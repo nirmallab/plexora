@@ -206,7 +206,7 @@ def test_the_persons_turn_after_an_unfinished_move_is_not_the_runs(fresh, monkey
 def test_what_a_stopped_answer_was_saying_is_no_answer():
     said = asked.turns([{"event": "anchor", "turn": 1}, {"event": "user_message", "text": "Q?"},
                         {"event": "text", "text": "Next, I look."}, {"event": "stopped"}, {"event": "turn_finished", "seq": 9}])
-    assert said[0]["answer"] == "" and "stopped" not in said[0]
+    assert said[0]["answer"] == "" and said[0]["stopped"] is True
 
 
 def test_a_run_is_charged_for_its_own_moves_only(fresh):

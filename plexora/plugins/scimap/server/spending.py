@@ -220,7 +220,10 @@ def _own(rows, cid) -> list:
 
 
 def size(rows, cid=None) -> int:
-    """About how many tokens the next message to `cid` sends, or the first of a new conversation."""
+    """About how many tokens the next message to `cid` sends, or the first of a new conversation. A call that sent
+    nothing it was told of (one Stop cut) measures nothing: read as a first call of 0 tokens, it gave the next job a
+    budget its first call did not fit."""
+    rows = [r for r in rows if _sent(r)]
     own = _own(rows, cid) if cid else []
     if own:
         return _sent(own[-1]) + int(own[-1].get("output_tokens") or 0) + ADDED
@@ -234,7 +237,7 @@ def size(rows, cid=None) -> int:
 
 def sending(rows, cid, tokens, now=None) -> float:
     """What `tokens` sent to `cid` now can cost, in micro-USD: full price unless the provider still holds most of it."""
-    own = _own(rows, cid)
+    own = [r for r in _own(rows, cid) if _sent(r)]
     held = 0
     if own and (time.time() if now is None else now) - float(own[-1].get("at") or 0) < HELD_S:
         held = _sent(own[-1])
