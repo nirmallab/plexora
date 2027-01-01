@@ -337,16 +337,21 @@ def _card_of(notebook_id):
 def _answer_problem(notebook_id):
     """The answer check (answercheck.py) as the runner asks it: a note to answer again with, or None."""
     def check(text):
-        from plexora.plugins.scimap.server import answercheck
+        from plexora.plugins.scimap.server import agentsteps, answercheck
 
-        found = answercheck.after_answer(notebook_id, text)
+        try:
+            facts = agentsteps.outline(notebook_id).get("data")
+        except Exception:  # noqa: BLE001 -- checked without what the outline says
+            facts = None
+        found = answercheck.after_answer(notebook_id, text, facts)
         doubts = (found or {}).get("doubts") or []
         if not doubts:
             return None
         _DOUBTED[notebook_id] = doubts[:4]
-        said = "; ".join(f"\"{d['text']}\" {d['why']}" for d in doubts[:4])
-        return ("[Before this answer is shown: the steps do not hold all of it. " + said + ". Answer again from the "
-                "steps, saying only what they hold; run nothing new.]")
+        said = " ".join(f"\"{d['text']}\": {d['why']}" for d in doubts[:4])
+        return ("[Before this answer is shown, mend this and only this: " + said + " Then give the whole answer again. "
+                "Everything else stays as you wrote it: every other number, and every warning or doubt about the data. Nobody "
+                "has seen this draft, so do not speak of it or of the change. Run nothing new.]")
 
     return check
 

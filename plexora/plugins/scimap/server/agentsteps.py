@@ -1595,10 +1595,11 @@ def _state(notebook_id, cell_id) -> str | None:
                  if c["id"] == cell_id), None)
 
 
-def _already(notebook_id, op) -> str | None:
+def _already(notebook_id, op, state="done") -> str | None:
     """The step that is there and says what `op` (an add_cell) would: the same call on the same data, done and
-    current. Running it again would only repeat it. The calls are compared as they run, with every default in
-    them, so a setting left empty and the value it stands for are one. Where a step writes its file is its own."""
+    current (or in another `state`). Running it again would only repeat it. The calls are compared as they run, with
+    every default in them, so a setting left empty and the value it stands for are one. Where a step writes its file
+    is its own."""
     from plexora.plugins.scimap.server import notebooks, tools
 
     def call(effective):
@@ -1627,7 +1628,7 @@ def _already(notebook_id, op) -> str | None:
         return None
     states = {c["id"]: c.get("state") for c in notebooks.view(notebook_id, guide=False)["notebook"]["cells"]}
     for cell in reversed([c for c in document["cells"] if c["id"] in like]):
-        if states.get(cell["id"]) != "done" or (cell.get("data_id") or notebooks.MAIN) != (made.get("data_id") or notebooks.MAIN):
+        if states.get(cell["id"]) != state or (cell.get("data_id") or notebooks.MAIN) != (made.get("data_id") or notebooks.MAIN):
             continue
         ran = (notebooks._shown_run(cell) or {}).get("effective") or {}  # noqa: SLF001
         held = around(ran)
@@ -2781,7 +2782,12 @@ def _compared(notebook_id, test, settings, *, after, by, wait, on_step, about=No
         if on_step and stage != "failed":
             on_step(cell_id, stage)
 
+    # The same comparison, left behind by the change just made, is brought up to date where it stands: a second one beside
+    # it left the claims it tests out of date.
+    old = _already(notebook_id, {"op": "add_cell", "tool": test, "params": settings, "agent": True, "data_id": data_id}, "outdated")
     try:
+        if old:
+            return analyze(notebook_id, cell_id=old, confirm=True, by=by, wait=wait, on_step=heard, keep_refused=True, about=about)
         return analyze(notebook_id, test, settings, after=after, data_id=data_id, confirm=True, by=by, wait=wait,
                        on_step=heard, keep_refused=True, about=about)
     except RunError as exc:
@@ -2793,7 +2799,8 @@ def _compared(notebook_id, test, settings, *, after, by, wait, on_step, about=No
             raise
         why, can = exc.message, bool(exc.action)
     if not can:
-        notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": made[-1]}])
+        if made[-1] != old:    # one that was there keeps its earlier result
+            notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": made[-1]}])
         return {"status": "not_tested", "not_tested": why}
     notebooks.apply_ops(notebook_id, [{"op": "set_params", "id": made[-1], "agent": True, "params": {"describe": True}}])
     same = _described_already(notebook_id, made[-1])

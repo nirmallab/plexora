@@ -2606,11 +2606,13 @@ def compare_summary(path, label, work, eff=None):
              "expression": headlines._capital(headlines.one_of(headlines._words(work).get("features") or "markers")),  # noqa: SLF001
              "score": "Measure"}.get(
         what, headlines._capital(headlines.one_of(values)))  # noqa: SLF001
+    # Against chance these are log2: read as they stand, 2.9 was told as "3 times what chance gives" and is 7.5 times.
+    log2 = " (log2)" if (pairs or {}).get("logged") and "log2" not in EFFECT_LABELS.get(kind, "") else ""
     columns = ([{"key": "type", "label": first}]
                + ([{"key": "group", "label": "Group"}] if arm else [])
                + ([{"key": "pairs", "label": "Pairs that differ"}] if tested else [])
                + ([{"key": "stratum", "label": f"Within {params.get('strataBy')}"}] if strata else [])
-               + [{"key": "effect", "label": EFFECT_LABELS.get(kind, "Effect"), "num": True},
+               + [{"key": "effect", "label": EFFECT_LABELS.get(kind, "Effect") + log2, "num": True},
                 {"key": "lo", "label": f"{round(100 * level)}% low", "num": True},
                 {"key": "hi", "label": f"{round(100 * level)}% high", "num": True}]
                + ([{"key": "points", "label": "Difference (points)", "num": True}] if shares else [])
@@ -2618,7 +2620,7 @@ def compare_summary(path, label, work, eff=None):
                                    {"key": "p", "label": "p", "num": True}])
                + ([{"key": "plain_effect", "label": "Not adjusted: " + EFFECT_LABELS.get(kind, "difference").replace("Adjusted ", "").lower(),
                     "num": True}, {"key": "plain_p", "label": "Not adjusted: p", "num": True}] if plain else [])
-               + [{"key": m, "label": ("Mean % " if percent else "Mean ") + arms.get(str(m)[5:], str(m)[5:]), "num": True}
+               + [{"key": m, "label": ("Mean % " if percent else "Mean ") + arms.get(str(m)[5:], str(m)[5:]) + log2, "num": True}
                   for m in means]
                + [{"key": m, "label": n_label(m), "num": True} for m in counts]
                + [{"key": "test", "label": "Test"}]

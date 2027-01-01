@@ -33,8 +33,8 @@ WORDS_KEPT = 30
 #: Each part's own fields, kept as props of its node. The record's own props of these nodes are not the book's.
 FIELDS = {
     "question": ("by", "at", "state", "note", "answer", "turns"),
-    "claim": ("question", "role", "by", "at", "test", "ran", "error", "short", "earlier", "from_samples"),
-    "assumption": ("hypothesis", "by", "at", "state", "note", "addressed_by", "addressed_at"),
+    "claim": ("question", "role", "by", "at", "test", "ran", "error", "short", "earlier", "from_samples", "without"),
+    "assumption": ("hypothesis", "by", "at", "state", "note", "addressed_by", "addressed_at", "doubt", "settled"),
 }
 #: A part's place in its book: also what tells the book's nodes from the record's others.
 ORDER = "order"

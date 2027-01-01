@@ -1,0 +1,251 @@
+"""What the second live AI test (2026-12-31) found: guards that never ran, a doubt that held down a result it does not touch,
+and an answer check that took true warnings out of answers."""
+
+from __future__ import annotations
+
+import pytest
+
+from plexora.plugins.scimap.server import answercheck, asked, critic, designcheck, questions, secondlook, withoutthem
+from plexora.plugins.scimap.tests.test_assistant import made, world  # noqa: F401
+from plexora.plugins.scimap.tests.test_live_fixes_1231 import _supported
+
+
+@pytest.fixture(autouse=True)
+def _no_critic(monkeypatch):
+    monkeypatch.setattr(critic, "argue", lambda *a, **k: None)
+
+
+def _doubt(where="", about="Macrophage", like="Tumor", **more):
+    return {"id": f"d_{where}_{about}", "about": [about, like], "where": where, "marker": "", "weight": .4,
+            "seen": f"phenotype: {where}: 42% of its 1,665 {about} look like {like}.", "short": f"{where}: 42% of {about} look like {like}.",
+            **more}
+
+
+def _images(nb):
+    from plexora.plugins.scimap.server import store, tools
+
+    return {i: r["arm"] for i, r in tools._sample_rows(store.load(nb)).items()}  # noqa: SLF001
+
+
+def _look(monkeypatch, *doubts):
+    monkeypatch.setattr(secondlook, "of", lambda *a, **k: list(doubts))
+
+
+# -- groups that are batches ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("declared", [
+    {"tool": "composition", "between": {"by": "arm"}}, {"tool": "compare", "between": None, "params": {"by": "arm"}},
+    {"tool": "mixed_model", "params": {"by": "arm"}}])
+def test_groups_that_are_their_batches_are_seen_whichever_step_compares_them(world, monkeypatch, declared):  # noqa: F811
+    """Live run, batch: declared on the Compare step itself, the effect read "Supported in one cohort"."""
+    monkeypatch.setattr(designcheck, "of", lambda nb: [{"id": "lined_up", "level": "high", "columns": ["arm", "batch"], "text": "Its own batch."}])
+    assert questions._lined_up(world.id, declared) == ["design", "Its own batch."]  # noqa: SLF001
+    assert questions._lined_up(world.id, {"tool": "composition", "params": {"by": "arm"}}) is None  # noqa: SLF001
+
+
+# -- a doubt about some images --------------------------------------------------------------------
+
+
+def test_the_test_without_some_images_is_the_same_test_on_the_others(world):  # noqa: F811
+    from scipy.stats import mannwhitneyu
+
+    from plexora.plugins.scimap.server import notebooks, results, store
+
+    _, out = _supported(world.id)
+    cell = questions.load(world.id)["hypotheses"].popitem()[1]["ran"]["answer"]
+    arms = _images(world.id)
+    gone = {next(i for i, a in arms.items() if a == "responder")}
+    found = withoutthem.images_out(world.id, cell, ["Macrophage"], gone)
+    document = store.load(world.id)
+    run = notebooks._shown_run(next(c for c in document["cells"] if c["id"] == cell))  # noqa: SLF001
+    frame = results._samples_frame(notebooks.work_for(document, cell)["path"], run["effective"]["label"])  # noqa: SLF001
+    rows = {str(r.get("patient")): (i, r["arm"]) for i, r in __import__(
+        "plexora.plugins.scimap.server.tools", fromlist=["x"])._sample_rows(document).items()}  # noqa: SLF001
+    sides = {"responder": [], "other": []}
+    for name, value in frame["Macrophage"].items():
+        image, arm = rows[str(name)]
+        if image not in gone:
+            sides["responder" if arm == "responder" else "other"].append(value)
+    assert found["same_way"] and found["p"] == pytest.approx(mannwhitneyu(*sides.values(), method="exact").pvalue)
+    assert withoutthem.images_out(world.id, cell, ["Macrophage"], set()) is None
+    few = {i for i, a in arms.items() if a == "responder"}
+    assert withoutthem.images_out(world.id, cell, ["Macrophage"], few)["p"] is None
+
+
+def test_a_result_that_holds_without_the_doubted_images_keeps_its_word(world, monkeypatch):  # noqa: F811
+    """Live run, difference: two images with odd T cells held a real effect at "Weak", 3 of 3."""
+    image = next(i for i, a in _images(world.id).items() if a == "responder")
+    _look(monkeypatch, _doubt(image))
+    held, out = _supported(world.id)
+    told, = held.ended(out)["hypotheses"]
+    assert told["verdict"].startswith("Supported")
+    assert f"It holds without {image}" in told["in_doubt"]["without_those_images"] and f"It holds without {image}" in told["why"]
+    one, = questions.load(world.id)["critiques"]
+    assert one["state"] == "addressed" and one["by"]["kind"] == "system"
+    held.ended(out)
+    assert len(questions.load(world.id)["critiques"]) == 1
+
+
+def test_a_result_that_needs_the_doubted_images_is_held_down_and_says_so(world, monkeypatch):  # noqa: F811
+    """Live run, wrong_labels: p 0.041 with the two images and 0.15 without."""
+    image = next(iter(_images(world.id)))
+    monkeypatch.setattr(withoutthem, "images_out", lambda *a: {"p": .15, "same_way": True, "left": {"a": 5, "b": 6}, "out": [image]})
+    _look(monkeypatch, _doubt(image))
+    held, out = _supported(world.id)
+    told, = held.ended(out)["hypotheses"]
+    assert told["verdict"] == "Weak" and f"It does not hold without {image} (p 0.15" in told["why"]
+    # Its labels mended: nothing is seen any more, and the word is its own again.
+    _look(monkeypatch)
+    told, = held.ended(out)["hypotheses"]
+    assert told["verdict"].startswith("Supported")
+
+
+def test_a_doubt_about_other_cells_is_no_objection(world, monkeypatch):  # noqa: F811
+    _look(monkeypatch, _doubt("", "CD4 T cell", "CD8 T cell"), {**_doubt("", "CD4"), "about": ["CD4"], "marker": "CD4"})
+    held, out = _supported(world.id)
+    told, = held.ended(out)["hypotheses"]
+    assert told["verdict"].startswith("Supported") and "in_doubt" not in told and not questions.load(world.id)["critiques"]
+    assert asked._concerns({"about": ["CD8"], "marker": "CD8"}, ["CD8 T cell"])  # noqa: SLF001
+    assert not asked._concerns({"about": ["T cell"], "marker": ""}, ["CD8 T cell"])  # noqa: SLF001
+
+
+def test_settling_a_doubt_lets_go_of_what_it_held_down_and_taking_it_back_does_not(world, monkeypatch):  # noqa: F811
+    from plexora.plugins.scimap.server import notebooks
+
+    doubt = _doubt("")
+    _look(monkeypatch, doubt)
+    held, out = _supported(world.id)
+    hid = held.ended(out) and held.ids[0]
+    assert questions.verdict_of(world.id, hid)["word"] == "Weak"
+    notebooks.apply_ops(world.id, [{"op": "settle_doubt", "id": doubt["id"], "seen": doubt["seen"], "text": "Looked at, and it is right."}])
+    assert questions.verdict_of(world.id, hid)["word"].startswith("Supported")
+    assert questions.load(world.id)["critiques"][0]["note"] == "Looked at, and it is right."
+    notebooks.apply_ops(world.id, [{"op": "settle_doubt", "id": doubt["id"]}])
+    assert questions.verdict_of(world.id, hid)["word"] == "Weak"
+
+
+# -- the answer check -----------------------------------------------------------------------------
+
+
+def _rules(nb, text):
+    return [d["rule"] for d in answercheck.check(nb, text)["doubts"]]
+
+
+def test_what_the_writer_was_told_is_never_taken_for_made_up(world, monkeypatch):  # noqa: F811
+    """Live run: all 26 numbers the check questioned were true, and the warnings that held them were taken out."""
+    _look(monkeypatch, _doubt("image_09"))
+    monkeypatch.setattr(secondlook, "everywhere", lambda nb: {"doubts": [_doubt("image_09")], "steps": {}})
+    held, out = _supported(world.id)
+    held.ended(out)
+    assert _rules(world.id, "In image 09, 42% of its 1,665 Macrophages look like tumor cells [step 2].") == []
+    assert _rules(world.id, "Images 01 and 11 have macrophages that look like tumor cells [step 2].") == []
+    assert _rules(world.id, "Macrophages are 87.31% of cells, and some look like tumor cells [step 2].") == ["number"]
+
+
+def test_numbers_are_not_lost_among_names():
+    stated = lambda s: [n[3] for n in answercheck._stated(s)]  # noqa: E731, SLF001
+    assert stated("Images 01, 04 and 11 and patients 3-5 look odd.") == []
+    assert stated("In image 9 and 42% of its cells") == ["42%"]
+    assert stated("across 12 images and 1,665 cells") == ["12", "1,665"]
+
+
+CLAIM = {"text": "CD8 T cells are closer to tumor", "word": "Supported in one cohort", "shown": "one_cohort",
+         "test": {"row": ["CD8 T cell", "Epithelial"]}, "objections": [], "steps": [{"cell_id": "c1"}]}
+KNOWN = {"CD8 T cell", "CD4 T cell", "Epithelial"}
+
+
+@pytest.mark.parametrize("parts, n", [
+    (["Yes, probably, but only as a trend.", "CD8 T cells sit closer to epithelial cells in treated patients."], 1),
+    (["CD8 T cells sit closer to epithelial cells.", "It doesn't hold once all 109 pairs are counted (adjusted p 0.16)."], 1),
+    (["CD8 T cells sit closer to epithelial cells.", "CD8 T cells also sit farther from CD4 T cells, which is a trend."], 0),
+    (["CD8 T cells sit closer to epithelial cells.", "CD4 T cells do too.", "This does not survive correction."], 0)])
+def test_the_verdict_check_follows_what_a_sentence_is_about(parts, n):
+    assert len(answercheck._verdicts([CLAIM], parts, KNOWN)) == n  # noqa: SLF001
+
+
+@pytest.mark.parametrize("said", ["So the answer holds either way.", "That holds in both groups.", "The difference isn't significant."])
+def test_words_that_only_sound_like_a_claim_holding_are_left_alone(said):
+    weak = {**CLAIM, "shown": "too_little", "word": "Too little data"}
+    assert not answercheck._verdicts([weak], ["CD8 T cells are as far from epithelial cells.", said], KNOWN)  # noqa: SLF001
+
+
+ROWS = [(["control", "treated"], [{"label": "CD8 T cell to CD4 T cell", "effect": 1.21, "of": "treated"},
+                                  {"label": "CD4 T cell to CD8 T cell", "effect": -.3, "of": "treated"},
+                                  {"label": "CD8 T cell to CD8 T cell", "effect": -.9, "of": "treated"}])]
+
+
+@pytest.mark.parametrize("said, wrong", [
+    ("CD8 T cells sit farther from CD4 T cells in control than in treated, at a raw p of 0.004.", True),
+    ("CD8 T cells sit farther from CD4 T cells in control than in treated patients (it doesn't survive correction).", True),
+    ("CD8 T cells sit farther from CD4 T cells in treated than in control patients.", False),
+    ("CD8 T cells sit closer to CD4 T cells in control than in treated patients.", False),
+    ("CD8 T cells are not farther from CD4 T cells in control than in treated.", False)])
+def test_a_difference_told_the_wrong_way_round_is_sent_back(said, wrong):
+    found = answercheck._directions([said], ROWS)  # noqa: SLF001
+    assert bool(found) is wrong
+    assert not wrong or "farther in treated than in control" in found[0]["why"]
+
+
+def test_an_answer_says_what_the_page_holds_against_its_claim(world, monkeypatch):  # noqa: F811
+    """Live run, wrong_labels: three open objections on the page and none in the answer."""
+    _look(monkeypatch, _doubt(""))
+    held, out = _supported(world.id)
+    held.ended(out)
+    bare = "Responders have fewer macrophages, but the evidence is weak [step 2]."
+    assert "warning" in _rules(world.id, bare)
+    assert "warning" not in _rules(world.id, bare + " Many of them look like tumor cells, so this may shift.")
+
+
+def test_the_note_that_sends_an_answer_back_keeps_the_rest_of_it(world, monkeypatch):  # noqa: F811
+    from plexora.plugins.scimap.server import assistant
+
+    monkeypatch.setattr(answercheck, "after_answer", lambda *a, **k: {"doubts": [{"text": "x is 9", "rule": "number", "why": "9 is not in step 2."}]})
+    note = assistant._answer_problem(world.id)("x is 9")  # noqa: SLF001
+    assert "every warning" in note and "saying only what they hold" not in note and "9 is not in step 2." in note
+
+
+# -- run again ------------------------------------------------------------------------------------
+
+
+def test_an_analysis_run_again_brings_its_comparison_up_to_date_where_it_stands(world):  # noqa: F811
+    """Live run, upstream_change: the rerun made a second Compare step, and the claim stayed "Out of date"."""
+    import anndata
+
+    from plexora.plugins.scimap.server import agentsteps, notebooks, store
+
+    held, out = _supported(world.id)
+    held.ended(out)
+    nb, between, by = world.id, {"by": "arm", "replicate": "patient"}, {"kind": "assistant"}
+    ran = questions.load(nb)["hypotheses"][held.ids[0]]["ran"]
+    before = [c["id"] for c in store.load(nb)["cells"]]
+    path = notebooks.work_of(store.load(nb), store.load(nb).get("data_current"))["path"]
+    table = anndata.read_h5ad(path)    # the labels mended in another program
+    first = table.obs.index[(table.obs["phenotype"].astype(str) == "Macrophage")][:5]
+    table.obs["phenotype"] = [("Tumor" if i in set(first) else v) for i, v in table.obs["phenotype"].astype(str).items()]
+    table.write_h5ad(path)
+    assert questions.verdict_of(nb, held.ids[0])["word"] == "Out of date"
+    said = agentsteps.analyze(nb, "composition", None, cell_id=ran["cell"], between=between, confirm=True, by=by)
+    assert said["comparison"]["cell_id"] == ran["answer"]
+    assert [c["id"] for c in store.load(nb)["cells"]] == before
+    assert questions.verdict_of(nb, held.ids[0])["word"].startswith("Supported")
+
+
+def test_a_claim_whose_test_ran_again_is_read_again_and_told_whoever_asked(world, monkeypatch):  # noqa: F811
+    held, out = _supported(world.id)
+    held.ended(out)
+    _look(monkeypatch, _doubt(""))
+    answer = questions.load(world.id)["hypotheses"][held.ids[0]]["ran"]["answer"]
+    assert asked.told_again(world.id, {"status": "done", "cell_id": answer, "reused": True}) is None
+    told = asked.told_again(world.id, {"status": "done", "cell_id": "c_other", "comparison": {"status": "done", "cell_id": answer}})
+    assert [h["verdict"] for h in told["hypotheses"]] == ["Weak"] and told["hypotheses"][0]["in_doubt"]
+
+
+def test_a_distance_against_chance_is_labelled_log2_where_it_is_read():
+    """Live run: "about 3 times what chance gives" for a log2 of 2.9, which is 7.5 times."""
+    import inspect
+
+    from plexora.plugins.scimap.server import results
+
+    assert results._result_pairs({"display": {"result": {"tool": "distance", "chance": True}}}, {})["logged"]  # noqa: SLF001
+    assert '(pairs or {}).get("logged")' in inspect.getsource(results.compare_summary)

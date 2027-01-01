@@ -220,6 +220,8 @@ def _seen(notebook_id, declared, before=None) -> str | None:
                 continue
         elif cell["tool"] != declared["tool"]:
             continue
+        elif cell["tool"] in _COMPARING and params.get("by") != (declared.get("params") or {}).get("by"):
+            continue    # the same rows between other groups
         body = store.get_result(notebook_id, run["run_id"])
         if declared.get("than"):
             if body and _within(notebook_id, cell, body, declared)[0]:
@@ -231,6 +233,13 @@ def _seen(notebook_id, declared, before=None) -> str | None:
 
 
 _COMPARING = ("compare", "association", "survival", "mixed_model")
+
+
+def _groups_by(declared) -> str | None:
+    """The sample column a declared test compares by: beside the analysis (`between`), or the setting of a step that is
+    itself a comparison."""
+    return (declared.get("between") or {}).get("by") or (
+        (declared.get("params") or {}).get("by") if declared.get("tool") in _COMPARING else None)
 
 
 def compares(cell) -> bool:
@@ -306,7 +315,7 @@ def expectation(test) -> str | None:
 
 
 def record(notebook_id, kind, *, text=None, question=None, hypothesis=None, role=None, test=None, note=None,
-           critique=None, by=None, at=None, supposed=False) -> dict:
+           critique=None, by=None, at=None, supposed=False, doubt=None) -> dict:
     """One thing said: a `question`, a `hypothesis` on one, a `test` declared for a hypothesis, a `critique` of it,
     `addressed` (an objection dealt with), `edit`, `close`, `reopen`, `remove`. Returns the ids it made.
 
@@ -360,7 +369,7 @@ def record(notebook_id, kind, *, text=None, question=None, hypothesis=None, role
         if kind == "critique":
             h = _hypothesis(book, hypothesis)
             c = {"id": _new("o"), "hypothesis": h["id"], "text": _text(text, "objection"), "by": who, "at": at,
-                 "state": "open"}
+                 "state": "open", **({"doubt": doubt} if doubt else {})}
             book["critiques"].append(c)
             return {"question": h["question"], "hypothesis": h["id"], "critique": c["id"]}
         if kind == "addressed":
@@ -437,6 +446,9 @@ def test(notebook_id, hypothesis_id, *, by=None, after=None, on_step=None, wait=
                               only=None if again else declared.get("only"),
                               confirm=True, by=by, on_step=heard, **options)
     ended(notebook_id, hypothesis_id, said)
+    from plexora.plugins.scimap.server import asked
+
+    asked.second_look(notebook_id, [hypothesis_id])
     return {**verdict_of(notebook_id, hypothesis_id), "cell_id": said.get("cell_id"), "status_of_step": said["status"]}
 
 
@@ -455,7 +467,7 @@ def ran(notebook_id, hypothesis_ids, cells, params) -> None:
         for one in hypothesis_ids:
             held = book["hypotheses"].get(one)
             if held is not None:
-                held.update(error=None, short=False, ran={"cell": cells[0], "answer": cells[-1], "at": time.time(),
+                held.update(error=None, short=False, without=None, ran={"cell": cells[0], "answer": cells[-1], "at": time.time(),
                                                           "params": dict(params or {})})
 
     _change(notebook_id, work)
@@ -470,6 +482,11 @@ def ended(notebook_id, hypothesis_id, said) -> None:
             error=over["not_tested"], short=True, ran=None))
     elif over.get("status") not in ("done", None):
         failed(notebook_id, hypothesis_id, over.get("error") or over.get("question") or "The step did not finish.")
+
+
+def without(notebook_id, hypothesis_id, said) -> None:
+    """What its test gives on the images nothing is doubted in, told with its verdict until it is run again."""
+    _change(notebook_id, lambda book: _hypothesis(book, hypothesis_id).update(without=said))
 
 
 def in_turn(notebook_id, question_id, turn) -> None:
@@ -822,7 +839,7 @@ def _patients(notebook_id, declared, row) -> dict | None:
     from, several to a patient; else None."""
     from plexora.plugins.scimap.server import store, tools
 
-    by = (declared.get("between") or {}).get("by")
+    by = _groups_by(declared)
     if not by or row.get("unit") != "image" or not row.get("against"):
         return None
     held = [r for r in tools._sample_rows(store.load(notebook_id)).values() if r and r.get(by)]  # noqa: SLF001
@@ -840,7 +857,7 @@ def _lined_up(notebook_id, declared) -> list | None:
     """Why a difference between these groups settles nothing: each group is its own batch (or slide, or day)."""
     from plexora.plugins.scimap.server import designcheck
 
-    by = (declared.get("between") or {}).get("by")
+    by = _groups_by(declared)
     try:
         found = next((w for w in designcheck.of(notebook_id) if w["id"] == "lined_up" and w["level"] == "high"
                       and by in w["columns"]), None) if by else None
@@ -950,6 +967,32 @@ def _to_date(notebook_id, shown) -> None:
         log.warning("the study's record of %s was not brought up to date", notebook_id, exc_info=True)
 
 
+def _settled(notebook_id, book) -> dict:
+    """The book once what somebody settled in the second look (`secondlook.settle`, on the page or by the assistant) no
+    longer holds down the hypotheses it was an objection to; taken back, it does again."""
+    from plexora.plugins.scimap.server import secondlook, store
+
+    done = secondlook.settled(store.load(notebook_id))
+    turned = {c["id"] for c in book["critiques"] if c.get("doubt") and (
+        c["state"] == "open" and c["doubt"] in done or c.get("settled") and c["doubt"] not in done)}
+    if not turned:
+        return book
+
+    def work(now):
+        for c in now["critiques"]:
+            if c["id"] not in turned:
+                continue
+            said = done.get(c["doubt"])
+            if said:
+                c.update(state="addressed", settled=True, addressed_by=said.get("by") or {"kind": "person"},
+                         addressed_at=said.get("at"), note=said["text"])
+            else:
+                c.update(state="open", settled=None, addressed_by=None, addressed_at=None, note=None)
+
+    _change(notebook_id, work)
+    return load(notebook_id)
+
+
 def ledger(notebook_id, shown=None) -> dict:
     """Every question with its hypotheses, their verdicts, objections and what could be done next.
     `shown`: the notebook's view, when the caller has it."""
@@ -961,6 +1004,7 @@ def ledger(notebook_id, shown=None) -> dict:
         if shown is not None:
             _to_date(notebook_id, shown)  # its steps are evidence for the study's other notebooks
         return {"questions": [], "counts": {"all": 0, "answered": 0, "open": 0, "outdated": 0}, "free": []}
+    book = _settled(notebook_id, book)
     shown = shown or notebooks.view(notebook_id)
     cells = {c["id"]: c for c in shown["notebook"]["cells"]}
     numbers = {cid: i for i, cid in enumerate(cells, 1)}
@@ -985,11 +1029,13 @@ def ledger(notebook_id, shown=None) -> dict:
             h, v = book["hypotheses"][hid], verdicts[hid]
             h_from_idea = bool(h.get("from_samples")) or any(
                 " ".join(h["text"].casefold().split()) == " ".join(t.casefold().split()) for t in read_off)
-            objections = [{k: c.get(k) for k in ("id", "text", "state", "note", "by", "at")} for c in book["critiques"]
+            objections = [{k: c.get(k) for k in ("id", "text", "state", "note", "by", "at", "doubt")} for c in book["critiques"]
                           if c["hypothesis"] == hid]
             objections += _critic(notebook_id, hid)
             open_ones = [c for c in objections if c["state"] == "open" and c.get("limits") != "interpretation"]
             row, leans, mark = v.get("row") or {}, _leans(v), kept.get(hid) or {}
+            # Its test on the images nothing is doubted in, where some are (`asked.Expected`).
+            without = h.get("without") if v["status"] == "supported" else None
             # One word for every reader: the record's (set aside by a person, or as it was when they froze it).
             word = shown_word(held, hid) if held is not None else "untested"
             rows.append({
@@ -997,7 +1043,9 @@ def ledger(notebook_id, shown=None) -> dict:
                 **words.badge(word), "reason": words.why(word, v, mark.get("assessment"), held=bool(open_ones)),
                 "pinned": bool(mark.get("pinned")), "frozen": bool(mark.get("frozen")),
                 "kind": words.kind(word, v, mark.get("kind")), "tried": mark.get("tried"),
-                "held": bool(open_ones and v["status"] == "supported"), "trend": bool(leans), "said": _said(h, v),
+                "held": bool(open_ones and v["status"] == "supported"), "trend": bool(leans),
+                "said": " ".join(filter(None, (_said(h, v), without))), "without": without,
+                "design": v["short"][1] if (v.get("short") or [None])[0] == "design" else None,
                 "test": h.get("test"), "expects": expectation(h.get("test")), "objections": objections,
                 "earlier": len(h.get("earlier") or ()),
                 "steps": [{"cell_id": c, "number": numbers.get(c), "name": agentsteps.step_name(cells[c])}

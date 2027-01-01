@@ -10,12 +10,15 @@ Each sentence is one of the kinds the page tells apart:
     assumed    taken for granted, by a person or the assistant
     known      from outside this data, with its source where one was looked up
 
-and None for a sentence that states nothing (a next step, a question). Four things are doubted:
+and None for a sentence that states nothing (a next step, a question). What is doubted:
 
-    number      a number no step holds, or that is in another step than the one cited
+    number      a number nothing the writer was given holds, or that is in a step far from the one cited
     comparison  groups of samples compared on a step that did not test between samples
     statistic   significance claimed on a step with no test, or with too few samples for one
     cause       a cause stated as a result
+    direction   a difference told the wrong way round
+    verdict     a claim said to hold, or not to, against the word the page shows for it
+    warning     a claim told without what holds it down on the page (labels in doubt, groups that are batches)
 
 A doubt is worded for whoever wrote the sentence: the assistant is told before its next message
 (`assistant._catch_up`). The rules for numbers and words are SCIMAP Pro's (`ai/_mcp/_claims.py`), read here from a
@@ -58,6 +61,9 @@ _COMPARES = {"fewer", "rarer", "commoner", "larger", "smaller", "closer", "farth
 _LOG = re.compile(r"log", re.I)
 #: A name with a number in it is no measurement: Ki-67, PD-L1, IL-17A, CD8.
 _NAME = re.compile(r"\b[A-Za-z][A-Za-z]*[-\u2011 ]?(?:alpha|beta)?-\d+\w*|\b[A-Za-z]+\d+\w*")
+#: Images, patients or steps named by number: "images 01 and 11", "steps 2-4".
+_NAMED = re.compile(r"\b(?:images?|samples?|patients?|donors?|mice|mouse|slides?|steps?|clusters?|regions?|groups?|ROIs?)[ _#-]?\d+\b"
+                    r"(?:(?:\s*[,&/\u2013-]\s*|,?\s+(?:and|or|to)\s+)#?\d+\b(?!\s*(?:%|percent|times|fold|cells|\.\d)))*", re.I)
 _CONFIDENCE = re.compile(r"\b9\d(?:\.\d+)?\s*% (?:confidence|interval|CI)\b", re.I)
 #: Rows and columns looked at for a ratio the writer worked out ("4 times"), and numbers read from one step.
 _RATIO_CELLS, _MOST = 40, 60_000
@@ -103,7 +109,7 @@ class _Step:
     def __init__(self, notebook_id, number, cell):
         from plexora.plugins.scimap.server import agentsteps, notebooks
 
-        self.number, self.name, self.id = number, agentsteps.step_name(cell), cell["id"]
+        self.number, self.name, self.id, self.tool = number, agentsteps.step_name(cell), cell["id"], cell.get("tool")
         self.body = notebooks.summary(notebook_id, cell["id"])
         self.table = agentsteps.main_table(self.body, 200) or {}
         self.run = notebooks._shown_run(cell) or {}  # noqa: SLF001
@@ -208,7 +214,7 @@ def _stated(sentence) -> list:
     """The numbers a sentence states as measured: `(value, decimals, percent, written, rough, ratio)`."""
     from scimappro.catalog import claims as _claims
 
-    bare = _CONFIDENCE.sub("", _NAME.sub(lambda m: " " * len(m.group(0)), _SOURCE.sub("", _CITE.sub("", sentence))))
+    bare = _CONFIDENCE.sub("", re.sub(f"{_NAMED.pattern}|{_NAME.pattern}", lambda m: " " * len(m.group(0)), _SOURCE.sub("", _CITE.sub("", sentence)), flags=re.I))
     out, at = [], 0
     for value, decimals, percent, written in _claims.numbersIn(bare):
         at = bare.find(written, at)
@@ -292,8 +298,12 @@ def check(notebook_id, text, facts=None) -> dict:
                 opened[number] = None
         return opened[number]
 
+    claims = _claimed(notebook_id)
+    beside = _beside(cells, claims)
     told: list = []
     _walk(facts or {}, told)
+    _walk(_noticed(notebook_id), told)
+    _walk([h["said"] for h in claims] + [str(o.get("note") or "") for h in claims for o in h["objections"]], told)
     known = _sorted(told)
     parts = sentences(text)
     everywhere = list(dict.fromkeys(n for p in parts for n in _cited(p)))
@@ -315,6 +325,9 @@ def check(notebook_id, text, facts=None) -> dict:
 
         for one in stated:
             if _near(one[0], one[1], known, one[4]) or any(_holds(s, one) for s in behind):
+                continue
+            # One analysis makes two steps (the shares, then their comparison), and its numbers come back together.
+            if any(_holds(s, one) for b in behind for n in beside.get(b.number, ()) if (s := step(n))):
                 continue
             # Only a step whose headline says it is named: in a long table any number is found.
             other = next((s for n in cells if (s := step(n)) and s not in behind
@@ -340,45 +353,187 @@ def check(notebook_id, text, facts=None) -> dict:
                                 "many patients stand behind it, or run the comparison.")
         if _claims.isCausal(sentence) and not limited and not re.search(r"\bbecause\b", sentence, re.I):
             doubt("cause", "It says why, and a step measures only what. Say it as your reading.")
-    doubts += _verdicts(notebook_id, parts)
+    # An answer that cites no step is held to the steps of the claims it may speak of.
+    told_of = {s["cell_id"] for h in claims for s in h.get("steps") or ()}
+    said_of = everywhere or [n for n, c in cells.items() if c["id"] in told_of]
+    near = [s for n in dict.fromkeys(m for n in said_of for m in (n, *beside.get(n, ()))) if (s := step(n))]
+    tested = _tested(near)
+    doubts += _directions(parts, tested)
+    doubts += _verdicts(claims, parts, {n for _, rows in tested for r in rows for n in _parts(r["label"])})
+    doubts += _warnings(claims, text, {s.id for s in near})
     return {"sentences": out, "doubts": doubts}
 
 
+def _beside(cells, claims) -> dict:
+    """`{step: the steps of the same analysis}`: what was run to test one claim, and a comparison with the result it
+    compares."""
+    from plexora.plugins.scimap.server import notebooks, questions
+
+    ran = {n: (notebooks._shown_run(c) or {}).get("effective") or {} for n, c in cells.items()}  # noqa: SLF001
+    made = {str(r["label"]): n for n, r in ran.items() if r.get("label")}
+    at = {c["id"]: n for n, c in cells.items()}
+    groups = [{at[s["cell_id"]] for s in h.get("steps") or () if s["cell_id"] in at} for h in claims]
+    groups += [{n, made[str(result)]} for n, r in ran.items() if questions.compares(cells[n])
+               and str(result := (r.get("inputs") or {}).get("result")) in made]
+    return {n: sorted(set().union(*(g for g in groups if n in g)) - {n}) for n in cells}
+
+
+def _claimed(notebook_id) -> list:
+    """The notebook's hypotheses as the page shows them, those with a declared row."""
+    from plexora.plugins.scimap.server import questions
+
+    try:
+        return [h for q in questions.ledger(notebook_id)["questions"] for h in q["hypotheses"] if (h.get("test") or {}).get("row")]
+    except Exception:  # noqa: BLE001 -- an answer is never held back for want of the page's words
+        log.debug("the questions were not read", exc_info=True)
+        return []
+
+
+def _noticed(notebook_id) -> list:
+    """What the second look told the writer: its numbers are in no step."""
+    from plexora.plugins.scimap.server import secondlook
+
+    try:
+        return [d["seen"] for d in secondlook.everywhere(notebook_id)["doubts"]]
+    except Exception:  # noqa: BLE001
+        log.debug("the second look was not read", exc_info=True)
+        return []
+
+
 #: Words that say a claim does not hold, or holds only as a trend; and words that say it holds.
-_HOLDS_NOT = re.compile(r"\b(?:(?:only )?a trend|trends?|weak(?:ly)?|no longer holds?|does(?:n't| not) hold|"
-                        r"not (?:statistically )?significant|no (?:clear |real )?difference|no evidence|not supported|"
-                        r"(?:could|can)(?:n't| ?not) (?:show|confirm|say|tell))\b", re.I)
-_HOLDS = re.compile(r"\b(?:holds|supported|confirmed|significant(?:ly)?)\b", re.I)
+_HOLDS_NOT = re.compile(r"\b(?:(?:only )?(?:as )?a trend|trends?|weak(?:ly)?|no longer holds?|does(?:n't| not) (?:hold|survive)|"
+                        r"not (?:statistically |clearly )?significant|no (?:clear |real )?difference|no evidence|not supported|"
+                        r"(?:could|can)(?:n't| ?not) (?:show|confirm|say|tell))\b|n't (?:statistically |clearly )?significant\b", re.I)
+_HOLDS = re.compile(r"\b(?:(?<!answer )(?<!conclusion )holds(?! (?:either|both) way| in (?:both|all|every|each)\b)|supported|confirmed|significant(?:ly)?)\b", re.I)
+#: A sentence that goes on about the claim just named, or opens the answer to it.
+_GOES_ON = re.compile(r"^(?:yes|no|probably|likely|it|this|that|the (?:difference|result|effect|comparison|evidence|test))\b", re.I)
 #: The page's words of a claim that holds, and of one that does not (yet).
 _UP, _DOWN = ("supported", "one_cohort"), ("weak", "too_little", "against", "mixed", "untested")
 
 
-def _verdicts(notebook_id, parts) -> list:
-    """A sentence about a claim the page shows a word for, that says otherwise: the answer agrees with the page."""
+def _plain(sentence) -> str:
+    return _SOURCE.sub("", _CITE.sub("", sentence)).strip()
+
+
+def _names_all(low, names) -> bool:
+    """Whether a sentence (in lower case) names every one of them, in one number or the other."""
+    return all(re.sub(r"s$", "", str(n).casefold()) in low for n in names)
+
+
+def _parts(label) -> list:
+    """The cell types or markers a row's label names."""
+    return re.split(r" next to | to |::", str(label))
+
+
+def _tested(steps) -> list:
+    """`(groups, rows)` of the steps that compare two groups."""
     from plexora.plugins.scimap.server import questions
 
-    try:
-        claims = [h for q in questions.ledger(notebook_id)["questions"] for h in q["hypotheses"]
-                  if h.get("shown") in (*_UP, *_DOWN) and (h.get("test") or {}).get("row")]
-    except Exception:  # noqa: BLE001 -- an answer is never held back for want of the page's words
-        return []
     out = []
+    for s in steps:
+        groups = [str(g) for g in (s.body.get("contract") or {}).get("groups") or ()]
+        if len(groups) == 2:
+            out.append((groups, questions.tested_rows(s.tool, s.body)))
+    return out
+
+
+def _verdicts(claims, parts, known=()) -> list:
+    """A sentence about a claim the page shows a word for, that says otherwise: the answer agrees with the page. A
+    sentence that names no claim and goes on ("It does not hold once ...") is about the one named last, and the
+    opening ("Yes, but only as a trend.") about the first. `known`: everything the steps' rows name, so that a sentence
+    about another pair is not taken for the claim's."""
+    claims = [h for h in claims if h.get("shown") in (*_UP, *_DOWN)]
+    mine, last = [], None
     for sentence in parts:
-        plain = _SOURCE.sub("", _CITE.sub("", sentence)).strip()
+        plain = _plain(sentence)
         low = plain.casefold()
-        named = [h for h in claims if all(str(r).casefold() in low for r in h["test"]["row"])] \
-            or [h for h in claims if str(h["test"]["row"][0]).casefold() in low]
+        others = {n for n in known if _names_all(low, [n])}
+        named = [h for h in claims if _names_all(low, h["test"]["row"])] \
+            or [h for h in claims if _names_all(low, h["test"]["row"][:1]) and not others - set(h["test"]["row"])]
+        goes_on = bool(_GOES_ON.match(plain)) and not others
+        if not named and goes_on:
+            named = last or []
+        elif not goes_on or named:
+            last = named
+        mine.append((plain, named, goes_on))
+    first = next((named for _, named, _ in mine if named), [])
+    out = []
+    for i, (plain, named, goes_on) in enumerate(mine):
+        named = named or (first if i == 0 and goes_on else [])
         if not named or len({h["shown"] in _UP for h in named}) > 1:
             continue
         h = named[0]
         if h["shown"] in _UP and _HOLDS_NOT.search(plain):
-            why = (f"The page shows “{h['word']}” for “{h['text']}”, and this says it does not hold. A test written down "
+            why = (f"The page shows \u201c{h['word']}\u201d for \u201c{h['text']}\u201d, and this says it does not hold. A test written down "
                    "before it ran is read by its own p value, not the table's adjusted one. Say what the page shows.")
         elif h["shown"] in _DOWN and _HOLDS.search(plain) and not _HOLDS_NOT.search(plain):
-            why = f"The page shows “{h['word']}” for “{h['text']}”, and this says it holds. Say what the page shows."
+            why = f"The page shows \u201c{h['word']}\u201d for \u201c{h['text']}\u201d, and this says it holds. Say what the page shows."
         else:
             continue
         out.append({"text": plain[:300], "rule": "verdict", "why": why})
+    return out
+
+
+_MORE = re.compile(r"\b(?:more|higher|greater|larger|farther|further|commoner)\b", re.I)
+_LESS = re.compile(r"\b(?:less|lower|fewer|smaller|closer|nearer|rarer)\b", re.I)
+
+
+def _directions(parts, tested) -> list:
+    """A difference between two groups told the wrong way round: "farther in control than in treated" where the step has
+    it farther in treated."""
+    out = []
+    for sentence in parts if tested else ():
+        plain = _plain(sentence)
+        more, less = len(_MORE.findall(plain)), len(_LESS.findall(plain))
+        if more + less != 1 or re.search(r"\b(?:not?|nor|neither|if|whether)\b|n't\b|\?\s*$", re.sub(r"\([^)]*\)", "", plain), re.I):
+            continue
+        for groups, rows in tested:
+            a, b = (re.escape(g) for g in groups)
+            said = re.search(rf"\bin (?:the )?({a}|{b})\b.{{0,40}}?\bthan\b(?: in)?(?: the)? ({a}|{b})\b", plain, re.I)
+            if not said or said.group(1).casefold() == said.group(2).casefold():
+                continue
+            low = plain.casefold()
+            about = []
+            for r in rows:
+                names = _parts(r["label"])
+                at = [low.find(re.sub(r"s$", "", n.casefold())) for n in names]
+                # Every name once, in the row's order: "CD8 T cells sit farther from CD4 T cells" is not the row from CD4.
+                if r.get("effect") and r.get("of") in groups and -1 not in at and at == sorted(set(at)):
+                    about.append((len(names), len(r["label"]), r))
+            about = [r for n, size, r in about if (n, size) == max((n, size) for n, size, _ in about)]
+            ways = {(r["effect"] > 0) == (said.group(1).casefold() == r["of"].casefold()) for r in about}
+            if ways == {not more}:
+                r = about[0]
+                less_of = next(g for g in groups if g != r["of"])
+                far = re.search(r"farther|further|closer|nearer", plain, re.I)
+                up, down = (r["of"], less_of) if r["effect"] > 0 else (less_of, r["of"])
+                out.append({"text": plain[:300], "rule": "direction", "why": (
+                    f"It is the other way round: {r['label']} is {'farther' if far else 'higher'} in {up} than in {down}.")})
+                break
+    return out
+
+
+#: An answer that tells of doubtful labels or gates, and one that tells of groups that cannot be told from batches.
+_TELLS_LABELS = re.compile(r"look(?:s|ed|ing)? (?:more )?like|mis-?(?:label|nam|assign|classif)\w*|swapped|in doubt|doubtful|unreliable|"
+                           r"(?:label|name|gate|cell type)s?\b[^.]{0,40}\b(?:wrong|off|uncertain|unsure|questionable|too (?:low|high))|"
+                           r"(?:wrong|uncertain|questionable)(?:ly)? (?:label|name|gate)\w*", re.I)
+_TELLS_DESIGN = re.compile(r"\bbatch(?:es)?\b|confounded|(?:can(?:no|'|\u2019)?t|nothing in this data can) (?:be )?(?:tell|told|separate)", re.I)
+
+
+def _warnings(claims, text, cells) -> list:
+    """A claim told without what the page holds against it. Asked of the claims whose steps the answer cites."""
+    plain, out = _plain(str(text or "")), []
+    for h in claims:
+        if not cells & {s["cell_id"] for s in h.get("steps") or ()} or not _names_all(plain.casefold(), h["test"]["row"][:1]):
+            continue
+        against = [o["text"].removeprefix("Second look: ") for o in h["objections"] if o.get("doubt") and o["state"] == "open"]
+        if h.get("design") and not _TELLS_DESIGN.search(plain):
+            why = h["design"]
+        elif against and not _TELLS_LABELS.search(plain):
+            why = " ".join(filter(None, (*against[:2], h.get("without"))))
+        else:
+            continue
+        out.append({"text": h["text"][:300], "rule": "warning", "why": f"The answer leaves out what stands against this: {why} Say so."})
     return out
 
 

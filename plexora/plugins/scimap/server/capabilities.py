@@ -1031,6 +1031,8 @@ def assistant_specs(Base, common):
             along = _seen_along(out, [h.get("row") or [] for h in data.get("hypotheses") or []])
             if along:
                 out["asked"] = {**out["asked"], "seen_along_the_way": along}
+        elif isinstance(out, dict) and (said := asked.told_again(data["notebook_id"], out)):
+            out = {"asked": said, **out}
         return {**({"read_as": read} if read else {}), **({"cells_named": sets} if sets else {}), **out} if isinstance(out, dict) else out
 
     def _seen_along(out, asked_rows) -> str | None:

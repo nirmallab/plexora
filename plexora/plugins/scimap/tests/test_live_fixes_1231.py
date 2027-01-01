@@ -89,7 +89,7 @@ def test_a_doubt_about_the_labels_a_claim_rests_on_holds_its_word_down(world, mo
     from plexora.plugins.scimap.server import critic, secondlook
 
     monkeypatch.setattr(critic, "argue", lambda *a, **k: None)
-    doubt = {"id": "d1", "seen": "phenotype: image_03: 40% of its 900 Macrophage look like Tumor (PanCK).", "look": ""}
+    doubt = {"id": "d1", "about": ["Macrophage"], "where": "", "seen": "phenotype: In every image, about 40% of the Macrophage look like Tumor (PanCK).", "look": ""}
     monkeypatch.setattr(secondlook, "of", lambda *a, **k: [doubt])
     held, out = _supported(world.id)
     told, = held.ended(out)["hypotheses"]
