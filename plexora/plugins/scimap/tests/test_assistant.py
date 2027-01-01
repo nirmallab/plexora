@@ -477,25 +477,17 @@ def _backend(world):
     return chat._backend_of(conversation), chat.policy()  # noqa: SLF001
 
 
-def test_a_script_comes_after_the_analyses_that_could_do_it(world):
-    """The first way taken to "draw ROIs around the germinal centers" was a script, with an analysis for it in the list
-    (2026-12-29). The first try is answered with the closest analyses; naming one and what it lacks lets it through."""
+def test_a_script_runs_and_is_told_which_analyses_do_the_same(world):
+    """Its own method is the assistant's to choose (owner, 2026-12-31). It hears with the result what else could do it."""
     backend, policy = _backend(world)
     asked = {"tool": "python", "params": {"title": "Patches packed with one cell type",
                                           "code": "numbers = cells.groupby('image', observed=True).size().reset_index(name='n')"}}
-    before = len(world.cells())
     said = backend.invoke("scimap_analyze", asked, policy=policy)
-    assert not said["ok"] and "aggregates:" in said["error"]["message"] and "why_script" in said["error"]["message"]
-    assert len(world.cells()) == before
-    # A reason that names none of them is no reason.
-    said = backend.invoke("scimap_analyze", {**asked, "why_script": "a script is quicker"}, policy=policy)
-    assert not said["ok"]
-    said = backend.invoke("scimap_analyze", {**asked, "why_script": "aggregates counts patches, not cells"}, policy=policy)
     assert said["ok"] and said["result"]["status"] == "done", said
-    # Correcting its own script is not a new one.
+    assert any(a.startswith("aggregates:") for a in said["result"]["analyses_like_this"])
     again = backend.invoke("scimap_analyze", {"cell_id": said["result"]["cell_id"], "params": {
         "code": "numbers = cells.groupby('image', observed=True).size().reset_index(name='cells')"}}, policy=policy)
-    assert again["ok"], again
+    assert again["ok"] and "analyses_like_this" not in again["result"], again
 
 
 def test_the_way_from_a_question_to_rois_is_in_view(world):

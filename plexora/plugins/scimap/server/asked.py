@@ -5,8 +5,8 @@ Two ways in, one record:
     before a run    an analysis the assistant makes can carry the question it answers and what is expected of it
                     (`Expected`). They are written down before the step runs, so its result can test them.
     after a turn    `catch_up` reads the turns that ended since it last looked: a message that asked something and was
-                    answered from steps is a question, with its answer and the steps that answer cites. Where the
-                    assistant wrote no hypothesis, one is read from the person's own words, never from the result.
+                    answered from steps is a question, with its answer and the steps that answer cites. What it supposes
+                    is the assistant's to say, before a run: nothing is read into a question by its words.
 
 A turn is read once (`READ_KEY`), so a question the person removes stays removed. No model is called here.
 """
@@ -48,8 +48,6 @@ _TOLD = re.compile(r"^(?:how|why|where|when)\s+(?!(?:is|are|was|were|do|does|did
                    r"far|often|close|common|likely|strong\w*|well|long)\b)", re.I)
 #: A second errand after the question: "... and find out what drives it".
 _ERRAND = re.compile(r",?\s+and\s+(?:then\s+)?(?:find out|check|see|tell me|show me|figure out|explain|say)\b.*$", re.I)
-_APART = re.compile(r"\b(?:avoid|apart|segregat\w*|exclu\w*|away from|far from|separate\w*|repel\w*)\b", re.I)
-_FEWER = re.compile(r"\b(?:less|fewer|rarer|lower|seldom)\b", re.I)
 
 
 def question_in(text) -> str | None:
@@ -122,21 +120,6 @@ def named_in(text, names) -> list:
     return [name for _, name in sorted(out)]
 
 
-def spelled(text, names) -> str:
-    """`text` with the slips in the names of cell types put right."""
-    for name in names:
-        mine = _words(name)
-        spans = list(re.finditer(r"[A-Za-z0-9+]+", text))
-        for i in range(len(spans) - len(mine) + 1):
-            there = text[spans[i].start():spans[i + len(mine) - 1].end()]
-            if _words(there) != mine and _alike(_words(there), mine) >= .8:
-                right = _many(name) if there.endswith("s") else name
-                text = text[:spans[i].start()] + (right[:1].upper() + right[1:] if there[:1].isupper() else right) \
-                    + text[spans[i + len(mine) - 1].end():]
-                break
-    return text
-
-
 def as_named(notebook_id, row, shown=None) -> list:
     """The cell types or markers of an expectation as the data names them, where only the ending differs."""
     from plexora.plugins.scimap.server import questions
@@ -152,10 +135,6 @@ def as_named(notebook_id, row, shown=None) -> list:
             or next((n for n in names if _words(n) == _words(r)), None)
         out.append(same or str(r))
     return out
-
-
-def _many(name) -> str:
-    return name if name.endswith("s") else name + "s"
 
 
 # -- before a run ------------------------------------------------------------------------------
@@ -364,9 +343,10 @@ def _told(notebook_id, ids, doubted) -> dict:
     out = {"hypotheses": [{"text": rows[i]["text"], "verdict": rows[i]["word"], "why": rows[i]["said"],
                            **({"in_doubt": doubted[i]} if doubted.get(i) else {})} for i in ids if i in rows]}
     if any(rows[i]["status"] in ("supported", "against", "unsettled") for i in ids if i in rows):
-        out["how_to_read"] = ("The verdicts answer the question, and the page shows them: the answer agrees with "
-                              "them. Each was written down before the run, so its p-value stands by itself. The "
-                              "adjusted p-values in the table are for the rows nobody asked about.")
+        out["how_to_read"] = ("A verdict is the most the evidence carries, and the page shows it. Say less where you have a "
+                              "reason, and record that as an objection (scimap_record_question); never more. Each was written "
+                              "down before the run, so its p-value stands by itself. The adjusted p-values in the table are for "
+                              "the rows nobody asked about.")
     return out
 
 
@@ -469,42 +449,6 @@ def _answer(turn, cells) -> dict | None:
             "at": turn["at"]} if text and steps else None
 
 
-def _supposed(notebook_id, turn, cells) -> tuple | None:
-    """`(text, test, cell_ids)`: what a question about two cell types supposes, from its words and the names in the
-    data alone. Only its direction is read; what the result says is not looked at. A question about a group of samples
-    ("more in responders?") supposes a difference between groups, and only the comparison that ran can test it."""
-    from plexora.plugins.scimap.server import questions, store
-
-    for cell_id in [*turn["cites"], *turn["steps"]]:
-        cell = cells.get(cell_id)
-        run = (cell or {}).get("run") or {}
-        if not cell or cell["tool"] != "interaction" or not run.get("run_id"):
-            continue
-        body = store.get_result(notebook_id, run["run_id"]) or {}
-        kinds = list(dict.fromkeys(n for p in body.get("pairs") or [] for n in (p["from"], p["to"])))
-        pair = named_in(turn["text"], kinds)
-        if len(pair) != 2:
-            continue
-        way = "less" if _APART.search(turn["text"]) else "more"
-        first, second = (_many(p) for p in pair)
-        test = {"tool": "interaction", "params": dict(cell.get("params") or {}), "row": pair, "expect": way}
-        groups = [(g["name"], v) for g in questions.forms(notebook_id)["groups"] for v in named_in(turn["text"], g["values"])]
-        if groups:
-            by, group = groups[0]
-            compared = next((c for c in [*turn["steps"], *turn["cites"]] if (cells.get(c) or {}).get("tool") == "compare"
-                             and (cells[c].get("params") or {}).get("by") == by), None)
-            if compared is None:
-                return None
-            way = "less" if _APART.search(turn["text"]) or _FEWER.search(turn["text"]) else "more"
-            said = _many(group.replace("_", " "))
-            between = {"by": by, "replicate": (cells[compared].get("params") or {}).get("replicate")}
-            return f"{first[:1].upper()}{first[1:]} and {second} are neighbors {way} often in {said}", \
-                {**test, "expect": way, "group": group, "between": between}, [cell_id, compared]
-        text = f"{first[:1].upper()}{first[1:]} and {second} are neighbors {way} often than by chance"
-        return text, test, [cell_id]
-    return None
-
-
 def _keep(notebook_id, turn, cells) -> None:
     from plexora.plugins.scimap.server import questions
 
@@ -518,31 +462,12 @@ def _keep(notebook_id, turn, cells) -> None:
         asked = question_in(turn["text"])
         if not asked or not answer:
             return
-        supposed = _supposed(notebook_id, turn, cells)
-        if supposed:
-            asked = spelled(asked, supposed[1]["row"])
         by = {"kind": "person", "conversation": mine[0], "turn": mine[1]}
         made = _question_for(notebook_id, by, asked)
         held = [q for q in questions.load(notebook_id)["questions"] if q["id"] == made]
     for q in held:
         if answer:
             questions.answered(notebook_id, q["id"], answer)
-        if q["hypotheses"] or len(held) > 1:
-            continue
-        supposed = _supposed(notebook_id, turn, cells)
-        if supposed:
-            text, test, ran = supposed
-            who = {"kind": "assistant", "conversation": mine[0], "turn": mine[1]}
-            made = None
-            for params in (test["params"], {}):
-                try:
-                    made = questions.record(notebook_id, "hypothesis", question=q["id"], text=text, by=who,
-                                            test={**test, "params": params}, at=turn["at"], supposed=True)
-                    break
-                except RunError:  # a setting only the page may make: the test is the same without it
-                    continue
-            if made:
-                questions.ran(notebook_id, [made["hypothesis"]], ran, test["params"])
 
 
 def catch_up(notebook_id) -> None:

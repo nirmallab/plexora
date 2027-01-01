@@ -575,15 +575,13 @@ def assistant_specs(Base, common):
         confirm: bool = Field(False, description="True: the person asked for this analysis.")
         on_clash: Literal["overwrite", "keep_both"] | None = None
         skip_quality: bool = Field(False, description="True only when the person said to leave the quality check out.")
-        why_script: str | None = Field(None, description="A new `python` step only: the analyses or functions that come "
-                                                         "closest, by id, and what each lacks.")
 
         @model_validator(mode="before")
         @classmethod
         def _settings_inside(cls, given):
             """The step's own settings given beside `params` (`packages`, `source`) are among them: the step says which it has."""
             if isinstance(given, dict):    # left empty is left out
-                given = {k: v for k, v in given.items() if v != "" or k not in ("only", "between", "cell_id", "after", "question", "why_script")}
+                given = {k: v for k, v in given.items() if v != "" or k not in ("only", "between", "cell_id", "after", "question")}
                 listed = given.get("hypotheses") if isinstance(given.get("hypotheses"), list) else []
                 for key in ("between", "only"):    # said with the hypothesis it is for
                     said = [h[key] for h in listed if isinstance(h, dict) and h.get(key)]
@@ -977,12 +975,6 @@ def assistant_specs(Base, common):
         data, sets = cellsets.read(data["notebook_id"], data.get("tool") or next(
             (c["tool"] for c in store.load(data["notebook_id"])["cells"] if c["id"] == data.get("cell_id")), None), data,
             by=author(call), on_step=_heard(call))
-        if data.get("tool") == "python" and not data.get("cell_id") and author(call)["kind"] == "assistant":
-            missed = registry.not_considered(" ".join(str(s or "") for s in (
-                (data.get("params") or {}).get("title"), data.get("question"))), data.get("why_script"),
-                (author(call)["conversation"], author(call)["turn"]))
-            if missed:
-                raise _error("invalid_input", missed)
         between = data.get("between")
         if between is not None and not isinstance(between, dict):
             between = {"by": str(between)}
@@ -1001,6 +993,8 @@ def assistant_specs(Base, common):
                 data["notebook_id"], tool, data.get("params"), between, data.get("only"), data.get("hypotheses"))
             now, data["params"], between = agentsteps._compares_parts(data["notebook_id"], tool, data.get("params"), between)  # noqa: SLF001
             if now != tool:
+                read = {**(read or {}), tool: f"{now}: {(data.get('params') or {}).get('split_by') or (data.get('params') or {}).get('source')} "
+                                              "is part of every image, so its parts are compared inside each"}
                 data["tool"] = tool = now
         if not data.get("question") and data.get("hypotheses"):    # what is supposed answers a question of its own words
             data["question"] = data["hypotheses"][0]["text"]
@@ -1033,6 +1027,9 @@ def assistant_specs(Base, common):
                 out["asked"] = {**out["asked"], "seen_along_the_way": along}
         elif isinstance(out, dict) and (said := asked.told_again(data["notebook_id"], out)):
             out = {"asked": said, **out}
+        if isinstance(out, dict) and tool == "python" and not data.get("cell_id") and author(call)["kind"] == "assistant":
+            other = registry.also_does(" ".join(str(s or "") for s in ((data.get("params") or {}).get("title"), data.get("question"))))
+            out = {**out, **({"analyses_like_this": other} if other else {})}
         return {**({"read_as": read} if read else {}), **({"cells_named": sets} if sets else {}), **out} if isinstance(out, dict) else out
 
     def _seen_along(out, asked_rows) -> str | None:

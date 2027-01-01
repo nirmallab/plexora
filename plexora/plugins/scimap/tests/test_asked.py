@@ -45,7 +45,6 @@ def test_names_are_found_with_typing_slips_and_the_longer_name_wins():
     names = ["T cell", "CD8 T cell", "neutrophil", "dendritic cell", "Unknown"]
     assert asked.named_in("do neurrophils and dendric cells interact", names) == ["neutrophil", "dendritic cell"]
     assert asked.named_in("CD8 T cells near unknown things", names) == ["CD8 T cell"]
-    assert asked.spelled("Do Neurtrophils rest?", names) == "Do Neutrophils rest?"
 
 
 def _kinds(world):  # noqa: F811
@@ -56,7 +55,7 @@ def _kinds(world):  # noqa: F811
     return sorted({p["from"] for p in notebooks.summary(world.id, mine)["pairs"]})
 
 
-def test_what_was_asked_is_there_with_its_answer_and_what_it_supposed(world, scripts):  # noqa: F811
+def test_what_was_asked_is_there_with_its_answer(world, scripts):  # noqa: F811
     a, b = _kinds(world)[:2]
     world.clear()
 
@@ -73,15 +72,10 @@ def test_what_was_asked_is_there_with_its_answer_and_what_it_supposed(world, scr
     assert q["text"].startswith("Are ") and q["answer"]["text"] == "They sit apart. More follows.\n\nA second paragraph."
     step = next(c for c in world.cells() if c["tool"] == "interaction")
     assert [s["cell_id"] for s in q["answer"]["steps"]] == [step["id"]]
-    h, = q["hypotheses"]
-    assert "more often than by chance" in h["text"] and h["test"]["supposed"] and h["test"]["row"] == [a, b]
-    # Asked before the step ran, and read from the question alone: the step can speak for or against it.
-    assert h["status"] in ("supported", "against", "unsettled", "too_few") and h["test"]["seen_in"] is None
-    assert {n["column"] for n in said["map"]["nodes"]} >= {"question", "hypothesis", "finding"}
+    assert q["hypotheses"] == [], "what it supposes is said before a run, never read into the question's words"
+    assert {n["column"] for n in said["map"]["nodes"]} >= {"question", "finding"}
     found = said["findings"]["highlights"]
     assert {f["cell_id"] for f in found} == {step["id"]} and all(f["title"] for f in found)
-    # The hypothesis stands under one highlight of its step, not under each.
-    assert [c["id"] for f in found for c in f["hypotheses"]] == [h["id"]]
 
     # Read once: removed, it stays removed; asked again, it is the same question.
     assert len(_ledger(world)["questions"]) == 1

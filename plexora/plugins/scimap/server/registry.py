@@ -543,19 +543,6 @@ IN_WORDS = ("No column has to be made first. Where an analysis takes a column, i
             "column: the other cells keep their cell type.")
 
 
-#: The same, of one place against another in every image.
-IN_PLACES = ("No script for this: two places of each image are one `compare` step. `measure`: a number in words, such as \"share of T cell\", \"density of T cell\" "
-             "or \"distance from T cell to Tumor\". `by`: \"inside Tumor nest\" (against outside), \"inside large Tumor nest\" (against the small ones), "
-             "\"within 25 µm of Tumor\" (against farther), for regions an `outline` or `aggregates` step found. Each image is tested against itself. Whether that gap "
-             "differs between groups: `measure` \"share of T cell inside large Tumor nest minus share of T cell inside small Tumor nest\", `by` the groups.")
-_PLACES = re.compile(r"\b(large|larger|big|bigger|small|smaller|sizes?|inside|outside|in and around)\b.*\b(nest|patch|region|aggregate|follicle|island|islet|clump|gland)"
-                     r"|\b(nest|patch|region|aggregate|follicle|island|islet|clump|gland)\w*\b.*\b(large|larger|big|bigger|small|smaller|sizes?|inside|outside)\b", re.I | re.S)
-
-
-#: The turn each conversation last said, with a reason, that its work needs a script.
-_REASONED: dict = {}
-
-
 #: A script about to make a column that `cellsets` reads from words.
 _NEAR_OR_SIGNED = re.compile(r"\b(near|nearby|close|closeness|within|distance|edge|border|core|positive|negative|gated?|by (?:a |the |its |their )?markers?|by [a-z][a-z-]*\d\w*)\b|µm|[A-Za-z0-9][+](?=\W|$)", re.I)
 _COLUMN_LACKED = re.compile(r"\b(column|labels?|labell?ed|mark(s|ed)?|splits?|separates?|flags?|classes)\b", re.I)
@@ -564,31 +551,11 @@ _COLUMN_LACKED = re.compile(r"\b(column|labels?|labell?ed|mark(s|ed)?|splits?|se
 _SPLIT = re.compile(r"\b(split|separate|classify|call|label|assign|subset)\b", re.I)
 
 
-def not_considered(wanted, why, turn=None) -> str | None:
-    """What to tell whoever brings a script for something an analysis may do: the closest ones, until the reason given
-    names one, these or another. None: go on. A script is the last way, and it was the first one taken (2026-12-29).
-    `turn`: `(conversation, its turn)`. Reasoned once, the scripts that follow in it are the same work."""
-    if turn and turn[0] and _REASONED.get(turn[0]) == turn[1]:
-        return None
-    found = [f for f in search(wanted, 6) if f["tool"] not in ("python", "custom_plot")][:4]
-    ids = [f.get("function") or f["tool"] for f in found]
-    said = str(why or "").lower()
-    if turn and turn[0] and _NEAR_OR_SIGNED.search(f"{wanted} {why}") and _COLUMN_LACKED.search(said):
-        _REASONED[turn[0]] = turn[1]    # said once: a script that does more than this goes on
-        return IN_WORDS + " If that is not what the script is for, send it again."
-    if turn and turn[0] and _PLACES.search(f"{wanted} {why}"):
-        _REASONED[turn[0]] = turn[1]
-        return IN_PLACES + " If that is not what the script is for, send it again."
-    if not ids:
-        return None
-    named = {*ids, *offered(), *(e["function"] for e, _first, _w in _shelf()[0] if e.get("function"))} - {"python", "custom_plot", "function"}
-    if any(i.split(".")[-1].lower() in said for i in named):
-        if turn and turn[0]:
-            _REASONED[turn[0]] = turn[1]
-        return None
-    return ("Before a script: " + " ".join(f"{i}: {f['purpose']}{' ' + f['how'] if f.get('how') else ''}" for i, f in zip(ids, found))
-            + " Use one of these, or several in a row. If none can, send the script again with why_script naming the closest "
-              "of them and what it lacks; the script then does only that part.")
+def also_does(wanted) -> list:
+    """The analyses described in the words of what a script was written for, said with its result: whoever wrote it judges
+    whether one of them does it better. Nothing when none is."""
+    return [f"{e.get('function') or e['tool']}: {e['purpose']}{' ' + e['how'] if e.get('how') else ''}"
+            for _points, share, e in _ranked(wanted)[:3] if share >= _COVERED and e["tool"] not in ("python", "custom_plot")]
 
 
 # -- settings, checked before a step is made ----------------------------------------------

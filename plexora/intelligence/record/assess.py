@@ -172,9 +172,11 @@ def assess(claim: dict, links: list, *, premises: dict | None = None, assumption
     def done(status, *codes):
         out = list(dict.fromkeys([*codes, *reasons]))
         if status == "supported":
+            # Another explanation nobody tested is for whoever reads the claim to weigh: every result has some, and
+            # naming one is good practice, never a penalty.
+            out += [f"rival_standing:{r}" for r in standing]
             capped = [f"premise_untested:{p}" for p, s in premises.items() if s in ("untested", "insufficient")]
             capped += [f"assumption_open:{a}" for a in assumptions or ()]
-            capped += [f"rival_standing:{r}" for r in standing]
             unit = (claim.get("scope") or {}).get("unit")
             capped += [f"unit_mismatch:{l['evidence']['execution_ref']}" for l in kept
                        if unit and l["evidence"].get("unit") and l["evidence"]["unit"] != unit]

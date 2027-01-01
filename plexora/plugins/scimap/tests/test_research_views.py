@@ -26,7 +26,7 @@ FIRM = {"status": "weak", "reasons": ["single_group"]}
     ({"status": "supported"}, FIRM, False, "one_cohort"),
     ({"status": "supported"}, {"status": "supported", "reasons": ["independent_replication"]}, False, "supported"),
     # Another explanation stands, or an objection is open: the notebook's own test cannot settle it.
-    ({"status": "supported"}, {"status": "weak", "reasons": ["single_group", "rival_standing:h_1"]}, False, "weak"),
+    ({"status": "supported"}, {"status": "weak", "reasons": ["single_group", "rival_standing:h_1"]}, False, "one_cohort"),
     ({"status": "supported"}, FIRM, True, "weak"),
     ({"status": "supported"}, {"status": "mixed", "reasons": ["sign_disagreement"]}, False, "mixed"),
     ({"status": "against"}, None, False, "against"),
@@ -70,10 +70,10 @@ def test_a_page_says_why_and_a_person_can_pin_freeze_and_reject(world, tested): 
     assert [r["kind"] for r in why["for"]] == ["tested"] and not why["against"] and why["for"][0]["number"]
     assert [w["word"] for w in why["history"]] == ["Not tested", "Supported in one cohort"]
     assert any(d["text"] == "Each patient counted once" for d in why["decisions"])
-    # A rival nobody has ruled out takes it down, and it is listed.
+    # A rival nobody has ruled out is listed, and takes nothing from what the test showed.
     rival = questions.record(world.id, "hypothesis", question=q, role="rival", text="Responders have larger samples")["hypothesis"]
     now = world.get(f"/why/{h}").json["why"]
-    assert now["hypothesis"]["shown"] == "weak" and "has not been ruled out" in now["hypothesis"]["reason"]
+    assert now["hypothesis"]["shown"] == "one_cohort"
     assert [r["id"] for r in now["rivals"]] == [rival]
     for does, key in (("pin", "pinned"), ("freeze", "frozen")):
         said = world.post(f"/why/{h}", do=does).json["why"]["hypothesis"]
@@ -146,7 +146,10 @@ def test_a_question_about_a_group_rests_on_the_comparison_and_never_on_chance(wo
 
     def script(body, state):
         if state == 0:
-            return demo_assistant.call("", ("scimap_analyze", {"tool": "interaction", "params": {}, "between": BETWEEN}))
+            return demo_assistant.call("", ("scimap_analyze", {
+                "tool": "interaction", "params": {}, "between": BETWEEN, "question": "Do B cells sit next to CD4 T cells more in responders?",
+                "hypotheses": [{"text": "B cells and CD4 T cells are neighbors more often in responders", "row": ["B cell", "CD4 T cell"],
+                                "expect": "more", "group": "responder"}]}))
         got = demo_assistant.results(body)[0]
         return f"They do [step {got['comparison']['step']}]."
 
@@ -155,9 +158,9 @@ def test_a_question_about_a_group_rests_on_the_comparison_and_never_on_chance(wo
     world.settled(world.ask("Do B cells sit next to CD4 T cells more in responders?"))
     h, = _ledger(world)["questions"][0]["hypotheses"]
     assert h["text"].endswith("more often in responders") and h["test"]["group"] == "responder"
-    assert "over the" in h["said"] and "adjusted p" in h["said"]  # read after the table was made: every row counts
+    assert h["shown"] == "one_cohort" and "12 patients, p " in h["said"]
     why = research.why(world.id, h["id"])
-    assert all("chance" not in r["text"] for side in ("for", "against", "neither") for r in why[side])
+    assert all("chance" not in r["text"] for side in ("for", "against") for r in why[side])
 
 
 def test_an_objection_says_who_raised_it_and_the_move_for_it(world, tested):  # noqa: F811

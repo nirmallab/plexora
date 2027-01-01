@@ -29,7 +29,7 @@ from __future__ import annotations
 #: What the data says, as opposed to what a step is doing.
 FINDINGS = ("supported", "one_cohort", "weak", "mixed", "against", "too_little", "untested")
 #: Reasons of the record that keep a claim at weak.
-CAPS = ("assumption_open", "rival_standing", "premise_untested", "premise_undermined", "unit_mismatch")
+CAPS = ("assumption_open", "premise_untested", "premise_undermined", "unit_mismatch")
 #: A result this close to the line, going the way it was said to go, points that way.
 NEAR_Q, NEAR_P = .1, .05
 

@@ -375,8 +375,8 @@ def _astray(notebook_id, cell_id) -> str | None:
 
 def _unsupported(astray) -> str:
     names = ", ".join(astray)
-    return (f"The cells called {names} are spread over clusters of other cells: the marker probably failed. Nothing "
-            f"can be concluded about {names} from them. Open the answer with that, not with a result about {names}.")
+    return (f"The cells called {names} are spread over clusters of other cells. Either their marker did not find them or the "
+            f"clusters are too coarse to hold them, and what is said about {names} depends on which.")
 
 
 def _doubted(notebook_id, typed, *, by, wait, on_step) -> dict | None:
@@ -407,19 +407,18 @@ def between(body) -> bool:
 
 
 def _few(body) -> str | None:
-    """That a result between cell types is a trend, when too few images or patients stand behind it."""
+    """How little stands behind a result between cell types, when it is few images or patients: a fact to weigh it by."""
     unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
     n = unit.get("n") or unit.get("n_images")
     if not isinstance(body.get("pairs"), list) or not n or n >= FEW_SAMPLES:
         return None
     what = str(unit.get("unit") or "image").replace("_", " ")
-    return (f"A trend: only {n} {what}{'' if n == 1 else 's'}, too few to test. Say which way it goes, how strongly "
-            f"and in how many of the {n}; not that it is significant or shown.")
+    return (f"Only {n} {what}{'' if n == 1 else 's'} behind this: a test across so few can hardly come out below p = 0.05, "
+            f"whatever is true. Which way it goes, how strongly and in how many of the {n} is what it shows.")
 
 
 def _pair_rows(body, limit=TABLE_ROWS) -> dict | None:
-    """The pairs of cell types a spatial step tested, strongest evidence first: its matrix as rows. With few samples
-    the adjusted p is left out: it would be read as proof."""
+    """The pairs of cell types a spatial step tested, strongest evidence first: its matrix as rows."""
     pairs = body.get("pairs")
     if body.get("table") or not isinstance(pairs, list) or not pairs or "log_ratio" not in (pairs[0] or {}):
         return None
@@ -430,7 +429,7 @@ def _pair_rows(body, limit=TABLE_ROWS) -> dict | None:
     rows = [[f"{r['from']} next to {r['to']}", round(2 ** r["log_ratio"], 2),
              f"{r.get('above')} of {r.get('n_images')} {'pieces of tissue' if body.get('pieces') else 'images'}", r.get("p_adjusted")] for r in ranked[:limit]]
     columns = ["pair", "times chance", "above chance in", "adjusted p"]
-    return {"columns": columns[:3] if few else columns, "of": len(pairs), "rows": [r[:3] for r in rows] if few else rows}
+    return {"columns": columns, "of": len(pairs), "rows": rows}
 
 
 def _nearest_rows(body, limit=TABLE_ROWS) -> dict | None:
@@ -449,7 +448,7 @@ def _nearest_rows(body, limit=TABLE_ROWS) -> dict | None:
     rows = [[f"{r['from']} to the nearest {'other ' if r['from'] == r['to'] else ''}{r['to']}", round(r["observed"] * per, 1), round(r["expected"] * per, 1),
              round(2 ** r["log_ratio"], 2), f"{r.get('below')} of {r.get('n_images')} images", r.get("p_adjusted")] for r in ranked[:limit]]
     columns = ["pair", f"median {unit}", f"by chance, {unit}", "times chance (below 1: closer)", "closer in", "adjusted p"]
-    return {"columns": columns[:5] if few else columns, "of": len(ranked), "rows": [r[:5] for r in rows] if few else rows}
+    return {"columns": columns, "of": len(ranked), "rows": rows}
 
 
 #: Said with a comparison of shares: its ratio and the two medians are two measures, and may not divide into each other.
@@ -470,7 +469,7 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS, about=None) -> dict:
             and n.get("kind") != "design"]  # `check` says it
     said += [_text(w) for w in body.get("warnings") or []]
     said = [re.sub(r"^(\S+)(.* hardly ris.*)Look at the tissue to tell which\.$",
-                   r'\1\2Not settled: before you answer, see for yourself with scimap_show_cells, group "brightest \1".', str(n)) for n in said]
+                   r'\1\2scimap_show_cells, group "brightest \1", shows them.', str(n)) for n in said]
     if "the share in" in str(_text(body.get("headline"))):
         said.insert(0, _RATIO)
     out = {
@@ -2784,11 +2783,9 @@ def _caution(notebook_id, settings) -> str | None:
     if not found:
         return None
     other = next((c for c in found[0]["columns"] if c != column), "the other column").replace("_", " ")
-    return (f"{found[0]['text']} Open the answer with that: this data cannot answer whether {column} caused a difference. "
-            f"Say what was measured as a difference between the {column} groups that may be the {other}, never that "
-            f"{column} raises or lowers anything. Correcting for the {other} would remove the {column} difference with "
-            "it, so do not suggest that; samples of both groups in one "
-            f"{other} would settle it.")
+    return (f"{found[0]['text']} {column} and {other} cannot be told apart here: a difference between the {column} groups may "
+            f"be the {other}, and correcting for the {other} takes both away. Samples of both groups in one {other} would "
+            "settle it.")
 
 
 def _compared(notebook_id, test, settings, *, after, by, wait, on_step, about=None) -> dict:

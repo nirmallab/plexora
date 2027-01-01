@@ -843,17 +843,6 @@ def test_a_function_takes_its_distances_in_microns():
         functionstep._coerce(edge, "100 µm", None)
 
 
-def test_a_script_reasoned_once_is_not_asked_again_in_the_same_turn():
-    from plexora.plugins.scimap.server import registry
-
-    wanted = "T cells inside each tumor nest"
-    turn = ("c_test_reason", 1)
-    assert registry.not_considered(wanted, None, turn)
-    assert registry.not_considered(wanted, "expression pools the images", turn) is None
-    assert registry.not_considered(wanted, None, turn) is None
-    assert registry.not_considered(wanted, None, ("c_test_reason", 2))
-
-
 _HALVES = ("x = cells['x']; image = cells['image']\n"
            "mid = (x.groupby(image, observed=True).transform('min') + x.groupby(image, observed=True).transform('max')) / 2\n"
            "adata.obs['tissue_half'] = np.where(x < mid, 'Left', 'Right')")
@@ -1109,7 +1098,6 @@ def test_two_measures_of_each_sample_are_held_together_in_one_call(hands, monkey
         found = cellsets._amount(hands.world.id, document, work, phenostep.Names(work), asked, None)
         assert found["number"] and (column is None or found["column"] == column), found
     assert cellsets._amount(hands.world.id, document, work, phenostep.Names(work), "arm", None) is None
-    assert "share of T cell" in registry.not_considered("Correlate Treg density with macrophage density across patients", None)
     if install.has_function(bynumber.FUNCTION):
         monkeypatch.setattr(bynumber, "AN_AMOUNT", 2)    # few images here
         said = _done(hands("scimap_analyze", tool="composition", between={"by": f"share of {kinds[0]}"}))
@@ -1171,16 +1159,8 @@ def test_an_outline_that_drew_nothing_hides_no_region():
         cellsets._in_or_out({"columns": [empty]}, "inside nest", None)  # noqa: SLF001
 
 
-def test_a_script_for_what_words_say_is_answered_once():
-    from plexora.plugins.scimap.server import registry
-
-    why = "No notebook column marks macrophages near vs far from epithelium; expression needs one to compare."
-    first = registry.not_considered("Macrophages near epithelium", why, ("talk", 7))
-    assert "within 25 µm of" in first and registry.not_considered("Macrophages near epithelium", why, ("talk", 7)) is None
-
-
 def test_settings_beside_params_are_among_them(hands):  # noqa: F811
-    said = _done(hands("scimap_analyze", tool="python", packages=[], why_script="composition", params={"code": "print(1)"}))
+    said = _done(hands("scimap_analyze", tool="python", packages=[], params={"code": "print(1)"}))
     assert said["status"] == "done"
 
 
@@ -1522,7 +1502,7 @@ def test_groups_made_on_a_subset_are_read_among_all_the_cells(finer):
     # Nothing asked of the other cells: the subset is enough.
     alone = _done(hands("scimap_analyze", tool="expression", params={"source": "kinds", "markers": [marker]}))
     assert "cells_named" not in alone, alone
-    ran = _done(hands("scimap_analyze", tool="python", why_script="to read both", params={
+    ran = _done(hands("scimap_analyze", tool="python", params={
         "code": 'print(len(subsets["Macrophage"]["kinds"].dropna()), len(subsets["All cells"]) > len(cells))'}))
     assert ran["printed"].split()[1] == "True" and int(ran["printed"].split()[0]) > 0
     agentsteps._start_on(nb, notebooks.MAIN)    # the notebook is shared: the next test starts on every cell

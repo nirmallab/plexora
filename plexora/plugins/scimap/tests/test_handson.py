@@ -270,7 +270,7 @@ def test_the_cells_the_data_and_the_notebook(hands, tmp_path):
 def test_a_scripts_table_is_saved_with_every_row(hands):
     import pandas as pd
 
-    made = _done(hands("scimap_analyze", tool="python", why_script="composition counts types, not cells", params={
+    made = _done(hands("scimap_analyze", tool="python", params={
         "title": "Every cell", "code": "numbers = cells.reset_index(drop=True).assign(n=range(len(cells)))[['n']]"}))
     said = _done(hands("scimap_save_file", what="table", cell_id=made["cell_id"]))
     frame = pd.read_csv(io.BytesIO(_file(hands, said)))

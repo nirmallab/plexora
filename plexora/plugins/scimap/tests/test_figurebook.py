@@ -51,18 +51,10 @@ def test_a_step_that_takes_labels_says_a_type_can_be_split_in_words():
     for tool in ("interaction", "distance", "composition"):
         source = next(f for f in registry.record(tool)["parameters"] if f["name"] == "source")
         assert "Macrophage by CD163" in source["help"], source
-    asked = registry.not_considered("Split macrophages by CD163", "No analysis splits a cell type by a marker into a new label column; interaction needs one", ("c-split", 1))
-    assert asked and "Macrophage by CD163" in asked
-    assert registry.not_considered("Split macrophages by CD163", "again", ("c-split", 1)) is None
 
 
-def test_a_script_for_large_against_small_nests_is_told_the_step_that_does_it():
+def test_a_place_against_another_is_in_the_step_that_compares():
     """A script was written for it twice though a compare step takes both places in words (2026-12-30)."""
-    asked = registry.not_considered("T cells in large versus small tumor nests", "aggregates gives patches but splits none by size", ("c-size", 1))
-    assert asked and "inside large Tumor nest" in asked and "minus" in asked
-    assert registry.not_considered("T cells in large versus small tumor nests", "again", ("c-size", 1)) is None, "said once"
-    other = registry.not_considered("Fit a curve to the size of each image", None, ("c-curve", 1))
-    assert "Tumor nest" not in (other or "")
     by = next(f for f in registry.record("compare")["parameters"] if f["name"] == "by")
     assert "inside large Tumor nest" in str(by)
 

@@ -96,5 +96,5 @@ def test_a_link_made_under_earlier_rules_can_be_made_again_under_these(rig, monk
     [before] = rig.store.links(claim=claim)
     link = relink(rig, claim)
     [after] = rig.store.links(claim=claim)
-    assert before["rule_version"] == "2" and after["rule_version"] == "3" and after["id"] == before["id"] == link["id"]
+    assert before["rule_version"] == "2" and after["rule_version"] == "4" and after["id"] == before["id"] == link["id"]
     assert rig.status(claim) == "weak"

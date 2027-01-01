@@ -318,18 +318,14 @@ def expectation(test) -> str | None:
 
 
 def record(notebook_id, kind, *, text=None, question=None, hypothesis=None, role=None, test=None, note=None,
-           critique=None, by=None, at=None, supposed=False, doubt=None) -> dict:
+           critique=None, by=None, at=None, doubt=None) -> dict:
     """One thing said: a `question`, a `hypothesis` on one, a `test` declared for a hypothesis, a `critique` of it,
-    `addressed` (an objection dealt with), `edit`, `close`, `reopen`, `remove`. Returns the ids it made.
-
-    `at` with `supposed`: the hypothesis was read from a question asked then (asked.py), by its words alone."""
+    `addressed` (an objection dealt with), `edit`, `close`, `reopen`, `remove`. Returns the ids it made."""
     who = {k: v for k, v in (by or {"kind": "person"}).items() if k in ("kind", "conversation", "turn") and v}
     before, at = at, at or time.time()
     declared = _declared(notebook_id, test) if test else None
     if declared:
         declared["seen_in"] = _seen(notebook_id, declared, before)
-        if supposed:
-            declared["supposed"] = True
 
     def hypothesis_of(book, q):
         if len([h for h in q["hypotheses"]]) >= MAX_HYPOTHESES:
