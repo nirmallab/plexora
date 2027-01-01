@@ -819,7 +819,7 @@ def assistant_specs(Base, common):
         cell_ids: list[str] | None = Field(None, max_length=200, description="For remove and restore: several steps in one call.")
         made_by: Literal["assistant"] | None = Field(None, description="For remove and restore: every step the assistant added.")
         drop_data: bool = Field(False, description="For remove: the columns the step wrote (a script's too) go from the data "
-                                                   "as well, unless something else reads them.")
+                                                   "as well, unless something else reads them; restored, it must run again.")
 
         @model_validator(mode="before")
         @classmethod

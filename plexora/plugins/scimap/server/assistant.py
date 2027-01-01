@@ -463,7 +463,7 @@ def _answer_problem(notebook_id):
             told = answercheck.page_word(notebook_id, text, (cid, getattr(turn, "number", None))) if turn is not None and not executes(notebook_id) else None
             if told:
                 turn.sent_back += 1
-                _DOUBTED[notebook_id] = [{"text": "", "why": f"The page reads \u201c{told['word']}\u201d for what it rests on.",
+                _DOUBTED[notebook_id] = [{"text": "", "why": "It may rate a result lower than the study's record does.",
                                           "rule": "page_word"}]
                 return told["note"]
             note = _read_by_another(notebook_id, text, found or {})

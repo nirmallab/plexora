@@ -59,10 +59,12 @@ def _steps(notebook_id, action, arguments) -> str:
     if arguments.get("made_by") and action in ("remove", "restore"):
         ids += [c["id"] for c in held if (c.get("by") or {}).get("kind") == arguments["made_by"] and c.get("tool") != "prepare"]
     ids = list(dict.fromkeys(ids))
+    # A removal that takes the results from the data too says so: restoring then returns steps to run again.
+    gone = action == "remove" and bool(arguments.get("drop_data"))
     if len(ids) == 1:
         cell = next((c for c in held if c["id"] == ids[0]), None)
-        return agentsteps.step_name(cell) if cell else "a step"
-    return f"{len(ids)} steps" if ids else "steps"
+        return (agentsteps.step_name(cell) if cell else "a step") + (" and its result" if gone else "")
+    return (f"{len(ids)} steps" if ids else "steps") + (" and their results" if gone else "")
 
 
 def words(notebook_id, tool, arguments) -> dict | None:

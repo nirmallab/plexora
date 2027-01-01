@@ -205,3 +205,13 @@ def test_the_line_and_the_plot_say_one_p():
         on_the_plot = float(f"{p:.3g}")  # as SCIMAP Pro's plot holds it
         assert headlines.p_text(p) == comparefigs.p_said(on_the_plot) == headlines.p_text(on_the_plot), p
     assert [headlines.p_text(p) for p in (0.9451, 0.0153, 0.945, 0.015)] == ["0.95", "0.015", "0.95", "0.015"]
+
+
+def test_a_removal_that_takes_the_results_too_says_so_on_its_card(monkeypatch):
+    """"Remove 3 steps?" stood for a call that also took their columns from the data (live, 2027-01-01)."""
+    from plexora.plugins.scimap.server import asking, store
+
+    monkeypatch.setattr(store, "load", lambda nb: {"cells": [{"id": "a", "tool": "umap"}, {"id": "b", "tool": "cluster"}]})
+    said = asking.words("nb", "scimap_change_step", {"action": "remove", "cell_ids": ["a", "b"], "drop_data": True})
+    assert said["title"] == "Remove 2 steps and their results?" and said["done"] == "Removed 2 steps and their results."
+    assert asking.words("nb", "scimap_change_step", {"action": "remove", "cell_ids": ["a", "b"]})["title"] == "Remove 2 steps?"
