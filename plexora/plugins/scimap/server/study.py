@@ -167,6 +167,10 @@ def join(notebook_id, study_id) -> dict:
         if thought is not None:
             record.keep_ideas(notebook_id, thought)
         if before:
+            if before not in _read()["notebooks"].values():
+                from plexora.plugins.scimap.server import notes
+
+                notes.moved(before, study_id)
             _tidy(before)
     return get(study_id)
 
@@ -192,6 +196,9 @@ def _tidy(study_id) -> None:
     index = _read()
     if study_id in index["notebooks"].values() or (index["studies"].get(study_id) or {}).get("title"):
         return
+    from plexora.plugins.scimap.server import notes
+
+    notes.moved(study_id, None)
     close(study_id)
     shutil.rmtree(folder(study_id), ignore_errors=True)
     index["studies"].pop(study_id, None)

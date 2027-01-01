@@ -300,6 +300,9 @@ def plan(context: dict, results_dir: str, options=None) -> dict:
         # The notebook's own copy (owner D1): Prepare remakes that file, never
         # the one another notebook works on.
         path, mode = str(own), ("copy" if mode == "in_place" else mode)
+    beside = False
+    if mode != "in_place":
+        path, beside = _never_over(path, options)
     if context["kind"] == "dataset" and (options or {}).get("log") is None:
         # Judged from the values, not the viewer's log1p switch: a table whose
         # values are logged already is read as it is, a raw one is logged, and
@@ -308,7 +311,23 @@ def plan(context: dict, results_dir: str, options=None) -> dict:
         if mixed:
             problems.append(mixed)
     return {"rows": rows, "problems": problems, "path": path, "file": Path(path).name if path else "",
-            "mode": mode, "results_dir": folder, "exists": bool(path and Path(path).is_file())}
+            "mode": mode, "results_dir": folder, "exists": bool(path and Path(path).is_file()), "beside": beside}
+
+
+def _never_over(path, options) -> tuple[str, bool]:
+    """`(path, beside)`: where Prepare writes instead of over a file that is not this library's own (`sharing.ours`).
+    `beside` when that is another name than the data's: the notebook remakes that file from then on."""
+    from plexora.plugins.scimap.server import sharing
+
+    options = options or {}
+    if not path or options.get("path"):
+        return path, False  # the notebook's own copy, a name only it was given
+    held = options.get("beside")
+    if held and Path(held).parent == Path(path).parent and (not os.path.exists(held) or sharing.ours(held)):
+        return str(held), True
+    if os.path.exists(path) and not sharing.ours(path):
+        return sharing.free_path(path), True
+    return path, False
 
 
 def _already_logged(values) -> bool:
@@ -1158,7 +1177,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     planned = plan(context, folder, options)
     if planned["problems"]:
         raise RunError("invalid_input", " ".join(planned["problems"]))
-    path, mode = planned["path"], planned["mode"]
+    path, mode, beside = planned["path"], planned["mode"], planned["beside"]
     sm = scimappro()
     from scimappro._license._errors import LicenseError
 
@@ -1183,7 +1202,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
         image = info["roles"].get("image_id")
         if IMAGE_COLUMN not in obs_columns and not (image and image in obs_columns):
             mode = "copy"
-            path = str(Path(folder) / f"{safe_name(context['name'])}.h5ad")
+            path, beside = _never_over(str(Path(folder) / f"{safe_name(context['name'])}.h5ad"), options)
         else:
             if settle is not None:
                 settle()  # in place: the user's own file, never stopped half-way
@@ -1253,6 +1272,7 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
     except LicenseError as exc:
         raise licence_refusal(exc) from exc
     dropped = []
+    was_free = not os.path.exists(path)
     # SCIMAP Pro reads a path by its ending: the temporary file ends in .h5ad.
     tmp = Path(path).with_name(Path(path).stem + ".part.h5ad")
     tmp.unlink(missing_ok=True)
@@ -1353,6 +1373,12 @@ def prepare(context: dict, results_dir: str, *, sample=None, say=None, options=N
         metadata = _samples.rekey(metadata, {p: v for v, p in (record.get("image_projects") or {}).items()})
         record.update(_add_metadata(str(tmp), metadata, IMAGE_COLUMN, say))
     record.update(_pieces(str(tmp), previous, record, say, metadata, pieces_draft, joined=len(infos) > 1))
+    if was_free and os.path.exists(path):
+        # Another library's Prepare took the name while this one ran.
+        path, beside = sharing.free_path(path), True
+        record.update(path=path, file=Path(path).name)
+    if beside:
+        record["beside"] = True
     write_record(str(tmp), record)
     # A file read from another one may carry its spatialbridge workspace id;
     # this one is a new file and gets its own (ARCHITECT-R4-04).
@@ -1476,6 +1502,8 @@ def update_record(path, **fields):
 
 
 def _record(context, mode, path, infos, calls, cell_col, image_col, started, *, dropped=(), sample=None):
+    from plexora.plugins.scimap.server import store
+
     pixel = {i["project"]: i.get("pixel_size") for i in infos}
     return {
         "path": str(path),
@@ -1497,6 +1525,8 @@ def _record(context, mode, path, infos, calls, cell_col, image_col, started, *, 
         "sources": [{"project": i["project"], "type": i.get("type"), "file": i.get("file")} for i in infos],
         "calls": calls,
         "prepared_at": time.time(),
+        # With `prepared_at`, how a notebook tells its own file from another library's (sharing.ours).
+        "library": store.library_id(),
         "seconds": round(time.time() - started, 2),
     }
 

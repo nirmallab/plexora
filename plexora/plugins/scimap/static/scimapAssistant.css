@@ -778,6 +778,7 @@ a.sm-as-cite.is-source:hover { background: #eef2f7; }
 
 .sm-q-link { align-items: center; align-self: flex-start; background: none; border: 0; color: var(--text-secondary); cursor: pointer; display: inline-flex; font: inherit; font-size: 12.5px; font-weight: 500; gap: 4px; padding: 2px 0; }
 .sm-q-link:hover { color: var(--sm-ink); }
+.sm-q-card > .sm-q-answer.is-past { opacity: .7; }
 .sm-q-card > .sm-q-answer.is-lead { color: var(--sm-ink); font-size: 14px; line-height: 22px; }
 .sm-q-card > .sm-q-link { margin-bottom: 8px; }
 
@@ -872,6 +873,7 @@ button.sm-f-card { cursor: pointer; font: inherit; font-size: 13px; text-align: 
 .sm-q-title { align-items: flex-start; display: flex; gap: 12px; padding: 4px 0 2px; }
 .sm-q-title > div:first-child { min-width: 0; }
 .sm-q-title h1 { color: var(--sm-ink); font-size: 18px; font-weight: 600; line-height: 24px; margin: 0; overflow-wrap: anywhere; }
+.sm-q-title:has(> h1) { align-items: center; }
 .sm-q-title p { color: var(--text-secondary); font-size: 13px; line-height: 20px; margin: 2px 0 0; }
 .sm-q-list, .sm-q-fold { display: flex; flex-direction: column; gap: 14px; }
 .sm-q-list:empty { display: none; }
@@ -953,7 +955,6 @@ button.sm-w-row:hover .sm-w-text { color: var(--sm-ink); }
 button.sm-insp-changed { cursor: pointer; }
 button.sm-insp-changed:hover span { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 .sm-insp-changed span { display: block; overflow-wrap: anywhere; }
-.sm-insp-changed small { color: var(--text-secondary); font-size: 12.5px; }
 
 /* A run (scimapRun.js): its strip at the top of the message box, and the sheet that starts it. */
 .sm-r-bar { align-items: center; border-bottom: 1px solid var(--sm-line, #e4e7ee); display: flex; gap: 10px; margin: -4px -2px 10px -6px; min-height: 34px; padding: 0 0 9px 0; }
@@ -1041,19 +1042,17 @@ button.sm-insp-changed:hover span { text-decoration: underline; text-decoration-
 .sm-j-cost { color: var(--text-secondary); font-size: 12.5px; white-space: nowrap; }
 .sm-j-row.is-later .sm-j-name { color: var(--text-secondary); }
 .sm-j-month.is-off, .sm-j-list.is-off { opacity: .6; }
-.sm-j-foot { color: var(--text-secondary); font-size: 12.5px; margin: 4px 0 0; }
 
-.sm-j-away { background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.07); display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; padding: 14px 18px 6px; }
+.sm-j-away { background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.07); display: flex; flex-direction: column; margin-bottom: 8px; padding: 4px 8px 4px 12px; }
 /* The study pages show the same tasks and jobs: the card is for the notebook. */
 .sm-body.is-study .sm-j-away { display: none; }
-.sm-j-away-head { align-items: flex-start; display: flex; justify-content: space-between; }
-.sm-j-away-head h2 { color: var(--sm-ink); font-size: 16px; font-weight: 600; margin: 0; }
-.sm-j-away-head p { color: var(--text-secondary); font-size: 12.5px; margin: 2px 0 0; }
-.sm-j-away-rows { background: none; border: 0; box-shadow: none; gap: 0; padding: 0; }
-.sm-j-away-row { align-items: center; border-top: 1px solid var(--border-subtle); display: flex; gap: 12px; min-height: 58px; padding: 8px 0; }
+.sm-j-away-head { align-items: center; display: flex; gap: 8px; }
+.sm-j-away-line { align-items: center; background: none; border: 0; color: var(--sm-ink); cursor: pointer; display: flex; flex: 1; font: inherit; font-size: 13.5px; font-weight: 500; gap: 8px; min-height: 32px; min-width: 0; padding: 0; text-align: left; }
+.sm-j-away-rows { border-top: 1px solid var(--border-subtle); max-height: 34vh; overflow-y: auto; padding: 0 6px; }
+.sm-j-away-rows[hidden] { display: none; }
+.sm-j-away-row { align-items: center; border-top: 1px solid var(--border-subtle); display: flex; gap: 12px; min-height: 44px; padding: 6px 0; }
 .sm-j-away-row:first-child { border-top: 0; }
 .sm-j-away-row .sm-s-text { color: var(--sm-ink); font-size: 13.5px; line-height: 19px; }
-.sm-j-away-row small { color: var(--text-secondary); display: block; font-size: 12.5px; }
 .sm-j-badge { background: var(--sm-desk, #f4f5f8); border-radius: 6px; color: var(--text-secondary); flex: none; font-size: 12px; line-height: 20px; padding: 0 8px; }
 .sm-j-badge.is-changed { background: #e0f2fe; color: #075985; }
 

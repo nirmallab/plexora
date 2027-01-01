@@ -254,7 +254,7 @@ IN_SHORT = {
     "scimap_record_question": "write down a question, a hypothesis or rival, its test before it runs, or an objection",
     "scimap_save_file": "make a file: a paper figure of several plots, a written page, a plot, table, cells, data, or one row a patient with numbers named in words",
     "scimap_search_papers": "search papers, or the web when no paper covers it",
-    "scimap_show_cells": "close-ups of single cells of a type or cluster: are they really that, did a stain work",
+    "scimap_show_cells": "close-ups of a group's cells with their values, and the region they sit in: are they really that, did a stain work, where is it off",
     "scimap_test_question": "run a hypothesis's declared test and return the verdict",
     "scimap_use_viewer": "find and run what else Plexora does: single cells, focus and artifact checks, cells in an ROI, 3-D",
     "scimap_write_down": "note a decision, an approach that failed, or what the person said about their work or samples",
@@ -328,9 +328,16 @@ def _card_of(notebook_id):
     """What stands in for the dropped turns: the study's card (the objective, the question in hand with its
     hypotheses and words, what was tried, what waits on the person), so no question is lost to compaction."""
     def made(dropped):
+        from plexora.plugins.scimap.server import notes
         from plexora.plugins.scimap.server import profile as study_profile
 
-        return study_profile.card(notebook_id, budget=CARD_CHARS)
+        said = [study_profile.card(notebook_id, budget=CARD_CHARS)]
+        # Told once, in turns that may be among the dropped ones.
+        for head, held in (("What this person told you about this study's data:", notes.data_index(notebook_id)),
+                           ("What this person asked you to remember, in every notebook:", notes.person_index())):
+            if held:
+                said.append(f"{head}\n{held}")
+        return "\n\n".join(s for s in said if s)
 
     return made
 
@@ -529,9 +536,28 @@ def _backend_class():
             schema = json.loads(json.dumps(said["input_schema"]))
             for name in ("notebook_id", "confirm"):
                 (schema.get("properties") or {}).pop(name, None)
+            self._here(tool, schema)
             if "required" in schema:
                 schema["required"] = [r for r in schema["required"] if r not in ("notebook_id", "confirm")]
             return {**said, "description": words, "input_schema": schema}
+
+        def _here(self, tool, schema) -> None:
+            """A viewer tool's `project`, said as this notebook has it: one of its images, by name. As written it is "a name
+            `list_projects` returns", a tool this conversation does not have: asked for a picture of a region, the model read
+            that, left the tool alone and said it could not be made (2026-12-31)."""
+            given = (schema.get("properties") or {}).get("project")
+            if tool not in FROM_PLEXORA or given is None or self.chat is None:
+                return
+            from plexora.plugins.scimap.server import viewertools
+
+            names = viewertools.images(self.chat.notebook_id)
+            if not names:
+                return
+            given["description"] = "The image, as this notebook names it: " + ", ".join(names[:12]) + (
+                f", and {len(names) - 12} more" if len(names) > 12 else "") + "." + (
+                " Left out: this one." if len(names) == 1 else "")
+            if len(names) == 1 and "required" in schema:
+                schema["required"] = [r for r in schema["required"] if r != "project"]
 
         def permission(self, tool, arguments):
             """What a call may do. During a background job nobody is here to say yes: a call that would wait for it is
@@ -1189,6 +1215,11 @@ def _service_class():
                 self.note(cid, f"[What this person asked you to remember, in every notebook:\n{people}]" if people
                           else "[The notes about this person were removed.]")
                 facts["told_people"] = people
+            known = notes.data_index(self.notebook_id)
+            if known != (record.get("told_data") or ""):
+                self.note(cid, f"[What this person told you about this study's data. They know these samples; it is not "
+                               f"a result:\n{known}]" if known else "[The notes about this study's data were removed.]")
+                facts["told_data"] = known
             if facts:
                 self._telling[cid] = {**self._telling.get(cid, {}), **facts}
 

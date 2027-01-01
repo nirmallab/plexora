@@ -67,9 +67,9 @@ def test_planted_mistakes_are_found_and_right_labels_are_left_alone(cohort):
     document = store.load(cohort)
     work = notebooks.work_of(document, document.get("data_current"))
     said = " ".join(d["seen"] for d in secondlook._labels(work, "phenotype", document))
-    assert "image_04: B cell and Macrophage look swapped" in said or "image_04: Macrophage and B cell look swapped" in said
+    assert "image_04: B cells and Macrophage cells look swapped" in said or "image_04: Macrophage cells and B cells look swapped" in said
     assert "image_09 has no Treg" in said
-    assert "Stroma look like Tumor" in said and "In every image" in said
+    assert "Stroma cells look like Tumor cells" in said and "In every image" in said
     assert secondlook._labels(work, "truth", document) == []
 
 

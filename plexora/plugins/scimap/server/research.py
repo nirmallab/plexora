@@ -317,7 +317,7 @@ def home(notebook_id) -> dict:
                 continue
             open_.append({"text": q["text"], "detail": main["said"] if main and main["status"] != "untested" else None,
                           "notebook": one, "question": q["id"], "hypothesis": (main or {}).get("id"),
-                          "badge": {k: main[k] for k in ("shown", "word", "tone")} if main else words.badge("untested")})
+                          "badge": {k: main[k] for k in ("shown", "word", "tone")} if main else q["badge"]})
     established.sort(key=lambda r: (not r["pinned"], words.ORDER.index(r["badge"]["shown"])))
     count, unit = _patients(mine["notebooks"])
     from plexora.plugins.scimap.server import opportunities

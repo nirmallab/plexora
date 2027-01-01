@@ -104,6 +104,24 @@ def _write_index(index: dict) -> None:
     tmp.replace(path)
 
 
+def library_id() -> str:
+    """This library's own id, made once: a prepared file says which library made it (working._record), so that another
+    one on the same folder can tell the file is not its own."""
+    path = root() / "library.json"
+    with _index_lock:
+        try:
+            held = json.loads(path.read_text()).get("id")
+        except (OSError, ValueError, AttributeError):
+            held = None
+        if not held:
+            held = "lib_" + secrets.token_hex(8)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".json.part")
+            tmp.write_text(json.dumps({"id": held}))
+            tmp.replace(path)
+        return held
+
+
 def notebook_dir(notebook_id) -> Path:
     """The notebook's own folder: its database, selections and versions."""
     if not valid_id(notebook_id):

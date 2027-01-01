@@ -131,11 +131,12 @@ def sameLesson(a: str, b: str) -> bool:
 
 def learn(store, text: str, *, kind: str = "failed", applies: str = "", function: str | None = None,
           dataset: str | None = None, about=(), refs=(), by="system", scope: str = "study",
-          signal: str | None = None, key: str | None = None) -> dict:
+          signal: str | None = None, key: str | None = None, more: dict | None = None) -> dict:
     """A lesson, kept once: one that says the same about the same function and
     dataset is counted (`times`), not repeated. `signal`: what raised it (a
     person rejecting a claim, say); `key`: written once however often it is
-    called with the same key (the event it was read from)."""
+    called with the same key (the event it was read from). `more`: fields to
+    keep with it."""
     text = _text(text, "lesson")
     if kind not in LESSON_KINDS:
         raise ActionError("invalid_input", f"a lesson is one of {list(LESSON_KINDS)}, not {kind!r}")
@@ -156,7 +157,7 @@ def learn(store, text: str, *, kind: str = "failed", applies: str = "", function
                                    "state": "kept", "by": actor, "props": {
                                        "applies": " ".join(str(applies or "").split())[:500] or None,
                                        "function": function, "dataset": dataset, "times": 1,
-                                       "scope": scope, "signal": signal, "refs": list(refs)[:20]}})
+                                       "scope": scope, "signal": signal, "refs": list(refs)[:20], **(more or {})}})
         for node_id in dict.fromkeys(about or ()):
             _edge(tx, lid, node_id, "learned_from")
         return {"id": lid, "new": True}
@@ -212,7 +213,8 @@ def card(reader) -> dict:
                             **{k: (n.get("props") or {}).get(k) for k in keys}}
     return {"objective": row(held, "why", "success") if held else None,
             "decisions": [row(n, "why", "instead") for n in reader.nodes("decision")][-8:],
-            "lessons": [row(n, "applies", "function", "dataset", "times", "scope") for n in reader.nodes("lesson")][-8:],
+            "lessons": [{**row(n, "applies", "function", "dataset", "times", "scope"), "kind": n.get("kind")}
+                        for n in reader.nodes("lesson")][-8:],
             "resources": [{**row(n, "source", "license", "public"), "kind": n.get("kind")}
                           for n in reader.nodes("resource")][:20],
             "revision": reader.revision()}

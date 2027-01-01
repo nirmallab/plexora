@@ -415,6 +415,7 @@ def _labels_read(path, prepared, column, stamp, image, markers, layer, species) 
     import numpy as np
     import pandas as pd
 
+    from plexora.plugins.scimap.server import headlines
     from plexora.plugins.scimap.server.adapter import scimappro
 
     layer, modality = layer
@@ -447,25 +448,26 @@ def _labels_read(path, prepared, column, stamp, image, markers, layer, species) 
         # Some T cells look like CD8 T cells by nature; not where the image has no CD8 T cell of its own.
         if _related(kin, kind, other) and (r.odd == "every image" or held[kinds.index(other), images.index(where)]):
             continue
+        these, those = headlines.cells_of(kind), headlines.cells_of(other)
         if r.odd == "every image":
             if (kind, other) in told:
                 continue
             told.add((kind, other))
-            seen = f"In every image, about {_pct(r.usual)} of the {kind} look like {other} ({r.markers})."
-            short, weight, about = f"{kind}: {_pct(r.usual)} look like {other}, in every image.", r.usual, [kind]
+            seen = f"In every image, about {_pct(r.usual)} of the {these} look like {those} ({r.markers})."
+            short, weight, about = f"{these}: {_pct(r.usual)} look like {those}, in every image.", r.usual, [kind]
         else:
             total = int(held[kinds.index(kind), images.index(where)])
             swapped = both.get((other, where, kind))
-            short, about = f"{where}: {_pct(r.share)} of {kind} look like {other}.", [kind, other]
+            short, about = f"{where}: {_pct(r.share)} of {these} look like {those}.", [kind, other]
             if swapped is not None and swapped.odd == "this image" and min(r.share, swapped.share) > 0.5:
                 if (other, where, kind) in told:
                     continue
                 told.add((kind, where, other))
-                short = f"{where}: {kind} and {other} look swapped."
-                seen = (f"{where}: {kind} and {other} look swapped. {_pct(r.share)} of its {total:,} {kind} look like {other}, and "
-                        f"{_pct(swapped.share)} of its {other} like {kind}; {_pct(r.usual)} in the usual image.")
+                short = f"{where}: {these} and {those} look swapped."
+                seen = (f"{where}: {these} and {those} look swapped. {_pct(r.share)} of its {total:,} {these} look like {those}, and "
+                        f"{_pct(swapped.share)} of its {those} like {these}; {_pct(r.usual)} in the usual image.")
             else:
-                seen = f"{where}: {_pct(r.share)} of its {total:,} {kind} look like {other} ({r.markers}), against {_pct(r.usual)} in the usual image."
+                seen = f"{where}: {_pct(r.share)} of its {total:,} {these} look like {those} ({r.markers}), against {_pct(r.usual)} in the usual image."
             weight = r.share
         out.append({"id": _mark("label", column, kind, where if r.odd != "every image" else "", other, round(weight, 1)), "marker": "",
                     "about": about, "where": where if r.odd != "every image" else "", "weight": weight, "seen": f"{column}: {seen}", "short": short,

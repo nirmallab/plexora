@@ -5727,10 +5727,13 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
     white-space: nowrap;
 }
 
-.sm-view .sm-view-title span {
+/* What a figure is made from is read whole: on a second line where one is too short for it. */
+.sm-view .sm-view-title span:not(.sm-vtag) {
     font-size: 11.5px;
     line-height: 16px;
     max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
 }
 
 .sm-view-chips {

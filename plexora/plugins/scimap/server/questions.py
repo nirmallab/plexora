@@ -534,6 +534,22 @@ def _same(notebook_id, declared) -> dict | None:
     return None
 
 
+def same_test(one, other) -> bool:
+    """Whether two declared tests are one: the same analysis of the same rows, read between the same groups, whichever
+    way each expects it to go."""
+    return bool(one and other) and all((one.get(k) or None) == (other.get(k) or None) for k in (
+        "tool", "params", "between", "only", "row", "than", "group"))
+
+
+def tested_as(notebook_id, given) -> dict | None:
+    """The hypothesis that declares the same test as `given` (`same_test`), or None."""
+    try:
+        declared = _declared(notebook_id, given)
+    except RunError:  # said where it is written down
+        return None
+    return next((h for h in load(notebook_id)["hypotheses"].values() if same_test(h.get("test"), declared)), None)
+
+
 # -- what the data says ----------------------------------------------------------------------
 
 
@@ -1006,7 +1022,8 @@ def ledger(notebook_id, shown=None) -> dict:
     if not book["questions"]:
         if shown is not None:
             _to_date(notebook_id, shown)  # its steps are evidence for the study's other notebooks
-        return {"questions": [], "counts": {"all": 0, "answered": 0, "open": 0, "outdated": 0}, "free": []}
+        return {"questions": [], "counts": {"all": 0, "answered": 0, "open": 0, "outdated": 0}, "free": [],
+                "order": [], "settled": 0}
     book = _settled(notebook_id, book)
     shown = shown or notebooks.view(notebook_id)
     cells = {c["id"]: c for c in shown["notebook"]["cells"]}
@@ -1023,6 +1040,9 @@ def ledger(notebook_id, shown=None) -> dict:
     except Exception:  # noqa: BLE001 -- the ledger stands without the ideas
         read_off = []
     _to_date(notebook_id, shown)
+    from plexora.plugins.scimap.server import profile
+
+    past = profile.told_then(notebook_id)
     record_of.keep_verdicts(notebook_id, verdicts)
     kept, held = record_of.marks(notebook_id), record_of._held(notebook_id)
     out = []
@@ -1061,6 +1081,7 @@ def ledger(notebook_id, shown=None) -> dict:
             answer = {**{k: answer.get(k) for k in ("text", "conversation", "turn")}, "steps": [
                 {"cell_id": c, "number": numbers[c], "name": agentsteps.step_name(cells[c]),
                  "outdated": cells[c]["state"] == "outdated"} for c in answer["steps"] if c in cells]}
+            answer["past"] = past(answer["text"], q["answer"].get("at"))
             answer["untested"] = any(_described_only(notebook_id, cells[s["cell_id"]]) for s in answer["steps"])
         out.append({**{k: q.get(k) for k in ("id", "text", "by", "at", "state", "note")}, "hypotheses": rows,
                     "answer": answer, "status": _state(q, rows, answer), "trend": _trend(rows),
@@ -1083,7 +1104,20 @@ def ledger(notebook_id, shown=None) -> dict:
     except Exception:  # noqa: BLE001 -- the ledger stands without the count
         log.warning("the comparisons of %s were not counted", notebook_id, exc_info=True)
         tried = None
-    return {"questions": out, "counts": counts, "why": why, "tried": tried}
+    return {"questions": out, "counts": counts, "why": why, "tried": tried, **_order(out, book)}
+
+
+def _order(out, book) -> dict:
+    """The order the page shows the questions in: those the data settled, then the others, then those whose answer no
+    longer holds, the latest first in each. `settled`: how many lead, which are always shown."""
+    at = {q["id"]: max(q.get("at") or 0, (q.get("answer") or {}).get("at") or 0) for q in book["questions"]}
+
+    def place(q):
+        main = [r for r in q["hypotheses"] if r["role"] == "main"] or q["hypotheses"]
+        return 0 if any(r["status"] in ("supported", "against") for r in main) else 2 if q["status"] == "outdated" else 1
+
+    return {"order": [q["id"] for q in sorted(out, key=lambda q: (place(q), -at.get(q["id"], 0)))],
+            "settled": sum(place(q) == 0 for q in out)}
 
 
 def _leans(v) -> int:
@@ -1101,7 +1135,7 @@ def _badge(q, rows, answer) -> dict | None:
 
     if rows:
         return words.badge(words.question(rows))
-    if answer and any(s["outdated"] for s in answer["steps"]):
+    if answer and (answer.get("past") or any(s["outdated"] for s in answer["steps"])):
         return words.badge("outdated")
     return None if answer or q.get("state") == "closed" else words.badge("untested")
 
@@ -1138,6 +1172,8 @@ def _limits(v) -> list:
 
 def _state(q, rows, answer=None) -> str:
     if any(r["status"] == "outdated" for r in rows) or answer and any(s["outdated"] for s in answer["steps"]):
+        return "outdated"
+    if answer and answer.get("past") and not rows:  # a tested hypothesis stands on its step, whatever was said of it
         return "outdated"
     if q.get("state") == "closed":
         return "answered"

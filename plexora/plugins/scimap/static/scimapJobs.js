@@ -1,9 +1,9 @@
 // Background jobs (server/jobs.py): one page of switches under the study's home, the
-// month's spending and limit beside them; and "While you were away", a card above the
+// month's spending and limit beside them; and "While you were away", a line above the
 // message box that says once what the jobs did since the person was last here.
 window.ScimapJobs = (function () {
     "use strict";
-    const { h, icon, button } = window.ScimapDom;
+    const { h, icon, button, iconButton } = window.ScimapDom;
     const API = window.ScimapApi;
     const Study = window.ScimapStudy;
     const HEART_MS = 60000;
@@ -35,8 +35,8 @@ window.ScimapJobs = (function () {
         const hours = button(HOURS[j.hours] === HOURS.any ? "Any time" : "Nights", { onclick: (e) => home.ws.menu(e.currentTarget,
             Object.entries(HOURS).map(([key, label]) => ({ label, current: key === j.hours, icon: key === j.hours ? "check" : null, onSelect: () => set(home, { hours: key }) }))) });
         return [
-            h("div.sm-q-title", null, h("div", null, h("h1", null, "Background jobs"),
-                h("p", null, j.on ? "On while Plexora is open" : "All off")), h("span.sm-spacer"), master.node),
+            h("div.sm-q-title", null, h("h1", { "data-tooltip": "They run while Plexora is open. Anything that needs your yes waits in For you." }, "Background jobs"),
+                h("span.sm-spacer"), master.node),
             h("section.sm-q-card.sm-j-month" + (j.on ? "" : ".is-off"), null,
                 h("div.sm-j-spent", null, h("p", null, h("strong", null, n(j.used)), " of " + n(j.limit) + " credits this month"),
                     h("span.sm-j-meter", { role: "img", "aria-label": Math.round(share * 100) + "% of the monthly limit used" },
@@ -49,7 +49,6 @@ window.ScimapJobs = (function () {
                 return h("div.sm-j-row" + (row.can ? "" : ".is-later"), null, h("span.sm-j-name", null, row.name),
                     h("span.sm-j-cost", { "data-tooltip": row.why || null }, row.can || row.on ? row.cost : "Not yet"), sw.node);
             })),
-            h("p.sm-j-foot", null, "Jobs run while Plexora is open. Anything that needs your yes waits in For you."),
         ];
     };
 
@@ -78,16 +77,25 @@ window.ScimapJobs = (function () {
             const action = go.tasks ? button("Answer", { kind: "primary", onclick: () => { close(); window.ScimapTasks && window.ScimapTasks.open(ws); } })
                 : go.question ? button("Look", { onclick: () => { close(); ws.questions.show("research"); } })
                     : go.step ? button("Look", { onclick: () => { close(); ws.questions.show("steps"); ws.questions.openStep(go.step); } }) : null;
-            return h("div.sm-j-away-row", null, h("div.sm-s-text", null, r.text, h("small", null, [r.by, r.detail].filter(Boolean).join(" · "))),
+            return h("div.sm-j-away-row", null, h("div.sm-s-text", { "data-tooltip": [r.by, r.detail].filter(Boolean).join(" · ") || null }, r.text),
                 r.badge ? h("span.sm-j-badge" + (r.badge === "Changed" ? ".is-changed" : ""), null, r.badge) : null, action);
         };
-        const tail = away.tasks ? [h("div.sm-j-away-row", null, h("div.sm-s-text", null, "Waiting for you", h("small", null, away.tasks + (away.tasks === 1 ? " task" : " tasks") + " for you")),
-            button("Answer", { kind: "primary", onclick: () => { close(); window.ScimapTasks && window.ScimapTasks.open(ws); } }))] : [];
+        // One line over the message box until it is opened: what is read on the page stays in sight.
+        const rows = h("div.sm-j-away-rows", { hidden: true }, away.rows.slice(-6).reverse().map(row));
+        const many = away.rows.length;
+        const line = h("button.sm-j-away-line", { type: "button", "aria-expanded": "false",
+            "data-tooltip": "Since " + since(away.since) + (away.credits ? " · " + n(away.credits) + " credits" : ""),
+            onclick: () => {
+                rows.hidden = !rows.hidden;
+                line.setAttribute("aria-expanded", String(!rows.hidden));
+                line.firstChild.replaceWith(icon(rows.hidden ? "chevR" : "chevD", "xs"));
+            } }, icon("chevR", "xs"), h("span", null, "While you were away"), h("span.sm-j-badge", null, many + (many === 1 ? " update" : " updates")));
         const node = h("section.sm-j-away", { role: "status" },
-            h("div.sm-j-away-head", null, h("div", null, h("h2", null, "While you were away"),
-                h("p", null, "Since " + since(away.since) + (away.credits ? " · " + n(away.credits) + " credits" : ""))),
-            button("Close", { kind: "quiet", onclick: close })),
-            h("div.sm-q-card.sm-j-away-rows", null, away.rows.slice(-6).reverse().map(row), ...tail));
+            h("div.sm-j-away-head", null, line,
+                away.tasks ? button("Answer " + away.tasks + (away.tasks === 1 ? " task" : " tasks"), { class: "sm-btn-sm", kind: "primary",
+                    onclick: () => { close(); window.ScimapTasks && window.ScimapTasks.open(ws); } }) : null,
+                iconButton("x", "Close", close)),
+            rows);
         return node;
     }
 
