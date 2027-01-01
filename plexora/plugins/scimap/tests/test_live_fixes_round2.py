@@ -200,9 +200,11 @@ def test_an_answer_says_what_the_page_holds_against_its_claim(world, monkeypatch
 def test_the_note_that_sends_an_answer_back_keeps_the_rest_of_it(world, monkeypatch):  # noqa: F811
     from plexora.plugins.scimap.server import assistant
 
-    monkeypatch.setattr(answercheck, "after_answer", lambda *a, **k: {"doubts": [{"text": "x is 9", "rule": "number", "why": "9 is not in step 2."}]})
+    monkeypatch.setattr(answercheck, "after_answer", lambda *a, **k: {"doubts": [{"text": "x is 9", "rule": "direction", "outcome": "contradicted", "why": "It is the other way round."}]})
     note = assistant._answer_problem(world.id)("x is 9")  # noqa: SLF001
-    assert "every warning" in note and "saying only what they hold" not in note and "9 is not in step 2." in note
+    assert "every warning" in note and "saying only what they hold" not in note and "It is the other way round." in note
+    monkeypatch.setattr(answercheck, "after_answer", lambda *a, **k: {"doubts": [{"text": "x is 9", "rule": "number", "outcome": "unresolved", "why": "9 is not in step 2."}]})
+    assert assistant._answer_problem(world.id)("x is 9") is None  # noqa: SLF001
 
 
 # -- run again ------------------------------------------------------------------------------------
@@ -249,3 +251,81 @@ def test_a_distance_against_chance_is_labelled_log2_where_it_is_read():
 
     assert results._result_pairs({"display": {"result": {"tool": "distance", "chance": True}}}, {})["logged"]  # noqa: SLF001
     assert '(pairs or {}).get("logged")' in inspect.getsource(results.compare_summary)
+
+
+# -- evidence is checked, science is not ----------------------------------------------------------
+
+
+def _outcomes(nb, text):
+    return {d["rule"]: d["outcome"] for d in answercheck.check(nb, text)["doubts"]}
+
+
+def test_only_what_the_results_contradict_sends_an_answer_back(world, monkeypatch):  # noqa: F811
+    """Owner, 2026-12-31: an unresolved claim is looked into, never refused. In two live runs none of the 26 numbers
+    that sent an answer back was wrong."""
+    _look(monkeypatch)
+    held, out = _supported(world.id)
+    assert _outcomes(world.id, "Macrophages are at 87.31% in responders [step 2].").get("number") == "unresolved"
+    held.ended(out)
+    other = next(a for a in _images(world.id).values() if a != "responder")
+    wrong = _outcomes(world.id, f"Macrophages are higher in the responder than in the {other} arm.")
+    assert wrong.get("direction") == "contradicted"
+
+
+def test_a_claim_may_be_told_more_carefully_than_the_page_but_not_less():
+    claim = {"text": "Macrophages are higher", "test": {"row": ["Macrophage"]}, "said": "p 0.3, across 12 patients.",
+             "objections": [], "steps": []}
+    weak = answercheck._verdicts([{**claim, "word": "Weak", "shown": "weak"}], ["The macrophage difference is significant."], set())  # noqa: SLF001
+    held = answercheck._verdicts([{**claim, "word": "Supported in one cohort", "shown": "one_cohort"}],  # noqa: SLF001
+                                 ["The macrophage difference is only a trend."], set())
+    assert [d["rule"] for d in weak] == ["overstated"] and "p 0.3" in weak[0]["why"] and "overstated" in answercheck.CONTRADICTED
+    assert [d["rule"] for d in held] == ["verdict"] and "verdict" not in answercheck.CONTRADICTED
+
+
+def test_a_sentence_about_another_cell_type_is_not_about_the_claim():
+    claim = {"text": "T cells are higher", "test": {"row": ["T cell"]}, "said": "", "objections": [], "steps": [],
+             "word": "Weak", "shown": "weak"}
+    told = lambda s: answercheck._verdicts([claim], [s], {"CD8 T cell", "T cell", "B cell"})  # noqa: SLF001, E731
+    assert not told("The CD8 T cell difference is significant.")
+    assert not told("B cells are significant, unlike T cells.")
+    assert told("The T cell difference is significant.")
+
+
+def test_what_a_look_at_cells_said_is_known_and_an_old_step_is_not():
+    from plexora.plugins.scimap.server import assistant
+
+    nb = "nb_given"
+    answercheck.given(nb, {"ok": True, "result": {"cells": {"n": 24, "share_dim": .4173}, "grid": [[i + .77 for i in range(900)]]}})
+    assert .4173 in answercheck._GIVEN[nb] and 24 in answercheck._GIVEN[nb]  # noqa: SLF001
+    assert 500.77 not in answercheck._GIVEN[nb]  # noqa: SLF001
+    assert {"scimap.analyze", "scimap.step.look", "scimap.notebook.read"} <= set(assistant.IN_STEPS)
+    assert "scimap.cells.show" not in assistant.IN_STEPS
+
+
+def test_later_turns_read_what_was_planned_before_the_screen_around_it(world, monkeypatch):  # noqa: F811
+    """Live run: "No difference between the groups passes: of 109 pairs..." was read, turns later, as the answer to the
+    one pair that was asked about and holds."""
+    from plexora.plugins.scimap.server import agentsteps
+
+    _look(monkeypatch)
+    held, out = _supported(world.id)
+    held.ended(out)
+    row = questions.verdict_of(world.id, held.ids[0])
+    cell = row["steps"][-1]["cell_id"]
+    said = agentsteps.digest(world.id, cell)["result"]
+    assert said.startswith("Written down before it ran: ") and row["said"] in said
+    line = next(s for s in agentsteps.outline(world.id)["steps"] if "Written down before it ran: " in str(s))
+    assert row["word"] in str(line)
+
+
+def test_a_question_is_quoted_in_the_outline(world):  # noqa: F811
+    """"P05, which image had a fold" came back as a fold in P05."""
+    questions.record(world.id, "question", text="Does the fold in P05 matter?")
+    assert "asked: \u201cDoes the fold in P05 matter?\u201d" in questions.brief(world.id)[0]
+
+
+def test_a_scripts_test_may_be_written_down_between_groups(world):  # noqa: F811
+    """"The result of Python is not compared between groups" refused the one way to declare a test of a script."""
+    declared = questions._declared(world.id, {"tool": "python", "row": ["Macrophage"], "expect": "higher",  # noqa: SLF001
+                                              "group": "responder", "between": {"by": "arm"}})
+    assert declared["between"] is None and questions._groups_by(declared) == "arm"  # noqa: SLF001

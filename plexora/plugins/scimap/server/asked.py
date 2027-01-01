@@ -272,7 +272,8 @@ def second_look(notebook_id, ids) -> dict:
     """A doubt the second look raised about the labels or gates a hypothesis rests on (secondlook.py) is an objection to
     it, written by code. One in some images only is answered by code too, where it can be: the test without those images
     (withoutthem.py). Where the result holds without them the objection is dealt with; else it stays open and holds the
-    hypothesis's word down until somebody deals with it. Asked whenever a test has run, the first time or again.
+    hypothesis's word down until somebody looks and deals with it: what cells it counted is the data's integrity, which
+    sets the highest word a result may carry, whatever its p value. Asked whenever a test has run, the first time or again.
     `{hypothesis: what to say of it}`."""
     from plexora.plugins.scimap.server import questions, secondlook
 

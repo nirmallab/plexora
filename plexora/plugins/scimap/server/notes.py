@@ -259,13 +259,17 @@ def say(notebook_id, do, *, text=None, why=None, instead=(), id=None, applies=No
 
 def _settle(notebook_id, id_, text, by) -> dict:
     """Something noticed in the data, looked at: it is not said again with every result that rests on it."""
-    from plexora.plugins.scimap.server import notebooks, secondlook
+    from plexora.plugins.scimap.server import notebooks, questions, secondlook
 
     known = {d["id"]: d["seen"] for d in secondlook.everywhere(notebook_id)["doubts"]}
     if id_ not in known:
         raise _bad(f"`id` is one of what is noticed now: {', '.join(known)}." if known else "Nothing noticed is open.")
     notebooks.apply_ops(notebook_id, [{"op": "settle_doubt", "id": id_, "seen": known[id_], "text": text, "by": by or {}}])
-    return {"id": id_, "settled": text}
+    # What it held down is let go of as the questions are read: the answer then says what the page says.
+    ids = {c["hypothesis"] for c in questions.load(notebook_id)["critiques"] if c.get("doubt") == id_}
+    claims = [{"text": h["text"], "verdict": h["word"], "why": h["said"]} for q in questions.ledger(notebook_id)["questions"]
+              for h in q["hypotheses"] if h["id"] in ids] if ids else []
+    return {"id": id_, "settled": text, **({"claims_now": claims} if claims else {})}
 
 
 def _names_this_data(notebook_id, text) -> bool:

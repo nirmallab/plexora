@@ -169,6 +169,9 @@ def _declared(notebook_id, given) -> dict | None:
     places = not between and _in_places(tool, params)
     if places and not given.get("group"):
         raise RunError("invalid_input", "Name the place that should be higher or lower, as `group`.")
+    of = None
+    if tool == "python" and between:    # its own test, between the groups named: it is read from the table it leaves
+        of, between = {"by_column": between["by"]}, None
     if tool == "python" and not between and not given.get("group"):
         raise RunError("invalid_input", "Name the group of the script's table that should be higher or lower, as `group`.")
     # A Python step tests only through the table it leaves (`pystep.test_of`); until it runs, that is its declaration.
@@ -193,7 +196,7 @@ def _declared(notebook_id, given) -> dict | None:
     if between and not group:
         raise RunError("invalid_input", "Name the group that should be higher or lower.")
     only = given.get("only") if isinstance(given.get("only"), dict) and given["only"] else None
-    return {"tool": tool, "params": params, "between": between, **({"only": only} if only else {}),
+    return {"tool": tool, "params": params, "between": between, **(of or {}), **({"only": only} if only else {}),
             "row": row[:3], "expect": expect, "group": group,
             "why": " ".join(str(given.get("why") or "").split())[:300] or None}
 
@@ -238,7 +241,7 @@ _COMPARING = ("compare", "association", "survival", "mixed_model")
 def _groups_by(declared) -> str | None:
     """The sample column a declared test compares by: beside the analysis (`between`), or the setting of a step that is
     itself a comparison."""
-    return (declared.get("between") or {}).get("by") or (
+    return (declared.get("between") or {}).get("by") or declared.get("by_column") or (
         (declared.get("params") or {}).get("by") if declared.get("tool") in _COMPARING else None)
 
 
@@ -1004,6 +1007,10 @@ def _settled(notebook_id, book) -> dict:
                          addressed_at=said.get("at"), note=said["text"])
             else:
                 c.update(state="open", settled=None, addressed_by=None, addressed_at=None, note=None)
+        for one in {c["hypothesis"] for c in now["critiques"] if c["id"] in turned}:
+            # Every image looked at and right: what the test gives without them is no longer worth saying.
+            if all(c.get("settled") for c in now["critiques"] if c["hypothesis"] == one and c.get("doubt")):
+                now["hypotheses"][one]["without"] = None
 
     _change(notebook_id, work)
     return load(notebook_id)
@@ -1411,13 +1418,27 @@ def verdict_of(notebook_id, hypothesis_id) -> dict:
     raise RunError("invalid_input", "That hypothesis is no longer in the notebook.")
 
 
+def planned(notebook_id, shown=None) -> dict:
+    """`{step: what the tests written down for it found}`: told before the step's own headline wherever a result is read
+    again. "No difference between the groups passes" is about a screen of 109 pairs, and was read, turns later, as the
+    answer to the one that was asked (live test, 2026-12-31: "the step that tests it found no difference")."""
+    out: dict = {}
+    for q in ledger(notebook_id, shown)["questions"]:
+        for h in q["hypotheses"]:
+            if h["status"] in ("supported", "against", "unsettled") and h["steps"] and not (h["test"] or {}).get("supposed"):
+                out.setdefault(h["steps"][-1]["cell_id"], []).append(f"\u201c{h['text']}\u201d: {h['word']}. {h['said']}")
+    return {cell: "Written down before it ran: " + " ".join(said) + " For what was not written down, the whole table: "
+            for cell, said in out.items()}
+
+
 def brief(notebook_id, shown=None) -> list:
-    """The questions in a few lines, for the notebook's outline."""
+    """The questions in a few lines, for the notebook's outline. A question is quoted: what somebody asked says nothing
+    of the data ("P05, which image had a fold" came back as a fold in P05)."""
     out = []
     for q in ledger(notebook_id, shown)["questions"]:
         said = "; ".join(f"[{h['id']}] {h['text']} ({h['role']}): {h['word'].lower()}. {h['said']}"
                          for h in q["hypotheses"])
-        out.append(f"[{q['id']}] {q['text']} ({q['status']})" + (f" -- {said}" if said else ""))
+        out.append(f"[{q['id']}] asked: \u201c{q['text']}\u201d ({q['status']})" + (f" -- {said}" if said else ""))
     return out
 
 
