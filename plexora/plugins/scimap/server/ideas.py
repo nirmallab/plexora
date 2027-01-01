@@ -121,10 +121,12 @@ WRITE_SYSTEM = (
     "findings say it.\n"
     "`summary`: 45 words at most, two or three sentences, on what the findings say about the tissue, the most "
     "important first: what the cells do and where they sit, as you would tell a colleague. No list of every finding. "
-    "Claim no more than a finding's mark, or a hypothesis's word, allows. Say nothing the findings do not show.\n"
-    "`titles`: for a finding whose line reads like an analysis, `finding` its id and `title` one sentence about the "
-    "tissue, 18 words at most, with the finding's own words for its size and its direction. Leave out a finding "
-    "that already reads plainly.\n"
+    "Claim no more than a finding's mark, or a hypothesis's word, allows, and say what you read into a finding as "
+    "a reading, not as shown. Say nothing the findings do not show.\n"
+    "`titles`: for a finding whose line reads like an analysis, `finding` its id and `title` one sentence, 18 words at "
+    "most, that states only what was measured: which cells, where, and which way, with the finding's own words for "
+    "its size. No cause, reason or meaning in a title: that is for the summary. Leave out a finding that already "
+    "reads plainly.\n"
     "`ideas`: three to five biological questions these findings raise, the most useful first. Think as a biologist: "
     "what could explain a finding, what else could give the same pattern (a technical artifact counts), what it "
     "predicts elsewhere in this tissue. Which analysis would answer it is matched afterwards: do not think of one. "
@@ -538,6 +540,10 @@ def earlier_shown(kept, sources) -> dict | None:
             "paper": {"url": source.get("url"), "text": named, "title": source.get("title")} if source.get("url") else None}
 
 
+#: The longest title a finding is given, in words: the length its instruction asks for.
+TITLE_WORDS = 18
+
+
 def kept_titles(said, found, plain) -> dict:
     """A reply's rewordings of the findings, `{finding key: title}`: one sentence with no figure in it, which keeps the
     words code picked for the size (`plain`: each finding's own line, by key)."""
@@ -547,8 +553,9 @@ def kept_titles(said, found, plain) -> dict:
     for one in (said or {}).get("titles") or ():
         at = re.match(r"F(\d+)$", str((one or {}).get("finding") or "").strip())
         title = _plain((one or {}).get("title"), 220)
-        if not at or not 0 < int(at.group(1)) <= len(found) or not title or any(ch.isdigit() for ch in title):
-            continue
+        if not at or not 0 < int(at.group(1)) <= len(found) or not title or any(ch.isdigit() for ch in title) \
+                or len(title.split()) > TITLE_WORDS:
+            continue  # what was measured fits the length asked for: a longer one says more than that
         key = found_key(found[int(at.group(1)) - 1])
         size = sizes.phrase_in(plain.get(key))
         if (size and size not in title.casefold()) or sizes.amounts_in(title) - sizes.amounts_in(plain.get(key)):

@@ -1167,7 +1167,7 @@ def ledger(notebook_id, shown=None) -> dict:
             last = (mark.get("words") or [None])[-1]
             rows.append({
                 "id": hid, "text": h["text"], "role": h["role"], "by": h.get("by"), "status": v["status"],
-                **words.badge(word), "reason": words.why(word, v, mark.get("assessment"), held=bool(open_ones)),
+                **words.badge(word, bool(beside)), "reason": words.why(word, v, mark.get("assessment"), held=bool(open_ones)),
                 "mark": words.noticed(beside),
                 # When it came to read as it does now: what was written of it before then may say otherwise.
                 "since": None if word not in words.FINDINGS or word == "untested" and not last
@@ -1375,7 +1375,8 @@ def graph(notebook_id, shown=None, asked=None, found=None, thinking=None) -> dic
     for q in book["questions"]:
         beside = q.get("mark")
         nodes.append({"id": q["id"], "column": "question", "text": q["text"], "status": q["status"],
-                      "badge": {**q["badge"], "page": f"{q['badge']['page']} \u00b7 {beside['word']}", "page_tone": beside["tone"]}
+                      "badge": {**q["badge"], "page": f"{wording.page(q['badge']['shown'], True)['page']} \u00b7 {beside['word']}",
+                                "page_tone": beside["tone"]}
                       if beside and q["badge"] else q["badge"]})
         tested = {s["cell_id"] for h in q["hypotheses"] for s in h["steps"]}
         for step in (q["answer"] or {}).get("steps") or ():

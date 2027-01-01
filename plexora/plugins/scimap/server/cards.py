@@ -184,6 +184,12 @@ def _agreed(row) -> str | None:
     return f"This was true in all {of} {unit}." if with_it == of else f"This was true in {with_it} of {of} {unit}."
 
 
+def _one_study(row) -> str:
+    """The limit of a result tested in one notebook's patients, which the page's word alone no longer says."""
+    agreed = _agreed(row) if row else None
+    return f"{agreed[:-1]}; not yet repeated in another study." if agreed else _MEANS["one_cohort"]
+
+
 def _missed(row) -> str:
     n = (row or {}).get("smallest")
     if isinstance(n, (int, float)) and n >= 1 and row.get("against"):
@@ -194,7 +200,7 @@ def _missed(row) -> str:
 #: One sentence on what a word means here, or its limit. No figure in any of them.
 _MEANS = {
     "supported": "It holds in patients from more than one cohort.",
-    "one_cohort": "It has not been repeated in other samples yet.",
+    "one_cohort": "Tested in this study only, not yet repeated in another.",
     "weak": "It points that way, but not enough to be sure.",
     "mixed": "Results disagree between parts of the samples.",
     "against": "A test that could have shown it went the other way.",
@@ -205,9 +211,11 @@ _MEANS = {
 
 
 def said(h) -> dict:
-    """A step's finding (a highlight of story.py) as the page says it: `{title, sentence}`."""
+    """A step's finding (a highlight of story.py) as the page says it: `{title, sentence, built}`. `built`: the title
+    was put together here from what was measured, so nobody's rewording replaces it."""
     row = h.get("row") or {}
-    title = (_between(row, h["tool"], (h.get("groups") or {}).get("about")) if row and h.get("groups") else None) or h["title"]
+    built = _between(row, h["tool"], (h.get("groups") or {}).get("about")) if row and h.get("groups") else None
+    title = built or h["title"]
     head, colon, tail = title.partition(": ")
     if colon and tail[:1].isdigit():
         title = head  # the figure a headline ends on is in the step, not in the sentence
@@ -218,10 +226,10 @@ def said(h) -> dict:
     elif strength == "trend":
         sentence = agreed[:-1] + ", too few to test." if agreed else "Every sample goes the same way, but there are too few to test."
     elif strength == "tested":
-        sentence = agreed or _MEANS["one_cohort"]
+        sentence = _one_study(row)
     else:
         sentence = _MEANS["untested"]
-    return {"title": _ends(title), "sentence": sentence}
+    return {"title": _ends(title), "sentence": sentence, "built": bool(built)}
 
 
 # -- what to check first ---------------------------------------------------------------------------
@@ -284,7 +292,7 @@ def _claim_card(q, group, checks, lead_of_question, earlier, titles, by_row) -> 
     title = h["text"]
     if shown in ("not_shown", "against") and row:
         # What was found, not what was supposed: the supposition is inside the evidence, with its word.
-        title = (titles.get(found["id"]) if found else None) or _of_row(row, tool) or h["text"]
+        title = _of_row(row, tool) or (titles.get(found["id"]) if found else None) or h["text"]
     if h["status"] == "outdated":
         sentence = "A step it rests on changed. Test it again."
     elif seen_first:
@@ -294,7 +302,7 @@ def _claim_card(q, group, checks, lead_of_question, earlier, titles, by_row) -> 
     elif shown == "not_shown":
         sentence = _missed(row)
     elif shown == "one_cohort":
-        sentence = _agreed(row) or _MEANS["one_cohort"]
+        sentence = _one_study(row)
     elif shown == "weak" and h.get("held"):
         sentence = "The test holds, but a doubt about it is still open."
     elif shown == "too_little" and row.get("unit"):
@@ -308,7 +316,7 @@ def _claim_card(q, group, checks, lead_of_question, earlier, titles, by_row) -> 
     if seen_first:
         marks.append({"word": "Seen first", "tone": "plain", "tip": "Chosen after its result was on the page"})
     return {
-        "id": f"h:{h['id']}", "kind": "claim", "shown": shown, **words.page(shown), "marks": marks,
+        "id": f"h:{h['id']}", "kind": "claim", "shown": shown, **words.page(shown, bool(h.get("mark"))), "marks": marks,
         "tested": None if h["status"] == "outdated" else _tested_in(how, shown),
         "title": _ends(title), "sentence": sentence,
         "checks": _unique([*(c for x in group for c in _checks_of(x)), *_doubts(checks, cells, found["id"] if found else None)]),
@@ -339,7 +347,8 @@ def _step_card(h, checks, earlier, titles) -> dict:
         "id": f"f:{h['id']}", "kind": "step", **word,
         "marks": [{"word": "Out of date", "tone": "warn", "tip": "A step it rests on changed since it ran"}] if h.get("outdated") else [],
         "tested": f"{'Tested' if h['strength'] == 'tested' else 'Seen'} in {h['over']}" if h.get("over") and h["strength"] != "described" else None,
-        "title": titles.get(h["id"]) or mine["title"], "sentence": mine["sentence"],
+        # A title says what was measured: a rewording stands in only where the step's own line reads like an analysis.
+        "title": mine["title"] if mine["built"] else titles.get(h["id"]) or mine["title"], "sentence": mine["sentence"],
         "checks": _unique([*([{"text": h["caution"]}] if h.get("caution") else []), *_doubts(checks, [h["cell_id"]], h["id"])]),
         "earlier": earlier.get(h["id"]),
         "action": {"do": "ask", "label": "Test this", "step": step} if h["strength"] == "described" else {"do": "evidence"},

@@ -114,9 +114,9 @@ def test_in_short_says_the_mark_and_the_hypothesis_before_its_rival():
     main = {"text": "T cell share differs between the groups.", **words.badge("one_cohort"), "mark": None, "role": "main"}
     rival = {"text": "T cell share is the same in both groups.", **words.badge("against"), "mark": None, "role": "rival"}
     assert story.in_short([{**finding, "hypotheses": [rival, main]}])["note"] == \
-        "T cell share differs between the groups: hint. T cell share is the same in both groups: opposite seen."
+        "T cell share differs between the groups: solid. T cell share is the same in both groups: opposite seen."
     assert story.in_short([{**finding, "hypotheses": [main]}])["note"] is None
-    marked = {**main, "mark": words.noticed(["42% of T cells look like B cells."])}
+    marked = {**main, **words.badge("one_cohort", True), "mark": words.noticed(["42% of T cells look like B cells."])}
     assert story.in_short([{**finding, "hypotheses": [marked, rival]}])["note"] == (
         "T cell share differs between the groups: hint, worth checking. 42% of T cells look like B cells. "
         "T cell share is the same in both groups: opposite seen.")

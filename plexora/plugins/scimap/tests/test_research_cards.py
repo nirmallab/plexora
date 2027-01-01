@@ -64,14 +64,23 @@ def test_the_words_depend_on_what_is_counted_and_the_number_stays_apart():
 
 def test_the_page_words_are_one_table_and_the_record_keeps_its_own():
     said = {k: words.page(k)["page"] for k in words.FINDINGS}
-    assert said == {"supported": "Solid", "one_cohort": "Hint", "weak": "Hint", "mixed": "Mixed", "against": "Opposite seen",
+    assert said == {"supported": "Solid", "one_cohort": "Solid", "weak": "Hint", "mixed": "Mixed", "against": "Opposite seen",
                     "not_shown": "No difference seen", "too_little": "Too few patients", "untested": "Not tested"}
     badge = words.badge("one_cohort")
-    assert (badge["word"], badge["page"], badge["page_tone"]) == ("Supported in one cohort", "Hint", "warn")
+    assert (badge["word"], badge["page"], badge["page_tone"]) == ("Supported in one cohort", "Solid", "good")
+    assert "another" in badge["tip"], "the hover says it is one study's"
+    # Something noticed beside a word that holds, and nobody has judged it: the page does not say Solid above it.
+    for holds in ("supported", "one_cohort"):
+        marked = words.badge(holds, True)
+        assert (marked["word"], marked["page"], marked["page_tone"]) == (words.SHOWN[holds][0], "Hint", "warn")
+    # A mark raises nothing.
+    assert {k: words.page(k, True)["page"] for k in words.FINDINGS if k not in ("supported", "one_cohort")} == \
+        {k: v for k, v in said.items() if k not in ("supported", "one_cohort")}
     # A state of the work is said as it is everywhere.
     assert words.page("outdated")["page"] == "Out of date"
-    # What a step found with no hypothesis: a trend is a hint, a description is not tested.
-    assert words.page_of_strength("trend")["page"] == "Hint" and words.page_of_strength("tested")["page"] == "Hint"
+    # What a step found with no hypothesis: a test across one study's samples is solid, a trend is a hint, a
+    # description is not tested.
+    assert words.page_of_strength("trend")["page"] == "Hint" and words.page_of_strength("tested")["page"] == "Solid"
     assert words.page_of_strength("described")["page"] == "Not tested"
     assert words.page_of_strength("tested", clear=False)["page"] == "No difference seen"
 
@@ -117,9 +126,16 @@ def test_a_hypothesis_and_its_rival_are_one_card_and_the_step_does_not_say_it_ag
     out = cards.build(asked, [_finding(), other], {})
     assert [c["id"] for c in out["findings"]] == ["h:h1", "f:c3:1"] and out["counts"] == {"findings": 2, "ideas": 0}
     card = out["findings"][0]
-    assert card["page"] == "Hint" and card["tested"] == "Tested in 11 patients" and card["action"] == {"do": "evidence"}
+    assert card["page"] == "Solid" and card["tested"] == "Tested in 11 patients" and card["action"] == {"do": "evidence"}
+    # The word alone does not say it is one study's: the sentence under the title does, on both kinds of card.
+    assert "not yet repeated in another" in card["sentence"] and "not yet repeated in another" in out["findings"][1]["sentence"]
     # The rival is inside the evidence with its own word, and its page stays reachable by its id.
-    assert [(c["id"], c["role"], c["page"]) for c in card["evidence"]["claims"]] == [("h1", "main", "Hint"), ("h2", "rival", "Opposite seen")]
+    assert [(c["id"], c["role"], c["page"]) for c in card["evidence"]["claims"]] == [("h1", "main", "Solid"), ("h2", "rival", "Opposite seen")]
+    # With something noticed in what it rests on, the card reads Hint and says what to check first.
+    mark = words.noticed(["42% of Tumor look like Fibroblast."])
+    doubted = cards.build(_asked(_hypothesis("h1", "Treated patients have fewer tumor cells.", "main", "one_cohort",
+                                             mark=mark)), [], {})["findings"][0]
+    assert (doubted["page"], doubted["page_tone"]) == ("Hint", "warn") and doubted["checks"][0]["text"] == mark["text"]
     # No figure, p-value or test name in what the card says; they are under Evidence.
     for text in (card["title"], card["sentence"], out["findings"][1]["title"], out["findings"][1]["sentence"]):
         assert not re.search(r"\d|\bp\b|Mann", text), text
@@ -308,6 +324,18 @@ def test_a_rewording_of_a_finding_keeps_the_size_code_picked_and_holds_no_figure
     assert ideas.kept_titles(said, found, plain) == {ideas.found_key(found[0]): "T cells gather at the tumor edge, about three times as many as get inside."}
     bigger = {"titles": [{"finding": "F1", "title": "T cells are far more common at the edge"}]}
     assert ideas.kept_titles(bigger, found, plain) == {}
+    # A title states what was measured, in the length asked for: one that goes on to explain it is not kept.
+    reading = {"titles": [{"finding": "F1", "title": "T cells are about three times as many at the edge as inside, as if the tumor "
+                                                     "keeps them out by building a wall of fibroblasts around itself"}]}
+    assert ideas.kept_titles(reading, found, plain) == {}
+
+
+def test_a_title_built_from_what_was_measured_is_not_replaced_by_a_rewording():
+    measured, read = _finding(), _finding("c2:0", cell="c2", title="Clusters by composition", row=None, strength="described")
+    thinking = {"titles": {"c3:0": "Tumor cells thrive where treatment never reached.", "c2:0": "The tissue falls into a few kinds of neighborhood."}}
+    by_id = {c["id"]: c for c in cards.build({"questions": [], "order": []}, [measured, read], thinking)["findings"]}
+    assert by_id["f:c3:0"]["title"] == "Tumor cells are nearly twice as common in untreated as in treated."
+    assert by_id["f:c2:0"]["title"] == "The tissue falls into a few kinds of neighborhood."
 
 
 def test_a_query_for_a_finding_leaves_only_as_biology_words():

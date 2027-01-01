@@ -245,7 +245,7 @@ def test_the_lines_in_short_never_say_more_than_the_page_s_word():
     assert story.in_short([finding])["note"] is None
     weak = {"text": "Treated patients have fewer tumor cells.", **words.badge("weak"), "mark": None}
     assert story.in_short([{**finding, "hypotheses": [weak]}])["note"] == "Treated patients have fewer tumor cells: hint."
-    marked = {**weak, **words.badge("one_cohort"), "mark": words.noticed(["42% of Tumor look like Fibroblast."])}
+    marked = {**weak, **words.badge("one_cohort", True), "mark": words.noticed(["42% of Tumor look like Fibroblast."])}
     assert story.in_short([{**finding, "hypotheses": [marked]}])["note"] == \
         "Treated patients have fewer tumor cells: hint, worth checking. 42% of Tumor look like Fibroblast."
     assert story.in_short([{**finding, "hypotheses": [{**weak, **words.badge("one_cohort")}]}])["note"] is None

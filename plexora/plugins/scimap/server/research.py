@@ -87,8 +87,9 @@ def changed(notebook_id, asked=None, *, everywhere=False) -> list:
         if last and mark and mark[0] == last["now"]["shown"]:
             # The word it carries now, as the page shows it: never without what stands beside it there.
             last["now"] = {**last["now"], "word": f"{last['now']['word']} \u00b7 {mark[1]['word']}", "tone": mark[1]["tone"],
-                           "page": f"{last['now']['page']} \u00b7 {mark[1]['word']}", "page_tone": mark[1]["tone"]}
-            last["detail"] = f"{last['detail']}. {mark[1]['text']}"
+                           "page": f"{words.page(last['now']['shown'], True)['page']} \u00b7 {mark[1]['word']}",
+                           "page_tone": mark[1]["tone"]}
+            last["detail"] = f"{last['was']}, now {words.page(last['now']['shown'], True)['page'].lower()}. {mark[1]['text']}"
     for n in held.nodes("opportunity"):
         if mine(n) and n["state"] == "open":
             out.append({"kind": "idea", "text": n["text"], "detail": "Added to ideas", "at": _at(n["created_at"]),

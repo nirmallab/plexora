@@ -40,15 +40,19 @@ MEANS = {
 #: the page: the assistant, the record and every tool's reply keep the words above. The rule that picks the word
 #: (`belief.shown`) is untouched, so the ceiling is the same.
 PAGE = {
-    "supported": ("Solid", "good"), "one_cohort": ("Hint", "warn"), "weak": ("Hint", "warn"),
+    "supported": ("Solid", "good"), "one_cohort": ("Solid", "good"), "weak": ("Hint", "warn"),
     "mixed": ("Mixed", "plain"), "against": ("Opposite seen", "bad"), "not_shown": ("No difference seen", "plain"),
     "too_little": ("Too few patients", "plain"), "untested": ("Not tested", "run"),
 }
+#: A word that holds, with something noticed in what it rests on that nobody has judged (`noticed`): the page never
+#: shows the solid word above an open doubt. The record's word is not lowered.
+PAGE_MARKED = ("Hint", "warn", "Tested, with something in what it rests on still to check")
 #: The same for what a step found with no hypothesis written down for it (`questions.findings`: its strength). A test
 #: across the samples of one notebook is one cohort's; "nothing_clear" is a test in which nothing passed.
 PAGE_OF_STRENGTH = {"tested": "one_cohort", "trend": "weak", "described": "untested", "nothing_clear": "not_shown"}
 #: What each page word means, on hover, where the word of the record says more than one thing.
-PAGE_MEANS = {**MEANS, "weak": "Points that way, but not enough to be sure",
+PAGE_MEANS = {**MEANS, "one_cohort": "Tested across this study's patients. Not yet repeated in another",
+              "weak": "Points that way, but not enough to be sure",
               "untested": "No test has looked at it"}
 
 #: The keys of a word as a page is given it: the record's, and the Research page's.
@@ -150,10 +154,12 @@ def noticed(texts) -> dict | None:
     return {"word": NOTICED[0], "tone": NOTICED[1], "text": " ".join(texts)} if texts else None
 
 
-def page(shown) -> dict:
+def page(shown, marked=False) -> dict:
     """The word the Research page shows: `{page, page_tone, tip}`. A state of the work (running, out of date) is
-    said as it is everywhere."""
+    said as it is everywhere. `marked`: something was noticed beside it (`noticed`)."""
     word, tone = PAGE.get(shown) or SHOWN[shown]
+    if marked and tone == "good":
+        return dict(zip(("page", "page_tone", "tip"), PAGE_MARKED))
     return {"page": word, "page_tone": tone, "tip": PAGE_MEANS.get(shown)}
 
 
@@ -165,8 +171,8 @@ def page_of_strength(strength, clear=True) -> dict:
     return {"shown": shown, **page(shown), "tip": tip}
 
 
-def badge(shown) -> dict:
+def badge(shown, marked=False) -> dict:
     """A hypothesis's word: `word` and `tone` as the record and the assistant say it, `page` and `page_tone` as the
-    Research page shows it."""
+    Research page shows it (`marked`: with something noticed beside it)."""
     word, tone = SHOWN[shown]
-    return {"shown": shown, "word": word, "tone": tone, **page(shown)}
+    return {"shown": shown, "word": word, "tone": tone, **page(shown, marked)}
