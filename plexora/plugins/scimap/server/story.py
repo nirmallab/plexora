@@ -99,6 +99,15 @@ def _stands_out(row, trend) -> bool:
     return q is not None and q <= ALPHA and not small
 
 
+#: What a highlight keeps of the row it was read from: what the Research page words its size and its evidence from.
+_ROW = ("label", "names", "effect", "lo", "hi", "scale", "of", "against", "p", "q", "n", "smallest", "unit", "agree",
+        "way", "test", "groups", "place", "size", "tests", "measure", "held_equal")
+
+
+def _kept(row) -> dict:
+    return {k: row[k] for k in _ROW if row.get(k) is not None}
+
+
 def _pair(row, unit) -> dict:
     """A pair of cell types against chance, as a title, a line and a number."""
     a, b = row["names"]
@@ -110,7 +119,7 @@ def _pair(row, unit) -> dict:
     where = _agreed(row, unit)
     return {"title": title, "detail": f"Neighbors {_as_often(row['effect'])}{', ' + where if where else ''}.",
             "stat": {"value": _times(row["effect"]), "label": "chance"}, "way": "up" if more else "down",
-            "pair": {"a": a, "b": b, "effect": row["effect"]}}
+            "pair": {"a": a, "b": b, "effect": row["effect"]}, "row": _kept(row)}
 
 
 def _between(row) -> dict | None:
@@ -137,7 +146,8 @@ def _between(row) -> dict | None:
             "detail": f"{size} {'higher' if more else 'lower'}" + (f", across {n} {row.get('unit', 'sample')}s." if n else "."),
             "stat": {"value": _times(row["effect"]) if row["scale"] == "log2" else ("+" if more else "\u2212") + size.split()[0],
                      "label": f"in {of}"}, "way": "up" if more else "down",
-            "groups": {"of": of, "against": against, "about": name if not beside and typed(name) else None}}
+            "groups": {"of": of, "against": against, "about": name if not beside and typed(name) else None},
+            "row": _kept(row)}
 
 
 def _headline(found) -> dict:
@@ -165,7 +175,7 @@ def _nearest(row, unit) -> dict:
     return {"title": f"{_cap(_cells(a))} sit {'close to' if near else 'far from'} {_cells(b)}",
             "detail": f"{_times(row['effect'])} the distance expected by chance{where}.",
             "stat": {"value": _times(row["effect"]), "label": "chance"}, "way": "up" if near else "down",
-            "pair": {"a": a, "b": b, "effect": -row["effect"]}}
+            "pair": {"a": a, "b": b, "effect": -row["effect"]}, "row": _kept({**row, "of": "chance", "way": "distance"})}
 
 
 def _distances(body) -> list:
@@ -245,6 +255,7 @@ def _said(tool, body, trend) -> list:
         rows = []
     unit = str((rows[0].get("unit") if rows else None) or "image").replace("_", " ")
     kept, seen = [], set()
+    rows = [{**r, "tests": len(rows)} for r in rows]
     for row in sorted(rows, key=lambda r: -abs(r.get("effect") or 0)):
         if not _stands_out(row, trend):
             continue
@@ -358,7 +369,7 @@ def in_short(found) -> dict | None:
                 for c in sorted(h["hypotheses"], key=lambda c: c.get("role") == "rival")
                 if c in less or c.get("role") == "main"]
         note = " ".join(dict.fromkeys(
-            f"{c['text'].rstrip('.')}: {c['word'].lower()}" + (f", {c['mark']['word'].lower()}. {c['mark']['text']}" if c.get("mark") else ".")
+            f"{c['text'].rstrip('.')}: {c['page'].lower()}" + (f", {c['mark']['word'].lower()}. {c['mark']['text']}" if c.get("mark") else ".")
             for c in told[:2]))
     elif cautions:
         note = cautions[0]
@@ -379,13 +390,15 @@ def numbers(text) -> set:
 DIGEST = {"found": 14, "asked": 6, "types": 30, "markers": 60}
 
 
-def digest(notebook_id, shown, found, asked=None, tools=None) -> str:
+def digest(notebook_id, shown, found, asked=None, tools=None, words=None) -> str:
     """The notebook in a few lines: its data and samples, what it found (each line an id: `found` is read in the
     order given), what was asked, and what could be run. Bounded (`DIGEST`): a cohort of hundreds of samples and a
     notebook of four images cost the same to think about.
 
     What was asked is listed with its hypotheses and their verdicts, never with an answer's prose: an answer is a
-    reading of the findings, and a reading handed back as a finding would be read twice."""
+    reading of the findings, and a reading handed back as a finding would be read twice.
+
+    `words`: each finding's line as the page says it, by its id, its size in words picked by code (`cards.said`)."""
     from plexora.plugins.scimap.server import agentsteps
 
     work = shown.get("working") or {}
@@ -404,7 +417,8 @@ def digest(notebook_id, shown, found, asked=None, tools=None) -> str:
     lines.append("FOUND:")
     for i, h in enumerate(found[:DIGEST["found"]], 1):
         lines.append(f"F{i} [{h['strength']}{'' if h.get('clear', True) else ', nothing passed'}{', ' + h['over'] if h['over'] else ''}; step {h['number']}, {h['step']}] "
-                     f"{h['title']}. {h['detail']}")
+                     f"{h['title']}. {h['detail']}"
+                     + (f" In words: {words[h['id']]}" if (words or {}).get(h["id"]) else ""))
     for q in ((asked or {}).get("questions") or [])[-DIGEST["asked"]:]:
         said = "; ".join(f"{x['text']} ({x['word'].lower()}" + (f"; noticed: {x['mark']['text']}" if x.get("mark") else "") + ")"
                          for x in q["hypotheses"])

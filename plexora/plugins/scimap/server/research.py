@@ -77,20 +77,21 @@ def changed(notebook_id, asked=None, *, everywhere=False) -> list:
         was, last = "untested", None
         for w in props["words"]:
             if w["shown"] != was:
-                last = {"kind": "word", "text": n["text"], "was": words.SHOWN[was][0], "at": w["at"],
+                last = {"kind": "word", "text": n["text"], "was": words.page(was)["page"], "at": w["at"],
                         "now": words.badge(w["shown"]),
-                        "detail": f"{words.SHOWN[was][0]}, now {words.SHOWN[w['shown']][0].lower()}",
+                        "detail": f"{words.page(was)['page']}, now {words.page(w['shown'])['page'].lower()}",
                         "hypothesis": n["id"], "notebook": props.get("notebook")}
                 out.append(last)
             was = w["shown"]
         mark = marked.get(n["id"])
         if last and mark and mark[0] == last["now"]["shown"]:
             # The word it carries now, as the page shows it: never without what stands beside it there.
-            last["now"] = {**last["now"], "word": f"{last['now']['word']} \u00b7 {mark[1]['word']}", "tone": mark[1]["tone"]}
+            last["now"] = {**last["now"], "word": f"{last['now']['word']} \u00b7 {mark[1]['word']}", "tone": mark[1]["tone"],
+                           "page": f"{last['now']['page']} \u00b7 {mark[1]['word']}", "page_tone": mark[1]["tone"]}
             last["detail"] = f"{last['detail']}. {mark[1]['text']}"
     for n in held.nodes("opportunity"):
         if mine(n) and n["state"] == "open":
-            out.append({"kind": "idea", "text": n["text"], "detail": "Added to opportunities", "at": _at(n["created_at"]),
+            out.append({"kind": "idea", "text": n["text"], "detail": "Added to ideas", "at": _at(n["created_at"]),
                         "idea": (n["props"] or {}).get("idea"), "notebook": (n["props"] or {}).get("notebook")})
     for n in held.nodes("decision"):
         back = n["state"] == "reversed"
@@ -220,7 +221,7 @@ def why(notebook_id, hypothesis_id) -> dict:
     for other in q["hypotheses"]:
         if other["id"] != h["id"]:
             out["rivals"].append({"id": other["id"], "text": other["text"], "detail": other["said"], "hypothesis": True,
-                                  **{k: other[k] for k in ("shown", "word", "tone")}})
+                                  **{k: other[k] for k in words.SAID}})
     out["objections"] = _objections(notebook_id, asked, h, held)
     return out
 
@@ -328,7 +329,7 @@ def home(notebook_id) -> dict:
                        and h["shown"] in ("supported", "one_cohort", "against")]
             for h in settled:
                 established.append({"text": h["text"], "detail": h["said"], "notebook": one, "hypothesis": h["id"],
-                                    "pinned": h["pinned"], "badge": {k: h[k] for k in ("shown", "word", "tone")},
+                                    "pinned": h["pinned"], "badge": {k: h[k] for k in words.SAID},
                                     "mark": h.get("mark"),
                                     "kind": kinds.WORDS.get(h.get("kind"))})
             if q["badge"] is None or q["state"] == "closed" or (settled and q["status"] == "answered"):
@@ -343,7 +344,7 @@ def home(notebook_id) -> dict:
             open_.append({"text": q["text"], "detail": main["said"] if main and main["status"] != "untested" else None,
                           "notebook": one, "question": q["id"], "hypothesis": (main or {}).get("id"),
                           "mark": (main or {}).get("mark"),
-                          "badge": {k: main[k] for k in ("shown", "word", "tone")} if main else q["badge"]})
+                          "badge": {k: main[k] for k in words.SAID} if main else q["badge"]})
     established.sort(key=lambda r: (not r["pinned"], words.ORDER.index(r["badge"]["shown"])))
     count, unit = _patients(mine["notebooks"])
     from plexora.plugins.scimap.server import opportunities

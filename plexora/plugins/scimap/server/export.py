@@ -734,7 +734,7 @@ def _questions_html(document) -> str:
         for h in q["hypotheses"]:
             steps = ", ".join(f"{s['number']:02d} {s['name']}" for s in h["steps"] if s.get("number"))
             parts.append(f"<p><span class='tag {'computed' if h['tone'] != 'warn' else 'hypothesis'}'>"
-                         f"{html.escape(h['word'])}</span> {html.escape(h['text'])}</p>")
+                         f"{html.escape(h['page'])}</span> {html.escape(h['text'])}</p>")
             if h.get("said"):
                 parts.append(f"<p class='meta'>{html.escape(h['said'])}{html.escape(' From ' + steps + '.') if steps else ''}</p>")
             parts += [f"<p class='note'>Objection: {html.escape(str(c['text']))}</p>"

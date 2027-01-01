@@ -111,15 +111,15 @@ def test_a_marked_claim_is_not_established_and_says_so_where_it_is_listed(world,
 def test_in_short_says_the_mark_and_the_hypothesis_before_its_rival():
     finding = {"title": "T cell is higher in responder than in non-responder", "strength": "tested", "over": "12 patients",
                "pair": None, "groups": {"of": "responder"}, "hypotheses": []}
-    main = {"text": "T cell share differs between the groups.", "word": "Supported in one cohort", "tone": "good", "mark": None, "role": "main"}
-    rival = {"text": "T cell share is the same in both groups.", "word": "Against", "tone": "bad", "mark": None, "role": "rival"}
+    main = {"text": "T cell share differs between the groups.", **words.badge("one_cohort"), "mark": None, "role": "main"}
+    rival = {"text": "T cell share is the same in both groups.", **words.badge("against"), "mark": None, "role": "rival"}
     assert story.in_short([{**finding, "hypotheses": [rival, main]}])["note"] == \
-        "T cell share differs between the groups: supported in one cohort. T cell share is the same in both groups: against."
+        "T cell share differs between the groups: hint. T cell share is the same in both groups: opposite seen."
     assert story.in_short([{**finding, "hypotheses": [main]}])["note"] is None
     marked = {**main, "mark": words.noticed(["42% of T cells look like B cells."])}
     assert story.in_short([{**finding, "hypotheses": [marked, rival]}])["note"] == (
-        "T cell share differs between the groups: supported in one cohort, worth checking. 42% of T cells look like B cells. "
-        "T cell share is the same in both groups: against.")
+        "T cell share differs between the groups: hint, worth checking. 42% of T cells look like B cells. "
+        "T cell share is the same in both groups: opposite seen.")
 
 
 # -- a citation whose numbers came from another step (finding 8) -------------------------------------
@@ -217,7 +217,7 @@ def test_a_step_a_comparison_was_made_from_is_not_listed_as_found(monkeypatch):
              {"id": "c_m", "tool": "python", "name": "AT1 cell, % of all cells", "state": "done"},
              {"id": "c_c", "tool": "compare", "name": "Compare groups", "state": "done"}]
     shown = {"notebook": {"cells": cells}, "dependents": {"c_m": {"direct": ["c_c"]}, "c_p": {"direct": ["c_m"]}}}
-    h = {"id": "h_1", "text": "AT1 share differs", "status": "unsettled", "word": "Not shown", "tone": "plain", "mark": None,
+    h = {"id": "h_1", "text": "AT1 share differs", "status": "unsettled", **words.badge("not_shown"), "mark": None,
          "steps": [{"cell_id": "c_m"}, {"cell_id": "c_c"}], "objections": [], "expects": None}
     book = {"questions": [{"id": "q_1", "text": "Do AT1 shares differ?", "status": "open", "badge": None, "answer": None, "hypotheses": [h]}]}
     found = [{"cell_id": "c_c", "title": "No clear difference between active and placebo", "strength": "tested", "clear": False, "detail": ""}]
@@ -274,7 +274,7 @@ def test_a_later_turn_or_a_question_from_the_page_is_never_hidden(world):  # noq
 
 def test_the_map_s_legend_names_what_its_amber_dot_marks():
     js = (STATIC / "scimapQuestions.js").read_text()
-    assert 'h("span.is-dot.is-warn", null, "Trend, or worth checking")' in js
+    assert 'h("span.is-dot.is-warn", null, "Hint, or worth checking")' in js
 
 
 def test_the_mode_has_one_name_and_each_choice_says_what_it_asks():

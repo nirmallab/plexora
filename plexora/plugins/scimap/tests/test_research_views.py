@@ -95,7 +95,7 @@ def test_what_changed_is_told_once_and_only_when_a_word_moved(world, tested):  #
     _q, h = tested
     _ledger(world)
     mine = lambda: [c for c in world.get("/changed").json["changed"] if c.get("hypothesis") == h]  # noqa: E731
-    assert [c["detail"] for c in mine()] == ["Not tested, now supported in one cohort"]
+    assert [c["detail"] for c in mine()] == ["Not tested, now hint"]
     _ledger(world)
     assert len(mine()) == 1
 

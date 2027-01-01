@@ -461,6 +461,18 @@ def notebook_specs():
     ])
 
 
+def told_questions(ledger) -> dict:
+    """The questions as the assistant reads them: the record's own words, without what only the page draws (a tone,
+    the Research page's word and its hover, the facts a verdict was read from)."""
+    for q in ledger["questions"]:
+        for key in ("page", "page_tone", "tip"):
+            (q.get("badge") or {}).pop(key, None)
+        for h in q["hypotheses"]:
+            for key in ("effect", "tone", "sign", "held", "by", "since", "judged", "page", "page_tone", "tip"):
+                h.pop(key, None)
+    return ledger
+
+
 def assistant_specs(Base, common):
     """What the assistant works a notebook with (agentsteps.py): whole analyses rather than clicks. Each is the
     page's own operations on the page's own steps, described by the one registry (registry.py)."""
@@ -951,12 +963,7 @@ def assistant_specs(Base, common):
     def read_questions(call, inp):
         from plexora.plugins.scimap.server import questions
 
-        out = questions.ledger(_data(inp)["notebook_id"])
-        for q in out["questions"]:
-            for h in q["hypotheses"]:
-                for key in ("effect", "tone", "sign", "held", "by", "since"):
-                    h.pop(key, None)
-        return out
+        return told_questions(questions.ledger(_data(inp)["notebook_id"]))
 
     def _heard(call):
         return (getattr(getattr(call, "session", None), "conversation", None) or {}).get("on_step")

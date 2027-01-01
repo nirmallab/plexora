@@ -688,7 +688,8 @@ def tested_rows(tool, body) -> list:
             return float(v) if isinstance(v, (int, float)) else None
 
         row = {"label": str(r[0]), "p": value("p"), "q": value("padj"), "n": n, "smallest": smallest, "unit": unit,
-               "way": way}
+               "way": way, "measure": str(contract.get("effect") or "") or None,
+               **({"held_equal": [str(c) for c in contract["adjusted"]]} if contract.get("adjusted") else {})}
         if "test" in at and r[at["test"]]:
             row["test"] = str(r[at["test"]])  # "insufficient" where there were too few samples to test
         # The group a row is about is the row's own: with three groups it differs from row to row.
@@ -1183,7 +1184,7 @@ def ledger(notebook_id, shown=None) -> dict:
                 "effect": {k: row.get(k) for k in ("effect", "lo", "hi", "scale", "of", "against", "unit", "n")}
                 if row else None,
                 "limits": _limits(v) + ([FROM_THESE_SAMPLES] if h_from_idea else []), "from_idea": h_from_idea,
-                "sign": v.get("sign")})
+                "sign": v.get("sign"), "judged": _judged(v)})
         answer = q.get("answer")
         if answer:
             answer = {**{k: answer.get(k) for k in ("text", "conversation", "turn")}, "steps": [
@@ -1213,6 +1214,21 @@ def ledger(notebook_id, shown=None) -> dict:
         log.warning("the comparisons of %s were not counted", notebook_id, exc_info=True)
         tried = None
     return {"questions": out, "counts": counts, "why": why, "tried": tried, **_order(out, book)}
+
+
+#: What the Research page reads of a verdict to word its card and its evidence (cards.py). Facts of the result only.
+_JUDGED = ("q", "family", "comparisons", "whole", "tool", "same", "short", "shared", "seen", "described")
+
+
+def _judged(v) -> dict | None:
+    row = v.get("row")
+    if not row and not v.get("described"):
+        return None
+    return {**{k: v.get(k) for k in _JUDGED if v.get(k) is not None}, "corrected": bool(row) and _corrected(v),
+            "turns": (v.get("turns") or {}).get("text"),
+            "row": {k: row[k] for k in ("label", "names", "effect", "lo", "hi", "scale", "of", "against", "p", "n", "smallest",
+                                        "unit", "agree", "way", "test", "groups", "place", "size", "rows", "measure",
+                                        "held_equal") if row.get(k) is not None} if row else None}
 
 
 def _looked_at(notebook_id) -> dict:
@@ -1353,11 +1369,13 @@ def graph(notebook_id, shown=None, asked=None, found=None, thinking=None) -> dic
         from plexora.plugins.scimap.server import story
 
         found = story.highlights(notebook_id, shown, findings(notebook_id, shown, book))
+    from plexora.plugins.scimap.server import words as wording
+
     nodes, edges, used = [], [], []
     for q in book["questions"]:
         beside = q.get("mark")
         nodes.append({"id": q["id"], "column": "question", "text": q["text"], "status": q["status"],
-                      "badge": {**q["badge"], "word": f"{q['badge']['word']} \u00b7 {beside['word']}", "tone": beside["tone"]}
+                      "badge": {**q["badge"], "page": f"{q['badge']['page']} \u00b7 {beside['word']}", "page_tone": beside["tone"]}
                       if beside and q["badge"] else q["badge"]})
         tested = {s["cell_id"] for h in q["hypotheses"] for s in h["steps"]}
         for step in (q["answer"] or {}).get("steps") or ():
@@ -1367,8 +1385,8 @@ def graph(notebook_id, shown=None, asked=None, found=None, thinking=None) -> dic
         for h in q["hypotheses"]:
             mark = h.get("mark")
             nodes.append({"id": h["id"], "column": "hypothesis", "text": h["text"], "status": h["status"],
-                          "word": h["word"] + (f" \u00b7 {mark['word']}" if mark else ""),
-                          "tone": mark["tone"] if mark else h["tone"], "said": mark["text"] if mark else None})
+                          "word": h["page"] + (f" \u00b7 {mark['word']}" if mark else ""),
+                          "tone": mark["tone"] if mark else h["page_tone"], "said": mark["text"] if mark else None})
             edges.append({"from": q["id"], "to": h["id"], "kind": "holds"})
             kind = {"supported": "supports", "against": "against"}.get(h["status"], "about")
             for step in h["steps"][-1:]:
@@ -1405,6 +1423,7 @@ def graph(notebook_id, shown=None, asked=None, found=None, thinking=None) -> dic
                           "text": first["title"] if first else f"{i}. {agentsteps.step_name(c)}",
                           "status": c["state"], "strength": first["strength"] if first else None,
                           "clear": first.get("clear", True) if first else True,
+                          "page": wording.page_of_strength(first["strength"], first.get("clear", True)) if first else None,
                           "more": max(0, len(said.get(c["id"]) or ()) - 1),
                           "said": first["detail"] if first else agentsteps._said(notebook_id, c)})  # noqa: SLF001
             edges += [{"from": u, "to": c["id"], "kind": "made_from"} for u in reads[c["id"]] if u in kept]
@@ -1492,7 +1511,7 @@ def findings(notebook_id, shown=None, asked=None) -> list:
         for h in q["hypotheses"]:
             for s in h["steps"][-1:]:
                 steps.add(s["cell_id"])
-                claims.setdefault(s["cell_id"], []).append({k: h[k] for k in ("id", "text", "word", "tone", "mark", "role")})
+                claims.setdefault(s["cell_id"], []).append({k: h[k] for k in ("id", "text", "word", "tone", "page", "page_tone", "mark", "role")})
         for s in steps:
             about.setdefault(s, []).append({"id": q["id"], "text": q["text"]})
     out = []

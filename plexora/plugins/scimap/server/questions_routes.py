@@ -45,6 +45,10 @@ def _say(notebook_id, forms=False, graph=False, findings=False, ideas=False):
                                "short": {"text": written, "by": "assistant", "note": " ".join(filter(None, (
                                    thinking.get("summary_note"), (story.in_short(found) or {}).get("note")))) or None}
                                if written else story.in_short(found)}
+            from plexora.plugins.scimap.server import cards
+
+            # The page's two tabs: one card for each result, and what the data has not answered (cards.py).
+            out["research"] = cards.build(out, out["findings"]["highlights"], thinking)
         if graph:
             out["map"] = questions.graph(notebook_id, shown, out, found, thinking)
     return out
@@ -102,6 +106,17 @@ def _start(notebook_id, hypothesis_id):
             questions.failed(notebook_id, hypothesis_id, str(exc))
 
     _work.spawn(work, name=f"scimap-test-{hypothesis_id}")
+
+
+@scimap_bp.route("/api/notebooks/<notebook_id>/research/plot", methods=["GET"])
+@_guarded
+def research_plot(notebook_id):
+    """One value for each sample behind a card of the Research page, read when its evidence is opened."""
+    from plexora.plugins.scimap.server import cards
+
+    if not store.exists(notebook_id):
+        raise store.UnknownNotebook(notebook_id)
+    return _ok(plot=cards.plot(notebook_id, request.args.get("card")))
 
 
 # -- ideas (ideas.py) ------------------------------------------------------------------------

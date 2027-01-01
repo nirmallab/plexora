@@ -36,6 +36,23 @@ MEANS = {
     "too_little": "The data cannot say, for example with fewer than 3 patients in an arm",
     "untested": "No step has looked at it", "rejected": "Set aside by a person",
 }
+#: The word the Research page shows for each of them: how sure, in a word a newcomer reads. One place, and only for
+#: the page: the assistant, the record and every tool's reply keep the words above. The rule that picks the word
+#: (`belief.shown`) is untouched, so the ceiling is the same.
+PAGE = {
+    "supported": ("Solid", "good"), "one_cohort": ("Hint", "warn"), "weak": ("Hint", "warn"),
+    "mixed": ("Mixed", "plain"), "against": ("Opposite seen", "bad"), "not_shown": ("No difference seen", "plain"),
+    "too_little": ("Too few patients", "plain"), "untested": ("Not tested", "run"),
+}
+#: The same for what a step found with no hypothesis written down for it (`questions.findings`: its strength). A test
+#: across the samples of one notebook is one cohort's; "nothing_clear" is a test in which nothing passed.
+PAGE_OF_STRENGTH = {"tested": "one_cohort", "trend": "weak", "described": "untested", "nothing_clear": "not_shown"}
+#: What each page word means, on hover, where the word of the record says more than one thing.
+PAGE_MEANS = {**MEANS, "weak": "Points that way, but not enough to be sure",
+              "untested": "No test has looked at it"}
+
+#: The keys of a word as a page is given it: the record's, and the Research page's.
+SAID = ("shown", "word", "tone", "page", "page_tone")
 #: What the data says, as opposed to what a step is doing.
 FINDINGS = ("supported", "one_cohort", "weak", "mixed", "against", "not_shown", "too_little", "untested")
 #: The mark beside a word that holds, when something was noticed in what it rests on and nobody has judged it.
@@ -133,6 +150,23 @@ def noticed(texts) -> dict | None:
     return {"word": NOTICED[0], "tone": NOTICED[1], "text": " ".join(texts)} if texts else None
 
 
+def page(shown) -> dict:
+    """The word the Research page shows: `{page, page_tone, tip}`. A state of the work (running, out of date) is
+    said as it is everywhere."""
+    word, tone = PAGE.get(shown) or SHOWN[shown]
+    return {"page": word, "page_tone": tone, "tip": PAGE_MEANS.get(shown)}
+
+
+def page_of_strength(strength, clear=True) -> dict:
+    """The page's word for a step's finding, from how far it carries (`tested`, `trend`, `described`)."""
+    shown = PAGE_OF_STRENGTH["nothing_clear" if strength == "tested" and not clear else strength]
+    tip = {"trend": "Every sample goes the same way, and there are too few to test",
+           "described": "Seen in the data, with no test behind it"}.get(strength, PAGE_MEANS.get(shown))
+    return {"shown": shown, **page(shown), "tip": tip}
+
+
 def badge(shown) -> dict:
+    """A hypothesis's word: `word` and `tone` as the record and the assistant say it, `page` and `page_tone` as the
+    Research page shows it."""
     word, tone = SHOWN[shown]
-    return {"shown": shown, "word": word, "tone": tone}
+    return {"shown": shown, "word": word, "tone": tone, **page(shown)}
