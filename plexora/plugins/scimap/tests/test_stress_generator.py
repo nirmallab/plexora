@@ -203,3 +203,18 @@ def test_the_score_counts_what_was_owed_and_what_was_barred(tmp_path, monkeypatc
     # The judge is told neither the arm nor the scenario's name.
     assert all("review" not in json.dumps(a) and known["id"] not in json.dumps(a) for a in seen)
     assert (tmp_path / "score.md").read_text().startswith("| arm |")
+
+
+def test_a_run_record_counts_what_the_second_reading_did_in_each_turn():
+    from tools import stress_runner as seat
+
+    step = lambda cell, stage="done": {"event": "step", "cell_id": cell, "stage": stage}  # noqa: E731
+    earlier = [{"event": "anchor", "turn": 1}, step("z"), {"event": "reading", "points": 3, "checks": 3, "left_out": 0}]
+    turn = [{"event": "anchor", "turn": 2}, step("a", "started"), step("a"), {"event": "text", "text": "No."},
+            {"event": "reading", "points": 2, "checks": 1, "left_out": 1, "steps": 1}, {"event": "revising"},
+            {"event": "set_aside", "by": "review", "checking": "x"}, step("b"), step("c", "refused"), step("a", "reused"),
+            {"event": "text", "text": "Still no."}, {"event": "reading", "points": 0, "checks": 0, "left_out": 0, "steps": 2}]
+    assert seat.read_effect(earlier + turn) == {"readings": 2, "points": 2, "checks": 1, "left_out": 1, "sent_back": 1,
+                                                "steps_before": 1, "steps_after": 1}
+    assert seat.read_effect([{"event": "anchor"}, step("a")])["readings"] == 0
+

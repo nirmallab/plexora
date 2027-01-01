@@ -349,10 +349,13 @@ INTERRUPTED = "This answer stopped when Plexora closed. Send your message again 
 
 
 #: Hold a finished answer to its steps before the turn ends and let the model answer again once (`_answer_problem`).
-#: The page sets the first answer aside on the runner's `revising` event, with why (`set_aside`).
+#: The page sets the first answer aside on the runner's `revising` event, with why (`set_aside`). One sent back by a
+#: second reading stays on the page as the answer while its checks run (`by: "review"`, with what is being checked).
 ANSWER_RETRY = True
 #: What the last answer check found, by notebook: said with the `set_aside` event that follows `revising`.
 _DOUBTED: dict = {}
+#: What a second reading asked to be looked into, by notebook, in its own words: the same event's `checking`.
+_CHECKING: dict = {}
 #: The study card in place of the turns history compaction drops: at most this many characters.
 CARD_CHARS = 4_000
 
@@ -399,7 +402,8 @@ def _at_work(notebook_id):
 def _read_by_another(notebook_id, text, found) -> str | None:
     """A conclusion from new evidence, read by a second scientist: what the writer is told, or None. It may go on
     investigating; what it concludes stays its own. Read once in a turn, and again only after a new step that tested
-    something. A reading the person stops is dropped: the draft stands."""
+    something; never again when it named no check, since nothing was asked to run. A reading the person stops is
+    dropped: the draft stands. Each reading is written to the conversation (`reading`: its counts, for measuring)."""
     from plexora.intelligence import review as rules
     from plexora.plugins.scimap.server import review
 
@@ -415,8 +419,14 @@ def _read_by_another(notebook_id, text, found) -> str | None:
     read = chat.unless_stopped(cid, lambda: review.look(notebook_id, asked, text, steps, audit, conversation=cid))
     if read is None:
         return None
-    turn.readings, turn.read_to, turn.reading = turn.readings + 1, len(turn.steps), read
-    return rules.note(read, can_run=turn.has_room())
+    checks = sum(bool(p["check"]) for p in read["points"])
+    turn.readings, turn.read_to, turn.reading = turn.readings + 1 if checks else READ, len(turn.steps), read
+    chat.store.append_event(cid, {"event": "reading", "points": len(read["points"]), "checks": checks,
+                                  "left_out": len(read["left_out"]), "steps": len(turn.steps)})
+    note = rules.note(read, can_run=turn.has_room())
+    if note:
+        _CHECKING[notebook_id] = rules.checking(read)
+    return note
 
 
 def _answer_problem(notebook_id):
@@ -440,7 +450,8 @@ def _answer_problem(notebook_id):
             note = _read_by_another(notebook_id, text, found or {})
             if note:
                 turn.sent_back += 1
-                _DOUBTED[notebook_id] = [{"text": "", "why": "a second reading asked for more.", "rule": "review"}]
+                _DOUBTED[notebook_id] = [{"text": p["about"], "why": p["problem"], "rule": "review"}
+                                         for p in (getattr(turn, "reading", None) or {}).get("points") or ()]
             return note
         if turn is not None:
             turn.sent_back += 1
@@ -1365,9 +1376,12 @@ def _service_class():
                     # Stopped while its answer was being read a second time: the answer stands, and the page says it.
                     self.store.append_event(cid, {"event": "stopped"})
             if event.get("event") == "revising" and not event.get("agent"):
-                # The first answer did not hold to its steps: the page sets it aside, saying why.
-                doubts = _DOUBTED.pop(self.notebook_id, [])
-                self.store.append_event(cid, {"event": "set_aside", "why": short_why(doubts), "doubts": doubts})
+                # The first answer did not hold to its steps: the page sets it aside, saying why. One a second
+                # reading sent back stays shown, with what is being checked.
+                doubts, checking = _DOUBTED.pop(self.notebook_id, []), _CHECKING.pop(self.notebook_id, None)
+                self.store.append_event(cid, {"event": "set_aside", "doubts": doubts,
+                                              **({"why": short_why(doubts)} if checking is None else
+                                                 {"why": "", "by": "review", "checking": checking})})
             self._asked(cid, event)
             if event.get("event") == "anchor":
                 self._over.discard(cid)

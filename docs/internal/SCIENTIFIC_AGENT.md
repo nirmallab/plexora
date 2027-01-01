@@ -27,8 +27,11 @@ One loop serves a person's message and a background run (`spatialagents.runner._
 3. **Verify (code, free).** `answercheck.check` audits the draft. Only what the results contradict comes back, with an
    invitation to find out which side is right.
 4. **Review (model).** A conclusion drawn from new evidence is read by a second scientist who did not write it
-   (`intelligence/review.py`, `server/review.py`). It names what would change the conclusion and the analysis that
-   would show it. The writer runs that, or says why it does not matter.
+   (`intelligence/review.py`, `server/review.py`). It judges what matters: a point is raised only when it would change
+   the conclusion or how sure it is, and a check is named only when the record does not settle the point. The writer
+   runs a named check, or says why it does not matter; points with no check are told once and ask for no analysis. What
+   the reader says of the data is its claim, verified in the record before it is repeated. The first answer stays on
+   the page while its checks run ("Checking: ..."), and after Stop ("Not checked").
 5. **Go on or finish.** The loop reopens after steps 3 and 4: the model may run more analyses before the answer is
    final. An answer is sent back twice a turn at most, whatever sends it (`SENT_BACK` in
    `assistant.py`), and read a second time only after a new step that tested something (`READ`); what is still open

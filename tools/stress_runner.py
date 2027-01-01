@@ -315,8 +315,11 @@ def one(scenario, save, review=True, model="sonnet", review_model=None, minutes=
                 answer = _answer(said)
                 with app.app_context():
                     steps = [c for c in notebooks.view(notebook)["notebook"]["cells"] if c["tool"] != "prepare"]
+                    # Every event of the conversation, with the ones the page is not sent (`reading`).
+                    kept = list(assistant.service(notebook).store.events(conversation))
                 # A turn that ran nothing and ends on a question is a question to the person: answered as the tasks say.
                 out["turns"].append({"text": text, "answer": answer, "events": _events(said), "steps": len(steps),
+                                     "reading": read_effect(kept),
                                      "finished": "turn_finished" in [e["event"] for e in said["events"]]})
                 if len(script) > 1:
                     if len(out["turns"]) >= len(script) or time.monotonic() > started + minutes * 60:
@@ -373,6 +376,22 @@ def _answer(said) -> str:
     """What the person is left with: the last finished message of the turn."""
     done = [e for e in said["events"] if e["event"] == "done" and e.get("text")]
     return done[-1]["text"] if done else ""
+
+
+def read_effect(events) -> dict:
+    """What the second reading did in the last turn of a conversation's `events`, to measure by a rerun: how often the
+    answer was read, the points and checks that named, how often it was sent back for it, and the steps added after
+    the first reading. Counted from the events alone; nothing here scores an answer."""
+    events = list(events or ())
+    start = max((i for i, e in enumerate(events) if e.get("event") == "anchor"), default=0)
+    turn = events[start:]
+    read = [e for e in turn if e.get("event") == "reading"]
+    first = next((i for i, e in enumerate(turn) if e.get("event") == "reading"), len(turn))
+    made = {e.get("cell_id") for e in turn if e.get("event") == "step" and e.get("stage") not in ("refused", "reused")}
+    before = {e.get("cell_id") for e in turn[:first] if e.get("event") == "step"}
+    return {"readings": len(read), **{k: sum(int(e.get(k) or 0) for e in read) for k in ("points", "checks", "left_out")},
+            "sent_back": sum(e.get("event") == "set_aside" and e.get("by") == "review" for e in turn),
+            "steps_before": len(made & before), "steps_after": len(made - before)}
 
 
 def _short(value, most=600):

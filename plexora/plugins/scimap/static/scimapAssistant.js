@@ -505,9 +505,13 @@ window.ScimapAssistant = (function () {
 
         /** After `id`'s node ("" for the top): what was said there. */
         place(id, anchor) {
+            // What tells of a run of checks folds away with its steps.
+            const g = this.groups.get(id);
+            const away = Boolean(g && !this.open.has("checks:" + g.key));
             (this.plan.get(id) || []).forEach((p) => {
                 const said = this.entry(p);
                 if (said) anchor = this.put(p.key, said.sig, said.draw, anchor, said.slide);
+                if (said) anchor.classList.toggle("is-tucked", away && Talk.narrates(p));
                 if (said && anchor.smLive) anchor.smLive.show(p.item.projects);
             });
             return anchor;
@@ -844,30 +848,53 @@ window.ScimapAssistant = (function () {
                 h("span.sm-as-look-why", null, why));
         }
 
-        /** Answers that did not hold to their steps: while the next is written, a line says so; then they fold to one
-         *  line for the turn, the drafts shown again on asking. Never left showing as the answer. */
+        /** Answers written again. One a second reading sent back stands as the answer while its checks run, with a
+         *  line saying what is checked, and after Stop, marked as not checked. One its steps contradict is never left
+         *  showing as the answer: a line says it is checked again. Once the answer is there, every draft of the turn
+         *  folds to one line, shown again on asking. */
         setAside(p, item) {
+            const turn = p.turn;
+            const running = turn.state === "running";
+            const stands = Talk.stands(turn, item);
+            const drafts = (p.drafts || [item]).filter((d) => !(stands && d === item));
             const why = item.aside.why;
-            const checking = p.turn.revising && p.turn.state === "running";
-            const drafts = p.drafts || [item];
+            const checking = !stands && turn.revising && running;
             // The last one was written again only if an answer came after it.
-            const again = drafts.length - (Talk.closing(p.turn) ? 0 : 1);
-            const line = again ? "Rewritten " + (again === 1 ? "once" : again + " times") + (Talk.closing(p.turn) ? "." : ", then set aside.")
+            const again = drafts.length - (stands || Talk.closing(turn) ? 0 : 1);
+            const line = again ? "Rewritten " + (again === 1 ? "once" : again + " times") + (stands || Talk.closing(turn) ? "." : ", then set aside.")
                 : "Answer set aside" + (why ? ": " + why : "") + ".";
-            const key = "aside:" + p.turn.n;
+            const key = "aside:" + turn.n;
             const open = this.open.has(key);
             const words = (text) => Talk.blocks(text).map((b) => h("p", null, (b.parts || []).map((x) => x.t === "step" ? "step " + x.s : x.t === "src" ? "" : x.s).join("")
                 || (b.items || []).map((i) => i.map((x) => x.s).join("")).join("; ") || b.text || ""));
-            return { sig: JSON.stringify([checking, why, open, line, drafts.map((d) => [d.text, d.aside.why])]), draw: () => checking
-                ? h("div.sm-as-revising", { role: "status" }, h("span.sm-as-revising-dot", { "aria-hidden": "true" }),
-                    h("span", null, "Checking its answer again" + (why ? ": " + why : "")))
-                : h("div.sm-as-aside", null,
-                    h("div.sm-as-aside-line", null, h("span", null, line),
-                        h("button.sm-as-aside-show", { type: "button", "aria-expanded": String(open), onclick: () => this.toggle(key) },
-                            open ? "Hide" : drafts.length > 1 ? "Show drafts" : "Show it")),
-                    open ? drafts.map((d, k) => h("div.sm-as-aside-draft", null,
-                        h("div.sm-as-aside-why", null, (drafts.length > 1 ? "Draft " + (k + 1) : "Set aside") + (d.aside.why ? ": " + d.aside.why + "." : "")),
-                        h("div.sm-as-aside-text", null, words(d.text)))) : null) };
+            // What a draft was set aside for, where the line above does not say it already.
+            const reason = (d, k) => {
+                const said = d.aside.reading ? d.aside.checking : d.aside.why;
+                if (drafts.length > 1) return "Draft " + (k + 1) + (said ? ": " + said + "." : "");
+                return again && said ? said.charAt(0).toUpperCase() + said.slice(1) + "." : "";
+            };
+            const fold = () => h("div.sm-as-aside", null,
+                h("div.sm-as-aside-line", null, h("span", null, line),
+                    h("button.sm-as-aside-show", { type: "button", "aria-expanded": String(open), onclick: () => this.toggle(key) },
+                        open ? "Hide" : drafts.length > 1 ? "Show drafts" : "Show it")),
+                open ? drafts.map((d, k) => h("div.sm-as-aside-draft", null,
+                    reason(d, k) ? h("div.sm-as-aside-why", null, reason(d, k)) : null,
+                    h("div.sm-as-aside-text" + (d.aside.reading ? ".is-read" : ""), null, words(d.text)))) : null);
+            const sig = JSON.stringify([checking, why, open, line, stands, running, turn.state, drafts.map((d) => [d.text, d.aside.why, d.aside.checking]),
+                stands ? [item.text, item.aside.checking, this.citeKey(item), this.doubtKey(item)] : null]);
+            if (!stands) {
+                return { sig, draw: () => checking
+                    ? h("div.sm-as-revising", { role: "status" }, h("span.sm-as-revising-dot", { "aria-hidden": "true" }),
+                        h("span", null, "Checking its answer again" + (why ? ": " + why : "")))
+                    : fold() };
+            }
+            return { sig, draw: () => h("div.sm-as-stands", null,
+                h("div.sm-as-text", null, this.prose(item)),
+                running ? h("div.sm-as-revising", { role: "status" }, h("span.sm-as-revising-dot", { "aria-hidden": "true" }),
+                    h("span", null, Talk.checking(item)))
+                    : h("div.sm-as-unchecked", null, h("span.sm-as-look-tag", { tabindex: "0", "data-tooltip": turn.state === "stopped"
+                        ? "A check of this answer was stopped before it finished." : "A check of this answer did not finish." }, "Not checked")),
+                drafts.length && !running ? fold() : null) };
         }
 
         // -- tasks left in the conversation (server/tasks.py, the For you page in scimapTasks.js) ----------------

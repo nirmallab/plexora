@@ -251,6 +251,49 @@ say(T.placed(S,["a"]).map(p=>[p.kind,p.item?p.item.text:null,p.drafts?p.drafts.m
                      ["text", "three", None], ["end", None, None]]
 
 
+READ = """
+const E=[{event:"anchor",after:"a",turn:1},{event:"user_message",text:"q"},
+ {event:"text",text:"No difference [step 2]. A modest one could be missed."},{event:"cites",steps:{2:"b"}},{event:"revising",why:"[Before..."},
+ {event:"set_aside",why:"",by:"review",checking:"One image holds most of them",doubts:[{text:"No difference",why:"One image holds most of them.",rule:"review"}]},
+ {event:"text",text:"I'll leave that image out."},{event:"tool_call",tool:"scimap_analyze",tool_use_id:"x",arguments:{}},
+ {event:"step",cell_id:"c",stage:"done",turn:1},{event:"tool_result",tool_use_id:"x",ok:true}].map((e,i)=>({seq:i+1,...e}));
+const S=T.reduce(T.blank(),E);const t=S.turns[0];const draft=t.items.find(i=>i.aside);
+"""
+
+
+def test_an_answer_a_second_reading_sent_back_stands_while_it_is_checked_and_after_stop():
+    """Live run: a right, hedged answer was folded away as "set aside", and after Stop it was the only one written."""
+    running, stopped = run(READ + """
+say([T.stands(t,draft), T.checking(draft), draft.cites, T.placed(S,["a","b","c"]).filter(p=>p.item===draft).length]);
+T.reduce(S,[{seq:30,event:"stopped"},{seq:31,event:"turn_finished"}]);
+say([t.state, T.stands(t,draft)]);""")
+    assert running == [True, "Checking: One image holds most of them.", {"2": "b"}, 1]
+    assert stopped == ["stopped", True]
+
+
+def test_the_new_answer_takes_its_place_and_one_the_steps_contradict_never_stands():
+    answered, contradicted, bare = run(READ + """
+T.reduce(S,[{seq:30,event:"text",text:"Still no difference [step 3]."},{seq:31,event:"done",text:"Still no difference [step 3]."},{seq:32,event:"turn_finished"}]);
+say([T.stands(t,draft), T.closing(t).text, T.placed(S,["a","b","c"]).filter(p=>p.drafts).map(p=>p.drafts.length)]);
+const C=T.reduce(T.blank(),[{event:"anchor",after:"a",turn:1},{event:"text",text:"Yes, 87%"},{event:"revising"},
+ {event:"set_aside",why:"87% is not in step 2",doubts:[]},{event:"stopped"},{event:"turn_finished"}].map((e,i)=>({seq:i+1,...e})));
+say(T.stands(C.turns[0],C.turns[0].items.find(i=>i.aside)));
+say(T.checking({aside:{checking:""}}));""")
+    assert answered == [False, "Still no difference [step 3].", [1]]
+    assert contradicted is False and bare == "Checking this answer."
+
+
+def test_what_tells_of_a_check_folds_with_it_and_an_answer_never_does():
+    """Live run: under "Checks - 12 steps" the lines about each hidden step piled up below the fold."""
+    kinds, = run(READ + """
+T.reduce(S,[{seq:30,event:"note",text:"Too few patients to show a difference."},{seq:31,event:"step",cell_id:"d",stage:"done",turn:1},
+ {seq:32,event:"tool_call",tool:"scimap_read_notebook",tool_use_id:"y",arguments:{}},{seq:33,event:"tool_result",tool_use_id:"y",ok:true},
+ {seq:34,event:"text",text:"Still no difference."},{seq:35,event:"done"},{seq:36,event:"turn_finished"}]);
+say(T.placed(S,["a","b","c","d"]).map(p=>[p.kind,p.item?(p.item.text||"").slice(0,12):null,T.narrates(p)]));""")
+    assert kinds == [["asked", None, False], ["text", "No differenc", False], ["text", "I'll leave t", True],
+                     ["say", "Too few pati", True], ["work", "", True], ["text", "Still no dif", False], ["end", None, False]]
+
+
 def test_a_doubt_is_shown_only_about_words_the_answer_still_has():
     doubts, shorts = run("""
 const item={text:"Untreated averaged **28%** [step 3]. That is the profile (FAP about 200).",checks:{doubts:[

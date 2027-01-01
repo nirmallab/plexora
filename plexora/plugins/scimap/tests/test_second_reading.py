@@ -35,6 +35,14 @@ def test_a_check_it_names_runs_before_the_answer_is_final(world, brain):  # noqa
     texts = [e["text"] for e in said["events"] if e["event"] == "text" and e["text"]]
     assert "still sit beside tumor cells" in texts[-1] and "set_aside" in kinds(said)
     assert not review.open_points(world.id), "it was checked"
+    # The page is told what is being checked, in the reader's words: the first answer stays shown meanwhile.
+    aside = next(e for e in said["events"] if e["event"] == "set_aside")
+    assert (aside["by"], aside["checking"], aside["why"]) == ("review", "They may only have moved", "")
+    assert [(d["text"], d["why"]) for d in aside["doubts"]] == [("Macrophages are rarer", "They may only have moved")]
+    # What the reading came to is in the conversation's record, for measuring; the page is not sent it.
+    kept = [e for e in assistant.service(world.id).store.events(said["conversation"]) if e["event"] == "reading"]
+    assert [(e["points"], e["checks"], e["left_out"], e["steps"]) for e in kept] == [(1, 1, 0, 2)]
+    assert "reading" not in kinds(said)
 
 
 def test_what_it_asked_and_nobody_ran_stays_visible_and_changes_no_word(world, brain):  # noqa: F811
@@ -44,6 +52,12 @@ def test_what_it_asked_and_nobody_ran_stays_visible_and_changes_no_word(world, b
     checks = [e for e in said["events"] if e["event"] == "checks"][-1]
     assert [(d["rule"], d["outcome"]) for d in checks["doubts"] if d["rule"] == "review"] == [("review", "unresolved")]
     assert any("They may only have moved" in p for p in agentsteps.outline(world.id)["not_settled"])
+    # Told once, with no analysis asked for, and not read again whatever the writer runs after it.
+    import json
+
+    assert len(brain.read) == 1 and kinds(said).count("set_aside") == 1
+    told = json.dumps(brain.bodies[-1]["messages"])
+    assert "No new analysis is asked for" in told and "the reader's claims" in told
     assert [h["word"] for q in questions.ledger(world.id)["questions"] for h in q["hypotheses"]][:len(before)] == before
 
 

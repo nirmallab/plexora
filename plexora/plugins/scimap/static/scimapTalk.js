@@ -165,9 +165,15 @@ window.ScimapTalk = (function () {
         case "set_aside": {
             const first = [...turn.items].reverse().find((i) => i.kind === "text" && i.aside);
             if (first) { first.aside.why = e.why || ""; first.aside.doubts = (e.doubts || []).slice(); }
+            // Sent back by a second reading: nothing in it was shown to be wrong, and it stands while the checks run.
+            if (first && e.by === "review") { first.aside.reading = true; first.aside.checking = e.checking || ""; }
             if (turn.revising) turn.revising.why = e.why || "";
             break;
         }
+        case "done":
+            // The answer the turn ends on is written: what stood in for it gives way.
+            if (!e.agent) turn.answered = true;
+            break;
         case "task":
             // A task left for the person: shown where it was left, as well as under For you.
             if (turn.items.some((i) => i.kind === "task" && i.task === e.task)) break;
@@ -391,6 +397,30 @@ window.ScimapTalk = (function () {
         return (turn && [...turn.items].reverse().find((i) => i.kind === "text" && !i.aside)) || null;
     }
 
+    /**
+     * Whether a draft a second reading sent back stands as the answer: it is the last one written, and no answer has
+     * come after it. So it stays on the page while its checks run, and after Stop.
+     */
+    function stands(turn, item) {
+        const drafts = turn.items.filter((i) => i.kind === "text" && i.aside);
+        return Boolean(item && item.aside && item.aside.reading && !turn.answered && item === drafts[drafts.length - 1]);
+    }
+
+    /** The line under an answer that stands while it is checked, in the reader's own words. */
+    function checking(item) {
+        const said = String(((item || {}).aside || {}).checking || "").replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
+        return said ? "Checking: " + said + "." : "Checking this answer.";
+    }
+
+    /**
+     * Whether a part said after a check step tells of the checks: what was found and what comes next, work that made
+     * no step, a step used again. It folds away with them. An answer, a draft, a card or a message never does.
+     */
+    function narrates(p) {
+        if (p.kind === "say" || p.kind === "work" || p.kind === "used") return true;
+        return p.kind === "text" && !p.item.aside && !p.item.live && p.item !== closing(p.turn);
+    }
+
     /** A summary in one line: its first sentence, plain. */
     function lead(text) {
         const first = blocks(text).map((b) => b.kind === "p" ? b.parts : b.items ? b.items[0] : null).find(Boolean) || [];
@@ -565,5 +595,5 @@ window.ScimapTalk = (function () {
         };
     }
 
-    return { blank, reduce, size, onComputer, cut, placed, closing, lead, plans, checks, words, workWords, blocks, inline, statements, doubts };
+    return { blank, reduce, size, onComputer, cut, placed, closing, stands, checking, narrates, lead, plans, checks, words, workWords, blocks, inline, statements, doubts };
 })();
