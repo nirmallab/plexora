@@ -105,6 +105,9 @@ question's row, the study's home, the map, "In short", what the ideas' writer is
 | Adjusted p hidden under 6 samples, "a trend" forced | Shown, with how little stands behind it |
 | A hypothesis guessed from the words of a question | Only the model states a hypothesis, before a run |
 | Forced verdict agreement ("the answer agrees with them") | The verdict is the most the evidence carries |
+| Every tested step was read a second time | A turn whose tests found nothing is not read: there is no finding to overstate (`review._found_nothing`) |
+| Sample columns listed with counts a group only | How they cross is stated too (`agentsteps.design`): equal counts were read as one split |
+| Any part of an image under 200 cells was a fragment | Never the image's largest part (`pieces.fragment_finding`) |
 
 A test in `test_assistant.py` fails if `WORK` names a method, a marker or a way data goes wrong.
 
