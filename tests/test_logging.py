@@ -92,3 +92,21 @@ def test_everything_applies_the_level_to_every_library(clean_logging, capsys):
     logging.getLogger("waitress").info("Serving on http://127.0.0.1")
     _out, err = capsys.readouterr()
     assert "INFO waitress: Serving on" in err
+
+
+def test_the_handler_follows_stderr_when_it_is_replaced(clean_logging, monkeypatch):
+    """The handler a second `configure()` reuses writes to today's stderr, not
+    to the one the first call saw: that one may be closed (a test runner's
+    capture, a host that redirected stderr), and every record was then a
+    "Logging error"."""
+    import io
+
+    first, second = io.StringIO(), io.StringIO()
+    monkeypatch.setattr("sys.stderr", first)
+    _logging.configure(logging.INFO)
+    first.close()
+    monkeypatch.setattr("sys.stderr", second)
+    _logging.configure(logging.INFO)
+    logging.getLogger("plexora.x").info("still heard")
+    assert "INFO: still heard" in second.getvalue()
+    assert "Logging error" not in second.getvalue()

@@ -196,6 +196,35 @@ def _plexora_environment_put_back():
 
 
 @pytest.fixture(autouse=True)
+def _logging_put_back():
+    """Put back the process's logging set-up after a test that configured it.
+
+    The entry points that own a terminal call `plexora._logging.configure()`
+    before serving: a handler on the root logger, and levels on the root and
+    on "plexora". A test that runs one with the server faked (`serve_node` in
+    test_node_pairing, `cli.main`) did that to the test process, and every
+    later test in the worker inherited it -- the four in test_logging failed
+    in the full run and passed alone.
+    """
+    import logging
+
+    from plexora import _logging
+
+    root, ours = logging.getLogger(), logging.getLogger(_logging.LOGGER_NAME)
+    before = (root.level, ours.level, list(ours.handlers),
+              [h for h in root.handlers if getattr(h, _logging._HANDLER_TAG, False)])
+    yield
+    for handler in list(root.handlers):
+        if getattr(handler, _logging._HANDLER_TAG, False) and handler not in before[3]:
+            root.removeHandler(handler)
+    root.setLevel(before[0])
+    ours.setLevel(before[1])
+    for handler in before[2]:
+        if handler not in ours.handlers:
+            ours.addHandler(handler)
+
+
+@pytest.fixture(autouse=True)
 def _forget_disconnected_nodes():
     """Drop the "this address was disconnected" set between tests.
 
