@@ -185,6 +185,27 @@ def test_an_adjusted_p_says_what_it_covers_in_plain_words():
          "row": {"label": "Tumor cell", "n": 11, "unit": "patient", "size": "1.8x in untreated against treated"}}
     assert questions._said(h, v) == "Tumor cell: 1.8x in untreated against treated, across 11 patients, adjusted p 0.0043 (2 tests)."  # noqa: SLF001
     assert questions._said(h, {**v, "family": 1}).endswith("across 11 patients, p 0.0043.")  # noqa: SLF001
+    # As a step's line says a p (headlines.p_text): three decimals from 0.01 to 0.1, never "below 0.001".
+    assert questions._said(h, {**v, "q": 0.0312}).endswith("adjusted p 0.031 (2 tests).")  # noqa: SLF001
+    assert questions._said(h, {**v, "q": 0.00004, "family": 1}).endswith("p < 0.0001.")  # noqa: SLF001
+
+
+def test_a_hypothesis_and_its_rival_on_one_row_show_one_p_not_an_adjusted_one():
+    """Live, three rounds: step 03 said "adjusted p 0.011" for Tumor cell and Research "adjusted p 0.0043 (2 tests)". The
+    two tests were the hypothesis and its rival on that one row: one comparison, whose p nothing had adjusted."""
+    row = {"label": "Tumor cell", "n": 11, "unit": "patient", "size": "1.8x in untreated against treated", "p": 0.0043, "q": 0.011}
+    verdicts = {"h_1": {"status": "supported", "q": 0.0043, "family": 2, "cell": "c_3", "row": row},
+                "h_2": {"status": "against", "q": 0.0043, "family": 2, "cell": "c_3", "row": row},
+                "h_3": {"status": "untested"}}
+    questions._count_comparisons(verdicts, {"h_1": "q_1", "h_2": "q_1", "h_3": "q_1"})  # noqa: SLF001
+    assert verdicts["h_1"]["comparisons"] == verdicts["h_2"]["comparisons"] == 1 and "comparisons" not in verdicts["h_3"]
+    h = {"test": {"row": ["Tumor cell"]}}
+    assert questions._said(h, verdicts["h_1"]).endswith("across 11 patients, p 0.0043.")  # noqa: SLF001
+    assert questions._limits(verdicts["h_1"]) == ["It counts 11 patients, not cells."]  # noqa: SLF001
+    # Two rows, or the same row of two steps: the p of each was corrected for the other, and the line says over how many.
+    other = {"h_1": dict(verdicts["h_1"]), "h_2": {**verdicts["h_2"], "row": {**row, "label": "T cell"}}}
+    questions._count_comparisons(other, {"h_1": "q_1", "h_2": "q_1"})  # noqa: SLF001
+    assert questions._said(h, other["h_1"]).endswith("adjusted p 0.0043 (2 tests).")  # noqa: SLF001
 
 
 def test_a_step_a_comparison_was_made_from_is_not_listed_as_found(monkeypatch):
@@ -277,7 +298,34 @@ def test_the_credits_ring_is_a_meter_and_the_switches_have_no_second_line():
     for name in ("scimapAssistant.js", "scimapArrange.js"):
         assert 'class="sm-as-ring-fill" cx="9" cy="9" r="2.8" pathLength="100"' in (STATIC / name).read_text(), name
     js = (STATIC / "scimapAssistant.js").read_text()
-    for title in ("Look things up online", "Use this computer"):
+    for title in ("Look things up online", "Use this computer", "Second reading"):
         line = next(ln for ln in js.splitlines() if f'"{title}"' in ln)
         assert 'h("small"' not in line, title
     assert ".sm-as-online small" not in css
+    # "While it works", in the same dialog: what a switch does is on hover, and so is "For every notebook".
+    block = (STATIC / "scimapNotebookSettings.js").read_text()
+    check = block[block.index("const check = "):block.index("const panes = ")]
+    assert 'h("small"' not in check and '"data-tooltip": tip' in check
+    assert 'h("p.sm-nbs-scope", null, "For every notebook.")' not in block
+
+
+def test_second_reading_is_a_switch_that_execution_mode_turns_off():
+    js = (STATIC / "scimapAssistant.js").read_text()
+    form = js[js.index("settingsForm() {"):js.index("/** The workspace drew its shell")]
+    assert 'checked: s.second_reading || null' in form and "second_reading: reads" in form
+    assert 'second.disabled = runsOnly' in form and '"Not used in Execution mode."' in form
+    assert '"A second model checks each conclusion. Uses more AI credits."' in form
+
+
+def test_no_grey_tag_after_a_sentence_and_no_grey_line_under_a_plot_title_or_the_mode_card_ring():
+    js, css = (STATIC / "scimapAssistant.js").read_text(), (STATIC / "scimapAssistant.css").read_text()
+    # What a sentence with no step is: the chip a cited step has, with what it means on hover (live: a grey "Reading"
+    # read as the first word of the next sentence).
+    assert "sm-as-kind" not in js + css and 'h("span.sm-as-cite.is-kind", { "data-tooltip": UNCITED[s] }, s)' in js
+    assert re.search(r"\.sm-as-cite\.is-kind \{[^}]*border: 1px solid", css)
+    # A plot's unit and pooling are on its title's tooltip, not a grey line under it.
+    views = (STATIC / "scimapViews.js").read_text()
+    caption = views[views.index("function caption(reg, title, note, extra)"):views.index("function offerButton")]
+    assert 'h("span"' not in caption and "note].filter(Boolean)" in caption
+    # The mode card's focus ring follows its rounded corners.
+    assert ".sm-as-way:first-child { border-radius: 11px 11px 0 0; }" in css and ".sm-as-way:last-child { border-radius: 0 0 11px 11px; }" in css

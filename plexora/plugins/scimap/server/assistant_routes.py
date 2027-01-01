@@ -133,7 +133,7 @@ def assistant_state(notebook_id):
 
 
 #: What the page is told of a notebook's settings.
-SETTINGS = ("mode", "work", "limits", "instructions", "commands")
+SETTINGS = ("mode", "work", "limits", "instructions", "commands", "second_reading")
 
 
 def _starters(notebook_id) -> list:

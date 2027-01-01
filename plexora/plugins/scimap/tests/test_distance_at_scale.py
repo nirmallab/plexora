@@ -136,7 +136,9 @@ def test_against_chance_grays_what_fails_and_the_hover_says_its_p(step, tissue):
 
 def test_by_image_shows_the_leading_pairs_group_by_group(step, tissue):
     eff, work = step
-    display = {"image_groups": ["arm"]}
+    # By the column a step of the notebook compares by; offered, and not what the plot opens on, without one.
+    assert _draw(eff, tissue, work, "images", {"pair_count": 6}, {"image_groups": ["arm"]})["title"] == "Distance against chance in each image"
+    display = {"image_groups": ["arm"], "images_by": "arm"}
     entry = _draw(eff, tissue, work, "images", {"pair_count": 6}, display)
     assert entry["title"] == "Distance against chance in each image, by arm"
     assert entry["note"].startswith("6 of 25 pairs in 12 images")

@@ -796,8 +796,8 @@ window.ScimapViews = (function () {
         reg.caption.textContent = "";
         if (reg.notice) { reg.notice.hidden = true; reg.notice.textContent = ""; }
         if (!title) return;
-        reg.caption.append(h("b", { "data-tooltip": title.length > 60 ? title : null }, title));
-        if (note) reg.caption.append(h("span", { "data-tooltip": note.length > 60 ? note : null }, note));
+        // What it is made from (the unit, how images were pooled) is on hover: no second line under the title.
+        reg.caption.append(h("b", { "data-tooltip": [title.length > 60 ? title : "", note].filter(Boolean).join(". ") || null }, title));
         if (extra) reg.caption.append(extra);
     }
 

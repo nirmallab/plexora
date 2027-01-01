@@ -5064,6 +5064,24 @@ def image_groups(document, work) -> list:
     return sorted(groupings, key=lambda c: c != first)
 
 
+#: The setting that names the groups a step compares.
+_COMPARED_BY = {"compare": "by", "association": "outcome", "survival": "group", "composition": "by"}
+
+
+def images_stood_by(document, work) -> str | None:
+    """The sample column a plot of one column per image stands its images by when none is chosen on it: the one a step
+    of this notebook compares by (the latest), which somebody chose. None without one: each image stands on its own,
+    never by a column picked from how the sample table happens to split (a spatial plot read "by run_day" in a study
+    of a treatment, live 2027-01-01). The study card names the patient and the batches, not what is compared."""
+    groups = image_groups(document, work)
+    for cell in reversed(document.get("cells") or []):
+        setting = _COMPARED_BY.get(cell.get("tool"))
+        by = (cell.get("params") or {}).get(setting) if setting else None
+        if isinstance(by, str) and by in groups:
+            return by
+    return None
+
+
 def group_tally(document, work, by, replicate) -> dict:
     """`{group: replicates}`: how many distinct replicates (images, or patients) each group of `by` holds, over
     the images the data has."""

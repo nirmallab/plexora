@@ -24,6 +24,8 @@ window.ScimapAssistant = (function () {
     const FOLD_MS = 280;
     //: No assistant for this account: the box starts as its strip.
     const WITHOUT = new Set(["no_access", "unavailable"]);
+    //: What a sentence that cites no step is (scimapTalk.js `statements`), said on hover.
+    const UNCITED = { Reading: "An interpretation, not a result", Assumed: "Taken as given, not tested", Known: "From outside this data" };
     // What each asks before doing, as the server holds it (spatialagents policy.ASKS): Automatic waits only for what cannot
     // be undone, Co-working also for a write to the person's own file, Manual for every step or change. A step in the
     // notebook's own copy, and removing one (it can be restored), are neither.
@@ -820,8 +822,9 @@ window.ScimapAssistant = (function () {
                     return s ? h("a.sm-as-cite.is-source", { href: s.url || null, target: "_blank", rel: "noopener noreferrer",
                         "data-tooltip": (s.web ? "Web page: " : "") + s.title }, s.label) : null;
                 }
+                // A sentence that stands on no step says what it is, in the chip a cited step has.
                 const cut = kinds.cut(x.s);
-                return cut.length > 1 ? cut.map((s, i) => (i % 2 ? h("span.sm-as-kind", null, s) : s)) : x.s;
+                return cut.length > 1 ? cut.map((s, i) => (i % 2 ? h("span.sm-as-cite.is-kind", { "data-tooltip": UNCITED[s] }, s) : s)) : x.s;
             };
             // The mark that ends a sentence stays with the citation before it: a period alone on the next line otherwise.
             const parts = (list) => {
@@ -1717,6 +1720,11 @@ window.ScimapAssistant = (function () {
             const look = this.state.lookups || {};
             const online = h("input", { type: "checkbox", checked: look.on || null, disabled: look.can_change ? null : true });
             const commands = h("input", { type: "checkbox", checked: s.commands || null });
+            // A second model reads each conclusion (server review.py). Execution mode concludes nothing, so there it is off.
+            const second = h("input", { type: "checkbox", checked: s.second_reading || null });
+            let reads = second.checked;
+            second.addEventListener("change", () => { reads = second.checked; });
+            const secondRow = h("label.sm-as-online", null, second, h("span", null, h("strong", null, "Second reading")));
             // How it works, apart from how much it asks first: it thinks about what it runs, or it only runs.
             let work = s.work === "execution" ? "execution" : "intelligence";
             const ways = [["intelligence", "brain", "Intelligence mode", "Runs, interprets, and critically evaluates results.", "Default"],
@@ -1725,13 +1733,20 @@ window.ScimapAssistant = (function () {
                 onclick: () => { work = key; mark(); } }, h("span.sm-as-way-icon", null, icon(glyph)),
             h("span.sm-as-way-text", null, h("strong", null, name, badge ? h("span.sm-as-way-badge", null, badge) : null), h("small", null, says)),
             h("span.sm-as-way-dot", { "aria-hidden": "true" })));
-            const mark = () => picks.forEach((node) => {
+            const markWays = () => picks.forEach((node) => {
                 const on = node.dataset.way === work;
                 node.classList.toggle("is-on", on);
                 node.setAttribute("aria-checked", on ? "true" : "false");
                 // One stop for Tab; the arrows move between the two and choose.
                 node.tabIndex = on ? 0 : -1;
             });
+            const mark = () => {
+                markWays();
+                const runsOnly = work === "execution";
+                second.disabled = runsOnly;
+                second.checked = !runsOnly && reads;
+                secondRow.dataset.tooltip = runsOnly ? "Not used in Execution mode." : "A second model checks each conclusion. Uses more AI credits.";
+            };
             mark();
             const arrows = (e) => {
                 const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
@@ -1750,12 +1765,13 @@ window.ScimapAssistant = (function () {
                     // What each switch does is on hover: no second line under it.
                     h("label.sm-as-online", { "data-tooltip": look.can_change || look.on ? "Papers, markers and web pages, for every notebook. Search words are sent, never your data."
                         : (look.why || "Not available") + "." }, online, h("span", null, h("strong", null, "Look things up online"))),
+                    secondRow,
                     this.state.can_command ? h("label.sm-as-online", { "data-tooltip": "Commands and files, for this notebook. It asks before anything risky. Commands cannot be undone." },
                         commands, h("span", null, h("strong", null, "Use this computer"))) : null].filter(Boolean),
                 read: () => {
                     const limits = {};
                     Object.entries(inputs).forEach(([k, node]) => { limits[k] = Number(node.value) || 0; });
-                    return { work, limits, instructions: words.value, commands: commands.checked, ...(online.checked !== Boolean(look.on) ? { lookups: online.checked } : {}) };
+                    return { work, limits, instructions: words.value, commands: commands.checked, second_reading: reads, ...(online.checked !== Boolean(look.on) ? { lookups: online.checked } : {}) };
                 },
             };
         }

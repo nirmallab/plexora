@@ -106,8 +106,10 @@ def _draw(cohort, view, opts=None):
 
 def test_by_image_is_one_column_per_image_group_by_group(cohort):
     path, eff, work = cohort
-    c = views.context("neighborhoods", eff, work, display={"image_groups": ["arm", "gone"]})
-    view = next(v for v in views.offered("neighborhoods", c) if v.id == "byimage")
+    alone = views.context("neighborhoods", eff, work, display={"image_groups": ["arm", "gone"], "images_by": "gone"})
+    view = next(v for v in views.offered("neighborhoods", alone) if v.id == "byimage")
+    assert alone.image_groups == ["arm"] and views.defaults(view, alone)["image_group"] == "", "nobody compared by arm"
+    c = views.context("neighborhoods", eff, work, display={"image_groups": ["arm", "gone"], "images_by": "arm"})
     assert c.image_groups == ["arm"] and views.defaults(view, c)["image_group"] == "arm"
     kw = view.kw(c, views.defaults(view, c))
     assert (kw["value"], kw["groupBy"], kw["clusterColumns"]) == ("images", "arm", True)
