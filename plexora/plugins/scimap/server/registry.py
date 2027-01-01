@@ -566,7 +566,26 @@ def _wrong(f, value) -> str | None:
             return f"{f['name']} is between {low} and {high}, not {value}"
     if kind in ("markers", "columns", "channels") and not isinstance(value, (list, tuple)):
         return f"{f['name']} is a list"
+    if kind in ONE_VALUE and isinstance(value, (list, tuple, dict, set)):
+        return f"{f['name']} takes one value ({KIND_WORDS[kind].split(';')[0]}), not {len(value)}"
     return None
+
+
+#: The kinds of field that hold one value. A list there was stored as it came and the notebook could not be opened
+#: (2027-01-01).
+ONE_VALUE = frozenset({"column", "marker", "label", "category", "value", "representation", "layer", "text", "function",
+                       "code", "segmented", "select", "choice", "seed", "toggle", "switch", "check"})
+
+
+def one_value(tool_id, params):
+    """`params` where a list of one, given to a setting that holds one value, is that value."""
+    from plexora.plugins.scimap.server import tools
+
+    kinds = {f["name"]: f["kind"] for f in (tools.TOOLS.get(tool_id) or {}).get("fields") or []}
+    if not isinstance(params, dict) or not any(isinstance(v, (list, tuple)) for v in params.values()):
+        return params
+    return {k: v[0] if kinds.get(k) in ONE_VALUE and isinstance(v, (list, tuple)) and len(v) == 1 else v
+            for k, v in params.items()}
 
 
 def check(tool_id, params) -> list:

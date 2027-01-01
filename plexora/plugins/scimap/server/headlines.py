@@ -103,12 +103,13 @@ def p_text(p) -> str:
 
 
 def plain(v, sign="+") -> str:
-    """A measured difference in digits: "+0.0912", "-1,136", never "-1.14e+03"."""
-    return f"{v:{sign},.0f}" if abs(v) >= 99.5 else f"{v:{sign}.3g}"
+    """A measured difference in digits: "+0.091", "+1.23", "-1,136", never "-1.14e+03". Two decimals at most where it
+    is 1 or more, two digits that count below it: "0.0797 lower" read as a precision nobody has."""
+    return f"{v:{sign},.0f}" if abs(v) >= 99.5 else f"{v:{sign}.3g}" if abs(v) >= 1 else f"{v:{sign}.2g}"
 
 
 def lower_higher(e) -> str:
-    """A difference in what was measured, its direction in a word: "163 lower", "0.0912 higher"."""
+    """A difference in what was measured, its direction in a word: "163 lower", "0.091 higher"."""
     return f"{plain(abs(e), '')} {'lower' if e < 0 else 'higher'}" if e else "no different"
 
 

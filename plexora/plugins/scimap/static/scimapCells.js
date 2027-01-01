@@ -2800,6 +2800,9 @@ window.ScimapCells = (function () {
             // Retry, Settings and "Nothing was written" are the step's footer's (`failedBar`) when it holds Retry;
             // the block keeps the refusal and its own way forward, never a second primary.
             const inBar = retryInBar(cell, ctx);
+            // What a script printed before it failed, in the block printed output has (`sm-printed`), under the error.
+            const printed = cell.tool === "python" && err.detail && typeof err.detail.printed === "string" && err.detail.printed.trim()
+                ? h("pre.sm-details.sm-printed", { "aria-label": "Printed before the script failed", tabindex: "0" }, err.detail.printed) : null;
             return h("div.sm-failure.has-err", null, window.ScimapError.node(shown, {
                 // A study-size refusal: running again changes nothing, so its way forward leads.
                 ws: ctx.ws, where: "step", retry: err.code === "too_few_samples" || inBar ? null : () => ctx.run(cell.id),
@@ -2808,7 +2811,7 @@ window.ScimapCells = (function () {
                 extra: (inBar ? [] : [sharesInstead(cell, ctx, err), failSettings(cell, ctx)]).concat([button("Dismiss", { class: "sm-btn-sm",
                     onclick: () => ctx.op({ op: "dismiss_failure", id: cell.id }) })]).filter(Boolean),
                 note: inBar ? null : failNote(cell),
-            }));
+            }), printed);
         }
         const title = {
             license_required: "SCIMAP Pro's license does not allow this run.",

@@ -83,7 +83,7 @@ def test_a_spatial_result_is_picked_by_its_step():
 
 
 def test_a_difference_is_said_in_digits_and_a_direction():
-    assert headlines.plain(-1136.2) == "-1,136" and headlines.plain(0.0912) == "+0.0912"
+    assert headlines.plain(-1136.2) == "-1,136" and headlines.plain(0.0912) == "+0.091" and headlines.plain(-0.0797, "") == "-0.08" and headlines.plain(1.234) == "+1.23"
     assert headlines.lower_higher(-163.4) == "163 lower" and headlines.lower_higher(0.5) == "0.5 higher"
 
 

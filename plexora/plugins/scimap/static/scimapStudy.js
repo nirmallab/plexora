@@ -291,7 +291,7 @@ window.ScimapStudy = (function () {
                     : [h("div.sm-u-row.is-head", null, h("span.sm-u-role", null, "Role"), h("span.sm-u-num", null, "Calls"),
                         h("span.sm-u-num", null, "Credits"), h("span.sm-u-num", null, "Failed")),
                     u.rows.map((r) => h("div.sm-u-row", { "data-role": r.role }, h("span.sm-u-role.sm-s-text", { "data-tooltip": r.does || null }, r.word),
-                        h("span.sm-u-num", null, String(r.calls)), h("span.sm-u-num", null, n1(r.credits)), h("span.sm-u-num", null, String(r.failed))))]),
+                        h("span.sm-u-num", null, String(r.calls)), h("span.sm-u-num", null, r.credits == null ? "–" : n1(r.credits)), h("span.sm-u-num", null, String(r.failed))))]),
             h("section.sm-q-card.sm-s-card.sm-u-lessons", null,
                 h("div.sm-w-head", null, h("h2", { "data-tooltip": "Advice on how to work, never evidence" }, "Lessons"), lessonsNote),
                 !rows ? h("p.sm-w-none", null, home.lessonsFailed || "Reading…")

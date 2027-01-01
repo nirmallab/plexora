@@ -977,6 +977,12 @@ def _refuse(message, **detail):
     raise RunError("invalid_input", message, detail or None)
 
 
+def _one_value(tool, params):
+    from plexora.plugins.scimap.server import registry
+
+    return registry.one_value(tool, params)
+
+
 def _checked(tool, params):
     from plexora.plugins.scimap.server import functionstep, registry
 
@@ -1535,13 +1541,32 @@ def _between(notebook_id, tool, params, between) -> tuple:
             _refuse(f"{registry.record(tool)['name']} is the test itself, so `test` {between['test']!r} is not one of its "
                     "settings: leave it out, or name another analysis as `tool`.")
         fields = {f["name"] for f in tools.TOOLS[tool]["fields"]}
-        own = {(_GROUPS_IN[tool] if k == "by" else k): v for k, v in between.items()
-               if k != "test" and (k != "replicate" or k in fields)}
+        own = _one_value(tool, {(_GROUPS_IN[tool] if k == "by" else k): v for k, v in between.items()
+                                if k != "test" and (k != "replicate" or k in fields)})
         _checked(tool, own)
         return {**own, **(params or {})}, None
     test, settings = _test_of(tool, between)
     _checked(test, settings)
     return params, between
+
+
+#: The steps that stand their images by a sample column when none is named: the one a comparison is asked by.
+_IMAGES_BY = ("composition",)
+
+
+def _grouped_as_compared(notebook_id, tool, params, between):
+    """`params` with the comparison's column as what the step stands its images by, where the step would pick another:
+    a composition made for a comparison by treatment was drawn and described by run day (2027-01-01)."""
+    by = (between or {}).get("by")
+    if tool not in _IMAGES_BY or not isinstance(by, str) or (params or {}).get("by") or (params or {}).get("split_by"):
+        return params
+    from plexora.plugins.scimap.server import notebooks, tools
+
+    document = _document(notebook_id)
+    work = notebooks.work_of(document, document.get("data_current"))
+    if tools.compare_prefill(document, work, tools.column_roles(document, work))["by"] == by:
+        return params
+    return {**(params or {}), "by": by}
 
 
 def _test_of(tool, between) -> tuple:
@@ -1561,7 +1586,7 @@ def _test_of(tool, between) -> tuple:
                 + (f" {test} is also an analysis of its own: tool {test!r}." if test in _GROUPS_IN else ""))
     if "by" in given:
         given[_GROUPS_IN.get(test, "by")] = given.pop("by")
-    return test, _settings_named(given, [f["name"] for f in tools.TOOLS[test]["fields"]])
+    return test, _one_value(test, _settings_named(given, [f["name"] for f in tools.TOOLS[test]["fields"]]))
 
 
 def _by_number(notebook_id, tool, params, between) -> tuple:
@@ -1643,7 +1668,9 @@ def _already(notebook_id, op, state="done") -> str | None:
         # A name made from the result's own (a UMAP's graph) is no more a setting than the result's name is.
         own = str(kwargs.get("label") or "")
         return (effective.get("key"), effective.get("code"),
-                {k: v.replace(own, "*") if own and isinstance(v, str) else v for k, v in kwargs.items() if k not in ("label", "outputDir")})
+                {k: v.replace(own, "*") if own and isinstance(v, str) else v for k, v in kwargs.items() if k not in ("label", "outputDir")},
+                # What the images are stood by is part of what a step says, where it is not in the call.
+                (effective.get("inputs") or {}).get("by") if op["tool"] in _IMAGES_BY else None)
 
     def around(effective):
         """The calls before and after the step's own, where a setting of the step may be (a UMAP's number of components)."""
@@ -2185,7 +2212,7 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
         if tool and tool != cell["tool"]:
             _refuse(f"That step is {step_name(cell)}, not {tool}. Leave cell_id out to add a new step.")
         tool = cell["tool"]
-        params = _templated(notebook_id, tool, params)
+        params = _one_value(tool, _templated(notebook_id, tool, params))
         views, display = _display_of(tool, views)
         if tool == "subset" and (params or only):
             params, only = _subset_asked(notebook_id, params, only, cell_id)[0], None
@@ -2216,11 +2243,13 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
         if display:
             _display_held(notebook_id, None, display)
             params = {**display, **(params or {})}
+        params = _one_value(tool, params)
         if tool == "subset":
             (params, data_id), only = _subset_asked(notebook_id, params, only), None
         else:
             _checked(tool, params)
         params, between = _between(notebook_id, tool, params, between)
+        params = _grouped_as_compared(notebook_id, tool, params, between)
         params = _filled(tool, params, by, notebook_id)    # read before anything runs: what cannot be read adds no step
         _panels(tool, views, [])
         # The groups were named: what `between` runs without asking is not asked here either.
@@ -2261,7 +2290,17 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
         _display_held(notebook_id, cell_id, display)
         ops.append({"op": "set_display", "id": cell_id, "display": display})
     if ops:
-        notebooks.apply_ops(notebook_id, ops)
+        try:
+            notebooks.apply_ops(notebook_id, ops)
+        except Exception:
+            # Stored, and then something could not read it: the step it added goes, a changed one is as it was.
+            draft = None if cell_id else ops[0].get("_created")
+            if draft and any(c["id"] == draft for c in _document(notebook_id)["cells"]) and _never_ran(notebook_id, draft):
+                _drop_drafts(notebook_id, [draft])
+                _uncut(notebook_id, cut, on_step)
+            elif cell_id and params:
+                _as_it_was(notebook_id, was)
+            raise
     made = cell_id or ops[0]["_created"]
     who = (by or {}).get("kind") or "agent"
     if there:
@@ -2295,7 +2334,8 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
     if ran["status"] == "failed" and tool == "python":
         from plexora.plugins.scimap.server import pystep
 
-        out.update(pystep.failed(ran.get("error")))
+        held = (notebooks._find(_document(notebook_id), made).get("run") or {}).get("error") or {}  # noqa: SLF001
+        out.update(pystep.failed(ran.get("error"), held.get("detail")))
     if ran["status"] != "done":
         return out
     if no_plot:
@@ -2422,7 +2462,12 @@ def telling(notebook_id, work, tool=None):
     brings the names a call uses."""
     before = {c["id"] for c in _document(notebook_id)["cells"]}
     try:
-        return work()
+        try:
+            return work()
+        except RunError:
+            raise
+        except Exception as exc:  # noqa: BLE001 -- told as a refusal the caller can read, with nothing half made left behind
+            raise _unexpected(notebook_id, before, exc, tool) from exc
     except RunError as exc:
         from plexora.plugins.scimap.server import notebooks, tools
 
@@ -2438,6 +2483,39 @@ def telling(notebook_id, work, tool=None):
                                        for c in stay) + ". Do not make them again.")
             exc.args = (exc.message,)
         raise
+
+
+def _drop_drafts(notebook_id, ids) -> None:
+    """Take steps that never ran out of the document, and out of what Restore deleted steps offers."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    def gone(document):
+        for cell_id in ids:
+            if any(c["id"] == cell_id for c in document["cells"]):
+                notebooks._apply(document, {"op": "remove_cell", "id": cell_id})  # noqa: SLF001
+        document["deleted"] = [d for d in document.get("deleted") or [] if d["cell"]["id"] not in ids]
+
+    store.mutate(notebook_id, gone)
+
+
+def _unexpected(notebook_id, before, exc, tool) -> RunError:
+    """A call that broke in a way nobody wrote a refusal for: the steps it added that never ran are taken out, and it is
+    told as a refusal with what was raised. A draft left behind with a setting nothing could read kept the notebook from
+    opening (2027-01-01)."""
+    drafts = [c["id"] for c in _document(notebook_id)["cells"]
+              if c["id"] not in before and not c.get("run") and not c.get("job_id")]
+    if drafts:
+        _drop_drafts(notebook_id, drafts)
+    import uuid
+
+    from plexora.plugins.scimap.server import registry
+
+    reference = uuid.uuid4().hex[:8]
+    _log.error("SCIMAP call failed %s", reference, exc_info=exc)
+    name = registry.record(tool)["name"] if tool in registry.offered() else "The call"
+    return RunError("invalid_input", f"{name} did not run: its settings could not be read as given "
+                                     f"({type(exc).__name__}: {exc}; reference {reference}). No step was added.",
+                    {"reference": reference, "type": type(exc).__name__})
 
 
 #: What a call asked for and what ran in its place, while a call is heard (`rerouted`).

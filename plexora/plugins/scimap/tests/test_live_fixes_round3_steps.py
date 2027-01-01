@@ -124,14 +124,15 @@ def test_the_cards_head_counts_what_the_review_left_out():
 def test_a_failed_script_says_so_and_marks_what_it_printed_as_partial(hands):
     code = "print('T cells', 12)\nx = cells['not_a_column'] + 1\nprint('never')\n"
     said = hands("scimap_analyze", notebook_id=hands.world.id, tool="python", params={"title": "Count", "code": code})["result"]
-    assert said["status"] == "failed" and said["error"].startswith("The script failed. Line 2:")
+    assert said["status"] == "failed" and said["error"].startswith("The script failed at line 2. ")
     assert said["printed_before_it_failed"] == "T cells 12" and "Printed before" not in said["error"]
     assert "did not finish" in said["partial"] and "marked failed" in said["partial"]
     assert "result" not in said and "printed" not in said, "nothing of it reads as a result"
 
 
 def test_a_failed_script_with_nothing_printed_has_no_partial_lines():
-    assert pystep.failed("Line 4: there is no 'x'.") == {"error": "The script failed. Line 4: there is no 'x'."}
+    assert pystep.failed("There is no 'x'.", {"line": 4}) == {"error": "The script failed at line 4. There is no 'x'."}
+    assert pystep.failed("It ended without a result.") == {"error": "The script failed. It ended without a result."}
 
 
 def test_what_a_script_printed_is_in_its_steps_result_and_its_head_says_so(hands):

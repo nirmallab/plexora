@@ -1024,8 +1024,13 @@ def _store_class():
         HOLDER = "another Plexora window"
         #: Told every event, to keep a turn's own count (`NotebookChat._heard`).
         heard = None
+        #: The words of an approval card, from the call it holds (`asking.words`).
+        asks = None
 
         def append_event(self, conversation_id, event):
+            if event.get("event") == "approval_requested" and self.asks is not None:
+                asked = self.asks(event.get("tool"), event.get("arguments"))
+                event = {**event, "asks": asked} if asked else event
             if event.get("event") in ("text", "done"):
                 said = str(event.get("text") or "")
                 text, following = parted(said)
@@ -1054,6 +1059,9 @@ def _service_class():
             self._session = session
             store = _store_class()(self.root)
             store.heard = self._heard
+            from plexora.plugins.scimap.server import asking
+
+            store.asks = lambda tool, arguments: asking.words(notebook_id, tool, arguments)
             # The answer may be as long as the task allows (the runtime's own default is a quarter of it), and each
             # call is traced beside the conversations, on this computer: what a role or a move cost is counted there.
             runner_options = {"max_tokens": _turn_tokens(), **(runner_options or {})}
@@ -1323,15 +1331,18 @@ def _service_class():
 
             turn = self.turn(cid)
             try:
+                spending.settle(self.notebook_id)
                 whole = spending.charged(self.notebook_id, conversation=cid)
             except Exception:  # noqa: BLE001 -- a conversation with no call yet
                 whole = 0
+            waiting = spending.unknown(self.notebook_id, conversation=cid)
             account = (credits._read.get("body") or {}).get("account") or {}  # noqa: SLF001
             left = account.get("available_micro")
             now = {"not_counted_yet": "the call being made" + (f", about {turn.call / CREDIT_MICRO:.1f}" if turn.call else "")} \
                 if self.running(cid) else {}
             return {"this_message": round(turn.charged / CREDIT_MICRO, 1),
                     "this_conversation": round(max(whole, turn.charged) / CREDIT_MICRO, 1), **now,
+                    **({"charge_not_yet_known": f"{waiting} stopped {'call' if waiting == 1 else 'calls'}"} if waiting else {}),
                     **({"balance": round(int(left) / CREDIT_MICRO, 1)} if left is not None else {})}
 
         def _heard(self, cid, event):

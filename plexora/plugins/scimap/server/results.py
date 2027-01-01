@@ -2593,7 +2593,11 @@ def compare_summary(path, label, work, eff=None):
                     + ([_follows(row)] if follows else [])
                     + ([_no_fold(row, groups, params, sample)] if floors else []))
     n = params.get("nReplicates")
-    level = _num(params.get("ciLevel"), 2) or 0.95
+    # The level the rows' intervals reached, as the plot's axis and the headline name it: with few samples it is not the
+    # one asked for (5 against 6 reach 97%). Rows that reached different levels: no number.
+    reached = {round(100 * v) for r in records if (v := _finite_num(r.get("ci_level"))) is not None}
+    bounds = f"{reached.pop()}%" if len(reached) == 1 else "Interval" if reached \
+        else f"{round(100 * (_num(params.get('ciLevel'), 2) or 0.95))}%"
     reference = str(params.get("reference") or "")
 
     other = next((said.get(g, g) for g in groups if g != reference), "group") if len(groups) == 2 and reference in groups else "group"
@@ -2616,8 +2620,8 @@ def compare_summary(path, label, work, eff=None):
                + ([{"key": "pairs", "label": "Pairs that differ"}] if tested else [])
                + ([{"key": "stratum", "label": f"Within {params.get('strataBy')}"}] if strata else [])
                + [{"key": "effect", "label": EFFECT_LABELS.get(kind, "Effect") + log2, "num": True},
-                {"key": "lo", "label": f"{round(100 * level)}% low", "num": True},
-                {"key": "hi", "label": f"{round(100 * level)}% high", "num": True}]
+                {"key": "lo", "label": f"{bounds} low", "num": True},
+                {"key": "hi", "label": f"{bounds} high", "num": True}]
                + ([{"key": "points", "label": "Difference (points)", "num": True}] if shares else [])
                + ([] if hand else [{"key": "padj", "label": "Adjusted p", "num": True},
                                    {"key": "p", "label": "p", "num": True}])

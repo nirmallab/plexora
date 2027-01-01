@@ -19,6 +19,8 @@ written down here, so the Usage page, the totals, a run's budget and what the as
     ask(notebook_id, request, key, ...)   a model call beside the conversation, made and written to the ledger
     noted(notebook_id, micro, task, ...)  a charge something else made for this notebook, written to the ledger
     charged(notebook_id, ...)             what the ledger holds, in micro-USD: the notebook, or one conversation
+    settle(notebook_id)                   the charge of each call a stop cut, asked of the gateway and written down
+    unknown(notebook_id, ...)             how many stopped calls still have no charge
     by_conversation(notebook_id)          the same, for each conversation
 """
 
@@ -99,6 +101,78 @@ def ask(notebook_id, request, key, *, conversation=None, turn=None):
     noted(notebook_id, getattr(response, "charged_micro", 0), request.task, conversation=conversation, response=response,
           turn=turn)
     return response
+
+
+#: What the runner writes on a call a stop cut before the gateway settled it (`spatialagents.runner._cut_call`), and
+#: what it is once its charge was read.
+UNSETTLED, STOPPED = "stopped_charge_unknown", "stopped"
+#: Seconds before the gateway is asked again about calls it could not tell, the calls asked about in one go, and the
+#: seconds one answer is waited for.
+ASK_AGAIN_S, ASKED_AT_ONCE, ASK_WAIT_S = 60, 20, 8
+_asked_at: dict = {}
+
+
+def _trace_file(notebook_id):
+    from plexora.plugins.scimap.server import store
+
+    return store.notebook_dir(notebook_id) / "assistant" / "trace.sqlite"
+
+
+def _unsettled(notebook_id, *, conversation=None, start=None) -> list:
+    from plexora.intelligence.loop import usage
+
+    return [r for r in usage.calls(_trace_file(notebook_id), conversation=conversation, start=start)["model"]
+            if r.get("problem") == UNSETTLED and r.get("charged_micro") is None]
+
+
+def unknown(notebook_id, *, conversation=None, start=None) -> int:
+    """How many calls a stop cut whose charge the ledger does not hold yet. The gateway charges such a call after the
+    client has gone: it is never counted as free, and no charge is made up for it."""
+    try:
+        return len(_unsettled(notebook_id, conversation=conversation, start=start))
+    except Exception:  # noqa: BLE001 -- no trace yet
+        return 0
+
+
+def settle(notebook_id, *, now=None) -> int:
+    """Ask the gateway what it charged each call a stop cut (`GET /v1/ai/requests/<id>`), and write it to the ledger.
+    How many were settled. Nothing is asked where no such call is waiting, or within `ASK_AGAIN_S` of the last try;
+    a gateway that cannot be reached leaves the rows as they are. The Usage page was 10% under the gateway's own count
+    in a test where turns were stopped (2027-01-01)."""
+    import json
+    import sqlite3
+    from contextlib import closing
+
+    try:
+        waiting = [r for r in _unsettled(notebook_id) if r.get("gateway_request_id")]
+    except Exception:  # noqa: BLE001 -- no trace yet
+        return 0
+    now = time.time() if now is None else now
+    if not waiting or now - _asked_at.get(notebook_id, 0) < ASK_AGAIN_S:
+        return 0
+    _asked_at[notebook_id] = now
+    found = {}
+    try:
+        from plexora.plugins.scimap.server import assistant
+
+        gateway = assistant._gateway()  # noqa: SLF001
+        for row in waiting[-ASKED_AT_ONCE:]:
+            with gateway.open("GET", f"/v1/ai/requests/{row['gateway_request_id']}", None, None, ASK_WAIT_S) as response:
+                told = json.loads(response.read(1024 * 1024).decode("utf-8"))
+            if told.get("finished_at_ms") is not None and told.get("charged_micro") is not None:
+                found[row["id"]] = (int(told["charged_micro"]), int(told.get("price_micro") or told["charged_micro"]))
+    except Exception as exc:  # noqa: BLE001 -- offline, refused or gone: asked again later
+        log.info("the stopped calls of %s were not settled: %s", notebook_id, exc)
+    if found:
+        try:
+            with closing(sqlite3.connect(_trace_file(notebook_id), timeout=30)) as db, db:
+                db.executemany("UPDATE model_calls SET charged_micro = ?, price_micro = ?, problem = ? "
+                               "WHERE id = ? AND charged_micro IS NULL",
+                               [(charge, price, STOPPED, row_id) for row_id, (charge, price) in found.items()])
+        except sqlite3.Error:
+            log.warning("the charges of %s stopped calls of %s were not written", len(found), notebook_id, exc_info=True)
+            return 0
+    return len(found)
 
 
 def charged(notebook_id, *, conversation=None, start=None) -> int:

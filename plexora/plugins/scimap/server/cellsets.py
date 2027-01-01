@@ -694,7 +694,7 @@ def _brought(notebook_id, document, work, base, tool, given, by, on_step) -> tup
                     "label.iloc[label.index.get_indexer(part.index)] = part.map(lambda v: names.get(v, v)).to_numpy()\n"
                     f"adata.obs[{q(column)}] = label")
             step = agentsteps.analyze(notebook_id, "python", {"title": f"{name} among all the cells"[:80], "code": code}, clean=False,
-                                      by={**(by or {}), "role": "check"}, on_step=on_step)
+                                      by=_input(by), on_step=on_step)
             if step["status"] != "done":
                 agentsteps._refuse(f"\"{name}\" is on {held['name']} alone, and could not be read among the other cells: "  # noqa: SLF001
                                    f"{step.get('error') or step['status']}.")
@@ -765,7 +765,7 @@ def _by_size(notebook_id, work, given, by, on_step) -> tuple:
                 f"    label[inside] = each.iloc[inside].map(lambda one: {q('Large ' + called)} if size[one] > middle else {q('Small ' + called)} if size[one] < middle else {q('Medium ' + called)}).to_numpy()\n"
                 f"adata.obs[{q(made_name)}] = label")
         step = agentsteps.analyze(notebook_id, "python", {"title": f"Large and small: {called}"[:80], "code": code}, clean=False,
-                                  after=given.get("after"), by={**(by or {}), "role": "check"}, on_step=on_step)
+                                  after=given.get("after"), by=_input(by), on_step=on_step)
         if step["status"] != "done":
             agentsteps._refuse(f"The {called} regions could not be told apart by size: {step.get('error') or step['status']}.")  # noqa: SLF001
         columns.add(made_name)
@@ -814,11 +814,18 @@ def _patches(notebook_id, work, given, by, on_step) -> list:
                 f"adata.obs[{q(name + '_region')}] = np.where(there, cells[{q(column + '_patch')}].astype(str), 'Outside')\n"
                 f"adata.obs[{q(name)}] = np.where(there, {q(name)}, 'Outside')")
         step = agentsteps.analyze(notebook_id, "python", {"title": f"Cells in a {name}"[:80], "code": code}, clean=False,
-                                  after=given.get("after"), by={**(by or {}), "role": "check"}, on_step=on_step)
+                                  after=given.get("after"), by=_input(by), on_step=on_step)
         if step["status"] != "done":
             agentsteps._refuse(f"The {name} regions could not be read from the aggregates: {step.get('error') or step['status']}.")  # noqa: SLF001
         made.append({"cell_id": step["cell_id"], "column": name, "result": step.get("result"), "rule": f"the {kind} patches of the aggregates step, {column}"})
     return made
+
+
+def _input(by) -> dict:
+    """Who made a step the analysis asked for reads: a measure, a column of places, labels carried over. Supporting work,
+    so nothing lists it as a finding (`role`), and a step of its own on the page, not one of the folded "Checks"
+    (`input`): it checks nothing."""
+    return {**(by or {}), "role": "check", "input": True}
 
 
 def _texts(value) -> list:
@@ -1240,7 +1247,7 @@ def read(notebook_id, tool, given, by=None, on_step=None) -> tuple:
         phrased.append(found["column"])
         if found["column"].casefold() not in columns:
             step = agentsteps.analyze(notebook_id, "python", {"title": found["title"], "code": found["code"]}, clean=False,
-                                      after=place, by={**(by or {}), "role": "check"}, on_step=on_step)
+                                      after=place, by=_input(by), on_step=on_step)
             if step["status"] != "done":
                 agentsteps._refuse(f"\"{found['title']}\" could not be read from the cells: {step.get('error') or step['status']}.")  # noqa: SLF001
             made.append({"cell_id": step["cell_id"], "column": found["column"], "rule": found["rule"], "result": step.get("result")})

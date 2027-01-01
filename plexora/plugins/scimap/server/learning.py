@@ -300,6 +300,9 @@ def usage(notebook_id, conversation=None) -> dict:
     from plexora.intelligence.loop import ledger
     from plexora.intelligence.loop import usage as _usage
 
+    from plexora.plugins.scimap.server import spending
+
+    spending.settle(notebook_id)
     held, _ = _held(notebook_id)
     moves = ledger.moves(held, conversation=conversation) if held is not None else []
     path = _trace(notebook_id)
@@ -341,11 +344,17 @@ def spend(notebook_id, *, since=None) -> dict:
     from plexora.intelligence.loop import ledger
     from plexora.intelligence.loop import usage as _usage
 
+    from plexora.plugins.scimap.server import spending
+
     start = time.time() - WEEK if since is None else float(since)
     path = _trace(notebook_id)
+    spending.settle(notebook_id)
     rows = _usage.calls(path, start=start) if path is not None and path.exists() else {"model": [], "tools": []}
-    tally = {}
+    tally, waiting = {}, 0
     for row in rows["model"]:
+        if row.get("problem") == spending.UNSETTLED and row.get("charged_micro") is None:
+            waiting += 1    # a call a stop cut: the gateway charges it later, and its row says so, not 0
+            continue
         into = tally.setdefault(_usage.role_of(row.get("task"), row.get("kind")), {"calls": 0, "credits": 0.0, "failed": 0})
         into["calls"] += 1
         into["credits"] += float(row.get("charged_micro") or 0) / _usage.CREDIT_MICRO
@@ -369,8 +378,12 @@ def spend(notebook_id, *, since=None) -> dict:
         word, does = known.get(key, (key.replace("_", " ").capitalize(), ""))
         out.append({"role": key, "word": word, "does": does, "calls": got["calls"],
                     "credits": round(got["credits"], 1), "failed": got["failed"]})
-    return {"rows": out, "credits": round(sum(r["credits"] for r in out), 1), "calls": sum(r["calls"] for r in out),
-            "failed": sum(r["failed"] for r in out), "since": start}
+    total = {"credits": round(sum(r["credits"] for r in out), 1), "calls": sum(r["calls"] for r in out) + waiting,
+             "failed": sum(r["failed"] for r in out)}
+    if waiting:
+        out.append({"role": "stopped", "word": "Stopped, charge not yet known", "does": "The gateway charges a stopped call afterwards",
+                    "calls": waiting, "credits": None, "failed": 0})
+    return {"rows": out, **total, "since": start, **({"charge_not_yet_known": waiting} if waiting else {})}
 
 
 #: Where a lesson came from, by what raised it, else by its kind.

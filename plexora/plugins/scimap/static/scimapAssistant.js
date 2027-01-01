@@ -721,17 +721,23 @@ window.ScimapAssistant = (function () {
             const keeps = gate && /keep them as they are/.test(item.purpose);
             const paid = gate && /credits/.test(item.purpose);
             const [yes, no] = paid ? ["Gate on the images", fits ? "Fit to the data" : keeps ? "Keep them" : "Skip"] : [gate ? "Gate" : "Run", "Skip"];
-            const title = fits ? name.replace(/^Gate /, "How should ") + " be gated?" : gate ? name + "?" : "Run " + name + "?";
+            // What the call does, in its own words (server/asking.py): "Remove 4 steps?", never "Run changed a step?".
+            // A call with no words of its own is asked as what it is, by name: its past-tense line is not a title.
+            const asks = gate ? null : item.asks || (tool ? null : { title: "Allow this?", done: "Allowed: " + Talk.words(item.tool) + ".",
+                skipped: "Not run: " + String(item.tool || "").replace(/^(scimap|scimappro|plexora)_/, "").replace(/[_.]/g, " ") + "." });
+            const title = asks ? asks.title : fits ? name.replace(/^Gate /, "How should ") + " be gated?" : gate ? name + "?" : "Run " + name + "?";
             const params = Object.entries(args.params || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) =>
                 k.replace(/_/g, " ") + " " + (typeof v === "object" ? JSON.stringify(v) : v)).slice(0, 4).join(" · ");
             const between = args.between ? "Compared by " + args.between.by + (args.between.replicate ? ", one sample is one " + args.between.replicate : "") : "";
             return { sig: JSON.stringify([item.status, live]), draw: () => (item.status === "pending" && (live || this.running)
                 ? h("section.sm-as-card", { role: "group", "aria-label": title },
                     h("div.sm-as-card-head", null, h("strong", null, title), h("span.sm-as-wait", null, "Waiting for you")),
-                    gate ? h("p", null, item.purpose) : params || between ? h("p", null, [params, between].filter(Boolean).join(". ")) : null,
+                    gate ? h("p", null, item.purpose) : params || between ? h("p", null, [params, between].filter(Boolean).join(". "))
+                        : asks && !item.asks && item.purpose ? h("p", null, item.purpose) : null,
                     h("div.sm-as-actions", null, button(yes, { kind: "primary", onclick: () => this.answer(item, true) }),
                         button(no, { onclick: () => this.answer(item, false) })))
-                : h("div.sm-as-line", null, h("span", null, item.status === "approved" ? "You agreed to " + (gate ? name.replace(/^G/, "g") + (paid ? " on the images" : "") : name) + "."
+                : h("div.sm-as-line", null, h("span", null, asks ? (item.status === "approved" ? asks.done : asks.skipped)
+                    : item.status === "approved" ? (gate ? "You agreed to " + name.replace(/^G/, "g") + (paid ? " on the images" : "") : "You agreed to run " + name) + "."
                     : fits ? "You chose to fit the gates to the data." : keeps ? "The gates stay as they are." : "Not run: " + name + "."))) };
         }
 
