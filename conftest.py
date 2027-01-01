@@ -20,7 +20,7 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.update(PLEXORA_LIBRARY_PATH="", PLEXORA_TELEMETRY="off")
 
 # Bound now: a test may stand a fake in for `plexora` in sys.modules (test_cli).
-from plexora import _work, paths
+from plexora import _logging, _work, paths
 from plexora.server.models import data_model
 
 
@@ -207,8 +207,6 @@ def _logging_put_back():
     in the full run and passed alone.
     """
     import logging
-
-    from plexora import _logging
 
     root, ours = logging.getLogger(), logging.getLogger(_logging.LOGGER_NAME)
     before = (root.level, ours.level, list(ours.handlers),
