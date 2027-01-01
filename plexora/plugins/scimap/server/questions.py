@@ -931,16 +931,16 @@ def _shared(notebook_id, declared, row) -> str | None:
 
 
 def _lined_up(notebook_id, declared) -> list | None:
-    """Why a difference between these groups settles nothing: each group is its own batch (or slide, or day)."""
+    """Why a difference between these groups settles less than its p: each group is its own batch, as a person said
+    (`design`), or another column splits the samples the same way and nobody said what it is (`same_split`)."""
     from plexora.plugins.scimap.server import designcheck
 
     by = _groups_by(declared)
     try:
-        found = next((w for w in designcheck.of(notebook_id) if w["id"] == "lined_up" and w["level"] == "high"
-                      and by in w["columns"]), None) if by else None
+        found = designcheck.splits_as(designcheck.of(notebook_id), by) if by else None
     except Exception:  # noqa: BLE001 -- judged without it
         return None
-    return ["design", found["text"]] if found else None
+    return ["design" if found["id"] == "lined_up" else "same_split", found["text"]] if found else None
 
 
 def _short_of(row, patients) -> list | None:

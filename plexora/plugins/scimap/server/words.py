@@ -76,6 +76,8 @@ def why(shown, verdict, record=None, *, held=False) -> str:
     if shown == "mixed":
         return verdict["turns"]["text"] if verdict.get("turns") else "Results disagree."
     if shown == "weak":
+        if (verdict.get("short") or [None])[0] == "same_split":
+            return verdict["short"][1]
         caps = [CAPS[r] for r in CAPS if r in reasons]
         if held and CAPS["assumption_open"] not in caps:
             caps.insert(0, CAPS["assumption_open"])

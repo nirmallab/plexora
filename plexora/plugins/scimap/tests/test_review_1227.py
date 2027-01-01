@@ -181,7 +181,8 @@ def test_a_difference_that_may_be_the_batch_says_so_wherever_it_is_read(notebook
                              between=BETWEEN, confirm=True)
     assert ran["status"] == "done"
     said = next(h for h in story.highlights(notebook) if h["tool"] == "compare" and h.get("groups"))
-    assert said["caution"] == "This could be the batch: each treatment group is its own batch." and said["caution"] in said["detail"]
+    assert said["caution"].startswith("treatment and batch split the samples the same way; nothing here can tell them apart.")
+    assert said["caution"] in said["detail"]
     assert story.in_short(story.highlights(notebook))["note"] == said["caution"]
     line = next(f for f in notebooks.view(notebook)["workflow"]["found"] if "PDL1" in f["text"])
     assert said["caution"] in line["text"] and "adjusted p" in line["full"] and "adjusted p" not in line["text"]

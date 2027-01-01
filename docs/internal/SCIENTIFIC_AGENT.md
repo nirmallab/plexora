@@ -64,6 +64,11 @@ A run (`server/runs.py`) is the same loop, repeated in stretches.
 | An open objection, recorded by a person or the assistant, keeps a claim at "Weak" | somebody judged it; what the second look noticed is numbers and holds nothing by itself |
 | An untested premise keeps its conclusion at "Weak" | logic |
 | Too few samples per arm gives "Too little data" | the test cannot run |
+| Groups that are each their own batch give "Too little data", only for a column a person listed as a batch (the card's Batches line) | a person said what it is; the rest is logic |
+| Another column that splits the samples exactly as the groups do, which nobody said anything of, gives "Weak" and is named | read off the values, whatever the column is called; a person's list of batches that leaves it out lifts it |
+| A column that sits inside the groups (finer, several images a value) lowers nothing: the count is given | what it is (a patient, a block) is the model's to read, or a person's to say |
+| A hypothesis with a declared test is what the test says (row, groups, direction); its sentence is not read | structure, not words |
+| A typed sentence that states no relation is `unknown`: it needs no tier and is judged on its results alone | nothing is guessed |
 | A test counts only if written down before it ran | provenance |
 | Budgets, permissions, what needs a yes | safety and cost |
 
@@ -111,6 +116,19 @@ A test in `test_assistant.py` fails if `WORK` names a method, a marker or a way 
 - `record/store.py` still has the `proposals` and `identifiability` tables, their readers and event handlers: nothing
   writes them. `record/graph.py` still names a `proposal` node and a `recommends` edge. `record/synthetic.py` has no
   importer outside tests.
+- `questions._patients` still finds the patient by a column's name (`tools._UNIT_NAME`) where nobody named one, and
+  that holds a test that counted images. A person's unit (the card's Design line) comes first, and a column of any
+  name that the images share is counted in the verdict's sentence. Proposed: the model passes the column as the
+  test's `between.replicate`, and the name fallback goes.
+- The assistant cannot write what a person tells it about the design (the unit, the batches): only a person writes
+  the profile (`profile/store.set_field`). It needs a route that records the person's own words with the turn they
+  were said in.
+- Column names still pick defaults that cap nothing: the patient counted in `few_patients`, `profile/infer._design`
+  (the card's guess), the preselection in `tools.py`.
+- A hypothesis with no declared test, and the record's own intake, are still read by the keyword tables of
+  `record/identity.py`: the relation where a word matches (and through it the tier and the kind "Reading"), the
+  direction, and the scope's condition, tissue and outcome. Proposed: the tier from the data's own names only, else
+  unknown.
 - The generalized stress test (unseen composed faults, reviewer on against off) is specified but not yet run.
 
 ## Execution mode

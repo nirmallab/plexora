@@ -2690,14 +2690,15 @@ def _caution(notebook_id, settings) -> str | None:
 
     column = (settings or {}).get("by") or (settings or {}).get("outcome")
     try:
-        found = [w for w in designcheck.of(notebook_id) if w["level"] == "high" and w["id"] == "lined_up"
-                 and column in w["columns"]]
+        found = designcheck.splits_as(designcheck.of(notebook_id), column)
     except Exception:  # noqa: BLE001 -- the result stands without it
         return None
     if not found:
         return None
-    other = next((c for c in found[0]["columns"] if c != column), "the other column").replace("_", " ")
-    return (f"{found[0]['text']} Correcting for the {other} takes both away. Samples of both {column} groups in one "
+    if found["id"] == "same_split":
+        return found["text"]
+    other = next((c for c in found["columns"] if c != column), "the other column").replace("_", " ")
+    return (f"{found['text']} Correcting for the {other} takes both away. Samples of both {column} groups in one "
             f"{other} would tell them apart.")
 
 

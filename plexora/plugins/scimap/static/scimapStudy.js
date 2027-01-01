@@ -123,22 +123,25 @@ window.ScimapStudy = (function () {
 
         line(ln) {
             const name = h("span.sm-s-field", null, ln.name);
-            if (this.editing === ln.field) return h("div.sm-s-line.is-editing", { "data-field": ln.field }, name, this.editor(ln));
+            const key = ln.key || ln.field;
+            if (this.editing === key) return h("div.sm-s-line.is-editing", { "data-field": key }, name, this.editor(ln));
             const from = ln.said ? "You said" + (ln.at ? ", " + when(ln.at) : "") : ln.from;
-            return h("div.sm-s-line", { "data-field": ln.field }, name,
+            return h("div.sm-s-line", { "data-field": key }, name,
                 h("span.sm-s-text", { "data-tooltip": from || null }, h("span" + (ln.known ? "" : ".is-none"), null, ln.text)),
-                link("Correct", () => { this.editing = ln.field; this.views.paint(); }));
+                link("Correct", () => { this.editing = key; this.views.paint(); }));
         }
 
         editor(ln) {
             const e = ln.edit;
             const input = e.kind === "choice"
                 ? h("select.sm-input.sm-s-edit", { "aria-label": ln.name }, e.options.map(([v, w]) => h("option", { value: v, selected: v === e.value || null }, w)))
-                : h("input.sm-input.sm-s-edit", { type: "text", value: e.value, placeholder: e.hint || "", "aria-label": ln.name, "data-keep": "profile-" + ln.field, maxlength: "500" });
+                : h("input.sm-input.sm-s-edit", { type: "text", value: e.value, placeholder: e.hint || "", "aria-label": ln.name, "data-keep": "profile-" + (ln.key || ln.field), maxlength: "500" });
             const save = () => {
                 const said = input.value.trim();
                 const names = said.split(",").map((x) => x.trim()).filter(Boolean);
                 if (e.kind === "choice") return this.correct(ln, { value: said });
+                // An empty list of batches is an answer: there are none.
+                if (e.kind === "part" && e.part === "batches") return this.correct(ln, { value: { batches: names } });
                 if (e.kind === "part") return said ? this.correct(ln, { value: { [e.part]: e.part === "markers" ? names : said } }) : this.cancel();
                 return names.length ? this.correct(ln, { value: names }) : ln.said ? this.correct(ln, { clear: true }) : this.cancel();
             };

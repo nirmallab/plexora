@@ -20,7 +20,8 @@ import json
 JUDGED = {"supported": "supported", "contradicted": "against", "insufficient replicates": "too_few",
           "not tested": "unsettled"}
 #: A design reason a supported or against verdict is held back for, and the status it then reads.
-HELD = {"groups": "unsettled", "images": "unsettled", "design": "unsettled", "patients": "too_few"}
+HELD = {"groups": "unsettled", "images": "unsettled", "design": "unsettled", "same_split": "unsettled",
+        "patients": "too_few"}
 #: Fewer images than this cannot be tested; when all go one way, the result leans that way.
 FEW_SAMPLES = 6
 #: Statuses of the work, not of what the data says.

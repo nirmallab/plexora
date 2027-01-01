@@ -66,6 +66,8 @@ def of(verdict, assessment=None, *, held=False, trend=0) -> str:
     if status == "unsettled":
         if (verdict.get("short") or [None])[0] == "design":
             return "too_little"  # however large: the groups cannot be told from their batches
+        if (verdict.get("short") or [None])[0] == "same_split":
+            return "weak"  # another column splits the samples the same way, and nobody said it is a batch
         return "weak" if trend > 0 or near(verdict) else "too_little"
     if said in ("mixed", "contradicted"):
         return "mixed"

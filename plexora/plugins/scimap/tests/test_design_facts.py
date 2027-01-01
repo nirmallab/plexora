@@ -28,8 +28,20 @@ def _patient(k):
 def test_a_column_that_splits_the_samples_as_the_groups_do_is_seen_whatever_it_is_called(batch):
     rows = _rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], **{batch: lambda k: ("L1", "L2")[k % 2]})
     found = designcheck.warnings(rows)
-    assert [(w["id"], w["level"], w["columns"]) for w in found] == [("lined_up", "high", ["arm", batch])]
-    assert batch.replace("_", " ") in found[0]["text"]
+    assert [(w["id"], w["level"], w["columns"]) for w in found] == [("same_split", "medium", ["arm", batch])]
+    assert found[0]["text"].startswith(f"arm and {batch.replace('_', ' ')} split the samples the same way; nothing here can")
+    assert "Nobody has said" in found[0]["text"]
+    # Listed as a batch by a person, it is one; a list without it says it is not.
+    assert _said(rows, {"batches": [batch]}) == [("lined_up", "high", ["arm", batch])]
+    assert _said(rows, {"batches": []}) == [("same_split", "low", ["arm", batch])]
+
+
+def test_a_group_called_none_is_a_group():
+    """A value is missing when its cell is empty or not a number, never because its text is the word "none"."""
+    rows = _rows(12, patient=_patient, stage=lambda k: ("none", "late")[k % 2], lot=lambda k: ("L1", "L2")[k % 2],
+                 note=lambda k: (None, float("nan"), "", "nan")[k % 4])
+    assert _said(rows) == [("same_split", "medium", ["stage", "lot"])]
+    assert set(designcheck._columns(rows)) == {"patient", "stage", "lot"}  # noqa: SLF001
 
 
 def test_a_column_named_like_a_batch_that_sits_inside_the_groups_lowers_nothing():
@@ -51,7 +63,7 @@ def test_the_same_values_under_another_spelling_are_one_column():
 def test_the_batches_a_person_listed_are_the_ones_that_hold_a_comparison_down():
     rows = _rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], response=lambda k: "yn"[k % 2],
                  block=lambda k: "uv"[k % 2])
-    assert {tuple(c) for _, level, c in _said(rows) if level == "high"} >= {("arm", "response"), ("arm", "block")}
+    assert {(i, level) for i, level, _c in _said(rows)} == {("same_split", "medium")}, "nobody said: held softly"
     said = _said(rows, {"batches": ["block"]})
     assert ("lined_up", "high", ["arm", "block"]) in said and ("same_split", "low", ["arm", "response"]) in said
     assert all(level != "high" for _, level, _c in _said(rows, {"batches": []}))
@@ -88,6 +100,7 @@ def _verdict(monkeypatch, samples, said=None):
         "tool": "composition", "params": {}, "row": ["beta"], "expect": "less", "group": "late", "declared_at": 1.,
         "between": {"by": "stage", "replicate": "imageid"}}}
     v = questions._verdicts("n", {"hypotheses": {"h": held}}, {})["h"]  # noqa: SLF001
+    _verdict.last = v
     return v["status"], questions._said(held, v)  # noqa: SLF001
 
 
@@ -115,8 +128,20 @@ def test_the_patient_a_person_named_is_the_sample_under_any_name(monkeypatch, co
 @pytest.mark.parametrize("batch", ["Charge", "ロット"])
 def test_groups_that_are_another_column_hold_the_verdict_and_name_it(monkeypatch, batch):
     samples = {f"{g}{i}": {"stage": g, batch: f"lot {g}", "patient": f"{g}{i}"} for g in ("late", "early") for i in range(8)}
+    from plexora.intelligence.belief import shown
+    from plexora.plugins.scimap.server import words
+
+    # Nobody said what the column is: the result is held at "Weak", and the reason names both columns.
     status, said = _verdict(monkeypatch, samples)
+    reason = f"stage and {batch} split the samples the same way; nothing here can tell them apart."
+    assert status == "unsettled" and reason in said, said
+    assert shown.of(_verdict.last) == "weak" and words.why("weak", _verdict.last).startswith(reason)
+    # A person listed it as a batch: however large the difference, the data cannot say.
+    status, said = _verdict(monkeypatch, samples, {"batches": [batch]})
     assert status == "unsettled" and f"its own {batch}" in said, said
+    assert shown.of(_verdict.last) == "too_little"
+    # A person's list of batches leaves it out: it is not one, and nothing is held.
+    assert _verdict(monkeypatch, samples, {"batches": []})[0] == "supported"
     # Inside the groups, two images a value: no hold.
     samples = {i: {**r, batch: f"{r['stage']}{k // 2}"} for k, (i, r) in enumerate(samples.items())}
     assert _verdict(monkeypatch, samples)[0] == "supported"
@@ -137,10 +162,20 @@ def test_what_a_person_said_of_the_design_is_read_from_the_profile(world, monkey
     monkeypatch.setattr(tools, "_sample_rows", lambda document: rows)
     assert designcheck.declared(world.id) == {}
     caution = agentsteps._caution(world.id, {"by": "arm"})  # noqa: SLF001
-    assert caution and "Charge" in caution
+    assert caution and "Charge" in caution and "Nobody has said whether either is a batch" in caution
     profile.of(world.id)
+    line = next(ln for ln in profile.about(world.id)["lines"] if ln.get("key") == "batches")
+    assert (line["text"], line["said"], line["edit"]["part"]) == ("Not said", False, "batches")
+    with pytest.raises(ValueError, match="No sample column is called lot"):
+        profile.correct(world.id, "design", {"batches": ["lot"]})
+    profile.correct(world.id, "design", {"batches": ["charge"]})
+    assert designcheck.declared(world.id) == {"batches": ["Charge"]}, "the column as the data spells it"
+    assert "its own Charge" in agentsteps._caution(world.id, {"by": "arm"})  # noqa: SLF001
+    line = next(ln for ln in profile.about(world.id)["lines"] if ln.get("key") == "batches")
+    assert (line["text"], line["said"]) == ("Charge", True)
     profile.correct(world.id, "design", {"unit": "MRN", "batches": []})
     assert designcheck.declared(world.id) == {"unit": "MRN", "batches": []}
+    assert next(ln for ln in profile.about(world.id)["lines"] if ln.get("key") == "batches")["text"] == "None"
     assert agentsteps._caution(world.id, {"by": "arm"}) is None  # noqa: SLF001
     assert {w["id"] for w in designcheck.of(world.id) if w["level"] == "high"} == {"few_patients"}
 

@@ -156,11 +156,11 @@ def _patient(k):
 @pytest.mark.parametrize("rows, said", [
     (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], batch=lambda k: "xy"[k // 2 % 2]), []),
     (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], slide=lambda k: f"s{k}"), []),
-    (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], batch=lambda k: "xy"[k % 2]), [("lined_up", "high")]),
+    (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], batch=lambda k: "xy"[k % 2]), [("same_split", "medium")]),
     (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], batch=lambda k: f"b{k % 4}"), [("lined_up", "medium")]),
     (_rows(12, patient=lambda k: _patient(k // 4), stage=lambda k: "abc"[k // 4]), [("few_patients", "high")]),
     (_rows(2, patient=_patient, arm=lambda k: "ab"[k]), [("few_patients", "high")]),
-    (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], response=lambda k: "yn"[k % 2]), [("lined_up", "high")]),
+    (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], response=lambda k: "yn"[k % 2]), [("same_split", "medium")]),
     (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], Arm=lambda k: "AB"[k % 2]), [("same_split", "low")]),
     (_rows(3, patient=lambda k: "P", arm=lambda k: "ab"[k % 2]), [("one_patient", "high")]),
     (_rows(1, patient=_patient), [("one_image", "high")]),
@@ -177,7 +177,7 @@ def test_the_outline_says_what_is_wrong_with_the_design(world, monkeypatch):  # 
     rows = _rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], batch=lambda k: "xy"[k % 2])
     monkeypatch.setattr(tools, "_sample_rows", lambda document: rows)
     held = agentsteps.outline(world.id)["data"]["design"]
-    assert len(held) == 1 and "its own batch" in held[0]
+    assert len(held) == 1 and "arm and batch split the samples the same way" in held[0]
 
 
 # -- through a conversation ------------------------------------------------------------------------

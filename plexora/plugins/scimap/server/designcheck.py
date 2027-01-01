@@ -7,12 +7,14 @@ What is looked for, in the sample details alone (no result is opened), is read o
 called:
 
     one_patient, one_image   nothing can be compared
-    lined_up                 two columns that split the samples the same way (high): a difference between the groups of
-                             one cannot be told from one between the groups of the other. Or one that sits inside the
-                             other (medium): a column finer than the groups, whose values hold several images each, is
-                             what the images may share (a patient, a block, a slide)
+    lined_up                 each group is its own batch, a column a person listed as one (high): a difference between
+                             the groups cannot be told from one between batches. Or a column that sits inside the
+                             groups (medium): finer than them, its values holding several images each, it is what the
+                             images may share (a patient, a block, a slide)
+    same_split               two columns that split the samples the same way. Nobody said which columns are batches
+                             (medium): nothing can tell the two apart, and a result about one is held at "Weak". One
+                             column under two spellings, or a pair a person's list of batches leaves out (low)
     few_patients             a group with fewer than three patients
-    same_split               two columns that are one under two spellings, or a pair a person's list of batches leaves out
 
 Which column is the patient and which are batches is what a person said (`declared`: the study's profile). A column's
 name is only the default for counting patients where nobody said; it never decides what lines up.
@@ -47,7 +49,9 @@ def _columns(rows) -> dict:
     for image, row in (rows or {}).items():
         for column, value in (row or {}).items():
             text = str(value if value is not None else "").strip()
-            if text and text.casefold() not in ("nan", "none"):
+            # Empty, or a number that is not one ("nan", as a table writes it), is no value. The word "none" is one:
+            # a group may be called that.
+            if text and text.casefold() != "nan" and value == value:
                 out.setdefault(str(column), {})[str(image)] = text
     return out
 
@@ -133,6 +137,10 @@ def warnings(rows, said=None) -> list:
                     add("same_split", "low", (a, b),
                         f"{_plain(a)} and {_plain(b)} split the samples the same way: a result about one is as much "
                         "about the other.")
+                elif batches is None:
+                    add("same_split", "medium", (a, b),
+                        f"{_plain(a)} and {_plain(b)} split the samples the same way; nothing here can tell them apart. "
+                        "Nobody has said whether either is a batch.")
                 else:
                     add("lined_up", "high", (a, b),
                         f"Each {_plain(a)} group is its own {_plain(b)}. A difference between the {_plain(a)} groups "
@@ -197,14 +205,23 @@ def could_be(document, column) -> str | None:
         return None
     try:
         said = declared((document or {}).get("id")) if (document or {}).get("id") else {}
-        found = next((w for w in warnings(tools._sample_rows(document), said)  # noqa: SLF001
-                      if w["id"] == "lined_up" and w["level"] == "high" and column in w["columns"]), None)
+        found = splits_as(warnings(tools._sample_rows(document), said), column)  # noqa: SLF001
     except Exception:  # noqa: BLE001 -- the result stands without it
         return None
     if found is None:
         return None
+    if found["id"] == "same_split":
+        return found["text"]
     other = _plain(next(c for c in found["columns"] if c != column))
     return f"This could be the {other}: each {_plain(column)} group is its own {other}."
+
+
+def splits_as(found, column) -> dict | None:
+    """Of `warnings`, the one that says the groups of `column` are another column's too: a batch a person listed
+    (`lined_up`, high) before a column nobody said anything of (`same_split`, medium)."""
+    held = [w for w in found if column in w["columns"] and (w["id"], w["level"]) in (("lined_up", "high"),
+                                                                                    ("same_split", "medium"))]
+    return min(held, key=lambda w: w["id"] != "lined_up", default=None)
 
 
 def of(notebook_id) -> list:
