@@ -316,7 +316,7 @@ def test_one_test_of_every_group_is_not_a_bracket():
 
 def test_a_p_never_rounds_across_the_line():
     assert [comparefigs.p_said(p) for p in (0.0463, 0.04996, 0.0501, 0.0035, 0.651, 0.00001)] == \
-        ["0.046", "0.04996", "0.05", "0.0035", "0.65", "< 0.0001"]
+        ["0.046", "0.04996", "0.0501", "0.0035", "0.65", "< 0.0001"]
     assert comparefigs.p_label(0.00001) == "<i>p</i><sub>adj</sub> &lt; 0.0001"
 
 

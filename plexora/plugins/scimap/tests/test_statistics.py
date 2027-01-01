@@ -815,7 +815,7 @@ def test_a_survival_band_has_no_dots_at_its_corners(world, cohort):
 
 def test_a_headlines_p_is_never_rounded_onto_the_line():
     assert [headlines.p_text(p) for p in (0.046, 0.0523, 0.0499, 0.0501, 0.05, 0.2, 0.0123)] == \
-        ["0.046", "0.052", "0.0499", "0.05", "0.05", "0.2", "0.012"]
+        ["0.046", "0.052", "0.0499", "0.0501", "0.05", "0.2", "0.012"]   # 0.0501 read "0.05" beside "none passes" (2027-01-01)
 
 
 # -- registered everywhere -------------------------------------------------------------------------------------
