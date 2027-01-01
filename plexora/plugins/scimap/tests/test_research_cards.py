@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from plexora.plugins.scimap.server import cards, ideas, sizes, words
+from plexora.plugins.scimap.server import cards, headlines, ideas, sizes, words
 
 # -- a size in words -------------------------------------------------------------------------------------
 
@@ -258,11 +258,12 @@ def test_a_pair_against_shuffled_labels_is_never_solid(more, page, said):
     assert claim["page"] == page and claim["sentence"] == why[1] and not claim["checks"]
 
 
-def test_a_pair_under_another_chance_model_says_that_model_and_holds():
+def test_a_pair_under_another_chance_model_says_that_model_and_is_a_hint():
+    """No chance model for pairs inside an image is established (the other one is experimental, 2027-01-01)."""
     card = cards.build({"questions": [], "order": []}, [_pair(chance="independentPatterns")], {})["findings"][0]
-    assert card["page"] == "Solid"
+    assert card["page"] == "Hint" and card["sentence"] == headlines.EXPERIMENTAL_SAID
     assert card["evidence"]["rows"][1]["text"] == (
-        "Against each cell type's own pattern, shifted across the tissue (Wilcoxon signed-rank test), 10 patients")
+        "Against each cell type's own pattern, shifted across the tissue, experimental (Wilcoxon signed-rank test), 10 patients")
 
 
 @pytest.mark.parametrize("fact", [

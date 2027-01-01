@@ -3857,7 +3857,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
         tally = group_tally(document, work, by, replicate)
         every = tally
         tally, only = _chosen_groups(p, document, work, by, replicate, tally)
-        if p.get("describe"):
+        # Described because a group had too few samples: with enough in every group now (10 and 23 patients read
+        # "A test needs 3 patients per group", 2027-01-01) the shares are tested, as asked without it.
+        enough = len(tally) >= 2 and min(tally.values()) >= MIN_SAMPLES and stat_what(tool_id, p) == "composition"
+        if p.get("describe") and not enough:
             # Added anyway with too few samples (owner D14, UX-R5-19): each image's shares side by side by the
             # group column, from the file at every view. No SCIMAP Pro test, so no p and no fold.
             call, label = None, None

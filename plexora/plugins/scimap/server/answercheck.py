@@ -188,8 +188,15 @@ class _Step:
             at = [i for i in (howtested._column(columns, ("p", "pval"), ("p",)),  # noqa: SLF001
                               howtested._column(columns, ("padj", "pval_adj"), ("adjusted p",))) if i is not None]
             pairs = self.body.get("pairs") if isinstance(self.body.get("pairs"), list) else []
-            tested = [q for q in pairs if isinstance(q, dict) and q.get("p_adjusted") is not None]
-            if not at and not tested:
+            # Pairs set against chance inside each image are described, whatever the test across the images gave
+            # (howtested.py): a sentence that tells one of their numbers is what was seen, not tested.
+            chance = bool(((self.body.get("contract") or {}) if isinstance(self.body.get("contract"), dict) else {}).get("chance_model"))
+            tested = [] if chance else [q for q in pairs if isinstance(q, dict) and q.get("p_adjusted") is not None]
+            if chance and not at:
+                view = copy.copy(self)
+                view.table, view._numbers = {**self.table, "rows": []}, []
+                self._from_test = view
+            elif not at and not tested:
                 self._from_test = self
             else:
                 view = copy.copy(self)

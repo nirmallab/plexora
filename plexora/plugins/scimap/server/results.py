@@ -4945,7 +4945,7 @@ def hand_used(eff, hand) -> bool:
     return any(c in hand for c in inputs)
 
 
-def summarize(tool_id, eff, path, work, hand=()) -> dict:
+def summarize(tool_id, eff, path, work, hand=(), warnings=()) -> dict:
     """The summary of one completed step, ready to cache and send. `hand`:
     the columns labelled by hand in this notebook (Label cells runs with
     `drawn_by_hand`); a step grouped by one describes (BEGINNER-R4-12)."""
@@ -5190,7 +5190,37 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
         contract.setdefault("unit", body["unit"]["unit"])
         contract.setdefault("n", body["unit"]["n"])
         contract["unit_text"] = body["unit"]["text"]
+    if tool_id in ("compare", "association", "survival", "mixed_model") and label:
+        missed = not_estimated(_uns_dict(path, f"{label}_params"), warnings)
+        if missed:
+            body["notes"] = [*(body.get("notes") or ()), *missed]
     return clean(body)
+
+
+#: A function saying one of its numbers could not be worked out, in whatever words it has for it.
+_NOT_ESTIMATED = re.compile(r"\b(?:could|can)\s?not be (?:estimated|fitted|fit)\b|\bnot estimable\b|\b(?:was|were|is|are) not estimated\b", re.I)
+
+
+def not_estimated(params, warnings=()) -> list:
+    """What a test's function said it could not estimate (a stage with one patient and no event), each as one plain
+    line for the result. Read from its warnings and from any words its record holds, whatever their key: no name of a
+    setting is known here."""
+    from plexora.plugins.scimap.server import errors, tools
+
+    texts = [str(w) for w in warnings or ()]
+    for value in (params or {}).values():
+        items = [value] if isinstance(value, str) else list(value) if isinstance(value, (list, tuple)) or hasattr(value, "tolist") else []
+        texts += [str(v) for v in items if isinstance(v, str)]
+    said = []
+    for text in texts:
+        if not _NOT_ESTIMATED.search(text):
+            continue
+        line = next((part.strip() for part in re.split(r"(?<=[.!?])\s+", text.strip()) if _NOT_ESTIMATED.search(part)), text.strip())
+        line = errors.held_words(line.replace(tools.CLINICAL_ADJUST, "").replace("`", ""))
+        line = line[0].upper() + line[1:] + ("" if line.endswith((".", "!", "?")) else ".")
+        if line not in said:
+            said.append(line)
+    return [{"text": line, "kind": "caveat"} for line in said[:3]]
 
 
 # -- the per-image grids, kept on the server ---------------------------------------

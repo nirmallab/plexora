@@ -133,7 +133,10 @@ def test_a_summary_cell_keeps_how_its_steps_were_tested(world):  # noqa: F811
     said = world.settled(world.ask("Which cells sit next to each other?"))
     under = next(e for e in said["events"] if e["event"] == "tested")["steps"]
     compare = next(c["id"] for c in world.cells() if c["tool"] == "compare")
-    assert list(under) == [compare] and under[compare]["text"].startswith("Mann–Whitney test over 12 patients")
+    assert under[compare]["text"].startswith("Mann–Whitney test over 12 patients")
+    # The pairs against shuffled labels have a line too since 2027-01-01, and it says it describes the images.
+    pairs = [r for c, r in under.items() if c != compare]
+    assert all(r["describes"] and r["text"].startswith("Against shuffled labels in each image, then a ") for r in pairs), under
     assert store.load(world.id)["summaries"][-1]["tested"] == under
 
 

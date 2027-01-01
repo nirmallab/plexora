@@ -15,7 +15,11 @@ nothing and says the same on the step, under an answer that cites the step, and 
      "adjusted_for", "p", "p_adjusted", "tests_in_family", "effect", "effect_words", "interval", "text"}
 
 A step that describes (no p read, cells as the unit, too few samples) has no record: what was not tested is said by
-the step's own headline.
+the step's own headline. One exception: pairs of cell types set against chance inside each image, then tested across
+the images or patients (Cell-cell interaction, Spatial distance). That test ran, so it has a record, with
+`describes` true and the chance model in `against`; its sentence says it describes the images. On real tissue with no
+relation between the types by construction it passed 99.5% of the time against shuffled labels (2027-01-01), so its p
+is never evidence of attraction or avoidance.
 """
 
 from __future__ import annotations
@@ -71,6 +75,9 @@ def of(body, effective=None, step=None, feature=None) -> dict | None:
     unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
     table = body.get("table") if isinstance(body.get("table"), dict) else {}
     columns = [c for c in table.get("columns") or [] if isinstance(c, dict)]
+    across = contract.get("across_images") if isinstance(contract.get("across_images"), dict) else {}
+    if contract.get("chance_model") and across.get("tested"):
+        return _against_chance(body, contract, across, step, feature)
     if contract.get("tested") is False or contract.get("p_read") is False or unit.get("describes") or not columns:
         return None
     p_at, adj_at = _column(columns, ("p", "pval"), ("p",)), _column(columns, ("padj", "pval_adj"), ("adjusted p",))
@@ -108,6 +115,32 @@ def of(body, effective=None, step=None, feature=None) -> dict | None:
     return record
 
 
+def _against_chance(body, contract, across, step, feature) -> dict | None:
+    """The record of pairs set against chance inside each image and tested across the images or patients."""
+    from plexora.plugins.scimap.server import headlines
+
+    near = isinstance(body.get("null"), list)
+    pairs = [q for q in (body.get("null") if near else body.get("pairs")) or []
+             if isinstance(q, dict) and q.get("p") is not None and not q.get("left_out")]
+
+    def name(q):
+        return f"{q.get('from')} to the nearest {q.get('to')}" if near else f"{q.get('from')} next to {q.get('to')}"
+    mine = next((q for q in pairs if name(q) == str(feature)), None) if feature is not None else None
+    lead = mine or min(pairs, key=lambda q: (q.get("p_adjusted") if q.get("p_adjusted") is not None else 2, q["p"]), default=None)
+    if lead is None:
+        return None
+    test = _NAMES.get(str(across.get("test") or ""), str(across.get("test") or "").split(",")[0]) or None
+    record = {
+        "step": step, "feature": name(lead), "test_name": test, "test_words": test_words(test) if test else None,
+        "unit_words": across.get("unit") or "image", "n": lead.get("n_replicates") or across.get("n"), "groups": [],
+        "paired_by": None, "adjusted_for": [], "p": lead.get("p"), "p_adjusted": lead.get("p_adjusted"),
+        "tests_in_family": len(pairs), "effect": lead.get("log_ratio"), "effect_words": "Times chance (log2)", "interval": None,
+        "describes": True, "chance_model": contract["chance_model"], "against": headlines.chance_words(contract["chance_model"]),
+    }
+    record["text"] = said_of(record)
+    return record
+
+
 def said_of(record) -> str:
     """"Mann–Whitney test over 16 images (8 non-responder, 8 responder). CD8 T cell: p 0.0002; 0.0011 after correcting
     for 7 tests." """
@@ -127,6 +160,14 @@ def said_of(record) -> str:
     if adjusted is not None:
         after = f"after correcting for {family} tests" if family > 1 else "after correction"
         told = f"{told}; {headlines.p_text(adjusted)} {after}" if told else f"p {headlines.p_text(adjusted)} {after}"
+    if record.get("describes"):
+        # Against chance inside each image: what ran, and that its p describes the images.
+        from plexora.plugins.scimap.server.headlines import LABEL_SHUFFLE
+
+        why = ("cell types in clumps, or sharing a compartment, give such a p by themselves" if record.get("chance_model") == LABEL_SHUFFLE
+               else "the chance model is experimental")
+        return (f"{record.get('against') or 'Against chance'} in each image, then a {record.get('test_words') or 'test'}{over}. "
+                f"{record.get('feature')}: {told}. This describes the images: {why}.")
     return f"{record.get('test_words') or 'Tested'}{over}. {record.get('feature')}: {told}."
 
 

@@ -401,7 +401,7 @@ def _step_card(h, checks, earlier, titles, behind) -> dict:
     if tested and h.get("clear", True):
         from plexora.plugins.scimap.server import headlines
 
-        held = _by_chance(row) or (["chance", headlines.SHUFFLE_SAID] if not row and chance.get("model") == headlines.LABEL_SHUFFLE else None)
+        held = _by_chance(row) or (["chance", headlines.chance_said(chance["model"])] if not row and chance.get("model") else None)
     if held:
         # Against shuffled labels a pair settles nothing (the hypotheses' rule, `questions._by_chance_alone`): together
         # leans, apart shows nothing.

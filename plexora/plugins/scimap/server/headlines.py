@@ -55,9 +55,19 @@ LABEL_SHUFFLE = "randomLabels"
 SHUFFLE_SAID = ("Against shuffled labels: cell types in clumps, or sharing a compartment, give this by themselves.")
 
 
+#: Said with a result the test across samples passed under any other model: none is established for tissue (SCIMAP
+#: Pro's `independentPatterns` is experimental, 2027-01-01), so a pair set against chance inside images is a lead.
+EXPERIMENTAL_SAID = "Against an experimental chance model: a lead to test between groups of patients, not a finding."
+
+
+def chance_said(model) -> str:
+    """What is said with a pair that passed against chance inside images, under the model it was measured against."""
+    return SHUFFLE_SAID if str(model or LABEL_SHUFFLE) == LABEL_SHUFFLE else EXPERIMENTAL_SAID
+
+
 #: A chance model in the words the Research page's evidence says it with.
 CHANCE_WORDS = {LABEL_SHUFFLE: "Against shuffled labels",
-                "independentPatterns": "Against each cell type's own pattern, shifted across the tissue"}
+                "independentPatterns": "Against each cell type's own pattern, shifted across the tissue, experimental"}
 
 
 def chance_words(model) -> str:
@@ -129,6 +139,9 @@ def p_text(p) -> str:
     if held >= Decimal("0.1"):
         return str(held.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)).rstrip("0").rstrip(".")
     said = held.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    if said == Decimal(str(ALPHA)) and p > ALPHA:
+        # 0.0504 beside "none passes" read "0.05", which is the cut itself: digits until it is seen to be above it.
+        return next((t for t in (f"{p:.{d}f}" for d in (4, 5, 6)) if Decimal(t) > Decimal(str(ALPHA))), f"{ALPHA:g}")
     return (str(said) if (said < Decimal(str(ALPHA))) == (p < ALPHA) else f"{p:.5f}").rstrip("0")
 
 
@@ -2608,13 +2621,11 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
     # say more, what is left unread and what chance means go to the fold under it, as notes.
     notes = []
     across_said = _across_line(readable, across, n_images, column).strip()
-    if _across_hits(readable, across) and model == LABEL_SHUFFLE:
-        # What was measured, and what makes it without any relation between the two types: the pairs that pass
-        # are in the notes, never the finding.
-        rest += " " + SHUFFLE_SAID
+    if _across_hits(readable, across):
+        # What was measured, and why it is not a finding under this chance model (shuffled labels: what makes it
+        # without any relation between the two types): the pairs that pass are in the notes, never the finding.
+        rest += " " + chance_said(model)
         notes.append(across_said)
-    elif _across_hits(readable, across):
-        rest += " " + across_said
     elif lead is not None and contract["p_read"]:
         # Tested, and nothing holds: that is the finding, the strongest pair only what was seen.
         n = int(across.get("n") or 0)
@@ -2844,11 +2855,9 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
         else:
             rest = (f"{agree(near)}; farthest against chance: {kind(far['from'])} to {nearest(far)}, "
                     f"{times(far['log_ratio'])}{agree(far)}.")
-        shuffled = hits and model == LABEL_SHUFFLE
+        shuffled = hits    # under any chance model: the pairs that pass are a note, never the finding
         if shuffled:
-            rest += " " + SHUFFLE_SAID
-        elif hits:
-            rest += " " + across_said
+            rest += " " + chance_said(model)
         elif (across or {}).get("n_tested") and across.get("can_reach_alpha"):
             # Tested, and nothing holds: that leads, as in Cell-cell interaction.
             n = int(across.get("n") or 0)
@@ -3547,7 +3556,7 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None, lost=None, d
             "notes": [{"text": t, "kind": "caveat"} for t in notes]}
 
 
-__all__ = ["ALPHA", "untested", "COUNT_FLOOR", "LABEL_SHUFFLE", "SHUFFLE_SAID", "chance_model", "chance_words", "not_tested", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "association",
+__all__ = ["ALPHA", "untested", "COUNT_FLOOR", "LABEL_SHUFFLE", "SHUFFLE_SAID", "EXPERIMENTAL_SAID", "chance_said", "chance_model", "chance_words", "not_tested", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "association",
            "compare", "compare_described", "composition", "feature_name", "floored", "rank_compare", "step_words", "survival", "survival_groups",
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",

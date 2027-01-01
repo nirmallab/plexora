@@ -53,7 +53,7 @@ def _rules(said):
     ("Macrophages are 51% lower in responders [step {shares}].", ["tested"]),
     ("About 25% of cells are tumor [step {composition}].", ["observed"]),
     ("I counted each patient as one sample. Tumor cells avoid each other a little: 0.87 times chance [step "
-     "{interaction}].", ["assumed", "tested"]),
+     "{interaction}].", ["assumed", "observed"]),   # against shuffled labels a pair's number is seen, not tested (2027-01-01)
     ("Macrophages often carry CD163 [src_1a2b3c]. In 1,204 tumors they predicted survival [src_1a2b3c].", ["known", "known"]),
     ("CD8 T cells and Ki-67 were not compared. More patients would settle it.", [None, None]),
     ("Macrophages are fewer in responders [step {composition}]. Each group is only 6 patients, too few to be sure.",

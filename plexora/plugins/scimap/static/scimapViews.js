@@ -780,8 +780,16 @@ window.ScimapViews = (function () {
      *  CSV alone. */
     function rowsTable(table) {
         const fmt = (v, c) => said(v, c).replace(/^-(0(\.0+)?)$/, "$1");   // a rounded -0.004 is 0
+        // Two digits that count, and more where two would say 0.05 of a number that is not: 0.0504 beside "none passes".
+        const near = (v) => {
+            for (let d = 2; d <= 5; d += 1) {
+                const t = v.toLocaleString(undefined, { maximumSignificantDigits: d });
+                if (d === 5 || v === 0.05 || Math.abs(v - 0.05) >= 0.0005 || Number(v.toPrecision(d)) !== 0.05) return t;
+            }
+            return String(v);
+        };
         const said = (v, c) => v === null || v === undefined ? "—" : typeof v === "number"
-            ? v && Math.abs(v) < 1 && !(c && c.digits) ? v.toLocaleString(undefined, { maximumSignificantDigits: 2 })   // 0.04 mm² is not 0
+            ? v && Math.abs(v) < 1 && !(c && c.digits) ? near(v)   // 0.04 mm² is not 0
             : v.toLocaleString(undefined, { maximumFractionDigits: 1, ...(c && c.digits ? { minimumFractionDigits: c.digits, maximumFractionDigits: c.digits } : {}) })
             : String(v);
         const shown = (row) => row.filter((_, i) => !(table.columns[i] && table.columns[i].hidden));

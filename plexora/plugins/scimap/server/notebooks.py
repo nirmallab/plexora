@@ -5139,7 +5139,7 @@ def _summary(notebook_id, cell_id, refresh=False) -> dict:
             # Under the file's lock, on whichever thread builds it (WP18 lock audit).
             with working.reading(work["path"]):
                 body = results.summarize(cell["tool"], effective, work["path"], work,
-                                         hand=drawn_for(document, effective))
+                                         hand=drawn_for(document, effective), warnings=run.get("warnings") or ())
         except KeyError as exc:
             raise RunError("precondition_missing",
                            f"The result {exc.args[0] if exc.args else ''} is no longer in the working file. "

@@ -40,9 +40,12 @@ def test_under_shuffled_labels_the_line_says_what_was_measured_and_what_makes_it
     assert any(n.startswith("Across 10 patients") for n in notes) and notes[-1] == headlines.INTERACTION_NULL
 
 
-def test_under_another_chance_model_the_test_leads_as_before():
-    said = headlines.text(_interaction("independentPatterns")["headline"])
-    assert "Across 10 patients" in said and "differ from chance" in said and "shuffled labels" not in said
+def test_under_another_chance_model_the_pairs_that_pass_are_not_the_finding_either():
+    """SCIMAP Pro's other model is experimental (2027-01-01): no pair set against chance inside images leads a line."""
+    made = _interaction("independentPatterns")
+    said = headlines.text(made["headline"])
+    assert said.endswith(headlines.EXPERIMENTAL_SAID) and "differ from chance" not in said and "shuffled labels" not in said
+    assert any(n["text"].startswith("Across 10 patients") for n in made["notes"])
 
 
 def _distance(model=None):
@@ -60,7 +63,7 @@ def test_spatial_distance_says_the_same_of_compartments():
     assert "tissue compartments produce this too" in headlines.DISTANCE_NULL
     assert [n["text"] for n in made["notes"]][-1] == headlines.DISTANCE_NULL
     other = headlines.text(_distance("independentPatterns")["headline"])
-    assert "differ from chance" in other and "shuffled labels" not in other
+    assert other.endswith(headlines.EXPERIMENTAL_SAID) and "differ from chance" not in other and "shuffled labels" not in other
 
 
 def _row(effect, model):
@@ -81,14 +84,15 @@ def test_a_result_against_shuffled_labels_settles_no_hypothesis(effect, sign, ki
     assert judged["status"] == "unsettled" and shown.of(judged) == word
 
 
-def test_a_result_under_another_chance_model_is_not_held_back():
+def test_a_result_under_another_chance_model_leans_and_settles_nothing():
+    """It was "supported" while the other model was thought sound; it is experimental (2027-01-01)."""
     from plexora.intelligence.record import verdicts
 
     row = _row(-0.9, "independentPatterns")
-    assert questions._by_chance_alone(row) is None  # noqa: SLF001
+    assert questions._by_chance_alone(row) == ["chance", headlines.EXPERIMENTAL_SAID]  # noqa: SLF001
     judged = verdicts.settle({"h": {"question": "q", "populations": ["T", "B"], "sign": -1, "row": row}},
                              short=lambda hid, said: questions._by_chance_alone(said["row"]))["h"]  # noqa: SLF001
-    assert judged["status"] == "supported"
+    assert judged["status"] == "unsettled" and shown.of(judged) == "weak"
 
 
 def test_a_comparison_of_these_results_between_patient_groups_is_not_held_back():

@@ -1019,12 +1019,15 @@ def _lined_up(notebook_id, declared) -> list | None:
 
 
 def _by_chance_alone(row) -> list | None:
-    """Why a pair set against shuffled labels settles nothing: `[kind, sentence]`; None under any other chance model,
-    and for a comparison of such results between groups of patients, which is sound."""
-    from plexora.plugins.scimap.server.headlines import LABEL_SHUFFLE
+    """Why a pair set against chance inside images settles nothing: `[kind, sentence]`; None for a comparison of such
+    results between groups of patients, which is sound. Under shuffled labels the reason is the tissue's own clumps;
+    under any other model, that none is established (SCIMAP Pro's other one is experimental, 2027-01-01)."""
+    from plexora.plugins.scimap.server.headlines import EXPERIMENTAL_SAID, LABEL_SHUFFLE
 
-    if row.get("chance") != LABEL_SHUFFLE or row.get("of") != "chance":
+    if not row.get("chance") or row.get("of") != "chance":
         return None
+    if row["chance"] != LABEL_SHUFFLE:
+        return ["chance", EXPERIMENTAL_SAID]
     if row.get("together"):
         return ["chance", "Against shuffled labels, cell types that share a compartment are together more by "
                           "themselves: this alone does not show one seeks the other."]

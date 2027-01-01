@@ -2398,7 +2398,7 @@ window.ScimapCells = (function () {
         const said = (v, digits) => v.toLocaleString(undefined, Math.abs(v) < 1 ? { maximumSignificantDigits: digits } : { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2 });
         const fmt = (v) => v === null || v === undefined ? "—" : typeof v !== "number" ? String(v) : v === 0 ? "0"
             // 0.0496 is not said as 0.05.
-            : v > 0 && v < 0.00005 ? "<0.0001" : Math.abs(v - 0.05) < 0.0005 && v !== 0.05 ? said(v, 3) : said(v, 2);
+            : v > 0 && v < 0.00005 ? "<0.0001" : Math.abs(v - 0.05) < 0.0005 && v !== 0.05 ? said(v, Number(v.toPrecision(3)) === 0.05 ? 5 : 3) : said(v, 2);
         const head = h("tr", null, table.columns.map((c, i) => h("th.is-sortable" + (c.num ? ".is-num" : ""), {
             "aria-sort": sort && sort.i === i ? (sort.dir > 0 ? "ascending" : "descending") : null,
             onclick: () => { local.plainSort = { i, dir: sort && sort.i === i ? -sort.dir : (c.num ? -1 : 1) }; ctx.rerender(cell.id); },
