@@ -256,7 +256,7 @@ IN_SHORT = {
     "scimap_record_question": "write down a question, a hypothesis or rival, its test before it runs, or an objection",
     "scimap_save_file": "make a file: a paper figure of several plots, a written page, a plot, table, cells, data, or one row a patient with numbers named in words",
     "scimap_search_papers": "search papers, or the web when no paper covers it",
-    "scimap_show_cells": "close-ups of single cells of a type or cluster with their values, and the region they sit in: are they really that, did a stain work, where is it off",
+    "scimap_show_cells": "close-ups of a group's cells with their values, and the region they sit in: are they really that, did a stain work, where is it off",
     "scimap_test_question": "run a hypothesis's declared test and return the verdict",
     "scimap_use_viewer": "find and run what else Plexora does: single cells, focus and artifact checks, cells in an ROI, 3-D",
     "scimap_write_down": "note a decision, an approach that failed, or what the person said about their work or samples",

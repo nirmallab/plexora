@@ -89,7 +89,6 @@ def told_then(notebook_id):
         log.warning("what the study was before was not read", exc_info=True)
         was = []
     graph = _markers() if was else None
-    words = {"tissue": "tissue", "disease": "disease", "species": "species"}
 
     def listed(value):
         return [str(v) for v in (value if isinstance(value, (list, tuple)) else [value]) if v]
@@ -103,7 +102,7 @@ def told_then(notebook_id):
             said = {c for c, _ in _graph.contexts_in(graph, text)}
             for v in gone:
                 if re.search(rf"(?<!\w){re.escape(v)}(?!\w)", text, re.I) or _graph.context_of(graph, v) in said:
-                    return f"The study's {words[w['field']]} was {v} then. " + (
+                    return f"The study's {w['field']} was {v} then. " + (
                         f"It is {' and '.join(listed(value))} now." if value else "That was taken back.")
         return None
     return why

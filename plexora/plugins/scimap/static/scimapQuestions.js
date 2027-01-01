@@ -79,7 +79,7 @@ window.ScimapQuestions = (function () {
             // Questions, findings and ideas are one page: asked for by name, that page opens at its part.
             const part = PARTS.includes(mode) ? mode : null;
             if (part) mode = "research";
-            if (part === "questions" && !claim && this.all().length > Math.max(CAPS.asked, this.ledger.settled || 0)) this.wide.asked = true;
+            if (part === "questions" && !claim && this.all().length > Math.max(CAPS.asked, (this.ledger && this.ledger.settled) || 0)) this.wide.asked = true;
             if (part && part !== "questions") this.wide["open_" + part] = true;
             const main = this.ws.main;
             const was = this.mode + (this.claim ? " " + this.claim : "");
