@@ -242,3 +242,16 @@ def test_the_test_without_some_images_is_said_in_numbers_and_never_as_holding_or
     assert asked._less_said(less) == "Without i1 and i2: the other direction, median difference -1.5 (2 with them), p 0.2, 4 a and 5 b."
     assert asked._less_said({**less, "p": .001, "way": 1, "same_way": True}).startswith("Without i1 and i2: the same direction, ")
     assert asked._less_said({**less, "p": None, "effect": None}) == "Without i1 and i2: too few samples left to test it (4 a and 5 b)."
+
+
+def test_the_cells_a_naming_step_could_not_call_are_known_by_its_own_record(monkeypatch):
+    """Which labels name no kind of cell is the step's own record where it left one; their words are read only for
+    labels the data came with."""
+    from plexora.plugins.scimap.server import phenostep, secondlook
+
+    monkeypatch.setattr(phenostep, "is_graph", lambda eff: eff.get("key") == "sc.phenotype")
+    step = {"id": "c2", "tool": "celltypes", "run": {"effective": {"key": "sc.phenotype", "label": "phenotype", "kwargs": {"unknown": "Sin nombre"}}}}
+    monkeypatch.setattr(secondlook, "_ran", lambda cell: (cell.get("run") or {}).get("effective") or {})
+    document = {"cells": [{"id": "c1", "tool": "prepare"}, step]}
+    assert secondlook._bare(document, "phenotype") == ("Sin nombre", "Conflict")  # noqa: SLF001
+    assert secondlook._bare(document, "came_with_the_data") is None  # noqa: SLF001

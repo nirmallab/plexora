@@ -381,10 +381,6 @@ def feedback(store, kind: str, text: str, *, node_id: str | None = None, consult
             corrections = list((target.get("props") or {}).get("corrections") or []) + [cid]
             tx.emit("node.updated", {"id": target["id"], "fields": {"props": {"corrections": corrections}}})
             effects.append("recorded as a correction; edit the node to change its wording")
-        elif kind == "priority" and target is not None:
-            level = "low" if any(w in text.lower() for w in ("low", "later", "less")) else "high"
-            tx.emit("node.updated", {"id": target["id"], "fields": {"props": {"priority": level}}})
-            effects.append(f"priority {level}: kept with the node, not what is supported")
         elif kind == "preference":
             tx.emit("preference.set", {"key": f"note:{digest(text, 4)}", "value": text, "by": actor})
             effects.append("kept as a preference, never evidence")

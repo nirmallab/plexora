@@ -966,7 +966,11 @@ def assistant_specs(Base, common):
     def analyze(call, inp):
         data = _data(inp)
         usage.asked_for(data.get("tool"))
-        return agentsteps.telling(data["notebook_id"], lambda: _asked_analysis(call, data), data.get("tool"))
+        with agentsteps.rerouted() as ran_as:
+            out = agentsteps.telling(data["notebook_id"], lambda: _asked_analysis(call, data), data.get("tool"))
+        if ran_as and isinstance(out, dict):    # the call ran as another analysis or setting than it named: a fact of the reply
+            out = {"read_as": {**ran_as, **(out.get("read_as") or {})}, **{k: v for k, v in out.items() if k != "read_as"}}
+        return out
 
     def _asked_analysis(call, data):
         data = agentsteps.placed_right(data.get("tool"), data)
@@ -1011,10 +1015,7 @@ def assistant_specs(Base, common):
             data["params"], data["only"], data["hypotheses"] = agentsteps.on_one_type(
                 data["notebook_id"], tool, data.get("params"), between, data.get("only"), data.get("hypotheses"))
             now, data["params"], between, based = agentsteps._parts_compared(data["notebook_id"], tool, data.get("params"), between)  # noqa: SLF001
-            if now != tool:
-                read = {**(read or {}), tool: f"{now}: {(data.get('params') or {}).get('split_by') or (data.get('params') or {}).get('source')} "
-                                              "is part of every image, so its parts are compared inside each"}
-                data["tool"] = tool = now
+            data["tool"] = tool = now
         if not data.get("question") and data.get("hypotheses"):    # what is supposed answers a question of its own words
             data["question"] = data["hypotheses"][0]["text"]
         if data.get("question") and data.get("role") != "check":
@@ -1065,8 +1066,8 @@ def assistant_specs(Base, common):
         return tool == "compare" and (data.get("params") or {}).get("what") == "expression" and on != notebooks.MAIN
 
     def _seen_along(out, asked_rows) -> str | None:
-        """The strongest row of a screen that nobody asked about, when it stands out by itself: worth one sentence in
-        the answer, as something seen and not as a finding. A screen read only for the asked row loses it."""
+        """The strongest row of a screen that nobody asked about, when it stands out by itself, as a fact: what it is
+        worth in the answer is the model's to say. A screen read only for the asked row loses it."""
         table = (out.get("comparison") or {}).get("table") or out.get("table") or {}
         columns = [str(c).casefold() for c in table.get("columns") or []]
         if "p" not in columns or len(table.get("rows") or []) < 2:
@@ -1085,9 +1086,7 @@ def assistant_specs(Base, common):
             return None
         counted = table.get("of") or len(table["rows"])
         after = f", {best[adjusted]:.2g} once all {counted} rows are counted" if adjusted is not None and isinstance(best[adjusted], (int, float)) else ""
-        return (f"{best[0]}: p {best[at]:.2g} by itself{after}. Nobody asked about it and nothing was written down "
-                "first: say it in one sentence as something seen along the way that a new test would have to "
-                "confirm, never as a finding.")
+        return f"{best[0]}: p {best[at]:.2g} by itself{after}. The strongest row not asked about; no test was written down for it."
 
     def _analyzed(call, data, between, on_step):
         return agentsteps.analyze(

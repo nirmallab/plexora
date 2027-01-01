@@ -349,9 +349,10 @@ def in_short(found) -> dict | None:
     if cautions:
         note = cautions[0]
     elif trends and not any(h["strength"] == "tested" for h in found):
-        note = f"Trends only: {trends[0]['over'] or 'these samples'} are too few to test."
+        over = f" over {trends[0]['over']}" if trends[0]["over"] else ""
+        note = f"No test ran: {len(trends)} of {len(found)} {'are trends' if len(found) > 1 else 'is a trend'}{over}."
     elif all(h["strength"] == "described" for h in found):
-        note = "Described, not tested."
+        note = f"No test ran: {len(found)} described."
     return {"text": text, "note": note, "by": "steps"}
 
 

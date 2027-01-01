@@ -87,9 +87,11 @@ def test_an_observation_changes_nothing_that_is_supported(rig):
     fake(rig, [("Treg", 0.4, 0.01)], means=UP)
     before = rig.status(claim)
     actions.feedback(rig.store, "observation", "I see Tregs near vessels.", node_id=claim)
-    actions.feedback(rig.store, "priority", "high priority", node_id=q)
+    said = actions.feedback(rig.store, "priority", "not a low priority", node_id=q)
     assert rig.status(claim) == before
-    assert rig.store.node(q)["props"]["priority"] == "high"
+    # Kept in the person's words: no level is read out of them.
+    assert "priority" not in (rig.store.node(q).get("props") or {}) and said["effects"] == [
+        "kept beside the node; it does not change what is supported"]
 
 
 def test_consultations_expire_and_answering_closes_them(rig):

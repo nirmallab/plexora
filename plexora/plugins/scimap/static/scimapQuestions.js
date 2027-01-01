@@ -588,10 +588,13 @@ window.ScimapQuestions = (function () {
             this.watch();
         }
 
-        /** A model move: the assistant is told what to do, in the conversation; a run on now takes it as a steer. */
+        /** A model move: the assistant is told what the button asks (its title), then the fact of the record it
+         *  rests on, in the conversation; a run on now takes it as a steer. */
         startMove(m) {
             const a = this.ws.assistant;
-            const said = m.message || m.title;
+            const title = String(m.title || "").trim();
+            const fact = String(m.message || "").trim();
+            const said = title && fact && fact !== title ? `${title}${/[.?!]$/.test(title) ? "" : "."} ${fact}` : title || fact;
             this.show("steps");
             if (a.running_()) a.run.steer(said);
             else a.send(said, { origin: "next" });
@@ -744,7 +747,8 @@ window.ScimapQuestions = (function () {
                 form.column = form.column || (f.types[0] || {}).name;
                 if (s.between && f.groups.length) {
                     form.by = form.by || f.groups[0].name;
-                    form.replicate = form.replicate || f.patients[0] || null;
+                    // The sample the notebook's comparisons use (`unit`; null: each image is one), else the first offered.
+                    form.replicate = form.replicate || (f.unit !== undefined ? f.unit : f.patients[0]) || null;
                 }
                 if (s.marker !== Boolean(form.marker)) { form.a = null; form.b = null; form.marker = Boolean(s.marker); }
             })];
@@ -755,7 +759,7 @@ window.ScimapQuestions = (function () {
             else line.append(pick("a", "Cell type", types));
             if (shape.pair) line.append("next to", pick("b", "Cell type", types));
             line.append(pick("way", "Expect", shape.ways));
-            if (shape.between) {
+            if (shape.between && form.way !== "different") {    // either way names no group
                 const group = f.groups.find((g) => g.name === form.by) || f.groups[0];
                 line.append(pick("group", "Group", group ? group.values : []));
             }

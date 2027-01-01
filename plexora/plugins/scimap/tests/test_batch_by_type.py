@@ -146,7 +146,7 @@ def test_a_correction_that_was_not_needed_says_so(made):
     path, eff, work, _c = made(before=(0.86, 0.7), after=(0.9, 0.69))
     text = headlines.text(results.summarize("batch", eff, path, work)["headline"])
     assert text.startswith("Images were already well mixed: 86% → 90%")
-    assert "There is little to correct: the uncorrected values will do." in text and "stayed apart" in text
+    assert "Mixing of 75% or more before correction is read as little to correct." in text and "stayed apart" in text
 
 
 def test_a_correction_that_did_nothing_says_so(made):

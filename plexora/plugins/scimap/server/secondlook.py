@@ -43,6 +43,8 @@ EVERY_KIND, SHOULD, SHOULD_FALL, FEWEST = 2.5, 0.3, 3.0, 30
 SAYS_LITTLE, COMMON, TELLS = 0.3, 3.0, 1.0
 #: Endings a naming step gives a label it is less sure of.
 _SURE = re.compile(r"\s*\((?:likely|possible|probable)\)$", re.I)
+#: Labels that name no kind of cell, read from the words. Only where the step that made a column left no record of the
+#: name it gives such cells (`_bare`): labels the data came with.
 _UNNAMED = re.compile(r"^(unknown|unassigned|other|others|none|nan|unnamed.*|unclear.*|low[- ].*|\W*|\d+)$", re.I)
 
 
@@ -397,10 +399,21 @@ def _labels(work, column, document) -> list:
             stamp = hashlib.sha1(codes.tobytes() + "\0".join(names).encode()).hexdigest()
             return list(_labels_read(str(work["path"]), str(work.get("prepared_at")), column, stamp, work.get("image_column") or "imageid",
                                      tuple(work.get("markers") or ()), _layer(work),
-                                     phenostep.species_of((named or {}).get("params") or {})))
+                                     phenostep.species_of((named or {}).get("params") or {}), _bare(document, column)))
     except Exception:  # noqa: BLE001 -- a word beside the result, which stands without it
         log.debug("labels not looked at", exc_info=True)
         return []
+
+
+def _bare(document, column) -> tuple | None:
+    """The names the step that made `column` gives a cell it could not call (its own record); None where none says."""
+    from plexora.plugins.scimap.server import phenostep
+
+    for cell in reversed(document["cells"]):
+        ran = _ran(cell)
+        if cell.get("tool") == "celltypes" and str(ran.get("label")) == column and phenostep.is_graph(ran):
+            return (str((ran.get("kwargs") or {}).get("unknown") or phenostep.LABELS["unknown"]), phenostep.LABELS["conflict"])
+    return None
 
 
 def _layer(work) -> tuple:
@@ -414,13 +427,16 @@ def _layer(work) -> tuple:
 
 
 @functools.lru_cache(maxsize=32)
-def _labels_read(path, prepared, column, stamp, image, markers, layer, species) -> tuple:
+def _labels_read(path, prepared, column, stamp, image, markers, layer, species, bare=None) -> tuple:
     import anndata
     import numpy as np
     import pandas as pd
 
     from plexora.plugins.scimap.server import headlines
     from plexora.plugins.scimap.server.adapter import scimappro
+
+    def unnamed(kind) -> bool:
+        return kind in bare if bare is not None else bool(_UNNAMED.match(kind))
 
     layer, modality = layer
     cells = _Cells(path)
@@ -447,7 +463,7 @@ def _labels_read(path, prepared, column, stamp, image, markers, layer, species) 
     out, both = [], {(r.group, r.image, r.looksLike): r for r in found.itertuples(index=False)}
     told = set()
     for (kind, where, other), r in both.items():
-        if _UNNAMED.match(kind) or _UNNAMED.match(other):
+        if unnamed(kind) or unnamed(other):
             continue
         # Some T cells look like CD8 T cells by nature; not where the image has no CD8 T cell of its own.
         if _related(kin, kind, other) and (r.odd == "every image" or held[kinds.index(other), images.index(where)]):
@@ -481,7 +497,7 @@ def _labels_read(path, prepared, column, stamp, image, markers, layer, species) 
     if len(images) > 3:
         for k, kind in enumerate(kinds):
             usual = float(np.median(share[k]))
-            if usual < 0.02 or _UNNAMED.match(kind):
+            if usual < 0.02 or unnamed(kind):
                 continue
             for i in np.flatnonzero((held[k] == 0) & (held.sum(axis=0) >= 200)):
                 out.append({"id": _mark("absent", column, kind, images[i]), "marker": "", "about": [kind], "where": images[i],

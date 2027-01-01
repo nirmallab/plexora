@@ -63,7 +63,11 @@ def test_what_leads_is_tested_then_between_groups_then_two_types():
              _found("groups", groups={"of": "x", "against": "y", "about": "A"})]
     assert [h["title"] for h in story.leading(found, 9)] == ["groups", "pair", "own", "trend", "described"]
     assert story.in_short(found)["text"] == "groups. pair. own."
-    assert "too few to test" in story.in_short([_found("t", strength="trend")])["note"]
+    # The notes are counts, not a reading of them.
+    assert story.in_short([_found("t", strength="trend")])["note"] == "No test ran: 1 of 1 is a trend over 4 images."
+    assert story.in_short([{**_found("t", strength="trend"), "over": None}, _found("d", strength="described")])["note"] == \
+        "No test ran: 1 of 2 are trends."
+    assert story.in_short([_found("d", strength="described")] * 2)["note"] == "No test ran: 2 described."
 
 
 # -- ideas lead on, never back ---------------------------------------------------------------------

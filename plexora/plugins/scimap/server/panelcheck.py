@@ -150,9 +150,7 @@ def check(markers, cell_types, *, species=None) -> dict:
             "cell_types": out, **({"this_panel_names": nameable} if nameable else {}), "rules": rules(out, kin),
             "name_by": "gating",
             "why": (f"{len(markers)} markers are too few for clusters to be cell types. " if few else "")
-            + "Gate the markers, then name the cells by rule. " + PLAIN,
-            **({} if few else {"second_look": "Clusters can help on this panel: for populations no rule names, and "
-                                              "where a gate looks wrong. Run `cluster` after the cells are named."})}
+            + "Gate the markers, then name the cells by rule. " + PLAIN}
 
 
 #: Said with the rules, where a "-" for every other type is the usual habit.

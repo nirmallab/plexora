@@ -99,9 +99,12 @@ A test in `test_assistant.py` fails if `WORK` names a method, a marker or a way 
 
 ## Not done
 
-- Route-level silent re-routing (`agentsteps._compares_parts`, `inside_images`) still rewrites some calls; it now says
-  so in `read_as`.
-- `headlines.py` wording for "too few to test" was not reviewed.
+- A call is still read as it was meant (`agentsteps`: `inside_images`, `_parts_compared`, `_compares_samples`,
+  `_within_plot`, `_by_number`, `_test_of`, `_said_otherwise`, `_switched_on`). Each one that changes which analysis
+  ran or a setting that changes numbers records `{asked: ran}` through `agentsteps.rerouted`, and `scimap_analyze`
+  returns it in `read_as` (`test_reroutes_told.py`). A new re-route calls `_read_otherwise`.
+- `headlines.py`: a judgment word from a cutoff carries its number or the cutoff. Its name lists (`NOT_A_TYPE`,
+  `_WHOLE`) pick what a headline leads with and which clusters get a split offer; every row stays in the table.
 - Removed as unused (no importer outside tests), with their tests:
   - `intelligence/claims/` (`gate.py`, `sentences.py`): the live answer check is `scimap/server/answercheck.py`.
   - `intelligence/record/planner.py`: nothing called `compute`, so no proposal or planner stop was ever written.
