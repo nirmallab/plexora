@@ -68,56 +68,56 @@ def test_the_test_without_some_images_is_the_same_test_on_the_others(world):  # 
     assert withoutthem.images_out(world.id, cell, ["Macrophage"], few)["p"] is None
 
 
-def test_a_result_that_holds_without_the_doubted_images_keeps_its_word(world, monkeypatch):  # noqa: F811
-    """Live run, difference: two images with odd T cells held a real effect at "Weak", 3 of 3."""
+def test_what_the_test_gives_without_those_images_is_told_and_code_settles_nothing(world, monkeypatch):  # noqa: F811
+    """Live run, difference: two images with odd T cells held a real effect at "Weak", 3 of 3. What was noticed is told in
+    numbers beside the verdict; code neither objects to the result nor answers an objection."""
     image = next(i for i, a in _images(world.id).items() if a == "responder")
     _look(monkeypatch, _doubt(image))
     held, out = _supported(world.id)
     told, = held.ended(out)["hypotheses"]
-    assert told["verdict"].startswith("Supported")
-    assert f"It holds without {image}" in told["in_doubt"]["without_those_images"] and f"It holds without {image}" in told["why"]
-    one, = questions.load(world.id)["critiques"]
-    assert one["state"] == "addressed" and one["by"]["kind"] == "system"
-    held.ended(out)
-    assert len(questions.load(world.id)["critiques"]) == 1
+    assert told["verdict"].startswith("Supported") and not questions.load(world.id)["critiques"]
+    less = told["noticed"]["without_those_images"]
+    assert less.startswith(f"Without {image}: the same direction, median difference ") and ", p " in less and less in told["why"]
+    assert "hold" not in less and told["noticed"]["what"] == [_doubt(image)["short"]]
 
 
-def test_a_result_that_needs_the_doubted_images_is_held_down_and_says_so(world, monkeypatch):  # noqa: F811
-    """Live run, wrong_labels: p 0.041 with the two images and 0.15 without."""
+def test_a_p_above_the_line_without_those_images_is_a_number_and_the_reader_objects(world, monkeypatch):  # noqa: F811
+    """Live run, wrong_labels: p 0.041 with the two images and 0.15 without. No cutoff decides: the number is told, and the
+    word goes down only when the assistant or a person objects."""
     image = next(iter(_images(world.id)))
-    monkeypatch.setattr(withoutthem, "images_out", lambda *a: {"p": .15, "same_way": True, "left": {"a": 5, "b": 6}, "out": [image]})
+    monkeypatch.setattr(withoutthem, "images_out", lambda *a: {
+        "p": .15, "way": 1, "same_way": True, "effect": 2.0, "effect_all": 3.0, "left": {"a": 5, "b": 6}, "out": [image]})
     _look(monkeypatch, _doubt(image))
     held, out = _supported(world.id)
     told, = held.ended(out)["hypotheses"]
-    assert told["verdict"] == "Weak" and f"It does not hold without {image} (p 0.15" in told["why"]
-    # Its labels mended: nothing is seen any more, and the word is its own again.
-    _look(monkeypatch)
-    told, = held.ended(out)["hypotheses"]
-    assert told["verdict"].startswith("Supported")
+    assert told["verdict"].startswith("Supported") and not questions.load(world.id)["critiques"]
+    assert f"Without {image}: the same direction, median difference 2 (3 with them), p 0.15, 5 a and 6 b." in told["why"]
+    made = questions.record(world.id, "critique", hypothesis=held.ids[0], by={"kind": "assistant"},
+                            text=f"Without {image} it is p 0.15: the result needs an image whose macrophages look like tumor.")
+    assert questions.verdict_of(world.id, held.ids[0])["word"] == "Weak"
+    held.ended(out)    # read again: code leaves the objection as it is
+    assert questions.load(world.id)["critiques"][0]["state"] == "open"
+    questions.record(world.id, "addressed", critique=made["critique"], note="Looked at the cells: they are macrophages.")
+    assert questions.verdict_of(world.id, held.ids[0])["word"].startswith("Supported")
 
 
-def test_a_doubt_about_other_cells_is_no_objection(world, monkeypatch):  # noqa: F811
+def test_what_was_noticed_about_other_cells_is_not_told_with_this_result(world, monkeypatch):  # noqa: F811
     _look(monkeypatch, _doubt("", "CD4 T cell", "CD8 T cell"), {**_doubt("", "CD4"), "about": ["CD4"], "marker": "CD4"})
     held, out = _supported(world.id)
     told, = held.ended(out)["hypotheses"]
-    assert told["verdict"].startswith("Supported") and "in_doubt" not in told and not questions.load(world.id)["critiques"]
+    assert told["verdict"].startswith("Supported") and "noticed" not in told and not questions.load(world.id)["critiques"]
     assert asked._concerns({"about": ["CD8"], "marker": "CD8"}, ["CD8 T cell"])  # noqa: SLF001
     assert not asked._concerns({"about": ["T cell"], "marker": ""}, ["CD8 T cell"])  # noqa: SLF001
 
 
-def test_settling_a_doubt_lets_go_of_what_it_held_down_and_taking_it_back_does_not(world, monkeypatch):  # noqa: F811
-    from plexora.plugins.scimap.server import notebooks
-
-    doubt = _doubt("")
-    _look(monkeypatch, doubt)
+def test_what_was_noticed_holds_no_word_down_by_itself(world, monkeypatch):  # noqa: F811
+    """An image unlike the others may be tissue of another kind. It is told; only an objection somebody records holds."""
+    _look(monkeypatch, _doubt(""))
     held, out = _supported(world.id)
-    hid = held.ended(out) and held.ids[0]
-    assert questions.verdict_of(world.id, hid)["word"] == "Weak"
-    notebooks.apply_ops(world.id, [{"op": "settle_doubt", "id": doubt["id"], "seen": doubt["seen"], "text": "Looked at, and it is right."}])
-    assert questions.verdict_of(world.id, hid)["word"].startswith("Supported")
-    assert questions.load(world.id)["critiques"][0]["note"] == "Looked at, and it is right."
-    notebooks.apply_ops(world.id, [{"op": "settle_doubt", "id": doubt["id"]}])
-    assert questions.verdict_of(world.id, hid)["word"] == "Weak"
+    told, = held.ended(out)["hypotheses"]
+    assert told["noticed"]["what"] and questions.verdict_of(world.id, held.ids[0])["word"].startswith("Supported")
+    questions.record(world.id, "critique", hypothesis=held.ids[0], text="The macrophages may be mislabelled tumor cells.")    # a person's
+    assert questions.verdict_of(world.id, held.ids[0])["word"] == "Weak"
 
 
 # -- the answer check -----------------------------------------------------------------------------
@@ -270,7 +270,7 @@ def test_a_claim_whose_test_ran_again_is_read_again_and_told_whoever_asked(world
     answer = questions.load(world.id)["hypotheses"][held.ids[0]]["ran"]["answer"]
     assert asked.told_again(world.id, {"status": "done", "cell_id": answer, "reused": True}) is None
     told = asked.told_again(world.id, {"status": "done", "cell_id": "c_other", "comparison": {"status": "done", "cell_id": answer}})
-    assert [h["verdict"] for h in told["hypotheses"]] == ["Weak"] and told["hypotheses"][0]["in_doubt"]
+    assert told["hypotheses"][0]["verdict"].startswith("Supported") and told["hypotheses"][0]["noticed"]["what"]
 
 
 def test_a_distance_against_chance_is_labelled_log2_where_it_is_read():

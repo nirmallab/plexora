@@ -547,62 +547,18 @@ def _counted(notebook_id, cell_id, markers) -> bool:
     return set(markers) <= {str(r.get("marker")) for r in _table(notebook_id, cell_id, "gateSummary")}
 
 
-def _share(rows, field) -> str:
-    """A share of all the cells, as a cell type step counts them, then the middle image and the range when there are several."""
+def _share(rows, field, image=None) -> str:
+    """A share of all the cells, as a cell type step counts them, then the middle image and the range when there are
+    several, with the images at its two ends where `image` names their column."""
     from statistics import median
 
     part, cells = [100.0 * float(r[field]) for r in rows], [float(r.get("cells") or 1) for r in rows]
     said = f"{sum(p * n for p, n in zip(part, cells)) / sum(cells):.1f}% of cells"
-    return said if len(part) == 1 else f"{said} (median image {median(part):.1f}%, from {min(part):.1f} to {max(part):.1f}%)"
-
-
-#: Statistics, not biology: a share this small or large is a gate with nothing on one side, and an image whose odds
-#: of a positive cell are this many times off the middle image's stands apart.
-_NONE, _ALL, _APART = 0.001, 0.9, 5.0
-
-
-def _doubts(marker, rows, image="imageid") -> list:
-    """Why a marker's gate may be wrong, from the share of positive cells in each image."""
-    from statistics import median
-
-    share = {str(r.get(image)): float(r["fraction"]) for r in rows}
-    said = []
-    for words, odd in (("almost no positive cells", [i for i, f in share.items() if f < _NONE]),
-                       ("almost every cell positive", [i for i, f in share.items() if f > _ALL])):
-        if odd:
-            said.append(f"{marker}: {words} in {_names(odd[:4])}{' and more' if len(odd) > 4 else ''}")
-    inside = {i: f / (1 - f) for i, f in share.items() if _NONE <= f <= _ALL}
-    if len(inside) > 2:
-        middle = median(inside.values())
-        apart = [i for i, odds in inside.items() if max(odds / middle, middle / odds) > _APART]
-        if apart:
-            said.append(f"{marker}: {_names(apart[:4])}{' and more' if len(apart) > 4 else ''} far from the other images "
-                        f"({', '.join(f'{100 * share[i]:.1f}%' for i in apart[:4])})")
-    return said
-
-
-def doubted(notebook_id, typed) -> list:
-    """What looks wrong with the gates fitted to the values that the Cell types step `typed` names cells by, on a
-    panel large enough for clusters to check them. A gate set on the images or by a person was looked at."""
-    from plexora.plugins.scimap.server import agentsteps, gatestep, notebooks, panelcheck
-
-    document = agentsteps._document(notebook_id)  # noqa: SLF001
-    work, data_id = notebooks.work_for(document, typed), notebooks.data_id_of(document, typed)
-    if len(work.get("markers") or ()) <= panelcheck.FEW:
-        return []
-    rules = str((notebooks._find(document, typed).get("params") or {}).get("rules") or "")  # noqa: SLF001
-    listed = gatestep._images(document, work)  # noqa: SLF001
-    for cell in reversed(document["cells"]):
-        if cell.get("tool") != "gate" or notebooks.data_id_of(document, cell) != data_id:
-            continue
-        rows = _table(notebook_id, cell["id"], "gateSummary")
-        named = [m for m in dict.fromkeys(str(r.get("marker")) for r in rows)
-                 if re.search(rf"(?<![\w-]){re.escape(m)}(?![\w-])", rules)]
-        how = _set_by(document, listed, {m: {i["name"]: True for i in listed} for m in named})
-        return [d for m in named if "auto" in (how.get(m) or {}).values()
-                for d in _doubts(m, [r for r in rows if str(r.get("marker")) == m],
-                                 work.get("image_column") or "imageid")]
-    return []
+    if len(part) == 1:
+        return said
+    low, high = (f" in {rows[part.index(end)].get(image)}" if image and rows[part.index(end)].get(image) is not None else ""
+                 for end in (min(part), max(part)))
+    return f"{said} (median image {median(part):.1f}%, from {min(part):.1f}%{low} to {max(part):.1f}%{high})"
 
 
 def _said(notebook_id, cell_id, markers) -> dict:
@@ -611,7 +567,8 @@ def _said(notebook_id, cell_id, markers) -> dict:
     from plexora.plugins.scimap.server import agentsteps, gatestep, notebooks
 
     document = agentsteps._document(notebook_id)  # noqa: SLF001
-    listed = gatestep._images(document, notebooks.work_for(document, cell_id))  # noqa: SLF001
+    work = notebooks.work_for(document, cell_id)
+    listed, image = gatestep._images(document, work), work.get("image_column") or "imageid"  # noqa: SLF001
     how = _set_by(document, listed, {m: {i["name"]: True for i in listed} for m in markers})
     words = {"auto": FITTED, "ai": ON_IMAGE}
     rows = _table(notebook_id, cell_id, "gateSummary")
@@ -621,25 +578,14 @@ def _said(notebook_id, cell_id, markers) -> dict:
         by = collections.Counter(words.get((how.get(m) or {}).get(i["name"]), BY_HAND) for i in listed)
         said = next(iter(by)) if len(by) == 1 else ", ".join(
             f"{way} in {n} image{'s' if n != 1 else ''}" for way, n in sorted(by.items()))
-        out["gates"].append({"marker": m, "positive": _share(mine, "fraction"), "gate": said} if mine
+        out["gates"].append({"marker": m, "positive": _share(mine, "fraction", image), "gate": said} if mine
                             else {"marker": m, "positive": None})
     pair = [r for r in _table(notebook_id, cell_id, "gateSummary_pairs")
             if [str(r.get("xMarker")), str(r.get("yMarker"))] == markers[:2]] if len(markers) > 1 else []
-    work = notebooks.work_for(document, cell_id)
-    doubts = [d for m in markers for d in _doubts(m, [r for r in rows if str(r.get("marker")) == m],
-                                                  work.get("image_column") or "imageid")]
-    if doubts:
-        from plexora.plugins.scimap.server import panelcheck
-
-        many = len(work.get("markers") or ()) > panelcheck.FEW
-        out["doubt"] = {"gates": doubts[:6], "meaning": "The tissue differs, or the staining or the gate failed. " + (
-            "Naming the cells sets clusters against the types where this could matter: read its `in_doubt`." if many else
-            "This panel is too small for clusters to settle it: say it in the answer when it could change it.")}
     unsure = _to_review(document, listed, markers)
     if unsure:
         out["to_review"] = {"gates": unsure, "of": len(listed) * len(markers),
-                            "meaning": "The staining did not settle these gates. The answer says how many a person "
-                                       "should check in the viewer."}
+                            "meaning": "The look at the images left these gates marked for a person's review."}
     if pair:
         out["both"] = f"{markers[0]} and {markers[1]}: {_share(pair, 'bothPositiveFraction')} are above both gates"
     return out

@@ -14,9 +14,26 @@ from __future__ import annotations
 import re
 
 FUNCTION = "sc.differentialExpression"
-#: Names that say a group is the one the others are read against.
+#: Names that often say a group is the one the others are read against: a default only, and said whenever it was used.
 _BASE = re.compile(r"\b(baseline|pre|before|ctrl|controls?|untreated|vehicle|naive|healthy|normal|screening|placebo|"
                    r"wild.?type|wt|none|no|non.*)\b", re.I)
+
+
+def reference(groups, given=None, last=False) -> tuple:
+    """`(reference, taken)`: the one `given`, which always wins; else a default, the group whose name reads as a baseline or
+    the first (`last`: the last), and `taken` is what the reply says of it. The reference sets the sign of every effect."""
+    if given:
+        return str(given), None
+    found = next((g for g in groups if _BASE.search(g.replace("_", " "))), groups[-1 if last else 0])
+    return found, f"Reference taken as {found} because none was given: every effect is {next((g for g in groups if g != found), found)} against {found}."
+
+
+def taken(notebook_id, between) -> str | None:
+    """What `step` says of its reference where it was not given."""
+    from plexora.plugins.scimap.server import agentsteps
+
+    groups = [str(g) for g in between.get("groups") or levels(agentsteps._document(notebook_id), between.get("by"))]  # noqa: SLF001
+    return reference(groups, between.get("reference"))[1] if len(groups) == 2 else None
 
 
 def column(notebook_id, asked=None) -> str | None:
@@ -43,11 +60,11 @@ def step(notebook_id, between, cell_type) -> tuple | None:
     groups = [str(g) for g in between.get("groups") or levels(document, by)]
     if len(groups) != 2:
         return None
-    reference = str(between.get("reference") or next((g for g in groups if _BASE.search(g.replace("_", " "))), groups[0]))
-    if reference not in groups:
+    base = reference(groups, between.get("reference"))[0]
+    if base not in groups:
         return None
     return functionstep.TOOL, {"function": FUNCTION, "arguments": {
-        "groupBy": by, "reference": reference, "target": next(g for g in groups if g != reference), "cellType": cell_type,
+        "groupBy": by, "reference": base, "target": next(g for g in groups if g != base), "cellType": cell_type,
         "replicateBy": between.get("replicate") or tools.replicate_for(document, work, tools.column_roles(document, work))}}
 
 

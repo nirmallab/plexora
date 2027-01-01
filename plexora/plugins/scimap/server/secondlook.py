@@ -5,6 +5,9 @@ It is said with every result that rests on it, whichever step that is, until its
 it. A doubt that is only told where it arises (the gates) is forgotten two steps later, and the answer to an ordinary
 question ("do responders have more macrophages?") then rests on it unsaid (2026-12-30).
 
+Only numbers are told, never their cause: an image may differ because its gate is off, or because its tissue does. Whoever
+reads them decides what they mean, and whether they are an objection to a result.
+
     of(notebook_id, cell_id=None)    [{id, seen, look}] behind one step, or behind the notebook's cell types and gates
     everywhere(notebook_id)          {doubts: [...], steps: {cell_id: [ids]}}: the same for the page, over all steps
     settled(document)                {id: {seen, text, by, at}}: what somebody looked at, and what it turned out to be
@@ -31,12 +34,12 @@ log = logging.getLogger("plexora.scimap.secondlook")
 PER_LABEL, PER_IMAGE, ALTOGETHER = 400, 3000, 150_000
 #: Doubts told with one result.
 MOST = 6
-#: Statistics, not biology (12 images, 16 markers, two gates set wrong on purpose, 2026-12-30). A marker is carried by cells
-#: of every kind when the log odds among the cells with another marker rise by this much over all of them; the cells that
-#: should carry it are those of which this share do elsewhere, and theirs falls by this much. Fewer cells say nothing.
+#: How far an image stands from the others before it is told: which of many images and markers is worth a line, never
+#: what is wrong with it. Among the cells with another marker the log odds of this one rise by this much; or, among the
+#: cells of which this share have it elsewhere, fall by this much. Fewer cells say nothing.
 EVERY_KIND, SHOULD, SHOULD_FALL, FEWEST = 2.5, 0.3, 3.0, 30
-#: A marker says nothing of the kinds of cell in an image when it goes with the other markers this little as it does
-#: elsewhere (1 is as usual), where it is this many times (odds) as common and tells the kinds apart elsewhere at all.
+#: Or it goes with the other markers this little as it does elsewhere (1 is the same), where it is this many times
+#: (odds) as common and goes with some of them elsewhere at all.
 SAYS_LITTLE, COMMON, TELLS = 0.3, 3.0, 1.0
 #: Endings a naming step gives a label it is less sure of.
 _SURE = re.compile(r"\s*\((?:likely|possible|probable)\)$", re.I)
@@ -294,10 +297,10 @@ def _gates(work) -> list:
 
 @functools.lru_cache(maxsize=32)
 def _gates_read(path, prepared, stamp, image) -> tuple:
-    """The gates that do not hold in one image. How many cells are above a gate says little: one image is nearly all tumor.
-    What stays the same from image to image is which markers go together. A gate set too low, below the other images',
-    makes cells of every kind positive; one set too high, above them, leaves the cells that should have the marker (CD3 on
-    the FOXP3+ cells) without it; and a stain that is background goes with nothing it goes with elsewhere."""
+    """The images where a marker's positive cells are other cells than in the other images. How many cells are above a
+    gate says little: one image is nearly all tumor. Which markers go together is steadier, so an image is told where
+    that differs: with its share, the shares among the cells of the markers it goes with elsewhere, and the two gates.
+    Why it differs (the gate, the values, or tissue of another kind) is not for this code to say."""
     import numpy as np
 
     from plexora.plugins.scimap.server import results
@@ -353,26 +356,27 @@ def _gates_read(path, prepared, stamp, image) -> tuple:
             told = np.isfinite(as_usual) & np.isfinite(goes[i, m])
             alike = float((as_usual[told] * goes[i, m][told]).sum() / max((as_usual[told] ** 2).sum(), 1e-9))
             tells = float(np.sqrt(np.mean(as_usual[told] ** 2))) if told.any() else 0.0
+            share_here = f"{where}: {_pct(share[i, m])} of cells are {name}+, against a median of {_pct(usual)} in the other images"
+            gates = f"Its gate is {level:.3g} there, {elsewhere:.3g} in the middle one of the others."
+
+            def among_those(kinds):
+                return " and ".join(f"{_pct(here[k])} of its {markers[k]}+ cells ({_pct(among[k])} in the others)" for k in kinds)
+
             if alike < SAYS_LITTLE and tells > TELLS and odds(share[i, m]) - odds(usual) > np.log(COMMON):
-                seen = (f"{where}: {_pct(share[i, m])} of cells are {name}+, against {_pct(usual)} in the usual image, and they are not the "
-                        f"cells that carry it elsewhere. The {name} stain is mostly background there, or its gate is too low.")
-                weight, way = 2.5 + float(np.log(share[i, m] / max(usual, 0.005))), "low"
+                seen = f"{share_here}. The markers {name} goes with in the others, it does not go with there. {gates}"
+                weight = 2.5 + float(np.log(share[i, m] / max(usual, 0.005)))
             elif np.median(moved) > EVERY_KIND and share[i, m] > usual and level < elsewhere:
                 kinds = others[np.argsort(-moved, kind="stable")]
                 kinds = [k for k in kinds if here[k] > 0.3][:2]
-                seen = (f"{where}: {_pct(share[i, m])} of cells are {name}+, against {_pct(usual)} in the usual image, and cells of every kind "
-                        f"are" + (": " + " and ".join(f"{_pct(here[k])} of its {markers[k]}+ cells ({_pct(among[k])} usually)" for k in kinds) if kinds else "")
-                        + f". The {name} gate is too low there, or the stain is background.")
-                weight, way = float(np.median(moved)), "low"
+                seen = share_here + (f": {among_those(kinds)}" if kinds else "") + f". {gates}"
+                weight = float(np.median(moved))
             elif len(should) and np.median(odds(here[should]) - odds(among[should])) < -SHOULD_FALL and share[i, m] < usual / 3 and level > elsewhere:
-                seen = (f"{where}: {_pct(share[i, m])} of cells are {name}+, against {_pct(usual)} in the usual image, and the cells that should "
-                        "be are not: " + " and ".join(f"{_pct(here[k])} of its {markers[k]}+ cells ({_pct(among[k])} usually)" for k in should[:2])
-                        + f". The {name} gate is too high there, or the stain failed.")
-                weight, way = float(-np.median(odds(here[should]) - odds(among[should]))), "high"
+                seen = f"{share_here}: {among_those(should[:2])}. {gates}"
+                weight = float(-np.median(odds(here[should]) - odds(among[should])))
             else:
                 continue
             out.append({"id": _mark("gate", name, where, round(float(gate[i, m]), 3)), "marker": name, "about": [name], "where": where, "weight": weight, "seen": seen,
-                        "short": f"{where}: the {name} gate may be too {way}. {_pct(share[i, m])} positive, usually {_pct(usual)}.",
+                        "short": f"{where}: {_pct(share[i, m])} {name}+, a median of {_pct(usual)} in the others.",
                         "look": f'render_region of {where} with {name}, or scimap_show_cells with group "brightest {name}", image "{where}"'})
     return tuple(out)
 
@@ -465,9 +469,9 @@ def _labels_read(path, prepared, column, stamp, image, markers, layer, species) 
                 told.add((kind, where, other))
                 short = f"{where}: {these} and {those} look swapped."
                 seen = (f"{where}: {these} and {those} look swapped. {_pct(r.share)} of its {total:,} {these} look like {those}, and "
-                        f"{_pct(swapped.share)} of its {those} like {these}; {_pct(r.usual)} in the usual image.")
+                        f"{_pct(swapped.share)} of its {those} like {these}; a median of {_pct(r.usual)} over the images.")
             else:
-                seen = f"{where}: {_pct(r.share)} of its {total:,} {these} look like {those} ({r.markers}), against {_pct(r.usual)} in the usual image."
+                seen = f"{where}: {_pct(r.share)} of its {total:,} {these} look like {those} ({r.markers}), against a median of {_pct(r.usual)} over the images."
             weight = r.share
         out.append({"id": _mark("label", column, kind, where if r.odd != "every image" else "", other, round(weight, 1)), "marker": "",
                     "about": about, "where": where if r.odd != "every image" else "", "weight": weight, "seen": f"{column}: {seen}", "short": short,
@@ -482,8 +486,8 @@ def _labels_read(path, prepared, column, stamp, image, markers, layer, species) 
             for i in np.flatnonzero((held[k] == 0) & (held.sum(axis=0) >= 200)):
                 out.append({"id": _mark("absent", column, kind, images[i]), "marker": "", "about": [kind], "where": images[i],
                             "weight": 0.5 + usual, "short": (
-                    f"{images[i]}: no {kind}, usually {_pct(usual)} of cells."), "seen": (
-                    f"{column}: {images[i]} has no {kind} at all, {_pct(usual)} of the cells in the usual image."),
+                    f"{images[i]}: no {kind}, a median of {_pct(usual)} of cells in all images."), "seen": (
+                    f"{column}: {images[i]} has no {kind} at all, a median of {_pct(usual)} of the cells in all images."),
                     "look": f"render_region of {images[i]}"})
     return tuple(out)
 

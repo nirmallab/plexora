@@ -241,12 +241,11 @@ class Expected:
 
 
 def second_look(notebook_id, ids) -> dict:
-    """A doubt the second look raised about the labels or gates a hypothesis rests on (secondlook.py) is an objection to
-    it, written by code. One in some images only is answered by code too, where it can be: the test without those images
-    (withoutthem.py). Where the result holds without them the objection is dealt with; else it stays open and holds the
-    hypothesis's word down until somebody looks and deals with it: what cells it counted is the data's integrity, which
-    sets the highest word a result may carry, whatever its p value. Asked whenever a test has run, the first time or again.
-    `{hypothesis: what to say of it}`."""
+    """What the second look noticed in the labels or gates a hypothesis rests on (secondlook.py), and, where it is in some
+    images only, what its test gives without them (withoutthem.py): numbers, told beside its verdict. Whether they are an
+    objection to it is for whoever reads them: the assistant or a person records one (`questions.record`, a critique),
+    and only that holds the hypothesis's word down. Asked whenever a test has run, the first time or again.
+    `{hypothesis: what was noticed}`."""
     from plexora.plugins.scimap.server import questions, secondlook
 
     book, out, read = questions.load(notebook_id), {}, {}
@@ -259,66 +258,31 @@ def second_look(notebook_id, ids) -> dict:
             for c in cells:
                 if c not in read:
                     read[c] = secondlook.of(notebook_id, c, whole=True)
-        except Exception:  # noqa: BLE001 -- a doubt that cannot be read holds nothing down
+        except Exception:  # noqa: BLE001 -- the verdict stands without it
             log.warning("the second look was not read", exc_info=True)
             continue
         names = [str(r) for r in (held.get("test") or {}).get("row") or []]
         parts = questions.name_parts(names)
-        own = {n.casefold() for n in parts}    # its own cells in doubt first, then others that look like them
+        own = {n.casefold() for n in parts}    # about its own cells first, then others that look like them
         mine = sorted((d for d in {d["id"]: d for c in cells for d in read[c]}.values() if _concerns(d, parts)),
                       key=lambda d: (not d.get("marker") and str(d["about"][0]).casefold() not in own, -d.get("weight", 0)))
         images = {d["where"] for d in mine if d.get("where")}
-        less = _without(notebook_id, one, cells[-1], names, images, book) if images else None
-        out[one] = _in_doubt(mine, less)
+        less = _without(notebook_id, cells[-1], names, images) if images else None
+        out[one] = _noticed(mine, less)
         said = _less_said(less) if less else None
         if said != held.get("without"):
             questions.without(notebook_id, one, said)
-        _objected(notebook_id, one, mine, less, book)
     return {k: v for k, v in out.items() if v}
 
 
-def _without(notebook_id, one, cell_id, names, images, book) -> dict | None:
+def _without(notebook_id, cell_id, names, images) -> dict | None:
     from plexora.plugins.scimap.server import withoutthem
 
     try:
-        less = withoutthem.images_out(notebook_id, cell_id, names, images)
-    except Exception:  # noqa: BLE001 -- not known, so the doubt stands
-        log.warning("the test without the doubted images could not be worked out", exc_info=True)
+        return withoutthem.images_out(notebook_id, cell_id, names, images)
+    except Exception:  # noqa: BLE001 -- not known, and nothing is said of it
+        log.warning("the test without those images could not be worked out", exc_info=True)
         return None
-    if less is not None:
-        held = book["hypotheses"]
-        family = sum(1 for h in held.values() if h["question"] == held[one]["question"] and h.get("ran"))
-        less["holds"] = bool(less["same_way"] and less["p"] is not None and less["p"] * family <= .05)
-    return less
-
-
-def _objected(notebook_id, one, mine, less, book) -> None:
-    """The objections of one hypothesis brought to what is doubted now: new ones raised, those answered or no longer seen
-    dealt with, and one that was answered and is not any more, open again. What a person dealt with stays so."""
-    from plexora.plugins.scimap.server import questions
-
-    system = {"kind": "system"}
-    had = {c["doubt"]: c for c in book["critiques"] if c["hypothesis"] == one and c.get("doubt")}
-    answered = _less_said(less) if less and less["holds"] else None
-
-    def deal(critique, note):
-        questions.record(notebook_id, "addressed", critique=critique, note=note, by=system)
-
-    for d in mine:
-        old, done = had.pop(d["id"], None), answered if d.get("where") else None
-        by_code = old is not None and (old.get("addressed_by") or {}).get("kind") == "system"
-        if old is None or old["state"] != "open" and by_code and not done:
-            made = questions.record(notebook_id, "critique", hypothesis=one, by=system, doubt=d["id"],
-                                    text=f"Second look: {' '.join(str(d['seen']).split())}"[:480])["critique"]
-        elif old["state"] == "open":
-            made = old["id"]
-        else:
-            continue
-        if done:
-            deal(made, done)
-    for old in had.values():
-        if old["state"] == "open":
-            deal(old["id"], "Not seen in the data any more.")
 
 
 def tested_again(notebook_id, said, but=()) -> list:
@@ -344,7 +308,7 @@ def _told(notebook_id, ids, doubted) -> dict:
 
     rows = {h["id"]: h for q in questions.ledger(notebook_id)["questions"] for h in q["hypotheses"]}
     out = {"hypotheses": [{"text": rows[i]["text"], "verdict": rows[i]["word"], "why": rows[i]["said"],
-                           **({"in_doubt": doubted[i]} if doubted.get(i) else {})} for i in ids if i in rows]}
+                           **({"noticed": doubted[i]} if doubted.get(i) else {})} for i in ids if i in rows]}
     if any(rows[i]["status"] in ("supported", "against", "unsettled") for i in ids if i in rows):
         out["how_to_read"] = ("A verdict is the most the evidence carries, and the page shows it. Say less where you have a "
                               "reason, and record that as an objection (scimap_record_question); never more. Each was written "
@@ -368,16 +332,17 @@ def _images(names) -> str:
 
 
 def _less_said(less) -> str:
-    """What the test without the doubted images gives, in a sentence."""
+    """What the test without those images gives: which way, the difference of the medians, p and how many are left."""
     out, left = _images(less["out"]), " and ".join(f"{n} {g}" for g, n in less["left"].items())
     if less["p"] is None:
-        return f"Without {out} too few samples are left to test it ({left})."
-    p = f"p {less['p']:.2g}, {left}"
-    return f"It holds without {out} ({p})." if less.get("holds") else f"It does not hold without {out} ({p})."
+        return f"Without {out}: too few samples left to test it ({left})."
+    way = "the same direction" if less["same_way"] else "the other direction" if less["way"] else "no difference either way"
+    size = f", median difference {less['effect']:.3g} ({less['effect_all']:.3g} with them)" if less.get("effect") is not None else ""
+    return f"Without {out}: {way}{size}, p {less['p']:.2g}, {left}."
 
 
-def _in_doubt(mine, less) -> dict | None:
-    """What the assistant is told beside a verdict whose labels or gates are in doubt."""
+def _noticed(mine, less) -> dict | None:
+    """What the assistant is told beside a verdict, of the labels or gates it rests on."""
     if not mine:
         return None
     said = {"what": [d.get("short") or d["seen"] for d in mine[:3]]}

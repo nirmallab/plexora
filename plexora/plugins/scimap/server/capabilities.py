@@ -1001,7 +1001,7 @@ def assistant_specs(Base, common):
             between = {k: v for k, v in {**(between.get("settings") or {}), **between}.items()
                        if v is not None and k != "settings"}
         agentsteps.unit_known(between, data.get("params"))
-        expected = None
+        expected = based = None
         tool = data.get("tool") or next((c["tool"] for c in store.load(data["notebook_id"])["cells"]
                                          if c["id"] == data.get("cell_id")), None)
         data, read = agentsteps.named(data["notebook_id"], tool, {**data, "between": between})
@@ -1010,7 +1010,7 @@ def assistant_specs(Base, common):
             data["params"], between = agentsteps._compares_samples(data["notebook_id"], tool, data.get("params"), between)  # noqa: SLF001
             data["params"], data["only"], data["hypotheses"] = agentsteps.on_one_type(
                 data["notebook_id"], tool, data.get("params"), between, data.get("only"), data.get("hypotheses"))
-            now, data["params"], between = agentsteps._compares_parts(data["notebook_id"], tool, data.get("params"), between)  # noqa: SLF001
+            now, data["params"], between, based = agentsteps._parts_compared(data["notebook_id"], tool, data.get("params"), between)  # noqa: SLF001
             if now != tool:
                 read = {**(read or {}), tool: f"{now}: {(data.get('params') or {}).get('split_by') or (data.get('params') or {}).get('source')} "
                                               "is part of every image, so its parts are compared inside each"}
@@ -1051,6 +1051,8 @@ def assistant_specs(Base, common):
             out = {**out, **({"analyses_like_this": other} if other else {})}
         if isinstance(out, dict) and not data.get("cell_id") and _one_type_at_a_time(data, tool, between):
             out = {**out, "every_cell_type": registry.EVERY_TYPE}
+        if based and isinstance(out, dict) and out.get("status") == "done":
+            out = {**out, "reference": based}    # nobody named it, and it sets the sign of every effect
         return {**({"read_as": read} if read else {}), **({"cells_named": sets} if sets else {}), **out} if isinstance(out, dict) else out
 
     def _one_type_at_a_time(data, tool, between) -> bool:

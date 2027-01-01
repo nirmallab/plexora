@@ -50,7 +50,7 @@ MODES = ("auto", "cowork", "manual", "plan")
 #: the results; nothing is read back, explained, reviewed or done in the background, so a message costs little.
 WORK_MODES = ("intelligence", "execution")
 #: What a finished analysis tells the assistant in execution mode: that it is there, and what later steps name.
-MADE = ("status", "step", "cell_id", "tool", "name", "saved_as", "made", "reused", "not_tested", "read_as", "cells_named")
+MADE = ("status", "step", "cell_id", "tool", "name", "saved_as", "made", "reused", "not_tested", "read_as", "cells_named", "reference")
 #: Said with every message in execution mode, in place of `BRIEFLY`.
 JUST_RUN = ("[Execution mode. The person reads the results themselves: work out the steps this takes, run them, and reply "
             "in one line with what was made (\"Done: steps 4 to 6.\"). A finished step tells you only that it is there. Do "
