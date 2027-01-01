@@ -16,8 +16,9 @@ Three layers, each on top of the one before:
 
 What a model writes is held to what can be checked: a figure the findings do not hold is named beside the summary
 (its sentence stays), a source no search returned or a quote its text does not hold drops the citation, a tool this
-notebook cannot run drops the test. No sentence is dropped for a word in it. It runs once per state of the findings
-(`key`), after an assistant's turn or when the person asks.
+notebook cannot run drops the test. No sentence is dropped for a word in it. It runs when the person asks, and by
+itself after an assistant's turn only when there is something new to read (`why_not`): a tested result it has not read,
+never the same findings twice (`key`), never after a turn that was stopped or added no step.
 
 **An idea leads on, never round.** Thinking reads findings and writes ideas; nothing it writes is read back as a
 finding. So that the page cannot send anyone in circles:
@@ -376,13 +377,11 @@ def can_pay() -> bool:
 
 
 class _Calls:
-    """The gateway calls of one round of thinking, and what they cost."""
+    """The model calls of one round of thinking, or of a second reading (review.py), and what they cost. Each is
+    written to the notebook's ledger as it is charged (`spending.ask`), under the conversation that led to it."""
 
-    def __init__(self, notebook_id, stamp):
-        from plexora.plugins.scimap.server import assistant
-
-        self.gateway = assistant._gateway()  # noqa: SLF001
-        self.id, self.stamp, self.charged, self.n = notebook_id, stamp, 0, 0
+    def __init__(self, notebook_id, stamp, conversation=None, turn=None):
+        self.id, self.stamp, self.charged, self.n, self.conversation, self.turn = notebook_id, stamp, 0, 0, conversation, turn
         #: Each call as it was served: `{task, model, credits, in, out}`, kept with what was made.
         self.served = []
 
@@ -390,13 +389,16 @@ class _Calls:
         from spatialagents import schema
         from spatialagents.wire import ModelRequest, text_block
 
+        from plexora.plugins.scimap.server import spending
+
         self.n += 1
         request = ModelRequest(
             capability=capability, system=[text_block(system)],
             messages=[{"role": "user", "content": [text_block(prompt)]}], max_tokens=max_tokens,
             output_schema=schema.structured(schema_), task=task,
             context={"feature": "chat", "agent": "ideas", "workflow": "notebook"})
-        response = self.gateway.messages(request, idempotency_key=f"ideas-{self.id}-{self.stamp}-{self.n}")
+        response = spending.ask(self.id, request, f"ideas-{self.id}-{self.stamp}-{self.n}", conversation=self.conversation,
+                                turn=self.turn)
         charged = int(getattr(response, "charged_micro", 0) or 0)
         self.charged += charged
         usage = getattr(response, "usage", None)
@@ -525,9 +527,10 @@ def _at(notebook_id, name) -> None:
             _RUNNING[notebook_id]["stage"] = name
 
 
-def think(notebook_id, *, by="person", pay=None) -> dict:
+def think(notebook_id, *, by="person", pay=None, conversation=None) -> dict:
     """Look for papers and write ideas for the findings as they are now. `pay`: whether models are asked (None:
-    when they can be). What it kept; never raises for a model's or the network's sake."""
+    when they can be). `conversation`: the one whose turn led to this round, which its calls are counted under. What
+    it kept; never raises for a model's or the network's sake."""
     from plexora.plugins.scimap.server import notebooks, questions, story
 
     shown = notebooks.view(notebook_id)
@@ -544,11 +547,11 @@ def think(notebook_id, *, by="person", pay=None) -> dict:
     digest = story.digest(notebook_id, shown, found, asked, tools)
     calls, problem = None, None
     queries, sources, order, notes, summary, written, unheld = free_queries(found), {}, [], [], None, [], []
-    was_read = False
+    was_read = searched = False
     lookup, why_not = searching()
     _at(notebook_id, "searching")
     if pays:
-        calls = _Calls(notebook_id, f"{now}-{int(time.time())}")
+        calls = _Calls(notebook_id, f"{now}-{int(time.time())}", conversation)
         if lookup:
             try:
                 said = calls.ask(TASK_READ, QUERY_SYSTEM, digest.split("CAN RUN HERE")[0], QUERY_SCHEMA, 400)
@@ -561,7 +564,7 @@ def think(notebook_id, *, by="person", pay=None) -> dict:
                 log.info("the queries were not written: %s", exc)
     if lookup and queries:
         sources, order, unread = _search(notebook_id, queries)
-        problem = problem or unread
+        problem, searched = problem or unread, not unread
     elif not lookup:
         problem = why_not
     if pays and calls is not None and not _refused(problem):
@@ -613,6 +616,10 @@ def think(notebook_id, *, by="person", pay=None) -> dict:
                         "credits": _credits(calls.charged) if calls and calls.n else (before.get("credits") or 0
                                                                                        if same else 0),
                         "read": len(order),
+                        # What a round that starts by itself looks at first (`why_not`).
+                        "asked": bool(calls and calls.n) or bool(same and before.get("asked")),
+                        "tested": tested(every) if calls and calls.n else before.get("tested") or [],
+                        "searched": searched,
                         "notes": len(notes) if was_read else (before.get("notes") or 0 if same else 0),
                         "calls": calls.served if calls else []}
         book["problem"] = problem
@@ -643,7 +650,7 @@ def _refused(problem) -> bool:
     return str(problem or "").startswith("refused:")
 
 
-def start(notebook_id, by="person", pay=None) -> bool:
+def start(notebook_id, by="person", pay=None, conversation=None) -> bool:
     """`think` on a thread of its own; False when it is already at it."""
     from plexora import _work
 
@@ -654,7 +661,7 @@ def start(notebook_id, by="person", pay=None) -> bool:
 
     def work():
         try:
-            think(notebook_id, by=by, pay=pay)
+            think(notebook_id, by=by, pay=pay, conversation=conversation)
         except Exception:  # noqa: BLE001 -- thinking never breaks the notebook
             log.exception("ideas were not made for %s", notebook_id)
             _change(notebook_id, lambda book: book.update(problem="The ideas could not be written this time."))
@@ -666,20 +673,55 @@ def start(notebook_id, by="person", pay=None) -> bool:
     return True
 
 
-def after_turn(notebook_id) -> None:
-    """The assistant finished a turn: think again when what the notebook found has changed since."""
-    from plexora import _work
+def tested(found) -> list:
+    """The findings a test stands behind, each by what it says: a round reads again when there is a new one."""
+    return sorted(hashlib.sha1(repr((h["cell_id"], h["title"], h["detail"])).encode()).hexdigest()[:12]
+                  for h in found if h.get("strength") == "tested")
+
+
+def why_not(notebook_id, *, stopped=False, steps=1, by_run=False) -> str | None:
+    """Why no round starts by itself after a turn, or None when one may: a round costs credits, so it needs something
+    new to read. The switch, and a person starting one by hand, are not asked here."""
     from plexora.plugins.scimap.server import story
+
+    if stopped:
+        return "the turn was stopped"
+    if by_run:
+        return "a run keeps to its budget"
+    if not steps:
+        return "the turn added no step"
+    book = load(notebook_id)
+    if not book["auto"]:
+        return "switched off"
+    if stage(notebook_id):
+        return "a round is under way"
+    found = story.highlights(notebook_id)
+    made = book.get("made") or {}
+    if made.get("key") == key(found) and (made.get("paid") or made.get("asked")):
+        return "it read the notebook as it is now"
+    if not set(tested(found)) - set(made.get("tested") or ()):
+        return "no new tested result"
+    if made.get("asked") and not made.get("read") and not (searching()[0] and made.get("searched")):
+        return "no papers can be read, and the last round read none"
+    if not can_pay():
+        return "no credits"
+    return None
+
+
+def after_turn(notebook_id, *, stopped=False, steps=1, by_run=False, conversation=None) -> None:
+    """The assistant finished a turn: think again when there is something new to read (`why_not`)."""
+    from plexora import _work
+
+    if stopped or by_run or not steps:
+        return
 
     def look():
         try:
-            book = load(notebook_id)
-            if not book["auto"] or stage(notebook_id):
-                return
-            found = story.highlights(notebook_id)
-            made = book.get("made") or {}
-            if found and not (made.get("key") == key(found) and made.get("paid")) and can_pay():
-                start(notebook_id, by="assistant")
+            why = why_not(notebook_id, steps=steps)
+            if why:
+                log.info("no ideas after the turn: %s", why)
+            else:
+                start(notebook_id, by="assistant", conversation=conversation)
         except Exception:  # noqa: BLE001 -- a turn ends whether or not ideas follow
             log.debug("no ideas after the turn", exc_info=True)
 
