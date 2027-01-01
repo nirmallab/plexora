@@ -19,11 +19,11 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "fumadocs-core": "16.19.8",
-    "fumadocs-mdx": "15.6.4",
-    "fumadocs-ui": "16.19.8",
-    "lucide-react": "^1.48.0",
-    "next": "^16.4.6",
+    "fumadocs-core": "17.0.6",
+    "fumadocs-mdx": "16.1.6",
+    "fumadocs-ui": "17.0.6",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "^4.6.5"
@@ -32,12 +32,12 @@
     "@mdx-js/mdx": "^3.1.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/mdx": "^2.0.13",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.2.0",
-    "postcss": "^8.5.34",
+    "postcss": "^8.5.35",
     "remark-gfm": "^4.0.1",
     "tailwindcss": "^4.3.3",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
