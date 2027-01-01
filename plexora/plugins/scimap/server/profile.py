@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 
 log = logging.getLogger(__name__)
@@ -73,6 +74,39 @@ def of(notebook_id) -> dict | None:
     except Exception:  # noqa: BLE001 -- the notebook works without its profile
         log.warning("the profile of %s was not read", notebook_id, exc_info=True)
         return None
+
+
+def told_then(notebook_id):
+    """`f(text, at)`: why an answer given at `at` no longer holds, or None: it names what the study was taken to be then
+    (by that name or another of the same tissue, "CRC"), and somebody has said since that it is something else."""
+    from plexora.intelligence.profile import _graph
+    from plexora.intelligence.profile import store as profiles
+
+    held = _store(notebook_id)
+    try:
+        was, now = (profiles.earlier(held), profiles.current(held) or {}) if held is not None else ([], {})
+    except Exception:  # noqa: BLE001 -- the answers show without it
+        log.warning("what the study was before was not read", exc_info=True)
+        was = []
+    graph = _markers() if was else None
+    words = {"tissue": "tissue", "disease": "disease", "species": "species"}
+
+    def listed(value):
+        return [str(v) for v in (value if isinstance(value, (list, tuple)) else [value]) if v]
+
+    def why(text, at):
+        for w in was:
+            value = (now.get(w["field"]) or {}).get("value")
+            gone = [v for v in listed(w["value"]) if v.casefold() not in {x.casefold() for x in listed(value)}]
+            if (at or 0) >= w["until"] or not gone:
+                continue
+            said = {c for c, _ in _graph.contexts_in(graph, text)}
+            for v in gone:
+                if re.search(rf"(?<!\w){re.escape(v)}(?!\w)", text, re.I) or _graph.context_of(graph, v) in said:
+                    return f"The study's {words[w['field']]} was {v} then. " + (
+                        f"It is {' and '.join(listed(value))} now." if value else "That was taken back.")
+        return None
+    return why
 
 
 def gaps(notebook_id, profile=None) -> list:
