@@ -8,7 +8,7 @@ gateway (about 120 credits). Truth for live tasks: `docs/internal/RESEARCH_TASKS
 2. Marker within one cell type between groups was impossible: `only`.
 3. Outline hid Treg, so cells were gated again.
 4. target/reference silently ignored on sample columns.
-5. Confounded design (arm = batch) claimed as causal: `say_first`, verdict unsettled.
+5. Confounded design (arm = batch) claimed as causal: `design`, verdict unsettled.
 6. Extra round trip to load `scimap_analyze`: its definition is in the prefix.
 7. Narration wording; "1.3x (-1.1 points)" sign clash.
 8. Map clipped at 1440 px; green dot when nothing passed.

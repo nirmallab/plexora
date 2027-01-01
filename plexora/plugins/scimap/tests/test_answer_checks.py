@@ -84,6 +84,43 @@ def test_more_than_a_test_behind_it_is_for_a_second_scientist_not_for_code(steps
     assert said["doubts"] == [] and str(steps[1][step]) in map(str, said["reach"]), said
 
 
+@pytest.mark.parametrize("text", [
+    "Tumor cells may be significantly the largest group [step {composition}].",
+    "The largest group is likely tumor, a significant trend (p = 0.03) [step {composition}]."])
+def test_careful_wording_does_not_excuse_a_statistic_no_test_gave(steps, text):
+    said = steps[0](text)
+    assert [(d["rule"], d["outcome"]) for d in said["doubts"] if d["rule"] == "statistic"] == [("statistic", "contradicted")], said
+
+
+def test_a_test_over_few_samples_is_a_test(world, monkeypatch):  # noqa: F811
+    """Five images with adjusted p values were tested: how much that is worth is the writer's to weigh, with the count."""
+    pairs = [{"from": "a", "to": "b", "log_ratio": -1.5, "above": 0, "n_images": 5, "p_adjusted": 0.04}]
+    body = {"headline": "a avoids b, adjusted p 0.04", "unit": {"unit": "image", "n": 5}, "pairs": pairs}
+    monkeypatch.setattr(notebooks, "summary", lambda nb, cid: body)
+    held = answercheck._Step(world.id, 3, {"id": "c_x", "tool": "interaction"})  # noqa: SLF001
+    assert held.tested and not held.between
+    assert agentsteps._few(body) == "5 images behind this."  # noqa: SLF001
+    none = {**body, "pairs": [{**pairs[0], "p_adjusted": None}]}
+    monkeypatch.setattr(notebooks, "summary", lambda nb, cid: none)
+    assert not answercheck._Step(world.id, 3, {"id": "c_x", "tool": "interaction"}).tested  # noqa: SLF001
+
+
+def test_groups_are_named_by_the_data_and_no_list_hides_them(world, monkeypatch):  # noqa: F811
+    """Groups called Tumor and Normal were never seen as compared: both words were on a list of common ones."""
+    from plexora.plugins.scimap.server import store, tools
+
+    rows = _rows(12, patient=_patient, tissue=lambda k: ("Tumor", "Normal")[k % 2], site=lambda k: ("Non-responder", "肝")[k % 2])
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: rows)
+    groups = answercheck._groups(store.load(world.id))  # noqa: SLF001
+    assert {"tumor", "normal", "non responder", "肝"} <= groups
+    compares = lambda s: answercheck._compares(s, groups)  # noqa: E731, SLF001
+    assert compares("CD8 T cells are higher in Tumor than in Normal samples.")
+    assert compares("Macrophages are fewer in non-responders.") and compares("CD8 T cells are higher in 肝.")
+    assert not compares("Tumor samples have 27% CD8 T cells."), "a group is named and nothing is compared"
+    assert not compares("CD8 T cells are the largest group of cells."), "no group of samples is named"
+    assert not compares("Abnormal cells are higher here."), "a name inside another word is not the group"
+
+
 def test_what_the_writer_was_told_about_the_data_needs_no_step(steps):
     text = "There are 2,400 cells from 12 patients [step {pairs}]. The panel has 48 markers."
     assert _rules(steps[0](text, {"cells": 2400, "n_markers": 48})) == []
@@ -190,3 +227,25 @@ def test_the_pages_own_words_are_never_doubted(world):  # noqa: F811
             said += 1
             wrong += [(text, d) for d in answercheck.check(world.id, f"{text} [step {numbers[c['id']]}]")["doubts"]]
     assert said >= 12 and wrong == [], wrong
+
+
+# -- a tool's reply states facts -------------------------------------------------------------------
+
+
+def test_a_comparison_of_shares_says_what_its_ratio_is_and_gives_no_order(steps, made):  # noqa: F811
+    world = made[0]  # noqa: F811
+    cells = world.cells()
+    shares = agentsteps.digest(world.id, cells[steps[1]["shares"] - 1]["id"])
+    assert shares["notes"][0] == agentsteps._RATIO and shares["tested_between_samples"] is True  # noqa: SLF001
+    pairs = agentsteps.digest(world.id, cells[steps[1]["pairs"] - 1]["id"])
+    assert agentsteps._RATIO not in pairs["notes"], "by what the step measured, not by a word of its headline"  # noqa: SLF001
+    assert agentsteps.digest(world.id, cells[steps[1]["composition"] - 1]["id"])["tested_between_samples"] is False
+
+
+def test_replies_carry_no_orders():
+    import inspect
+
+    source = inspect.getsource(agentsteps)
+    for order in ("say so in the answer", "say_first", "Never judge", "never one as the other", "Until then describe",
+                  "can hardly come out"):
+        assert order not in source, order

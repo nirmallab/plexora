@@ -90,7 +90,7 @@ def test_a_marker_on_one_cell_type_is_compared_on_those_cells(notebook):
     assert out["status"] == "done" and "Macrophage" in out["only"] and out["comparison"]["status"] == "done"
     ended = expected.ended(out)
     # Treatment is the staining batch again, so a clear difference settles nothing about treatment.
-    assert "batch" in out["say_first"] and "treatment" in out["say_first"]
+    assert "batch" in out["design"] and "treatment" in out["design"] and next(iter(out)) == "design"
     assert ended["hypotheses"] and ended["hypotheses"][0]["verdict"] not in ("Did not run", "Supported in one cohort")
     # The next question is about all cells again, and the same cells are not set apart twice.
     cells = notebooks.view(notebook)["notebook"]["cells"]

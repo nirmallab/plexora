@@ -1557,12 +1557,14 @@ def test_a_comparison_takes_the_number_it_names(finer):
     assert ran["tool"] == "compare" and ran["params"]["measure"] == "B cell, % of T cell", (ran["params"], said.get("comparison"))
 
 
-def test_a_question_about_patients_is_not_read_off_a_table(finer):
+@pytest.mark.parametrize("asked", ["Do patients with more macrophages have fewer T cells?", "Hay más macrófagos?"])
+def test_a_step_says_whether_it_tested_between_samples_whatever_was_asked(finer, asked):
+    """A fact of the step, not a reading of the question's words: which words mean "patients" is not code's to know."""
     hands, _column = finer  # noqa: F811
-    asked = "Do patients with more macrophages have fewer T cells?"
-    assert "between" in _done(hands("scimap_analyze", tool="composition", question=asked))["not_tested"]
+    alone = _done(hands("scimap_analyze", tool="composition", question=asked))
+    assert alone["tested_between_samples"] is False and "not_tested" not in alone
     told = _done(hands("scimap_analyze", tool="composition", question=asked, between={"by": "share of Macrophage"}))
-    assert "not_tested" not in told
+    assert told["comparison"]["tested_between_samples"] is True and "not_tested" not in told
 
 
 def test_an_action_said_as_a_yes(finer):

@@ -38,7 +38,7 @@ def test_a_comparison_with_an_unknown_sample_asks_the_person_and_adds_no_step(ha
     refused = hands("scimap_analyze", **call)
     assert not refused["ok"], refused
     message = refused["error"]["message"]
-    assert "scimap_ask_person" in message and "Ask the person" in message
+    assert "scimap_ask_person" in message and "Only the person knows" in message
     assert "has no column" not in message
     assert _cells(hands) == before
 

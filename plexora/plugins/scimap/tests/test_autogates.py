@@ -256,7 +256,8 @@ def test_quality_gates_types_and_a_trend(world):  # noqa: F811
 def test_few_images_are_told_with_what_they_show():
     pairs = [{"from": "a", "to": "b", "log_ratio": -1.5, "above": 0, "n_images": 4, "p_adjusted": 0.125}]
     few = {"unit": {"unit": "image", "n": 4}, "pairs": pairs}
-    assert agentsteps._few(few).startswith("Only 4 images behind this")  # noqa: SLF001
+    # The count, and no word on what a test over them can show: a paired design or a large effect can show a lot.
+    assert agentsteps._few(few) == "4 images behind this."  # noqa: SLF001
     assert agentsteps._pair_rows(few)["rows"][0][-1] == 0.125, "nothing is kept from whoever weighs it"  # noqa: SLF001
     many = {"unit": {"unit": "image", "n": 12}, "pairs": pairs}
     assert agentsteps._few(many) is None and "adjusted p" in agentsteps._pair_rows(many)["columns"]  # noqa: SLF001

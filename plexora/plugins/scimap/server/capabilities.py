@@ -1073,7 +1073,7 @@ def assistant_specs(Base, common):
             after=data.get("after"), views=data.get("views"), between=between, only=data.get("only"),
             confirm=bool(data.get("agreed")),
             on_clash=data.get("on_clash"), by=author(call, data.get("role") or "result"),
-            on_step=on_step, clean=not data.get("skip_quality"), question=data.get("question"),
+            on_step=on_step, clean=not data.get("skip_quality"),
             about=[h["row"] for h in data.get("hypotheses") or [] if h.get("row")] or [n if isinstance(n, list) else [n] for n in data.get("about") or []] or None)
 
     def gate(call, inp):
