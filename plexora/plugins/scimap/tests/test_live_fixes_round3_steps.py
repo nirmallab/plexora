@@ -92,6 +92,32 @@ def test_skip_quality_leaves_a_review_a_person_made(monkeypatch, by, moved):
     assert document["data_current"] == ("main" if moved else "d_k"), "cells cut from those that passed go back with them"
 
 
+_HEAD = r"""
+load(process.argv[1]); load(process.argv[2]);
+const ctx = { ws: { id: "ws" }, local: () => ({}) };
+const head = (status) => text(window.ScimapQc.card({ id: "q", tool: "quality", state: "done", run: { run_id: "rq" }, review_status: status },
+    ctx, { flagged: 100, n_cells: 2064 }, () => null).querySelector("p.sm-qr-card-count"));
+process.stdout.write(JSON.stringify({
+    open: head({ state: "open", reviewed: 0 }),
+    applied: head({ state: "applied", excluded: 1621, kept: 443, n: 2064, subset: "s", out: 1, kept_findings: 3,
+        reasons: [["Tissue fragments", 1621]], images_kept: 2, images: 11 }),
+    older: head({ state: "applied", excluded: 50, kept: 2014, n: 2064, subset: "s", out: 1, kept_findings: 3 }),
+    all: head({ state: "applied", excluded: 0, kept: 2064, n: 2064, subset: null, out: 0, kept_findings: 4 }),
+}));
+"""
+
+
+def test_the_cards_head_counts_what_the_review_left_out():
+    from plexora.plugins.scimap.tests.test_names_accept_qc_ignore import _DOM, STATIC, _node
+
+    got = _node(_DOM + _HEAD, str(STATIC / "scimapApi.js"), str(STATIC / "scimapQc.js"))
+    assert got["open"] == "100 of 2,064 cells flagged · 4.8% · nothing deleted"
+    assert got["applied"] == ("1,621 of 2,064 cells left out · Tissue fragments 1,621 · 443 cells in 2 of 11 images go on"
+                              " · nothing deleted")
+    assert got["older"] == "50 of 2,064 cells left out · 2,014 cells go on · nothing deleted", "a review applied before the counts were kept"
+    assert got["all"] == "100 of 2,064 cells flagged · 4.8% · nothing deleted"
+
+
 # -- a script: what failed is said as failed, what it printed is on its step -----------------------------------------
 
 
