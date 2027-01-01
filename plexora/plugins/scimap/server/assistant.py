@@ -1611,6 +1611,7 @@ def _service_class():
             return {"mode": kept.get("mode") if kept.get("mode") in MODES else usual,
                     "limits": {**LIMITS, **{k: v for k, v in (kept.get("limits") or {}).items() if k in LIMITS}},
                     "commands": kept.get("commands") is not False,
+                    "second_reading": kept.get("second_reading") is not False,
                     "work": kept.get("work") if kept.get("work") in WORK_MODES else WORK_MODES[0],
                     "instructions": str(kept.get("instructions") or ""), "current": kept.get("current")}
 
@@ -1633,6 +1634,8 @@ def _service_class():
                 fields["instructions"] = str(given["instructions"] or "")[:4000]
             if "commands" in given:
                 fields["commands"] = bool(given["commands"])
+            if "second_reading" in given:
+                fields["second_reading"] = bool(given["second_reading"])
             if "lookups" in given:
                 from plexora.plugins.scimap.server import lookups
 

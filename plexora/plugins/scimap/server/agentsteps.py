@@ -666,6 +666,7 @@ def _drawing(notebook_id, document, cell):
     if cell["tool"] in views.BY_IMAGE_GROUPS and len(work.get("images") or ()) > 1:
         # As the page has it (notebooks._figure_inputs): without them a plot grouped by arm was said not to be.
         display["image_groups"] = tools.image_groups(document, work)
+        display["images_by"] = tools.images_stood_by(document, work)
     return run, work, run.get("effective") or {}, display
 
 
@@ -1209,30 +1210,6 @@ def past_quality(notebook_id) -> str | None:
         if at in made:
             doc["data_current"] = (notebooks.data_object(doc, at) or {}).get("source") or notebooks.MAIN
             moved.append(at)
-
-    store.mutate(notebook_id, change)
-    return (_new_steps_on(notebook_id) or "all cells") if moved else None
-
-
-def _off_removed(notebook_id) -> str | None:
-    """New steps moved off the cells a removed Subset step kept, to the cells it was cut from: where they start now,
-    None where nothing moved."""
-    from plexora.plugins.scimap.server import notebooks, store
-
-    moved = []
-
-    def change(doc):
-        there = {c["id"] for c in doc["cells"]}
-        at, to = doc.get("data_current") or notebooks.MAIN, None
-        while at != notebooks.MAIN:
-            held = notebooks.data_object(doc, at) or {}
-            source = held.get("source") or notebooks.MAIN
-            if held.get("cell_id") and held["cell_id"] not in there:
-                to = source
-            at = source
-        if to:
-            doc["data_current"] = to
-            moved.append(to)
 
     store.mutate(notebook_id, change)
     return (_new_steps_on(notebook_id) or "all cells") if moved else None
@@ -3123,10 +3100,13 @@ def change(notebook_id, cell_id, action, *, views=None, position=None, colors=No
 
         checks = _checks_of(notebook_id, cell_id)
         wrote = sorted(lineage.columns_made(lineage.shown_run(cell))) if drop_data else []
+        was = _document(notebook_id).get("data_current") or notebooks.MAIN
         notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": c, **({"drop_column": True} if drop_data else {})}
                                           for c in (*checks, cell_id)])
+        # Removing a Subset step moves new steps to the cells it was cut from (`notebooks.off_removed`).
+        moved = (_document(notebook_id).get("data_current") or notebooks.MAIN) != was
         return {"cell_id": cell_id, "done": action, "undo": "restore", **({"removed_with_it": checks} if checks else {}),
-                **({"new_steps_on": on} if (on := _off_removed(notebook_id)) else {}),
+                **({"new_steps_on": _new_steps_on(notebook_id) or "all cells"} if moved else {}),
                 **({"columns_it_wrote": wrote, "dropped": "those no other step or notebook reads"} if wrote else {})}
     op = {"move": {"op": "move_cell", "id": cell_id, "to": max(0, int(position or 1) - 1)},
           "keep": {"op": "keep", "id": cell_id},

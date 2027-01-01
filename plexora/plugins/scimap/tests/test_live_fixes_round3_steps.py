@@ -76,6 +76,12 @@ def test_skip_quality_runs_on_all_cells_again_and_a_removed_subset_is_left(hands
     said = agentsteps.change(notebook, None, "remove", cell_ids=[passed["cell_id"]])
     assert said["new_steps_on"] == "all cells"
     assert (store.load(notebook).get("data_current") or notebooks.MAIN) == notebooks.MAIN
+    # The same from the page: its delete left new steps on the removed step's cells (live, 2027-01-01).
+    notebooks.apply_ops(notebook, [{"op": "restore_deleted", "id": passed["cell_id"]}])
+    agentsteps._start_on(notebook, f"d_{passed['cell_id']}")  # noqa: SLF001
+    assert store.load(notebook)["data_current"] == f"d_{passed['cell_id']}"
+    notebooks.apply_ops(notebook, [{"op": "remove_cell", "id": passed["cell_id"]}])
+    assert (store.load(notebook).get("data_current") or notebooks.MAIN) == notebooks.MAIN
 
 
 @pytest.mark.parametrize("by, moved", [("assistant", "all cells"), ("person", None)])

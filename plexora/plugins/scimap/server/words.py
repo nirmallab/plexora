@@ -71,7 +71,8 @@ def why(shown, verdict, record=None, *, held=False) -> str:
     """One sentence on why a hypothesis carries its word, and not a stronger one."""
     row, reasons = verdict.get("row") or {}, _names((record or {}).get("reasons"))
     q = verdict.get("q") if verdict.get("q") is not None else row.get("p")
-    word = "adjusted p" if (verdict.get("family") or 1) > 1 or verdict.get("whole") else "p"
+    family = verdict.get("family") or 1
+    word = "adjusted p" if family > 1 and verdict.get("comparisons", family) > 1 or verdict.get("whole") else "p"
     if shown == "supported":
         return "It holds in patients from more than one cohort."
     if shown == "one_cohort":
@@ -92,7 +93,9 @@ def why(shown, verdict, record=None, *, held=False) -> str:
             text = " and ".join(caps[:2])
             return f"The test holds, but {text}."
         if verdict["status"] == "unsettled" and q is not None and q > .05:
-            return f"It points that way, but the {word} is {q:.2g}, above 0.05, and this is one cohort."
+            from plexora.plugins.scimap.server.headlines import p_text
+
+            return f"It points that way, but the {word} is {p_text(q)}, above 0.05, and this is one cohort."
         return "It points that way, but there is not enough behind it."
     if shown == "not_shown":
         return "A test ran and did not show it. It is not ruled out."

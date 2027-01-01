@@ -105,6 +105,9 @@ def test_by_image_has_the_images_as_columns_group_by_group(monkeypatch):
     monkeypatch.setattr(install, "has_param", lambda key, name: True)
     view = next(v for v in views.CATALOGUE["polarization"] if v.id == "images")
     c = _ctx(200)
+    # Each image on its own until a step of the notebook compares by a column (`tools.images_stood_by`).
+    assert views.defaults(view, c)["image_group"] == ""
+    c.images_by = "MMR"
     o = views.defaults(view, c)
     assert o["image_group"] == "MMR" and o["polar_significant"] is False
     assert views.defaults(view, _ctx(4))["polar_significant"] is True

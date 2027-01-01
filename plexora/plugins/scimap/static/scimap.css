@@ -3372,15 +3372,6 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
     font-weight: 600;
 }
 
-.sm-view-title span:not(.sm-vtag) {
-    color: var(--text-muted);
-    font-size: 12px;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .sm-figure-plot.is-waiting { position: relative; }
 .sm-figure-plot.is-waiting > :not(.sm-figure-wait) { opacity: .25; pointer-events: none; transition: opacity 120ms var(--sm-ui-ease); }
 .sm-figure-plot.is-waiting:not(:has(> .sm-figure-wait))::after { color: var(--text-muted); content: "Drawing…"; font-size: 12.5px;
@@ -5707,15 +5698,6 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-/* What a figure is made from is read whole: on a second line where one is too short for it. */
-.sm-view .sm-view-title span:not(.sm-vtag) {
-    font-size: 11.5px;
-    line-height: 16px;
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    white-space: normal;
 }
 
 .sm-view-chips {

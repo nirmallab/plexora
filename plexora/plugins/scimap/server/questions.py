@@ -882,7 +882,21 @@ def _verdicts(notebook_id, book, cells) -> dict:
             shared = _shared(notebook_id, book["hypotheses"][hid]["test"], said["row"])
             if shared:
                 out[hid]["shared"] = shared
+    _count_comparisons(out, {hid: h["question"] for hid, h in book["hypotheses"].items()})
     return out
+
+
+def _count_comparisons(verdicts, question_of) -> None:
+    """`comparisons` on each judged verdict: how many rows its question's hypotheses were read off. A hypothesis and
+    its rival on one row of one step are one comparison: its p is not adjusted (the correction over equal p values
+    leaves them as they are), and calling it "adjusted (2 tests)" set it against the step's own adjusted p."""
+    by_question = {}
+    for hid, v in verdicts.items():
+        if v.get("row") is not None and "family" in v:
+            by_question.setdefault(question_of.get(hid), {})[hid] = (v.get("cell"), v["row"].get("label"), v["row"].get("place"))
+    for held in by_question.values():
+        for hid in held:
+            verdicts[hid]["comparisons"] = len(set(held.values()))
 
 
 def _turned(notebook_id, said, declared) -> dict | None:
@@ -1032,10 +1046,12 @@ def _said(h, v) -> str:
                                  if status == "outdated" else "")
     n = f"{row['n']} {row['unit']}{'s' if row['n'] != 1 else ''}" if row.get("n") else "the samples"
     size = _size(row)
-    p = f"p {_p(v.get('q'))}" if v.get("q") is not None else "no p-value"
+    from plexora.plugins.scimap.server.headlines import p_text
+
+    p = f"p {p_text(v['q'])}" if v.get("q") is not None else "no p-value"
     if v.get("whole"):
         p = f"adjusted {p} over the {v['whole']} {'pairs' if len(h['test']['row']) > 1 else 'rows'} compared"
-    elif v.get("family", 1) > 1 and v.get("q") is not None:
+    elif _corrected(v) and v.get("q") is not None:
         p = f"adjusted {p} ({v['family']} tests)"
     line = f"{row['label']}: {size}, across {n}, {p}."
     if row.get("agree") and row["agree"][0] is not None:
@@ -1077,8 +1093,9 @@ def _size(row) -> str:
     return f"{effect:+.2g} in {of} against {row.get('against')}"
 
 
-def _p(value) -> str:
-    return "below 0.001" if value < .001 else f"{value:.2g}"
+def _corrected(v) -> bool:
+    """Whether a verdict's p was corrected for other comparisons of its question (`_count_comparisons`)."""
+    return v.get("family", 1) > 1 and v.get("comparisons", v["family"]) > 1
 
 
 def _to_date(notebook_id, shown) -> None:
@@ -1277,7 +1294,7 @@ def _limits(v) -> list:
     if not row or v["status"] in ("running", "failed", "gone"):
         return []
     out = [f"It counts {row.get('n')} {row['unit']}{'s' if row.get('n') != 1 else ''}, not cells."]
-    if v.get("family", 1) > 1:
+    if _corrected(v):
         out.append(f"Corrected for the {v['family']} hypotheses of this question that were tested.")
     return out
 

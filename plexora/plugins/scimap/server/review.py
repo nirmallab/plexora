@@ -5,7 +5,7 @@
     look(notebook_id, asked, text, ...)     one call: `{points, left_out, steps, credits}`; None when it could not be made
     keep(notebook_id, found, made)          what became of each point once the final answer is there
     open_points(notebook_id)                the ones nobody has settled, for the outline: later turns know of them
-    on() / switch(notebook_id, on)          the switch
+    on(notebook_id)                         the person's switch (the assistant's Settings), and never in execution mode
 
 What is read: an answer that rests on a step this turn made and that tested something (a hypothesis written down first, a
 comparison across samples, a script's own number), or that says more than a test behind it (`reach`, from the answer check:
@@ -22,7 +22,7 @@ import time
 
 log = logging.getLogger("plexora.scimap.review")
 
-KEY, SWITCH = "reviews", "review_answers"
+KEY = "reviews"
 #: The steps whose results go along, and how many points the notebook keeps.
 STEPS, KEPT = 5, 12
 #: Parts of the outline a reader of the science has no use for.
@@ -30,15 +30,10 @@ NOT_FOR_IT = ("ready", "blocked", "ideas", "other_notebooks")
 
 
 def on(notebook_id) -> bool:
-    from plexora.plugins.scimap.server import store
+    from plexora.plugins.scimap.server import assistant, store
 
-    return store.get_meta(notebook_id, SWITCH, None) is not False
-
-
-def switch(notebook_id, to) -> None:
-    from plexora.plugins.scimap.server import store
-
-    store.put_meta(notebook_id, SWITCH, bool(to))
+    kept = store.get_meta(notebook_id, assistant.META_KEY, None) or {}
+    return kept.get("second_reading") is not False and kept.get("work") != "execution"
 
 
 def _numbers(notebook_id) -> dict:

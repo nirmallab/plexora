@@ -518,6 +518,8 @@ a.sm-as-cite.is-source:hover { background: #eef2f7; }
 .sm-as-look { margin: 0; padding: 6px 12px; color: var(--text-secondary); font-size: 12.5px; line-height: 18px; border-top: 1px solid var(--border-subtle, var(--border)); }
 .sm-as-look strong { color: var(--text-primary); font-weight: 600; }
 .sm-as-cite.is-gone { cursor: default; opacity: 0.6; }
+/* What a sentence with no step behind it is (a reading, an assumption, known from outside): the same chip, outlined. */
+.sm-as-cite.is-kind { background: none; border: 1px solid #ccd5e2; cursor: default; margin-left: 5px; }
 /* A citation and the mark that ends its sentence, on one line. */
 .sm-as-tied { white-space: nowrap; }
 .sm-as-tied > .sm-as-cite { margin-right: 0; }
@@ -656,6 +658,9 @@ a.sm-as-cite.is-source:hover { background: #eef2f7; }
 .sm-as-way + .sm-as-way { border-top: 1px solid var(--border-color, #d9dee7); }
 .sm-as-way:hover { background: var(--sm-press, rgba(0, 0, 0, 0.03)); }
 .sm-as-way:focus-visible { outline: 2px solid var(--sm-primary, #2b324b); outline-offset: -2px; }
+/* The ring follows the card's corners (its radius less its border). */
+.sm-as-way:first-child { border-radius: 11px 11px 0 0; }
+.sm-as-way:last-child { border-radius: 0 0 11px 11px; }
 .sm-as-way-icon { align-items: center; background: var(--sm-press, rgba(0, 0, 0, 0.05)); border-radius: 10px; color: var(--text-secondary); display: flex; flex: none; height: 38px; justify-content: center; width: 38px; }
 .sm-as-way-icon .sm-ic { height: 20px; width: 20px; }
 .sm-as-way.is-on .sm-as-way-icon { background: var(--sm-primary, #2b324b); color: #fff; }
@@ -672,6 +677,8 @@ a.sm-as-cite.is-source:hover { background: #eef2f7; }
 .sm-as-limit-in input { min-width: 0; width: 100%; }
 .sm-as-online { align-items: center; cursor: pointer; display: flex; gap: 9px; margin-top: 14px; width: fit-content; }
 .sm-as-online strong { display: block; font-size: 13px; font-weight: 600; }
+.sm-as-online:has(input:disabled) { cursor: default; }
+.sm-as-online:has(input:disabled) strong { color: var(--sm-disabled-ink); }
 .sm-as-words { font: inherit; font-size: 13px; height: auto; line-height: 19px; padding: 8px 10px; resize: vertical; width: 100%; }
 
 @media (max-width: 900px) {
@@ -1001,7 +1008,6 @@ button.sm-w-row:hover .sm-w-text { color: var(--sm-ink); }
 .sm-o-ratings dt { color: var(--text-secondary); font-size: 12px; line-height: 17px; }
 .sm-o-ratings dd { color: var(--sm-ink); font-size: 13px; line-height: 18px; margin: 1px 0 0; overflow-wrap: anywhere; }
 
-.sm-as-kind { color: var(--text-muted); font-size: 12px; margin-left: 5px; white-space: nowrap; }
 .sm-as-doubts { background: var(--sm-warn-fill); border-radius: 8px; color: var(--sm-warn-ink); font-size: 12.5px; line-height: 18px; margin-top: 8px; padding: 8px 12px; }
 .sm-as-doubts strong { font-weight: 600; }
 .sm-as-doubts p { margin: 3px 0 0; }

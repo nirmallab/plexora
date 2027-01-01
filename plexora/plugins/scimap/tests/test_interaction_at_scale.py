@@ -127,7 +127,16 @@ def test_by_image_stands_the_images_group_by_group(step, tissue):
     eff, work = step
     groups = tools.image_groups({"cells": []}, work)
     assert groups == ["arm"]
-    display = {"image_groups": groups}
+    # Nobody compared by it: a column picked from how the sample table splits is offered, never what a plot opens
+    # on (a spatial plot read "by run_day" in a study of a treatment, live 2027-01-01). Each image on its own.
+    assert tools.images_stood_by({"cells": []}, work) is None
+    alone = figures.draw("interaction", eff, tissue, work, "byimage", {"pair_count": 6}, {"image_groups": groups, "images_by": None})
+    assert alone["title"] == "Neighbors against chance, in each image"
+    # A step of the notebook compares by it: that is what the images stand by.
+    asked = {"cells": [{"id": "c_1", "tool": "compare", "params": {"by": "arm"}},
+                       {"id": "c_2", "tool": "correct", "params": {"by": "site"}}]}
+    assert tools.images_stood_by(asked, work) == "arm"
+    display = {"image_groups": groups, "images_by": "arm"}
     entry = figures.draw("interaction", eff, tissue, work, "byimage", {"pair_count": 6}, display)
     assert not entry.get("error"), entry
     assert entry["title"] == "Neighbors against chance, in each image, by arm"

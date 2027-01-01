@@ -41,9 +41,10 @@ window.ScimapNotebookSettings = (function () {
             return { id, input, node: h("label.sm-nbs-card", null, picture(id, lit), h("span.sm-nbs-card-text", null, input,
                 h("span", null, h("strong", null, title), h("small", null, sub)))) };
         });
-        const check = (on, title, sub) => {
+        // What each switch does is on hover: no second line under it.
+        const check = (on, title, tip) => {
             const input = h("input", { type: "checkbox", checked: on || null });
-            return { input, node: h("label.sm-as-online", null, input, h("span", null, h("strong", null, title), h("small", null, sub))) };
+            return { input, node: h("label.sm-as-online", { "data-tooltip": tip }, input, h("span", null, h("strong", null, title))) };
         };
         const fold = check(now.ai_fold, "Fold both sidebars", "When you use it, in any mode. Open either one again anytime.");
         const message = check(now.ai_message, "Show the investigation message", "A short message in the center of the notebook when it starts.");
@@ -53,7 +54,7 @@ window.ScimapNotebookSettings = (function () {
             h("div.sm-nbs-cards", { role: "radiogroup", "aria-label": "Notebook focus" }, ...radios.map((r) => r.node))) };
         if (form) {
             panes.assistant = h("section.sm-nbs-pane", { "aria-label": "BioCognia Intelligence" },
-                h("strong.sm-as-set-title", null, "While it works"), h("p.sm-nbs-scope", null, "For every notebook."), fold.node, message.node,
+                h("strong.sm-as-set-title", { "data-tooltip": "For every notebook" }, "While it works"), fold.node, message.node,
                 h("div.sm-nbs-rule"), ...form.nodes);
         }
         // Both stand in one place, so the dialog keeps its height from tab to tab.

@@ -510,6 +510,23 @@ def data_object(document, data_id) -> dict | None:
     return None
 
 
+def off_removed(document) -> str | None:
+    """New steps moved off the cells a removed Subset step kept, to the cells it was cut from: the data they start on
+    now, None where nothing moved. Whoever removes the step (the page, the assistant): a new step on a removed
+    step's data read cells no step on the page made."""
+    there = {c["id"] for c in document["cells"]}
+    at, to = document.get("data_current") or MAIN, None
+    while at != MAIN:
+        held = data_object(document, at) or {}
+        source = held.get("source") or MAIN
+        if held.get("cell_id") and held["cell_id"] not in there:
+            to = source
+        at = source
+    if to:
+        document["data_current"] = to
+    return to
+
+
 def data_id_of(document, cell_or_id) -> str:
     """The data a step works on. A step whose data was removed keeps asking
     for it (its run refuses with the reason) rather than moving silently to
@@ -2123,6 +2140,7 @@ def _apply(document, op):
             _drop_made(document, cell, shown)
         elif label and op.get("drop_column"):
             _drop_column(document, cell, label)
+        off_removed(document)
     elif kind == "restore_deleted":
         # C8: the lasting Undo -- the step kept at its delete (the latest, or
         # `id`) comes back where it was.
@@ -5203,6 +5221,7 @@ def _figure_inputs(notebook_id, cell_id):
     if cell["tool"] in views.BY_IMAGE_GROUPS and len(work.get("images") or ()) > 1:
         # By image stands its images group by group: read from the sample table as it is now.
         display["image_groups"] = tools.image_groups(document, work)
+        display["images_by"] = tools.images_stood_by(document, work)
     if cell["tool"] == "svg":
         # The cell types a gene's map is set beside: is the pattern only theirs?
         roles = tools.column_roles(document, work)

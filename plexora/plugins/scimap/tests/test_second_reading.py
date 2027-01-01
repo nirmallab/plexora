@@ -75,12 +75,22 @@ def test_sound_work_costs_one_reading_and_is_not_touched(world, brain):  # noqa:
 def test_a_description_is_not_read_and_the_switch_holds(world, brain):  # noqa: F811
     world.settled(world.ask("What data is here?"))
     assert not brain.read
-    review.switch(world.id, False)
+    # On unless the person turns it off in the assistant's Settings, where the page reads and writes it.
+    state = world.client.get(world.base + "/assistant").json
+    assert state["settings"]["second_reading"] is True and review.on(world.id)
+    assert world.client.patch(world.base + "/assistant", json={"second_reading": False}).json["settings"]["second_reading"] is False
     try:
         world.settled(world.ask(ASK))
         assert not brain.read
     finally:
-        review.switch(world.id, True)
+        world.client.patch(world.base + "/assistant", json={"second_reading": True})
+    assert review.on(world.id)
+    # Execution mode reads nothing, whatever the switch says.
+    world.client.patch(world.base + "/assistant", json={"work": "execution"})
+    try:
+        assert not review.on(world.id)
+    finally:
+        world.client.patch(world.base + "/assistant", json={"work": "intelligence"})
 
 
 def test_a_reading_that_fails_holds_nothing_back(world, brain, monkeypatch):  # noqa: F811

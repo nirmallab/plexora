@@ -176,6 +176,9 @@ class Ctx:
     #: columns its images can stand by.
     ranked: tuple = ()
     image_groups: list = field(default_factory=list)
+    #: The one of them its plots stand the images by when none is chosen: a column a step of the notebook compares by
+    #: (`tools.images_stood_by`), else none, and each image stands on its own.
+    images_by: str = ""
     #: Distance gradients: the kinds of cell the trends were read in (`all` first), whether the steps of distance are
     #: the same in every image, the values read, how far it measured, and what one tested value belongs to.
     within: list = field(default_factory=list)
@@ -784,6 +787,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
 
             if not install.has_param("pl.spatialCooccurrence", "groupBy"):
                 c.image_groups = []  # a SCIMAP Pro that draws the images in name order only
+        c.images_by = by if (by := (display or {}).get("images_by")) in c.image_groups else ""
     if shown.get("splits") is not None:
         # The sample table's own columns, stored with the run, the confirmed condition first: never a QC
         # column or a column the sample table does not hold (PRINCIPLES-08, BEGINNER-R5-06).
@@ -2532,7 +2536,7 @@ def _area_views(fn, of, name) -> tuple:
              _area_kwargs("chance"), _area_title("chance"), controls=("area_pair", "image_group"),
              quick=("area_pair", "image_group"),
              defaults={"area_pair": lambda c: _area_pick(c, {}),
-                       "image_group": lambda c: c.image_groups[0] if c.image_groups else ""}, when=_area_plots("chance")),
+                       "image_group": lambda c: c.images_by}, when=_area_plots("chance")),
         # The step's one tissue map more, with the images and the legend beside it (scimapPlaces.js); its call is SCIMAP
         # Pro's own map, for Figure Builder.
         View("areas_map", name, "One of them in one image, place by place", "map", fn,
@@ -2886,7 +2890,7 @@ CATALOGUE = {
              controls=("image_group", "pair_count", "from", "to", "measured", "scale", "target_cells"),
              quick=("image_group", "pair_count", "measured"), axes={"x": "image", "y": "pair"},
              when=lambda c: c.many and _distance_has("groupBy"),
-             defaults={**DISTANCE_DEFAULTS, "image_group": lambda c: c.image_groups[0] if c.image_groups else "",
+             defaults={**DISTANCE_DEFAULTS, "image_group": lambda c: c.images_by,
                        "pair_count": IMAGE_PAIRS, "measured": "chance", "scale": "log"},
              actions=(SEE_IN_TISSUE_ROW,)),
         View("byimage", "One image", "One image's matrix at a time", "grid", "spatialDistance", _distance("one"),
@@ -2924,7 +2928,7 @@ CATALOGUE = {
              _by_image, _by_image_title,
              controls=("image_group", "pair_count", "from", "to"), quick=("image_group", "pair_count"),
              axes={"x": "to", "y": "from"}, when=lambda c: c.many,
-             defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else "",
+             defaults={"image_group": lambda c: c.images_by,
                        "pair_count": IMAGE_PAIRS},
              actions=(SEE_IN_TISSUE_ROW,)),
         View("radii", "Across radii", "Whether a pair holds from touching to a whole region", "radii",
@@ -2968,7 +2972,7 @@ CATALOGUE = {
              _niches_by_image, _niches_by_image_title, controls=("image_group", "groups"), quick=("image_group",),
              axes={"y": "group", "x": "image"},
              actions=({"label": "Show {y} in {x}", "view": "overlay", "set": {"group": "y", "image": "x"}},),
-             defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else ""},
+             defaults={"image_group": lambda c: c.images_by},
              when=_by_image_niches),
         View("markers", "{Feature} heatmap", "Mean of each {feature} in each neighborhood", "grid", "heatmap", _heatmap,
              "Mean expression by neighborhood", controls=("groups", "markers", "layer", "log", "standard", "order"),
@@ -3450,7 +3454,7 @@ CATALOGUE["proximity"] = (
          lambda c, o: "The zone in each image, against chance"
                       + (f", by {image_group(c, o)}" if image_group(c, o) else ""),
          controls=("image_group",), quick=("image_group",),
-         defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else ""}, when=_zone_plots("images")),
+         defaults={"image_group": lambda c: c.images_by}, when=_zone_plots("images")),
     View("byradius", "By radius", "Whether the answer holds at other radii", "curves", "spatialProximityScore",
          lambda c, o: dict(kind="radii", label=c.label, significance=c.radii_test, top=pair_count(o, HOT_PAIRS)),
          "The zone against chance, at each radius", controls=("pair_count",), defaults={"pair_count": 8},
@@ -3511,13 +3515,13 @@ CATALOGUE["aggregates"] = (
                       + (f", by {image_group(c, o)}" if image_group(c, o) else ""),
          controls=("feature", "image_group"), quick=("feature", "image_group"),
          defaults={"feature": lambda c: c.top,
-                   "image_group": lambda c: c.image_groups[0] if c.image_groups else ""}, when=_patch_plots("chance")),
+                   "image_group": lambda c: c.images_by}, when=_patch_plots("chance")),
     View("byimage", "By image", "Each type in each image", "grid", "spatialAggregate", _patch_images,
          lambda c, o: PATCH_SAID.get(o.get("patch_value"), PATCH_SAID["share"]) + ", in each image"
                       + (f", by {image_group(c, o)}" if image_group(c, o) else ""),
          controls=("patch_value", "image_group", "pair_count"), quick=("patch_value", "image_group"),
          axes={"y": "feature", "x": "image"},
-         defaults={"patch_value": "share", "image_group": lambda c: c.image_groups[0] if c.image_groups else "",
+         defaults={"patch_value": "share", "image_group": lambda c: c.images_by,
                    "pair_count": PATCH_ROWS}, when=_patch_plots("images"), kind="squares"),
     View("patches", "Patch sizes", "How large the patches are", "dots", "spatialAggregate",
          lambda c, o: dict(kind="sizes", label=c.label, top=pair_count(o, PATCH_ROWS),
@@ -3589,7 +3593,7 @@ CATALOGUE["hotspots"] = (
                       + (f", by {image_group(c, o)}" if image_group(c, o) else ""),
          controls=("image_group", "pair_count", "side"), quick=("image_group", "side"),
          axes={"y": "feature", "x": "image"},
-         defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else "", "pair_count": HOT_ROWS,
+         defaults={"image_group": lambda c: c.images_by, "pair_count": HOT_ROWS,
                    "side": "hot"}, when=_hot_plots("images")),
     TABLE,
 )
@@ -3724,7 +3728,7 @@ CATALOGUE["gradients"] = (
          quick=("feature", "image_group"), kind="lines", axes={"x": "image", "y": "within"},
          when=lambda c: bool(c.features) and c.many,
          defaults={"feature": lambda c: _profile_feature(c, {}),
-                   "image_group": lambda c: c.image_groups[0] if c.image_groups else ""},
+                   "image_group": lambda c: c.images_by},
          actions=({"label": "See in tissue", "view": "tissue",
                    "set": {"image": "x", "within": "y", "tint": {"value": "marker"}}, "pair": True},)),
     View("bytype", "By cell type", "How far each cell type's cells sit from the structure", "violin", "violin",
@@ -3788,7 +3792,7 @@ CATALOGUE["boundary"] = (
          _edge_images, _edge_images_title, controls=("image_group", "edge_place", "edge_types"),
          quick=("edge_place", "image_group"), axes={"x": "image", "y": "kind"},
          when=lambda c: _around_one(c) and c.many,
-         defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else "", "edge_place": "outer edge"},
+         defaults={"image_group": lambda c: c.images_by, "edge_place": "outer edge"},
          actions=({"label": "See in tissue", "view": "tissue", "set": {"image": "x"}},)),
     *_area_views("boundary", "edge", "Where they gather"),
     View("meets", "Which regions meet", "Of each region's cells, the share on its edge with each other region",
@@ -3875,7 +3879,7 @@ CATALOGUE["normalized"] = (
     View("depth", "Counts per {unit}", "How many counts each {unit} held, and the total they were scaled to", "violin", None,
          _depth_view, lambda c, o: "Counts per cell before scaling" + (f", by {image_group(c, o)}" if image_group(c, o) else ""),
          controls=("image_group", "depth_order"), kind="lines",
-         defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else "", "depth_order": "name"},
+         defaults={"image_group": lambda c: c.images_by, "depth_order": "name"},
          when=lambda c: c.depth),
     View("histograms", "Genes", "Each gene's values after scaling and the log", "hist", None, _gene_panels,
          "Genes after scaling and the log", kind="lines", controls=("markers", "images", "layer"), quick=("markers",),
@@ -4028,7 +4032,7 @@ CATALOGUE["svg"] = (
     View("images", "By image", "The same genes in each image", "grid", "spatiallyVariableFeatures",
          _svg_images, _svg_images_title, controls=("image_group", "gene_count", "gene_rank", "only_genes"),
          quick=("image_group", "gene_rank"), axes={"x": "image", "y": "feature"}, when=lambda c: c.cohort and c.many,
-         defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else "", "gene_count": SVG_GENES,
+         defaults={"image_group": lambda c: c.images_by, "gene_count": SVG_GENES,
                    "gene_rank": "typical"}, actions=(_SVG_THERE,)),
     View("tissue", "Tissue map", "Where one gene is expressed", "map", "spatialScatterPlot", _svg_map, _svg_map_title,
          controls=("markerA", "gene_color", "image", "points"), quick=("markerA", "gene_color", "image"),
@@ -4297,7 +4301,7 @@ CATALOGUE["polarization"] = (
          controls=("image_group", "polar_marker", "polar_group", "polar_value") + POLAR_SIGNIFICANCE,
          quick=("polar_marker", "polar_group", "image_group"),
          axes={"x": "image", "y": "toward"}, when=lambda c: c.tested and c.many,
-         defaults={"image_group": lambda c: c.image_groups[0] if c.image_groups else "",
+         defaults={"image_group": lambda c: c.images_by,
                    "polar_marker": lambda c: c.top, "polar_group": POLAR_ALL, "polar_value": "effect",
                    **POLAR_OWN_DEFAULTS},
          actions=(POLAR_SEE_TOWARD_ROW,)),
