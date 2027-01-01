@@ -672,8 +672,12 @@ def _brought(notebook_id, document, work, base, tool, given, by, on_step) -> tup
         to = asked.named_in(given.get("question") or "", [k for k in kinds[label] if k != of]) if tool in ("distance", "interaction") else []
         about = [[v, t] for t in to[:2] for v in named.values()][:24]
         return {**given, "only": only, **({"after": made[0]["cell_id"]} if made else {}), **({"about": about} if about and not given.get("about") else {}),
-                **{k: _renamed(given[k], swap) for k in ("params", "hypotheses", "views") if given.get(k)}}, made
+                **{k: (_reworded if k == "hypotheses" else _renamed)(given[k], swap) for k in ("params", "hypotheses", "views") if given.get(k)}}, made
     return given, []
+
+
+#: What "large" and "small" mean here: a default nobody chose, so it is said with every call that used it.
+_SIZE_RULE = "large: more cells than the middle region of its image; small: fewer; the middle or only one is medium"
 
 
 def _by_size(notebook_id, work, given, by, on_step) -> tuple:
@@ -704,6 +708,9 @@ def _by_size(notebook_id, work, given, by, on_step) -> tuple:
         else:
             renamed[phrase] = made_name
         if made_name in columns:
+            # Told apart before: the definition is said again, once, where the word was used and not the column's own name.
+            if renamed[phrase] != phrase and not any(m["column"] == made_name for m in made):
+                made.append({"column": made_name, "rule": _SIZE_RULE})
             continue
         number, values = f"{column}_region", parts or [v for c in work["columns"] if c["name"] == column for v in map(str, c["categories"]) if v != OUTSIDE]
         if number not in columns and len(values) < 2:
@@ -725,11 +732,11 @@ def _by_size(notebook_id, work, given, by, on_step) -> tuple:
         if step["status"] != "done":
             agentsteps._refuse(f"The {called} regions could not be told apart by size: {step.get('error') or step['status']}.")  # noqa: SLF001
         columns.add(made_name)
-        made.append({"cell_id": step["cell_id"], "column": made_name, "result": step.get("result"),
-                     "rule": "in each image, its regions with more cells than the middle one are large and those with fewer small; the middle one, or the only one, is medium"})
+        made.append({"cell_id": step["cell_id"], "column": made_name, "result": step.get("result"), "rule": _SIZE_RULE})
     if not renamed:
         return given, []
-    return {**given, **{k: _reworded(v, renamed) for k, v in held.items()}, **({"after": made[-1]["cell_id"]} if made else {})}, made
+    after = next((m["cell_id"] for m in reversed(made) if m.get("cell_id")), None)
+    return {**given, **{k: _reworded(v, renamed) for k, v in held.items()}, **({"after": after} if after else {})}, made
 
 
 #: What people call the patches the aggregates step finds.

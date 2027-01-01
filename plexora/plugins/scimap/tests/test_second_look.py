@@ -132,12 +132,19 @@ def test_an_image_that_is_nearly_all_tumor_has_no_wrong_gate(tmp_path):
     assert secondlook._gates_read(_gated(tmp_path / "a.h5ad"), "", "a", "imageid") == ()
 
 
-def test_a_gate_too_low_marks_every_kind_and_one_too_high_misses_its_own(tmp_path):
+def test_an_image_whose_positive_cells_are_other_cells_is_told_in_numbers_and_never_explained(tmp_path):
+    """The cause is not the code's to name: such an image may have a gate that is off, or tissue of another kind."""
+    import re
+
     path = _gated(tmp_path / "b.h5ad", {("CD20", "img1"): 2.5, ("CD3", "img4"): 9.5})
     found = {d["marker"]: d for d in secondlook._gates_read(path, "", "b", "imageid")}
     assert set(found) == {"CD20", "CD3"}
-    assert found["CD20"]["seen"].startswith("img1: ") and "too low" in found["CD20"]["seen"]
-    assert found["CD3"]["seen"].startswith("img4: ") and "too high" in found["CD3"]["seen"] and "FOXP3+" in found["CD3"]["seen"]
+    low, high = found["CD20"]["seen"], found["CD3"]["seen"]
+    assert low.startswith("img1: ") and "of cells are CD20+, against a median of" in low and "Its gate is 2.5 there, 5 in" in low
+    assert high.startswith("img4: ") and "FOXP3+ cells (" in high and "Its gate is 9.5 there, 5 in" in high
+    for d in found.values():
+        assert not re.search(r"too (low|high)|stain|background|fail|wrong|should", d["seen"] + d["short"], re.I)
+        assert re.search(r"\d+%", d["short"]) and "may be" not in d["short"]
 
 
 def test_a_cluster_of_two_kinds_and_every_groups_markers_are_told():
@@ -216,3 +223,22 @@ def test_what_to_split_is_said_as_the_call_that_does_it():
     said = agentsteps._to_split({"column": "leiden", "names": [
         {"cluster": "3", "notes": ["Cannot separate T cell from B cell in this cluster (CD2 in 29%)"]}, {"cluster": "4"}]})
     assert "3 (T cell and B cell)" in said and 'within: "leiden", parts: ["3"]' in said
+
+
+def test_types_are_counted_against_clusters_for_every_label_alike():
+    """No label is read as "no type" by its name, and no cutoff says a type is or is not supported: counts and shares."""
+    said = agentsteps._set_against({"1": "Immune"}, ["T cell", "Unassigned", "Rare"], ["0", "1"], [[90, 10, 0], [10, 40, 0]])
+    assert said == {"types": [
+        {"type": "T cell", "cells": 100, "found_in": ["90% in cluster 0, where 90% of the cells are called this",
+                                                      "10% in cluster 1 (Immune), where 20% of the cells are called this"]},
+        {"type": "Unassigned", "cells": 50, "found_in": ["80% in cluster 1 (Immune), where 80% of the cells are called this",
+                                                         "20% in cluster 0, where 10% of the cells are called this"]}]}
+
+
+def test_the_test_without_some_images_is_said_in_numbers_and_never_as_holding_or_not():
+    from plexora.plugins.scimap.server import asked
+
+    less = {"p": .2, "way": -1, "same_way": False, "effect": -1.5, "effect_all": 2.0, "left": {"a": 4, "b": 5}, "out": ["i2", "i1"]}
+    assert asked._less_said(less) == "Without i1 and i2: the other direction, median difference -1.5 (2 with them), p 0.2, 4 a and 5 b."
+    assert asked._less_said({**less, "p": .001, "way": 1, "same_way": True}).startswith("Without i1 and i2: the same direction, ")
+    assert asked._less_said({**less, "p": None, "effect": None}) == "Without i1 and i2: too few samples left to test it (4 a and 5 b)."

@@ -61,7 +61,7 @@ A run (`server/runs.py`) is the same loop, repeated in stretches.
 | A direction told backwards (sent back) | read off the result |
 | Significance where nothing was tested (sent back) | whether a test ran is a fact |
 | A claim said to hold above its ceiling (sent back) | the ceiling is the owner's decision |
-| An open doubt about labels or gates keeps a claim at "Weak" | data integrity |
+| An open objection, recorded by a person or the assistant, keeps a claim at "Weak" | somebody judged it; what the second look noticed is numbers and holds nothing by itself |
 | An untested premise keeps its conclusion at "Weak" | logic |
 | Too few samples per arm gives "Too little data" | the test cannot run |
 | A test counts only if written down before it ran | provenance |

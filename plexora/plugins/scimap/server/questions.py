@@ -318,7 +318,7 @@ def expectation(test) -> str | None:
 
 
 def record(notebook_id, kind, *, text=None, question=None, hypothesis=None, role=None, test=None, note=None,
-           critique=None, by=None, at=None, doubt=None) -> dict:
+           critique=None, by=None, at=None) -> dict:
     """One thing said: a `question`, a `hypothesis` on one, a `test` declared for a hypothesis, a `critique` of it,
     `addressed` (an objection dealt with), `edit`, `close`, `reopen`, `remove`. Returns the ids it made."""
     who = {k: v for k, v in (by or {"kind": "person"}).items() if k in ("kind", "conversation", "turn") and v}
@@ -368,7 +368,7 @@ def record(notebook_id, kind, *, text=None, question=None, hypothesis=None, role
         if kind == "critique":
             h = _hypothesis(book, hypothesis)
             c = {"id": _new("o"), "hypothesis": h["id"], "text": _text(text, "objection"), "by": who, "at": at,
-                 "state": "open", **({"doubt": doubt} if doubt else {})}
+                 "state": "open"}
             book["critiques"].append(c)
             return {"question": h["question"], "hypothesis": h["id"], "critique": c["id"]}
         if kind == "addressed":
@@ -982,36 +982,6 @@ def _to_date(notebook_id, shown) -> None:
         log.warning("the study's record of %s was not brought up to date", notebook_id, exc_info=True)
 
 
-def _settled(notebook_id, book) -> dict:
-    """The book once what somebody settled in the second look (`secondlook.settle`, on the page or by the assistant) no
-    longer holds down the hypotheses it was an objection to; taken back, it does again."""
-    from plexora.plugins.scimap.server import secondlook, store
-
-    done = secondlook.settled(store.load(notebook_id))
-    turned = {c["id"] for c in book["critiques"] if c.get("doubt") and (
-        c["state"] == "open" and c["doubt"] in done or c.get("settled") and c["doubt"] not in done)}
-    if not turned:
-        return book
-
-    def work(now):
-        for c in now["critiques"]:
-            if c["id"] not in turned:
-                continue
-            said = done.get(c["doubt"])
-            if said:
-                c.update(state="addressed", settled=True, addressed_by=said.get("by") or {"kind": "person"},
-                         addressed_at=said.get("at"), note=said["text"])
-            else:
-                c.update(state="open", settled=None, addressed_by=None, addressed_at=None, note=None)
-        for one in {c["hypothesis"] for c in now["critiques"] if c["id"] in turned}:
-            # Every image looked at and right: what the test gives without them is no longer worth saying.
-            if all(c.get("settled") for c in now["critiques"] if c["hypothesis"] == one and c.get("doubt")):
-                now["hypotheses"][one]["without"] = None
-
-    _change(notebook_id, work)
-    return load(notebook_id)
-
-
 def ledger(notebook_id, shown=None) -> dict:
     """Every question with its hypotheses, their verdicts, objections and what could be done next.
     `shown`: the notebook's view, when the caller has it."""
@@ -1024,7 +994,6 @@ def ledger(notebook_id, shown=None) -> dict:
             _to_date(notebook_id, shown)  # its steps are evidence for the study's other notebooks
         return {"questions": [], "counts": {"all": 0, "answered": 0, "open": 0, "outdated": 0}, "free": [],
                 "order": [], "settled": 0}
-    book = _settled(notebook_id, book)
     shown = shown or notebooks.view(notebook_id)
     cells = {c["id"]: c for c in shown["notebook"]["cells"]}
     numbers = {cid: i for i, cid in enumerate(cells, 1)}
@@ -1052,7 +1021,7 @@ def ledger(notebook_id, shown=None) -> dict:
             h, v = book["hypotheses"][hid], verdicts[hid]
             h_from_idea = bool(h.get("from_samples")) or any(
                 " ".join(h["text"].casefold().split()) == " ".join(t.casefold().split()) for t in read_off)
-            objections = [{k: c.get(k) for k in ("id", "text", "state", "note", "by", "at", "doubt")} for c in book["critiques"]
+            objections = [{k: c.get(k) for k in ("id", "text", "state", "note", "by", "at")} for c in book["critiques"]
                           if c["hypothesis"] == hid]
             open_ones = [c for c in objections if c["state"] == "open"]
             row, leans, mark = v.get("row") or {}, _leans(v), kept.get(hid) or {}

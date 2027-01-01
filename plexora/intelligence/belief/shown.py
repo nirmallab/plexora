@@ -86,7 +86,7 @@ def _alone(assessment) -> str:
 
 def held(reader, claim_id) -> bool:
     """Whether an objection to the claim is open and holds its result down: an open assumption it is
-    `confounded_by`, raised by a person or by the second look at its labels. One that only limits what the result may be
+    `confounded_by`, raised by a person or by the assistant. One that only limits what the result may be
     taken to mean does not."""
     for edge in reader.edgesFrom(claim_id, "confounded_by"):
         node = reader.node(edge["dst"])

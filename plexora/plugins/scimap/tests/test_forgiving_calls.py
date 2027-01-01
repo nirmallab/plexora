@@ -6,7 +6,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from plexora.plugins.scimap.server import agentsteps, headlines, labelbasis, notebooks, panelcheck, regions, results, samples, store, tools, workflow
+from plexora.plugins.scimap.server import agentsteps, cellsets, headlines, labelbasis, notebooks, panelcheck, regions, results, samples, store, tools, workflow
 from plexora.plugins.scimap.tests.test_assistant import World, made, world  # noqa: F401
 from plexora.plugins.scimap.tests.test_handson import _composition, _done, _images, hands  # noqa: F401
 
@@ -695,7 +695,22 @@ def test_a_marker_is_compared_in_every_cell_type_by_one_test(hands):  # noqa: F8
     assert compared["status"] == "done", compared
     assert "Cell type" in compared["table"]["columns"] and "logged" in compared["table"]["columns"][1]
     assert len(store.load(hands.world.id)["cells"]) == before + 2, "one step and one test, however many types"
+    # Nobody named the reference, which sets the sign of every effect: the reply says which one code took.
+    base = compared["table"]["columns"][1].rpartition(" against ")[2]
+    assert said["reference"].startswith(f"Reference taken as {base} because none was given: every effect is "), said["reference"]
     assert all(h["why"].startswith(f"{marker} in {k}: ") for h, k in zip(said["asked"]["hypotheses"], kinds)), said["asked"]
+
+
+def test_a_reference_that_was_given_wins_and_one_that_was_taken_is_said():
+    from plexora.plugins.scimap.server import acrosstypes
+
+    assert acrosstypes.reference(["control", "treated"], "treated") == ("treated", None)
+    assert acrosstypes.reference(["Läsion", "Gesund"], "Läsion") == ("Läsion", None)
+    assert acrosstypes.reference(["treated", "control"]) == (
+        "control", "Reference taken as control because none was given: every effect is treated against control.")
+    # No name reads as a baseline: the first, or the last, and it is said the same way.
+    assert acrosstypes.reference(["Läsion", "Gesund"])[0] == "Läsion" and acrosstypes.reference(["Läsion", "Gesund"], last=True)[0] == "Gesund"
+    assert all(acrosstypes.reference(["Läsion", "Gesund"], last=last)[1].startswith("Reference taken as ") for last in (False, True))
 
 
 def test_a_judged_question_heads_the_comparison_with_what_was_written_down(hands):  # noqa: F811
@@ -863,6 +878,10 @@ def test_two_parts_of_each_image_are_compared_inside_the_image(hands):  # noqa: 
                                    {"text": "It is more common on the right.", "row": [kind], "expect": "more", "group": "Right"}]))
     assert said["status"] == "done" and said["tool"] == "composition" and "comparison" not in said, said
     assert "p" in said["table"]["columns"] and "Times Right" in said["table"]["columns"], said["table"]
+    assert said["reference"] == "Reference taken as Right because none was given: every effect is Left against Right.", said.get("reference")
+    given = agentsteps._parts_compared(hands.world.id, "compare", {"against": "Left"}, {"by": "tissue_half"})  # noqa: SLF001
+    assert given[1]["against"] == "Left" and given[3] is None, "the one the call names wins, and nothing is said of it"
+    assert agentsteps._parts_compared(hands.world.id, "compare", {}, {"by": "tissue_half", "reference": "Left"})[1]["against"] == "Left"  # noqa: SLF001
     held = {h["text"]: h for q in questions.ledger(hands.world.id)["questions"] for h in q["hypotheses"]}
     assert {h["status"] for h in held.values()} <= {"supported", "against", "unsettled", "too_few"}, held
     assert not {"failed", "untested"} & {h["status"] for h in held.values()}
@@ -1684,12 +1703,24 @@ def test_large_and_small_regions_are_two_places_of_an_image(finer):
     said = _done(hands("scimap_analyze", tool="composition", only={"inside large follicles": True}))
     assert said["only"] == "Size of Follicle: Large Follicle", said["only"]
     assert said["cells_named"][0]["column"] == "Size of Follicle"
+    # "Large" is a definition nobody chose: it is said when the column is made and again whenever the word is used.
+    assert said["cells_named"][0]["rule"] == cellsets._SIZE_RULE and "more cells than the middle region" in cellsets._SIZE_RULE  # noqa: SLF001
+    again = _done(hands("scimap_analyze", tool="composition", only={"inside small follicles": True}))
+    assert {"column": "Size of Follicle", "rule": cellsets._SIZE_RULE} in again["cells_named"], again["cells_named"]  # noqa: SLF001
     sizes = _done(hands("scimap_analyze", tool="composition", params={"split_by": "size of Follicle"}))
     assert not any("nan" in c for c in sizes["table"]["columns"]) and sum("Follicle" in c for c in sizes["table"]["columns"]) == 3, sizes["table"]
     if tools.install_has("tl.compareGroups", "includeSamples"):
         both = _done(hands("scimap_analyze", tool="compare", params={"measure": "share of T cell", "by": "inside large Follicle"}))
         assert "Large Follicle vs Small Follicle" in both["result"] and "itself" in both["over"], both["result"]
         assert len([c for c in store.load(nb)["cells"] if (c.get("params") or {}).get("title", "").startswith("Large and small")]) == 1
+
+
+def test_a_hypothesis_sentence_is_never_read_for_cell_sets_or_reworded():
+    """Only the fields that name cells (`row`, `than`) are read; what the model supposes, in its own words, stays its own."""
+    text = "inside large Tumor nest"
+    given = {"hypotheses": [{"text": text, "row": ["T cell", text], "expect": "less"}]}
+    assert cellsets._texts(given).count(text) == 1  # noqa: SLF001
+    assert cellsets._reworded(given, {text: "Large Tumor nest"})["hypotheses"] == [{"text": text, "row": ["T cell", "Large Tumor nest"], "expect": "less"}]  # noqa: SLF001
 
 
 def test_a_measure_is_named_without_the_place_and_a_hypothesis_may_hold_the_groups():

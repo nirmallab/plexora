@@ -113,10 +113,8 @@ def _found(notebook_id, document, cell, ahead) -> str:
         shares = [(g["marker"], float(str(g["positive"]).split("%")[0])) for g in said["gates"] if g.get("positive")]
         parts = [f"{f'{share:.0f}%' if share >= 1 else 'under 1%'}{' of cells are positive' if not k else ''} for {marker}"
                  for k, (marker, share) in enumerate(shares)]
-        doubt = (said.get("doubt") or {}).get("gates") or []
         why = (cell.get("not_on_images") or {}).get("why")
-        return (f"{_first(_and(parts[:3]))}." if parts else "") + (f" {_and(dict.fromkeys(d.split(':')[0] for d in doubt))} "
-                                                          "looks unusual in some images." if doubt else "") + (f" These gates come from the values, not the staining: {why}."
+        return (f"{_first(_and(parts[:3]))}." if parts else "") + (f" These gates come from the values, not the staining: {why}."
                                                              if why else "")
     if tool == "subset":
         return ""
@@ -136,11 +134,6 @@ def _found(notebook_id, document, cell, ahead) -> str:
         rest = next((r[2] for r in rows if r[0] == "Unknown"), None)
         if named:
             return _first(_and(named[:4])) + (f"; {rest:.0f}% stay unnamed." if rest else ".")
-    if tool == "composition" and (cell.get("by") or {}).get("role") == "check":
-        astray = agentsteps.not_supported(notebook_id, cell_id)
-        if astray is not None:
-            return f"The clusters do not support {_and(_lower(a) for a in astray)}." if astray \
-                else "The clusters agree with the types."
     text = agentsteps._text(body.get("headline")).split(". ")[0].rstrip(".")  # noqa: SLF001
     return f"{text}." if text and len(text) <= _LONG else ""
 

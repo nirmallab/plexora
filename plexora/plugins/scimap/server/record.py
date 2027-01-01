@@ -34,7 +34,7 @@ WORDS_KEPT = 30
 FIELDS = {
     "question": ("by", "at", "state", "note", "answer", "turns"),
     "claim": ("question", "role", "by", "at", "test", "ran", "error", "short", "earlier", "from_samples", "without"),
-    "assumption": ("hypothesis", "by", "at", "state", "note", "addressed_by", "addressed_at", "doubt", "settled"),
+    "assumption": ("hypothesis", "by", "at", "state", "note", "addressed_by", "addressed_at"),
 }
 #: A part's place in its book: also what tells the book's nodes from the record's others.
 ORDER = "order"

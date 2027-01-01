@@ -1,9 +1,9 @@
-"""Whether a tested difference holds without the images something is doubted in.
+"""What a tested difference gives without the images something was noticed in.
 
-    images_out(notebook_id, cell_id, names, images)   {p, same_way, left, out} or None
+    images_out(notebook_id, cell_id, names, images)   {p, way, same_way, effect, effect_all, left, out} or None
 
 A cell type named wrongly in one image of twelve is a reason to doubt a result, or is beside the point: that depends on
-whether the result needs the image. It is a question with an answer, so it is computed: the same rank test on the values
+whether the result needs the image. That much can be computed, and whoever reads it decides what it means: the same rank test on the values
 SCIMAP Pro kept for each sample (`<label>_samples`), less the samples doubted. None when the answer cannot be had: another
 kind of comparison, or a test on all the samples here that does not give the p value the step reports.
 """
@@ -79,4 +79,10 @@ def images_out(notebook_id, cell_id, names, images) -> dict | None:
         return None
     a, b = side(against, doubted), side(of, doubted)
     p, then = _rank(a, b, how) if min(len(a), len(b)) >= FEWEST else (None, 0)
-    return {"p": p, "same_way": bool(then) and then == way, "left": {against: len(a), of: len(b)}, "out": sorted(images)}
+    from statistics import median
+
+    def apart(one, other):
+        return median(other) - median(one) if one and other else None
+
+    return {"p": p, "way": then, "same_way": bool(then) and then == way, "effect": apart(a, b) if p is not None else None,
+            "effect_all": apart(side(against), side(of)), "left": {against: len(a), of: len(b)}, "out": sorted(images)}
