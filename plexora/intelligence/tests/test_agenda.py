@@ -123,24 +123,26 @@ def test_the_first_look_runs_before_a_question_and_ends_once_analysis_begins():
     assert moves.pick(found["moves"], questions=["q1"])["kind"] == "frame"
 
 
-def test_stop_rules_in_order():
-    open_q = _q("q1", _h("h1", "x", test=UP))
-    agenda = moves.compute({"questions": [open_q]})
-    common = {"questions": [open_q], "chosen": ["q1"], "agenda": agenda}
-    assert stop.check(**common, moves_made=[{"changed": False}], left=1, move_cost=2)["ended"] == "budget"
-    assert stop.check(**common, moves_made=[], left=0)["state"] == "spent"
-    done = _q("q1", _h("h1", "x", status="supported", shown="supported", test=UP))
-    assert stop.check(questions=[done], chosen=["q1"], agenda=moves.compute({"questions": [done]}),
-                      moves_made=[])["ended"] == "settled"
-    assert stop.check(**common, moves_made=[], held=["q1"])["state"] == "waiting"
-    few = _q("q1", _h("h1", "x", status="too_few", shown="untested", test=UP), _h("h2", "y", role="rival",
-                                                                                  status="too_few", test=DOWN))
-    assert stop.check(questions=[few], chosen=["q1"], agenda=moves.compute({"questions": [few]}),
-                      moves_made=[])["ended"] == "cannot"
-    assert stop.check(**common, moves_made=[{"changed": False}] * 2)["ended"] == "no_progress"
-    assert stop.check(**common, moves_made=[{"changed": True}] * stop.MOST)["ended"] == "no_progress"
-    assert stop.check(**common, moves_made=[{"changed": False}, {"changed": True}]) is None
-    assert stop.check(**common, moves_made=[{"changed": False}] * 2, steered=True) is None
+def test_a_run_goes_on_while_the_assistant_says_what_is_next_and_code_ends_it_only_for_what_is_no_judgment():
+    common = {"questions": [_q("q1", _h("h1", "x", test=UP))], "chosen": ["q1"]}
+    on, over = {"steps": 2, "next": "Look at each image", "ended": "done"}, {"steps": 2, "next": None, "ended": "done"}
+    assert stop.check(**common, stretches=[]) is None and stop.check(**common, stretches=[on]) is None
+    assert stop.check(**common, stretches=[on], left=1, cost=2)["ended"] == "budget"
+    assert stop.check(**common, stretches=[], left=0)["state"] == "spent"
+    assert stop.check(**common, stretches=[over])["ended"] == "as_far"
+    assert stop.check(**common, stretches=[over], held=["q1"])["state"] == "waiting"
+    assert stop.check(**common, stretches=[], held=["q1"])["state"] == "waiting"
+    # New steps are progress, whatever word they leave: an investigation is more than its verdicts.
+    empty = {"steps": 0, "changed": False, "next": "Go on", "ended": "done"}
+    assert stop.check(**common, stretches=[on, on]) is None
+    assert stop.check(**common, stretches=[empty, empty])["ended"] == "no_progress"
+    assert stop.check(**common, stretches=[empty, {**empty, "changed": True}]) is None
+    assert stop.check(**common, stretches=[on] * stop.MOST)["ended"] == "no_progress"
+    assert stop.check(**common, stretches=[empty, empty], steered=True) is None
+    done = {"questions": [_q("q1", _h("h1", "x", status="supported", shown="supported", test=UP))], "chosen": ["q1"]}
+    assert stop.check(**done, stretches=[])["ended"] == "settled" and stop.check(**done, stretches=[over])["ended"] == "settled"
+    assert stop.check(**done, stretches=[on]) is None, "it may still test what it has found"
+    assert stop.check(**done, stretches=[], unread=True) is None, "a result code made is not an answer until it is read"
 
 
 def test_framing_a_question_counts_as_a_change():

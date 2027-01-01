@@ -7,7 +7,8 @@
     act(id, move, by)             make a code move: run a declared test, a check or a first-look step. No model, no
                                   credits. Returns `{steps, state, error}`
 
-A run (runs.py) asks `compute` for its next move each time and stops by `agenda.stop`.
+For the page it is what to do next. For a run (runs.py) it is what the record shows as open, which the assistant reads and need not
+follow; only what takes no judgment (`runs.UPKEEP`) is made from it by code.
 """
 
 from __future__ import annotations
@@ -170,53 +171,6 @@ def mark(notebook_id, do, move_id) -> dict:
 
     store.update_meta(notebook_id, KEY, change, None)
     return view(notebook_id)
-
-
-#: The part of SCIMAP Pro's guides a model move reads (`retrieve.HEADINGS`).
-GUIDE = {"frame": "frame", "rival": "frame", "predict": "frame", "check": "check", "robust": "check",
-         "confirm": "judge"}
-GUIDE_CHARS = 1_200
-
-
-def guide(notebook_id, move, question_text="") -> str:
-    """What a model move should know, found by code from the study's profile: the section of the guide for this kind
-    of move, and what this kind of data cannot show. Empty when nothing is known."""
-    kind = GUIDE.get(move.get("kind"))
-    if not kind:
-        return ""
-    try:
-        from plexora.intelligence.profile import retrieve
-
-        from plexora.plugins.scimap.server import profile
-
-        found = profile.of(notebook_id)
-        if not found:
-            return ""
-        got = retrieve.for_move(found, {"kind": kind, "text": f"{question_text} {move.get('title') or ''}".strip()},
-                                skills=_skills(), markers=profile._markers(), skill_chars=GUIDE_CHARS,  # noqa: SLF001
-                                marker_chars=0, limit_chars=500, source_chars=0)
-    except Exception:  # noqa: BLE001 -- the move is told what to do without it
-        log.debug("nothing was retrieved for a move", exc_info=True)
-        return ""
-    parts = []
-    skill = got.get("skill") or {}
-    if skill.get("text"):
-        parts.append(f"From the guide ({skill.get('name')}, {skill.get('section')}): {skill['text']}")
-    for limit in got.get("limits") or ():
-        parts.append(f"What this data cannot show: {limit.get('text') if isinstance(limit, dict) else limit}")
-    return " ".join(parts)
-
-
-_loaded = None
-
-
-def _skills() -> dict:
-    global _loaded
-    if _loaded is None:
-        from plexora.intelligence.profile import retrieve
-
-        _loaded = retrieve.load_skills()
-    return _loaded
 
 
 def act(notebook_id, move, *, by=None) -> dict:

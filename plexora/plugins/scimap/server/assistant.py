@@ -356,7 +356,7 @@ def _read_by_another(notebook_id, text, found) -> str | None:
     from plexora.plugins.scimap.server import review
 
     cid, turn = _at_work(notebook_id)
-    if turn is None or turn.readings >= READ or not review.on(notebook_id):
+    if turn is None or turn.readings >= READ or not review.on(notebook_id) or not turn.affords_reading():
         return None
     steps = review.due(notebook_id, text, turn.steps[turn.read_to:], found.get("reach") or ())
     if not steps:
@@ -792,6 +792,14 @@ class Turn:
         rows = spending.rows_of(self.chat)
         return 2 * spending.next_one(rows, spending.size(rows, self.cid))
 
+    def affords_reading(self) -> bool:
+        """Whether the budget pays for a second reading and for what comes of it."""
+        if self.budget is None:
+            return True
+        from plexora.plugins.scimap.server import spending
+
+        return self.budget - self.charged > spending.a_reading(spending.rows_of(self.chat)) + self._ahead()
+
     def refusal(self) -> str | None:
         """Why no further analysis may start, worded for the model; None while there is room."""
         if len(self.steps) >= self.limits["steps"]:
@@ -931,8 +939,9 @@ def _store_class():
 
         def append_event(self, conversation_id, event):
             if event.get("event") in ("text", "done"):
-                text, following = parted(event.get("text"))
-                event = {**event, "text": text, **({"next": following} if following else {})}
+                said = str(event.get("text") or "")
+                text, following = parted(said)
+                event = {**event, "text": text, **({"next": following} if following else {"goes_on": True} if NEXT.search(said) else {})}
             numbered = super().append_event(conversation_id, event)
             if self.heard is not None:
                 self.heard(conversation_id, numbered)
@@ -1090,7 +1099,7 @@ def _service_class():
                                           **({"about": about} if about else {}),
                                           **({"origin": origin} if origin else {}), **({"said": said} if said else {}),
                                           **({"question": question} if question else {})})
-            self.note(cid, BRIEFLY)
+            self.note(cid, runs.BRIEFLY if origin == runs.ORIGIN else BRIEFLY)
             sent = self.send(cid, text, images, policy=policy)
             if not alone:
                 self._remember(current=cid)

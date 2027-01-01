@@ -102,6 +102,7 @@ window.ScimapRun = (function () {
             if (r.job && ENDED[r.ended]) return ["idle", "Background job: " + ENDED[r.ended]];
             if (r.ended === "error") return ["warn", "Stopped: " + (r.error || "something went wrong")];
             const tail = r.settled ? many(r.settled, "question") + " settled" + (open ? ", " + open + " open" : "") : open ? "nothing settled yet, " + open + " open" : "";
+            if (r.ended === "as_far") return ["done", "Finished: as far as this data goes" + (open ? ". " + many(open, "question") + " open" : "")];
             if (r.ended === "no_progress") return ["done", "Stopped: nothing new in the last moves" + (open ? ". " + many(open, "question") + " open" : "")];
             return ["done", "Finished" + (tail ? ": " + tail : "")];
         }

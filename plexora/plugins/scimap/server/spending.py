@@ -34,6 +34,8 @@ ADDED = 1_500
 ANSWER, ROOM = 400, 1_000
 #: The calls a move needs to come to something: look, run a step, read it, answer.
 MOVE_CALLS = 4
+#: Tokens a second reading sends: its instructions, the record and the draft.
+READING = 7_000
 #: The calls a charge is read off: the newest.
 NEWEST = 20
 #: Said with the last call a budget pays for, where the model reads it last.
@@ -92,6 +94,11 @@ def next_one(rows, tokens, answer=ANSWER) -> float:
     return rate(rows) * (READ * tokens + WRITE * ADDED + OUTPUT * answer)
 
 
+def a_reading(rows) -> float:
+    """What a second reading of a conclusion (review.py) can cost: the record and the draft, sent once, and its points."""
+    return rate(rows) * (WRITE * READING + OUTPUT * ROOM)
+
+
 def a_move(rows, cid=None, calls=MOVE_CALLS, now=None) -> float:
     """What a move can cost: its first call at full price where the conversation is not held, then the others."""
     tokens = size(rows, cid)
@@ -145,4 +152,4 @@ class Counted:
         return getattr(self._inner, name)
 
 
-__all__ = ["Counted", "a_move", "fits", "measured", "next_one", "rate", "rows_of", "sending", "size"]
+__all__ = ["Counted", "a_move", "a_reading", "fits", "measured", "next_one", "rate", "rows_of", "sending", "size"]

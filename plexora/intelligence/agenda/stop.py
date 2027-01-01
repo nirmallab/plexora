@@ -1,17 +1,18 @@
-"""When a run stops, by code. The first rule that holds ends it:
+"""When a run stops. Whether the work is done is the assistant's to say: it goes on for as long as it names what it will
+do next. Code ends a run only for what is no judgment; the first of these that holds:
 
-    budget       what is left would not pay for a move like the ones so far        state spent
-    settled      every chosen question is settled                                  state finished
-    tasks        what is left waits on the person (a task blocks it)                state waiting
-    cannot       nothing here can move what is left (too few patients, a test       state finished
-                 that does not run here, only new patients could confirm it)
-    no_progress  the last `STILL` moves changed nothing, or `MOST` moves were made  state finished
+    budget       what is left would not pay for a stretch like the ones so far      state spent
+    settled      every chosen question has its answer before the work began,       state finished
+                 or the assistant ended it there
+    tasks        the assistant ended it and what is open waits on the person,      state waiting
+                 or nothing but that is left
+    as_far       the assistant ended it with a question open                       state finished
+    no_progress  the last `STILL` stretches left nothing behind, or `MOST` were    state finished
+                 made
 
-A move changed something when a word moved, a hypothesis or a declared test was added, an objection was settled,
-or a step was kept (the host computes `changed` that way; `fingerprint` here is one way to). So framing a question
-counts, and a question with no hypotheses is not stopped after two moves for having no word yet.
-
-What a person rejected or closed is never reopened: those questions are settled here.
+A stretch is one turn of the assistant's: as many steps as it takes. It left something behind when a step was made, a word
+moved, a hypothesis or a declared test was added or an objection was dealt with (`fingerprint` is one way to see the last
+three). What a person rejected or closed is never reopened: those questions are settled here.
 """
 
 from __future__ import annotations
@@ -21,11 +22,7 @@ from .moves import settled
 
 STILL = 2
 MOST = 12
-STATES = {"budget": "spent", "settled": "finished", "tasks": "waiting", "cannot": "finished",
-          "no_progress": "finished"}
-WORDS = {"budget": "Stopped at the budget", "settled": "Finished: every question has an answer",
-         "tasks": "Waiting for you", "cannot": "Finished: the data here cannot take it further",
-         "no_progress": "Finished: going on the same way changed nothing"}
+STATES = {"budget": "spent", "settled": "finished", "tasks": "waiting", "as_far": "finished", "no_progress": "finished"}
 
 
 def fingerprint(questions) -> str:
@@ -37,36 +34,38 @@ def fingerprint(questions) -> str:
                    for q in questions or ()], 8)
 
 
-def check(*, questions, chosen, agenda, moves_made, left=None, move_cost=0.0, held=(), steered=False,
+def check(*, questions, chosen, stretches, left=None, cost=0.0, held=(), steered=False, unread=False,
           still: int = STILL, most: int = MOST) -> dict | None:
-    """`{ended, state, words}` when the run stops now, else None.
+    """`{ended, state}` when the run stops now, else None.
 
-    `questions`: as the situation has them; `chosen`: the run's question ids; `agenda`: `moves.compute`'s result;
-    `moves_made`: the run's moves so far, each with `changed`; `left`: credits left (None when not counted);
-    `move_cost`: what a move has cost; `held`: question ids waiting on a task; `steered`: a person's steer is next."""
-    by_id = {q["id"]: q for q in questions or ()}
-    if left is not None and (left <= 0 or (moves_made and left < move_cost)):
+    `questions`: as the situation has them; `chosen`: the run's question ids; `stretches`: the assistant's so far, each
+    `{changed, steps, next, ended}`, `next` being what it said it would go on with (None: it is done); `left`: credits
+    left (None when not counted); `cost`: what a stretch has cost; `held`: question ids waiting on a task; `steered`: what
+    a person said to do is next; `unread`: code made steps since the assistant last worked, which it has not read: a
+    result is not an answer until somebody has weighed it."""
+    by_id, made = {q["id"]: q for q in questions or ()}, list(stretches or ())
+    if left is not None and (left <= 0 or left < cost):
         return _end("budget")
     if steered:
         return None
     open_ = [i for i in chosen if i in by_id and not settled(by_id[i])]
-    if not open_:
-        return _end("settled")
-    workable = {m["question"] for m in agenda.get("moves") or () if m["by"] in ("code", "model")
-                and not m.get("waiting") and m["kind"] not in ("lookup", "idea")}
-    free = [i for i in open_ if i not in set(held)]
-    if not free:
-        return _end("tasks")
-    if not any(i in workable for i in free):
-        return _end("tasks") if any(i in set(held) for i in open_) else _end("cannot")
-    last = list(moves_made or ())[-still:]
-    if len(moves_made or ()) >= most or (len(last) == still and not any(m.get("changed") for m in last)):
+    waits = bool(open_) and all(i in set(held) for i in open_)
+    if len(made) >= most:
+        return _end("no_progress")
+    if unread:
+        return None
+    if not made:
+        return _end("settled") if not open_ else _end("tasks") if waits else None
+    last = made[-1]
+    if not last.get("next") and last.get("ended") in (None, "done"):
+        return _end("settled" if not open_ else "tasks" if any(i in set(held) for i in open_) else "as_far")
+    if len(made) >= still and not any(m.get("changed") or m.get("steps") for m in made[-still:]):
         return _end("no_progress")
     return None
 
 
 def _end(why) -> dict:
-    return {"ended": why, "state": STATES[why], "words": WORDS[why]}
+    return {"ended": why, "state": STATES[why]}
 
 
-__all__ = ["MOST", "STILL", "WORDS", "check", "fingerprint"]
+__all__ = ["MOST", "STILL", "check", "fingerprint"]

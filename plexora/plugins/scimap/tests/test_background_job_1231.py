@@ -163,7 +163,8 @@ def test_a_run_the_person_starts_takes_the_jobs_place(fresh, held):
     job = runs.state(fresh.id)["id"]
     assert asked.wait(60)
     threading.Timer(0.5, go.set).start()
-    said = fresh.post("/assistant/run", do="start", objective="o", questions=[q], budget=50)
+    # The job's test has given the question its word by now: the person's run asks one of its own.
+    said = fresh.post("/assistant/run", do="start", objective="o", questions=[q], new=["Do macrophages avoid the tumor?"], budget=50)
     assert said.status_code == 200, said.json
     assert said.json["run"]["id"] != job and said.json["run"]["job"] is None
     _over(fresh)
