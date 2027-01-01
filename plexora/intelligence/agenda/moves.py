@@ -30,7 +30,7 @@ from . import first_look
 
 TIERS = {0: "First look", 1: "Fix", 2: "Tell apart", 3: "Firm up", 4: "Fill in"}
 #: Words of the page a question's hypotheses can rest at.
-SETTLED = ("supported", "one_cohort", "against", "mixed", "too_little")
+SETTLED = ("supported", "one_cohort", "against", "mixed", "not_shown", "too_little")
 #: What the steps say when a declared test has not given a result yet.
 NOT_RUN = ("untested", "gone")
 #: Ways a declared row can go, by sign.
@@ -146,7 +146,7 @@ def _firm_up(q, holdout) -> tuple[list, list]:
     out, limits = [], []
     for h in _live(q):
         unasked = h.get("status") == "seen_first" or h.get("from_idea") or h.get("trend")
-        if unasked and h.get("shown") not in ("against", "too_little"):
+        if unasked and h.get("shown") not in ("against", "not_shown", "too_little"):
             if holdout:
                 out.append(_move("confirm", 3, f"Confirm in the patients set aside: {h['text']}", "It was read off the "
                                  "same patients that would test it; only others can confirm it.", "model",

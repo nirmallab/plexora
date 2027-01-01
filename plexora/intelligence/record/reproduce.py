@@ -37,20 +37,22 @@ TOLERANCE = 1e-6
 
 
 def entry(*, id, question, text, row, sign, family, q_family, word, populations,  # noqa: A002 -- the record's word
-          supposed=False, held=None, seen=False, outdated=False, rerun=None) -> dict:
+          supposed=False, held=None, seen=False, outdated=False, rerun=None, same=False) -> dict:
     """One verdict as `script` takes it.
 
     `row`: the tested row as the host read it (`unit`, `effect`, `p`, `q`, `lo`, `hi`, `n`, `smallest`, `test`,
     `label`). `sign`: 1 when the hypothesis expects more, -1 less. `family`: how many hypotheses of the question were
     corrected together; `q_family`: the p of each of them, `{id: p}`. `word`: the host's verdict, which the script
     must reproduce. `held`: the design reason the host held it back for, or None. `rerun`: `{data, label, feature}`
-    where the steps leave the result, or None."""
+    where the steps leave the result, or None. `same`: the hypothesis supposes no difference, so one that passes is
+    against it."""
     keep = ("unit", "effect", "p", "q", "lo", "hi", "n", "smallest", "test", "label")
     return {"id": str(id), "question": str(question), "text": str(text), "word": str(word),
             "row": {k: row.get(k) for k in keep if row.get(k) is not None}, "populations": populations,
             "expect": "enriched" if sign > 0 else "depleted", "family": int(family),
             "q_family": {str(k): v for k, v in (q_family or {}).items()}, "supposed": bool(supposed),
-            "held": held, "seen": bool(seen), "outdated": bool(outdated), "rerun": dict(rerun) if rerun else None}
+            "held": held, "seen": bool(seen), "outdated": bool(outdated), "rerun": dict(rerun) if rerun else None,
+            **({"same": True} if same else {})}
 
 
 _RUNNER = '''
@@ -102,6 +104,8 @@ def _word(entry, q_family):
         cohort={"n": row.get("smallest") or row.get("n") or 0, "effect": row.get("effect"), "p": row.get("p"),
                 "q_table": row.get("q"), "ci_low": row.get("lo"), "ci_high": row.get("hi"), "test": row.get("test") or ""})
     word = JUDGED.get(judged["status"], "unsettled")
+    if entry.get("same") and word == "supported":
+        word = "against"  # no difference was supposed, and one passed
     if word in ("supported", "against") and entry.get("held"):
         word = HELD.get(entry["held"], word)
     if entry.get("seen"):

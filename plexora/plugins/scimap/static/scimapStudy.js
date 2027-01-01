@@ -109,7 +109,8 @@ window.ScimapStudy = (function () {
                 else this.views.show("questions", r.hypothesis || undefined);
             };
             return h("button.sm-s-row", { type: "button", onclick: go }, r.kind ? h("span.sm-s-kind", null, r.kind) : null, h("span.sm-s-text", null, r.text,
-                r.detail || other ? h("small", null, [r.detail, other ? "In " + this.said.titles[r.notebook] : null].filter(Boolean).join(" ")) : null), badge(r.badge));
+                r.detail || r.mark || other ? h("small", null, [r.detail, r.mark ? r.mark.text : null, other ? "In " + this.said.titles[r.notebook] : null].filter(Boolean).join(" ")) : null),
+            badge(r.badge), r.mark ? badge(r.mark) : null);
         }
 
         // -- what this study is ------------------------------------------------------------

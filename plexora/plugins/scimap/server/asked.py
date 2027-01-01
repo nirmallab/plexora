@@ -4,9 +4,10 @@ Two ways in, one record:
 
     before a run    an analysis the assistant makes can carry the question it answers and what is expected of it
                     (`Expected`). They are written down before the step runs, so its result can test them.
-    after a turn    `catch_up` reads the turns that ended since it last looked: a message that asked something and was
-                    answered from steps is a question, with its answer and the steps that answer cites. What it supposes
-                    is the assistant's to say, before a run: nothing is read into a question by its words.
+    after a turn    `catch_up` reads the turns that ended since it last looked: the answer of a turn, with the steps it
+                    cites, is kept with the questions that turn was about. A message alone makes no question, and a
+                    call's `question` with nothing supposed is the purpose of its step: a research question is written
+                    down with a hypothesis, or on purpose (the page, `scimap_record_question`).
 
 A turn is read once (`READ_KEY`), so a question the person removes stays removed. No model is called here.
 """
@@ -31,6 +32,11 @@ MADE_BY_PAGE = ("run", "check", "next")
 SETUP = frozenset({"prepare", "quality", "subset", "gate", "gating", "normalize", "pca", "batch", "umap", "regions",
                    "name_groups"})
 _LOCK = threading.RLock()
+#: Said with a verdict. The page shows the verdict's word as it is: a lower reading reaches the page only as an objection
+#: somebody recorded, which holds the word at Weak until it is addressed.
+HOW_TO_READ = ("The page shows each verdict: the most the evidence carries, never more. To read one lower, record why: "
+               "scimap_record_question {kind: critique, hypothesis: id, text}; the page then says Weak. Each was written "
+               "down before the run, so its p-value stands alone. The table's adjusted p-values are for the other rows.")
 
 #: How a request leads up to its question: "can you check if", "I need to find out whether".
 _LEAD = re.compile(
@@ -53,8 +59,8 @@ def question_in(text) -> str | None:
     """The question a message asks, in its own words; None where none is found ("make the plot larger"). A question
     mark is read in any language, the words that lead up to a question in English alone.
 
-    Only for a turn whose calls named no question (`_keep`): the question on record is the one the model passed with
-    its call, in any language. The words are the person's, never turned around: "if CD8 is higher" stays a clause
+    Read to find a question already here that a message asks again (`_keep`), and for a run's own questions; a message
+    alone never makes a research question. The words are the person's, never turned around: "if CD8 is higher" stays a clause
     (turned into "Is CD8 higher?" by its first verb, "whether the cells that do express it are exhausted" came out
     as another question)."""
     said = " ".join(str(text or "").split())
@@ -143,7 +149,10 @@ class Expected:
         tests = [{"tool": tool, "params": self.params, "between": between, "only": only, "expect": one.get("expect"),
                   "group": one.get("group"), "row": as_named(notebook_id, one.get("row") or []),
                   "than": as_named(notebook_id, one.get("than") or [])} for one in hypotheses or ()]
-        self.question = _question_for(notebook_id, by, question, tests)
+        # A call's `question` with nothing supposed is the purpose of its step: it is tied to a question that is
+        # there, and never written down as a new one.
+        before = {q["id"] for q in questions.load(notebook_id)["questions"]}
+        self.question = _question_for(notebook_id, by, question, tests, make=bool(tests))
         if not self.question:
             return
         for one, test in zip(hypotheses or (), tests):
@@ -152,6 +161,10 @@ class Expected:
             except RunError as exc:
                 self.refused.append(f"“{one.get('text')}” was not written down: {exc.message}")
         self.ids = [i for i in self.ids if i]
+        if self.question not in before and not any(
+                q["hypotheses"] for q in questions.load(notebook_id)["questions"] if q["id"] == self.question):
+            questions.record(notebook_id, "remove", question=self.question)    # nothing it supposed could be written down
+            self.question = None
 
     def _own_question(self, questions, one, test, by) -> str:
         """The question a hypothesis is filed under: a follow-up about other cell types than the question's main
@@ -260,8 +273,10 @@ def second_look(notebook_id, ids) -> dict:
         less = _without(notebook_id, cells[-1], names, images) if images else None
         out[one] = _noticed(mine, less)
         said = _less_said(less) if less else None
-        if said != held.get("without"):
-            questions.without(notebook_id, one, said)
+        # Kept with the hypothesis: the page shows it beside a word that holds while nobody has recorded an objection.
+        kept = [{"id": d["id"], "text": d.get("short") or d["seen"]} for d in mine[:3]] or None
+        if said != held.get("without") or kept != held.get("noticed"):
+            questions.without(notebook_id, one, said, kept)
     return {k: v for k, v in out.items() if v}
 
 
@@ -297,13 +312,10 @@ def _told(notebook_id, ids, doubted) -> dict:
     from plexora.plugins.scimap.server import questions
 
     rows = {h["id"]: h for q in questions.ledger(notebook_id)["questions"] for h in q["hypotheses"]}
-    out = {"hypotheses": [{"text": rows[i]["text"], "verdict": rows[i]["word"], "why": rows[i]["said"],
+    out = {"hypotheses": [{"id": i, "text": rows[i]["text"], "verdict": rows[i]["word"], "why": rows[i]["said"],
                            **({"noticed": doubted[i]} if doubted.get(i) else {})} for i in ids if i in rows]}
     if any(rows[i]["status"] in ("supported", "against", "unsettled") for i in ids if i in rows):
-        out["how_to_read"] = ("A verdict is the most the evidence carries, and the page shows it. Say less where you have a "
-                              "reason, and record that as an objection (scimap_record_question); never more. Each was written "
-                              "down before the run, so its p-value stands by itself. The adjusted p-values in the table are for "
-                              "the rows nobody asked about.")
+        out["how_to_read"] = HOW_TO_READ
     return out
 
 
@@ -339,9 +351,9 @@ def _noticed(mine, less) -> dict | None:
     return {**said, "without_those_images": _less_said(less)} if less else said
 
 
-def _question_for(notebook_id, by, said, tests=()) -> str | None:
+def _question_for(notebook_id, by, said, tests=(), make=True) -> str | None:
     """The question `said` is (an id, or words): one that is there when it reads the same or has one of the same `tests`,
-    else a new one."""
+    else a new one (`make`), or None."""
     from plexora.plugins.scimap.server import questions
 
     said = " ".join(str(said or "").split())
@@ -358,7 +370,7 @@ def _question_for(notebook_id, by, said, tests=()) -> str | None:
         if found is None:
             same = next((h for h in (questions.tested_as(notebook_id, t) for t in tests) if h), None)
             found = next((q for q in held if same and q["id"] == same["question"]), None)
-        if found is None and re.fullmatch(r"q_[0-9a-f]+", said):
+        if found is None and (not make or re.fullmatch(r"q_[0-9a-f]+", said)):
             return None
         made = found["id"] if found else questions.record(
             notebook_id, "question", text=said, by={**who, "kind": "person"})["question"]
@@ -483,13 +495,8 @@ def _keep(notebook_id, turn, cells) -> None:
             if not _holds(notebook_id, again):
                 questions.answered(notebook_id, again, answer)
             return
-    if not held:
-        asked = question_in(turn["text"])
-        if not asked or not answer:
-            return
-        by = {"kind": "person", "conversation": mine[0], "turn": mine[1]}
-        made = _question_for(notebook_id, by, asked)
-        held = [q for q in questions.load(notebook_id)["questions"] if q["id"] == made]
+    # A message that was answered is not by that a research question: one is written down with what it supposes (a
+    # call's hypotheses), or on purpose (the page, scimap_record_question).
     for q in held:
         if answer:
             questions.answered(notebook_id, q["id"], answer)

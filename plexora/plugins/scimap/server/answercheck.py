@@ -453,7 +453,7 @@ def _noticed(notebook_id) -> list:
 #: A sentence that denies, supposes or asks: nothing is read from its words.
 _UNSURE = re.compile(r"\b(?:not?|nor|neither|never|if|whether|unless|without)\b|n't\b|\?\s*$", re.I)
 #: The page's words of a claim that holds, and of one that does not (yet).
-_UP, _DOWN = ("supported", "one_cohort"), ("weak", "too_little", "against", "mixed", "untested")
+_UP, _DOWN = ("supported", "one_cohort"), ("weak", "not_shown", "too_little", "against", "mixed", "untested")
 
 
 def _plain(sentence) -> str:

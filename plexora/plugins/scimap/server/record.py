@@ -33,7 +33,7 @@ WORDS_KEPT = 30
 #: Each part's own fields, kept as props of its node. The record's own props of these nodes are not the book's.
 FIELDS = {
     "question": ("by", "at", "state", "note", "answer", "turns"),
-    "claim": ("question", "role", "by", "at", "test", "ran", "error", "short", "earlier", "from_samples", "without"),
+    "claim": ("question", "role", "by", "at", "test", "ran", "error", "short", "earlier", "from_samples", "without", "noticed"),
     "assumption": ("hypothesis", "by", "at", "state", "note", "addressed_by", "addressed_at"),
 }
 #: A part's place in its book: also what tells the book's nodes from the record's others.
@@ -578,7 +578,7 @@ def _fields(h, facts) -> dict:
     should go), and then its words are not read; else its words with the notebook's own names."""
     from plexora.intelligence.record import identity
 
-    from plexora.plugins.scimap.server.questions import EITHER, MORE
+    from plexora.plugins.scimap.server.questions import MORE, NO_WAY, SAME
 
     test = h.get("test")
     vocabulary = {"markers": facts["markers"], "populations": facts["populations"], "levels": facts["levels"],
@@ -590,8 +590,9 @@ def _fields(h, facts) -> dict:
     up = test["expect"] in MORE
     if test["expect"] in ("closer_together", "farther_apart") and test["tool"] == "distance":
         up = not up  # closer is less of it
-    either = test["expect"] == EITHER
-    fields = {"subject": row[0], "object": row[1] if len(row) > 1 else "", "direction": "unknown" if either else "up" if up else "down",
+    either = test["expect"] in NO_WAY
+    way = "none" if test["expect"] == SAME else "unknown" if either else "up" if up else "down"
+    fields = {"subject": row[0], "object": row[1] if len(row) > 1 else "", "direction": way,
               "relation": "difference" if between else "proximity", "scope": scope}
     if between and either:
         scope.update(comparator=between["by"], unit=between.get("replicate") or facts["patient_column"] or facts["unit"])

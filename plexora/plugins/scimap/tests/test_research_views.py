@@ -31,13 +31,13 @@ FIRM = {"status": "weak", "reasons": ["single_group"]}
     ({"status": "supported"}, {"status": "mixed", "reasons": ["sign_disagreement"]}, False, "mixed"),
     ({"status": "against"}, None, False, "against"),
     ({"status": "unsettled", "row": ROW, "sign": 1, "q": .06}, None, False, "weak"),
-    # Close to the line, but the other way; or nowhere near it.
-    ({"status": "unsettled", "row": ROW, "sign": -1, "q": .06}, None, False, "too_little"),
-    ({"status": "unsettled", "row": {**ROW, "p": .6}, "sign": 1, "q": .6}, None, False, "too_little"),
+    # Close to the line, but the other way; or nowhere near it: a test ran and did not show it.
+    ({"status": "unsettled", "row": ROW, "sign": -1, "q": .06}, None, False, "not_shown"),
+    ({"status": "unsettled", "row": {**ROW, "p": .6}, "sign": 1, "q": .6}, None, False, "not_shown"),
     ({"status": "too_few"}, None, False, "too_little"), ({"status": "seen_first"}, None, False, "untested"),
     # The record never raises what did not hold here.
     ({"status": "unsettled", "row": {**ROW, "p": .6}, "sign": 1, "q": .6},
-     {"status": "supported", "reasons": ["independent_replication"]}, False, "too_little")])
+     {"status": "supported", "reasons": ["independent_replication"]}, False, "not_shown")])
 def test_the_careful_source_gives_the_word(verdict, record, held, word):
     assert shown_of(verdict, record, held=held) == word
     assert words.why(word, verdict, record, held=held)

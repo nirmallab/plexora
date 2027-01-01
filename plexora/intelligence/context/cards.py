@@ -40,7 +40,7 @@ DROPPED = {"lessons": "lesson", "others": "other question", "tasks": "task", "de
            "hypotheses": "hypothesis", "question": "line of the question"}
 #: The word every reader shows (`belief.shown`), said as the page says it.
 WORDS = {"supported": "Supported", "one_cohort": "Supported in one cohort", "weak": "Weak", "mixed": "Mixed",
-         "against": "Against", "too_little": "Too little data", "untested": "Not tested", "running": "Testing now",
+         "against": "Against", "not_shown": "Not shown", "too_little": "Too little data", "untested": "Not tested", "running": "Testing now",
          "outdated": "Out of date", "failed": "Did not run", "gone": "Step removed", "rejected": "Rejected"}
 
 

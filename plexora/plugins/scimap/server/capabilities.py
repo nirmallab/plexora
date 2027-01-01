@@ -535,8 +535,8 @@ def assistant_specs(Base, common):
         text: str = Field(description="One plain sentence.")
         row: list[str] = Field(description="What it is about, as named in the data: a cell type, a marker, or the two "
                                            "cell types of a pair.")
-        expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart", "different"] = Field(
-            description="different: no direction supposed, either way counts.")
+        expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart", "different", "same"] = Field(
+            description="different: either way. same: no difference.")
         group: str | None = Field(None, description="With `between`: the group that should be higher or lower.")
         than: list[str] | None = Field(None, description="Another row of the same result to hold `row` against, inside each "
                                                          "sample: [\"PD-1- CD8 T cell\", \"Macrophage\"], or the "
@@ -884,8 +884,8 @@ def assistant_specs(Base, common):
                                                           "tests by itself (interaction: against chance).")
         row: list[str] = Field(description="What the hypothesis is about, as named in the data: one cell type or "
                                            "marker, or the two cell types of a pair.")
-        expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart", "different"] = Field(
-            description="different: no direction supposed, either way counts.")
+        expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart", "different", "same"] = Field(
+            description="different: either way. same: no difference.")
         group: str | None = Field(None, description="With `between`: the group that should be higher or lower.")
         than: list[str] | None = Field(None, description="Another row of the same result to hold `row` against, inside each "
                                                          "sample.")
@@ -952,7 +952,7 @@ def assistant_specs(Base, common):
         out = questions.ledger(_data(inp)["notebook_id"])
         for q in out["questions"]:
             for h in q["hypotheses"]:
-                for key in ("effect", "tone", "sign", "held", "by"):
+                for key in ("effect", "tone", "sign", "held", "by", "since"):
                     h.pop(key, None)
         return out
 

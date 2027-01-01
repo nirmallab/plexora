@@ -16,7 +16,8 @@ The ids, and what each means (the host words them):
     weak         points that way, but not enough
     mixed        results disagree
     against      a test that could have shown it did not
-    too_little   the data cannot say, for example fewer than 3 patients in an arm
+    not_shown    a test ran on enough samples and did not show it; it is not ruled out
+    too_little   the data cannot say: fewer than 3 patients in an arm, or groups that are each their own batch
     untested     no step has looked at it
     running, outdated, failed, gone   what a step is doing: states of the work, not findings
     rejected     set aside by a person
@@ -27,7 +28,7 @@ A frozen claim keeps the word it had when a person froze it.
 from __future__ import annotations
 
 #: What the data says, as opposed to what a step is doing.
-FINDINGS = ("supported", "one_cohort", "weak", "mixed", "against", "too_little", "untested")
+FINDINGS = ("supported", "one_cohort", "weak", "mixed", "against", "not_shown", "too_little", "untested")
 #: Reasons of the record that keep a claim at weak.
 CAPS = ("assumption_open", "premise_untested", "premise_undermined", "unit_mismatch")
 #: A result this close to the line, going the way it was said to go, points that way.
@@ -64,11 +65,14 @@ def of(verdict, assessment=None, *, held=False, trend=0) -> str:
     if status == "against":
         return "mixed" if said in ("mixed", "supported") else "against"
     if status == "unsettled":
-        if (verdict.get("short") or [None])[0] == "design":
+        hold = (verdict.get("short") or [None])[0]
+        if hold == "design":
             return "too_little"  # however large: the groups cannot be told from their batches
-        if (verdict.get("short") or [None])[0] == "same_split":
+        if verdict.get("same"):
+            return "not_shown"  # no difference was supposed: a test that finds none shows nothing, and nothing leans to it
+        if hold == "same_split":
             return "weak"  # another column splits the samples the same way, and nobody said it is a batch
-        return "weak" if trend > 0 or near(verdict) else "too_little"
+        return "weak" if trend > 0 or near(verdict) else "not_shown"
     if said in ("mixed", "contradicted"):
         return "mixed"
     if held or reasons & set(CAPS):
@@ -81,7 +85,8 @@ def _alone(assessment) -> str:
     from evidence): the record's assessment alone."""
     status, reasons = (assessment or {}).get("status"), _names((assessment or {}).get("reasons"))
     return {"supported": "supported" if "independent_replication" in reasons else "one_cohort",
-            "contradicted": "against", "mixed": "mixed", "insufficient": "too_little",
+            "contradicted": "against", "mixed": "mixed",
+            "insufficient": "not_shown" if "nonsignificant_only" in reasons else "too_little",
             "weak": "one_cohort" if "single_group" in reasons and not reasons & set(CAPS) else "weak",
             }.get(status, "untested")
 

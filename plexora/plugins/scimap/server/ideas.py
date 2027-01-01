@@ -111,8 +111,8 @@ WRITE_SYSTEM = (
     "`summary`: 45 words at most, two or three sentences, on what the findings say about the tissue, the most "
     "important first: what the cells do and where they sit, as you would tell a colleague. Words before figures "
     "(\"about twice as often\", \"in every image\"): one figure in the whole summary at most, and only one the "
-    "findings give. No cell counts, no list of every finding. Say once, at the end, when these are trends in too "
-    "few samples to test. Say nothing the findings do not show.\n"
+    "findings give. No cell counts, no list of every finding. Claim no more than a finding's mark, or a "
+    "hypothesis's word, allows. Say nothing the findings do not show.\n"
     "`ideas`: three to five hypotheses worth testing next, the most useful first. An idea does not restate a "
     "finding. It is what could explain one, what else could give the same pattern (a technical artifact "
     "counts), or what it predicts elsewhere in this data. The person uses this list to "
@@ -415,6 +415,15 @@ def _words(text, most) -> str:
     return " ".join(str(text or "").split())[:most].strip()
 
 
+#: The ids a model was given for the findings, where it wrote them into a sentence: "(F3, F5)". A person never saw them.
+_IDS = re.compile(r"\s*[(\[]\s*F\d+(?:\s*(?:,|and|&)\s*F\d+)*\s*[)\]]")
+
+
+def _plain(text, most) -> str:
+    """A written sentence without the findings' ids: those are named in `findings`, and shown as the steps they are."""
+    return _words(_IDS.sub("", str(text or "")), most)
+
+
 def _quoted(quote, source) -> bool:
     """Whether a quote is in a source's own words: compared without case, spacing or punctuation."""
     def flat(text):
@@ -446,7 +455,7 @@ def kept_summary(text, allowed) -> tuple:
     hold. Such a figure is not shown to be wrong, only not found: it is named beside the summary, and nothing is cut."""
     from plexora.plugins.scimap.server.story import numbers
 
-    kept = _words(text, 520) or None
+    kept = _plain(text, 520) or None
     return kept, sorted(numbers(kept) - set(allowed)) if kept else []
 
 
@@ -467,7 +476,7 @@ def kept_ideas(said, found, notes, can, forms, known=()) -> list:
     names = {str(v).casefold(): str(v) for v in (column or {}).get("values") or ()}
     out = []
     for raw in (said or {}).get("ideas") or ():
-        text = _words(raw.get("text"), 260)
+        text = _plain(raw.get("text"), 260)
         if not text or any(alike(text, k) for k in have):
             continue
         basis = []
@@ -484,21 +493,21 @@ def kept_ideas(said, found, notes, can, forms, known=()) -> list:
                       and not s.get("between")), None) if tool else None
         if shape and a and b and raw.get("expect") in [w[0] for w in shape.get("ways") or ()]:
             declared = {"shape": shape["id"], "column": column["name"], "a": a, "b": b, "way": raw["expect"],
-                        "why": _words(raw.get("why"), 240)}
+                        "why": _plain(raw.get("why"), 240)}
         if tool and any(tools_of.get(c) == tool for c in basis):
             # The analysis its finding came from: only another pair of cell types is a new question to it.
             asks_new = declared and not any(frozenset((a, b)) in pairs_of.get(c, ()) for c in basis)
             if not asks_new:
                 tool, declared = None, None
-        needs = _words(raw.get("needs"), 200) or None
+        needs = _plain(raw.get("needs"), 200) or None
         if not tool and not needs:
             continue
         have.append(text)
         kind = raw.get("kind") if raw.get("kind") in KINDS else "prediction"
-        out.append({"id": idea_id(text), "text": text, "question": _words(raw.get("question"), 160) or text,
-                    "kind": kind, "why": _words(raw.get("why"), 260), "basis": basis,
+        out.append({"id": idea_id(text), "text": text, "question": _plain(raw.get("question"), 160) or text,
+                    "kind": kind, "why": _plain(raw.get("why"), 260), "basis": basis,
                     "sources": [s for s in dict.fromkeys(str(s) for s in raw.get("sources") or ()) if s in noted],
-                    "tool": tool, "shows": _words(raw.get("shows"), 200) if tool else None, "params": {},
+                    "tool": tool, "shows": _plain(raw.get("shows"), 200) if tool else None, "params": {},
                     "declared": declared, "needs": needs if not tool or needs else None, "by": "assistant"})
     return out[:MAX_IDEAS]
 

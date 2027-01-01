@@ -65,7 +65,11 @@ A run (`server/runs.py`) is the same loop, repeated in stretches.
 | A claim's own row given the page's word for one that holds, above its ceiling (unresolved: read from words, shown beside the answer) | the ceiling is the owner's decision |
 | An open objection, recorded by a person or the assistant, keeps a claim at "Weak" | somebody judged it; what the second look noticed is numbers and holds nothing by itself |
 | An untested premise keeps its conclusion at "Weak" | logic |
+| What the second look noticed in what a claim rests on is shown beside a word that holds ("Worth checking", with the numbers), until somebody records an objection or looks at it | a fact told beside the verdict is shown beside it; it lowers nothing |
 | Too few samples per arm gives "Too little data" | the test cannot run |
+| A test on enough samples that did not pass gives "Not shown" (near the line and the expected way: "Weak") | whether a test ran and passed is a fact; it is not ruled out |
+| A hypothesis of no difference (`expect: same`) reads "Against" when a difference passes, either way, and "Not shown" otherwise; never supported | a test that finds nothing shows nothing |
+| The Research page lists a question only with a hypothesis, or when a person or the assistant wrote it down on purpose | a step's purpose and a message are not research questions; nothing is read from their words |
 | Groups that are each their own batch give "Too little data", only for a column a person listed as a batch (the card's Batches line) | a person said what it is; the rest is logic |
 | Another column that splits the samples exactly as the groups do, which nobody said anything of, gives "Weak" and is named | read off the values, whatever the column is called; a person's list of batches that leaves it out lifts it |
 | A column that sits inside the groups (finer, several images a value) lowers nothing: the count is given | what it is (a patient, a block) is the model's to read, or a person's to say |
@@ -74,7 +78,11 @@ A run (`server/runs.py`) is the same loop, repeated in stretches.
 | A test counts only if written down before it ran | provenance |
 | Budgets, permissions, what needs a yes | safety and cost |
 
-The ceiling is one-way. The model may say less than the page's word, with a reason, and never more.
+The ceiling is one-way. The model may say less than the page's word, with a reason, and never more. A lower reading reaches
+the page as an objection: the reply to a declared test gives each hypothesis's id and says so (`asked.HOW_TO_READ`),
+the assistant records it with `scimap_record_question` (kind `critique`), and every place that shows the claim (the
+question's row, the study's home, the map, "In short", what the ideas' writer is shown) reads the one word of
+`questions.ledger`.
 
 ## What changed, by rule
 
