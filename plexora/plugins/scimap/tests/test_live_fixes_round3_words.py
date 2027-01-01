@@ -62,16 +62,18 @@ def test_a_lower_reading_the_assistant_records_is_the_word_everywhere(world):  #
     made_ = questions.record(world.id, "critique", hypothesis=hid, by={"kind": "assistant", "conversation": "cv_1", "turn": 1},
                              text="The gap most likely reflects mislabeled cells.")
     now = _everywhere(world, hid)
-    assert now["row"]["word"] == now["claim"]["word"] == "Weak" and now["node"]["word"] == "Weak"
+    assert now["row"]["word"] == now["claim"]["word"] == "Weak"
+    # The Research page and its map say the same lower reading in the page's word.
+    assert now["row"]["page"] == now["claim"]["page"] == now["node"]["word"] == "Hint"
     assert now["established"] == [], "what the assistant reads lower is not listed as established"
     assert "(weak)" in now["digest"] and "supported" not in now["digest"].split("ASKED:")[1]
-    assert now["short"]["note"].startswith("Macrophages are fewer in the responder arm: weak.")
+    assert now["short"]["note"].startswith("Macrophages are fewer in the responder arm: hint.")
     assert now["row"]["reason"] == "The test holds, but something that could explain it away is still open."
     # Addressed: the word returns to the most the evidence carries.
     questions.record(world.id, "addressed", critique=made_["critique"], note="Looked at the cells: they are macrophages.")
     back = _everywhere(world, hid)
     assert back["row"]["shown"] == back["established"][0]["badge"]["shown"] == "one_cohort"
-    assert back["node"]["word"] == "Supported in one cohort" and back["row"]["mark"] is None
+    assert back["row"]["word"] == "Supported in one cohort" and back["row"]["mark"] is None
 
 
 def test_what_was_noticed_stands_beside_a_word_that_holds_until_somebody_judges_it(world, monkeypatch):  # noqa: F811
@@ -86,7 +88,7 @@ def test_what_was_noticed_stands_beside_a_word_that_holds_until_somebody_judges_
     mark = {"word": "Worth checking", "tone": "warn", "text": DOUBT["short"]}
     assert now["row"]["shown"] == "one_cohort" and now["row"]["mark"] == mark
     assert now["established"] == [] and now["claim"]["mark"] == mark, "a marked claim is not listed as established"
-    assert now["node"] == {**now["node"], "word": "Supported in one cohort \u00b7 Worth checking", "tone": "warn", "said": DOUBT["short"]}
+    assert now["node"] == {**now["node"], "word": "Hint \u00b7 Worth checking", "tone": "warn", "said": DOUBT["short"]}
     assert f"noticed: {DOUBT['short']}" in now["digest"] and DOUBT["short"] in now["short"]["note"]
     # An objection is somebody's judgment of it: the word says so, and the mark has done its work.
     made_ = questions.record(world.id, "critique", hypothesis=hid, text="The macrophages may be mislabeled tumor cells.")
@@ -125,7 +127,7 @@ def test_a_summary_written_before_a_word_changed_gives_way_to_the_steps_own_line
     monkeypatch.setattr(ideas, "load", lambda nb: {**book, "summary": written, "made": {"key": ideas.key(found), "at": time.time() - 1}})
     questions.record(world.id, "critique", hypothesis=hid, text="The gap may be mislabeled cells.")
     short = world.get("/questions?findings=1").json["ledger"]["findings"]["short"]
-    assert short["by"] == "steps" and "held up" not in short["text"] and ": weak." in short["note"]
+    assert short["by"] == "steps" and "held up" not in short["text"] and ": hint." in short["note"]
 
 
 # -- a hypothesis of no difference ------------------------------------------------------------------
@@ -184,7 +186,9 @@ def test_a_test_on_enough_samples_that_found_nothing_is_not_too_little_data(worl
     assert shown_of({"status": "unsettled", "row": row, "sign": 1, "q": .9}) == "not_shown"
     assert shown_of({"status": "too_few"}) == "too_little"
     assert shown_of({"status": "unsettled", "row": row, "sign": 1, "q": .9, "short": ["design", "Each arm is its own batch."]}) == "too_little"
-    assert words.badge("not_shown") == {"shown": "not_shown", "word": "Not shown", "tone": words.SHOWN["too_little"][1]}
+    assert words.badge("not_shown") == {"shown": "not_shown", "word": "Not shown", "tone": words.SHOWN["too_little"][1],
+                                        "page": "No difference seen", "page_tone": "plain",
+                                        "tip": "A test ran and did not show it. It is not ruled out"}
     assert words.why("not_shown", {"status": "unsettled", "row": row}) == "A test ran and did not show it. It is not ruled out."
     assert words.why("too_little", {"status": "too_few"}) == "Too few samples to test it."
     assert set(words.SHOWN) >= set(words.FINDINGS) == set(words.ORDER) == set(words.MEANS) - {"rejected"}
@@ -225,9 +229,9 @@ def test_a_written_idea_never_shows_the_ids_of_the_findings():
     found = [{"cell_id": f"c_{i}", "title": f"Finding {i}", "tool": "composition", "pair": None} for i in range(1, 6)]
     said = {"ideas": [{"text": "Mast cells gather around vessels [F3].", "question": "Do mast cells gather around vessels (F3)?",
                        "kind": "mechanism", "why": "Mast and endothelial cells are the two most common types (F3, F5), so it is plausible.",
-                       "findings": ["F3", "F5"], "sources": [], "tool": "interaction", "shows": "More often than chance (F3 and F5).",
-                       "a": "", "b": "", "expect": "", "needs": ""}]}
-    idea, = ideas.kept_ideas(said, found, [], {"interaction"}, {"types": [], "shapes": []})
+                       "findings": ["F3", "F5"], "if_so": "More often than chance (F3 and F5).", "search": "mast cells vessels",
+                       "needs": ""}]}
+    idea, = ideas.kept_ideas(said, found)
     assert idea["basis"] == ["c_3", "c_5"]
     assert idea["why"] == "Mast and endothelial cells are the two most common types, so it is plausible."
     assert not [v for v in (idea["text"], idea["question"], idea["why"], idea["shows"]) if "F3" in v or "F5" in v]
@@ -239,9 +243,9 @@ def test_the_lines_in_short_never_say_more_than_the_page_s_word():
     finding = {"title": "Tumor cell is higher in untreated than in treated", "strength": "tested", "over": "11 patients",
                "pair": None, "groups": {"of": "untreated"}, "hypotheses": []}
     assert story.in_short([finding])["note"] is None
-    weak = {"text": "Treated patients have fewer tumor cells.", "word": "Weak", "tone": "plain", "mark": None}
-    assert story.in_short([{**finding, "hypotheses": [weak]}])["note"] == "Treated patients have fewer tumor cells: weak."
-    marked = {**weak, "word": "Supported in one cohort", "tone": "good", "mark": words.noticed(["42% of Tumor look like Fibroblast."])}
+    weak = {"text": "Treated patients have fewer tumor cells.", **words.badge("weak"), "mark": None}
+    assert story.in_short([{**finding, "hypotheses": [weak]}])["note"] == "Treated patients have fewer tumor cells: hint."
+    marked = {**weak, **words.badge("one_cohort"), "mark": words.noticed(["42% of Tumor look like Fibroblast."])}
     assert story.in_short([{**finding, "hypotheses": [marked]}])["note"] == \
-        "Treated patients have fewer tumor cells: supported in one cohort, worth checking. 42% of Tumor look like Fibroblast."
-    assert story.in_short([{**finding, "hypotheses": [{**weak, "word": "Supported in one cohort", "tone": "good"}]}])["note"] is None
+        "Treated patients have fewer tumor cells: hint, worth checking. 42% of Tumor look like Fibroblast."
+    assert story.in_short([{**finding, "hypotheses": [{**weak, **words.badge("one_cohort")}]}])["note"] is None

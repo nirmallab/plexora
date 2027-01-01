@@ -447,7 +447,7 @@ def _idea_node(notebook_id, idea_id) -> str:
 
 #: An idea's own fields, kept as they are on its node; `basis` is kept as `steps`, `by` as `written_by` and `kind`
 #: as the node's kind.
-IDEA_FIELDS = ("question", "why", "tool", "shows", "params", "declared", "needs", "sources")
+IDEA_FIELDS = ("question", "why", "tool", "shows", "params", "declared", "needs", "sources", "earlier", "about")
 #: Everything an idea's node keeps of the notebook's ideas: where it sits in each list, and what was done with it.
 IDEA_PROPS = (*IDEA_FIELDS, "steps", "written_by", "hypothesis", "listed", "dismissed", "past", "started")
 #: The notebook's ideas that are memory: kept on the nodes, never in the notebook's meta.

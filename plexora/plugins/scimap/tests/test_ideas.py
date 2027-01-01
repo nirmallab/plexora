@@ -1,5 +1,5 @@
 """What the steps found, said plainly (server/story.py), and the ideas that lead on from it (server/ideas.py):
-the analyses not run yet (free), then papers, then two cheap readings and one writing call. Only a model words an
+the analyses not run yet (free), then papers, then three cheap readings and one writing call. Only a model words an
 idea. Nothing here reaches a network."""
 
 from __future__ import annotations
@@ -92,18 +92,15 @@ def test_a_query_carries_biology_words_only():
     assert ideas.clean_query("beta cells in lung a islets", private={"lung a"}) is None
 
 
-def test_a_note_needs_its_papers_own_words():
+def test_what_a_paper_is_said_to_report_needs_its_own_words():
     sources = {"s1": {"id": "s1", "title": "Islets", "text": "CD8 T cells reside in the exocrine pancreas of donors."}}
-    found = [_found("x")]
-    said = {"kept": [{"source": "s1", "finding": "F1", "says": "They sit outside islets.",
-                      "quote": "reside in the exocrine pancreas"},
-                     {"source": "s1", "finding": "F1", "says": "Twice.", "quote": "reside in the exocrine pancreas"},
-                     {"source": "s9", "finding": "F1", "says": "Not a paper found.", "quote": "reside in the exocrine"}]}
-    note, = ideas.kept_notes(said, sources, found)
-    assert note["source"] == "s1" and note["cell"] == "c1"
-    for note in said["kept"]:
-        note["quote"] = "words the paper never wrote at all"
-    assert ideas.kept_notes(said, sources, found) == []
+    said = {"earlier": "known", "source": "s1", "says": "They sit outside islets.", "quote": "reside in the exocrine pancreas"}
+    kept = ideas.kept_earlier(said, ["s1"], sources)
+    assert kept["label"] == "known" and kept["source"] == "s1" and kept["says"] == "They sit outside islets."
+    # A paper that was not read for this card says nothing of it, whatever the reply names.
+    assert ideas.kept_earlier({**said, "source": "s9"}, ["s1"], sources)["label"] == "not_in"
+    said["quote"] = "words the paper never wrote at all"
+    assert ideas.kept_earlier(said, ["s1"], sources) == {"label": "not_in", "n": 1, "source": None, "says": None, "adds": None}
 
 
 def test_a_summary_is_kept_as_written_and_a_figure_the_findings_lack_is_named():
@@ -116,30 +113,49 @@ def test_a_summary_is_kept_as_written_and_a_figure_the_findings_lack_is_named():
 
 def test_a_written_idea_is_held_to_the_notebook():
     found = [_found("CD8 T cells and Beta cells keep apart", pair={"a": "CD8 T cell", "b": "Beta cell", "effect": -1})]
-    notes = [{"source": "s1", "says": "x", "cell": "c1"}]
     forms = {"types": [{"name": "phenotype", "values": ["CD8 T cell", "Beta cell", "Macrophage"]}],
              "shapes": [{"id": "neighbors", "tool": "interaction", "pair": True,
                          "ways": [["more", "more than chance"], ["less", "less than chance"]]}]}
+    idea = lambda text, **more: {"question": text[:-1] + "?", "text": text, "kind": "mechanism", "why": "w", "if_so": "s",  # noqa: E731
+                                 "findings": ["F1"], "search": "cells islets pancreas immune", "needs": "", **more}
     said = {"ideas": [
-        {"text": "Beta cells keep apart from CD8 T cells.", "tool": "distance", "findings": ["F1"]},          # a finding again
-        {"text": "CD8 T cells live in exocrine tissue outside the islets.", "tool": "hotspots", "findings": ["F1"],
-         "sources": ["s1", "s7"], "kind": "mechanism", "why": "w", "shows": "s"},
-        {"text": "Islet edges hold the few CD8 T cells that touch beta cells.", "tool": "interaction",
-         "findings": ["F1"], "a": "cd8 t cell", "b": "beta cell", "expect": "less"},                          # the same test
-        {"text": "Macrophages stand between the two.", "tool": "interaction", "findings": ["F1"],
-         "a": "macrophage", "b": "Beta cell", "expect": "more"},                                              # another pair
-        {"text": "It is a new and unexplored thing entirely.", "tool": "nothing_here"},                        # leads nowhere
-        {"text": "Dendritic cells reach islets at the first time point of a novel course.", "tool": "hotspots"}]}
-    kept = ideas.kept_ideas(said, found, notes, {"hotspots", "interaction", "distance"}, forms,
-                            known=["Do macrophages gather near vessels?"])
+        idea("Beta cells keep apart from CD8 T cells."),                                   # a finding again
+        idea("CD8 T cells live in exocrine tissue outside the islets."),
+        idea("Islet edges hold the few CD8 T cells that touch beta cells."),               # matched to the same test
+        idea("Macrophages stand between the two."),                                        # matched to another pair
+        idea("It is a new and unexplored thing entirely.", findings=[]),                   # matched to nothing
+        idea("Dendritic cells reach islets at the first time point of a novel course.", findings=[])]}
+    drafted = ideas.kept_ideas(said, found, known=["Do macrophages gather near vessels?"])
+    # Written as biology: no analysis is named yet, and what a finding already says is not an idea.
+    assert len(drafted) == 5 and all(i["tool"] is None and i["search"] for i in drafted)
+    match = {"ideas": [
+        {"idea": "I1", "tool": "hotspots", "earlier": "known", "source": "s1", "quote": "reside in the exocrine pancreas",
+         "says": "They sit outside islets.", "adds": "Here it can be counted."},
+        {"idea": "I2", "tool": "interaction", "a": "cd8 t cell", "b": "beta cell", "expect": "less"},
+        {"idea": "I3", "tool": "interaction", "a": "macrophage", "b": "Beta cell", "expect": "more"},
+        {"idea": "I4", "tool": "nothing_here"},
+        {"idea": "I5", "tool": "hotspots"}]}
+    sources = {"s1": {"id": "s1", "title": "Islets", "text": "CD8 T cells reside in the exocrine pancreas of donors."}}
+    read = {drafted[0]["id"]: ["s1"]}
+    can = {"hotspots", "interaction", "distance"}
+    kept = ideas.matched(drafted, match, found, read, sources, can, forms)
     # No idea is dropped for a word in it.
     assert [i["tool"] for i in kept] == ["hotspots", "interaction", "hotspots"] and "first time point" in kept[2]["text"]
     assert kept[0]["sources"] == ["s1"] and kept[0]["basis"] == ["c1"] and kept[0]["by"] == "assistant"
+    assert kept[0]["earlier"]["label"] == "known" and kept[2]["earlier"] is None and "search" not in kept[0]
     assert kept[1]["declared"]["a"] == "Macrophage" and kept[1]["declared"]["way"] == "more"
     assert kept[1]["declared"]["shape"] == "neighbors"
     # The form a pair fills is the notebook's own for that analysis: without one nothing is declared, and the
     # analysis its finding came from leads nowhere new.
-    assert ideas.kept_ideas({"ideas": [said["ideas"][3]]}, found, notes, {"interaction"}, {**forms, "shapes": []}) == []
+    assert ideas.matched([drafted[2]], {"ideas": [{**match["ideas"][2], "idea": "I1"}]}, found, {}, {}, {"interaction"},
+                         {**forms, "shapes": []}) == []
+    # A model that copies an idea's words where its id was asked for is read in the order it answered.
+    copied = {"ideas": [{**m, "idea": drafted[n]["question"]} for n, m in enumerate(match["ideas"])]}
+    assert [i["tool"] for i in ideas.matched(drafted, copied, found, read, sources, can, forms)] == ["hotspots", "interaction", "hotspots"]
+    # What cannot be tested here stays when it says what is missing.
+    needs = ideas.kept_ideas({"ideas": [idea("The T cells that stay out recognize no islet antigen.", needs="T cell receptor sequencing.")]}, found)
+    kept = ideas.matched(needs, {"ideas": [{"idea": "I1", "tool": ""}]}, found, {}, {}, can, forms)
+    assert kept[0]["needs"] == "T cell receptor sequencing" and kept[0]["tool"] is None
 
 
 # -- in a notebook --------------------------------------------------------------------------------
@@ -164,7 +180,7 @@ def _written(notebook_id, cell, tool="neighborhoods", text="The two types live i
     """An idea as a round of thinking keeps it, for the findings as they are now."""
     idea = {"id": ideas.idea_id(text), "text": text, "question": "Do they live in separate zones?", "kind": "mechanism",
             "why": "w", "basis": [cell], "sources": [], "tool": tool, "shows": "s", "params": {}, "declared": None,
-            "needs": None, "by": "assistant"}
+            "needs": None, "earlier": None, "by": "assistant"}
 
     def keep(book):
         book["ideas"] = [idea]
@@ -215,7 +231,7 @@ def test_an_idea_set_aside_or_taken_up_is_not_offered_again(world, quiet):  # no
 
 
 class _Scripted:
-    """The three calls of a round, answered from a list."""
+    """The calls of a round, answered from a list."""
 
     replies: list = []
     asked: list = []
@@ -224,49 +240,87 @@ class _Scripted:
         self.n, self.charged, self.served = 0, 0, []
 
     def ask(self, task, system, prompt, schema_, max_tokens, capability="text_routine"):
-        type(self).asked.append((task, prompt))
+        type(self).asked.append((task, system, prompt))
         self.n += 1
         self.charged += 100_000
         self.served.append({"task": task, "model": "m", "credits": 0.1, "in": 1, "out": 1})
         return type(self).replies.pop(0)
 
 
-def test_a_paid_round_is_three_calls_and_what_it_writes_is_checked(world, monkeypatch):  # noqa: F811
+def test_a_paid_round_is_four_calls_and_what_it_writes_is_checked(world, monkeypatch):  # noqa: F811
     monkeypatch.setattr(story, "ALPHA", 1.0)
     mine, _ = demo_cohort.step(world.id, "interaction")
     found = story.leading(story.highlights(world.id), 9)
     pair = next(h for h in found if h["pair"] and h["pair"]["a"] != h["pair"]["b"])
     paper = {"id": "src_1", "title": "Where the cells sit", "year": 2020, "venue": "J", "url": "https://doi.org/x",
              "text": "the two cell types occupy separate zones of the tissue in every donor", "cited_by": 9}
+    searched = []
+
+    def search(notebook_id, queries):
+        searched.extend(queries)
+        return {"src_1": dict(paper)}, ["src_1"], None
+
     monkeypatch.setattr(ideas, "searching", lambda: (True, None))
     monkeypatch.setattr(ideas, "can_pay", lambda: True)
-    monkeypatch.setattr(ideas, "_search", lambda notebook_id, queries: ({"src_1": paper}, ["src_1"], None))
+    monkeypatch.setattr(ideas, "_search", search)
     monkeypatch.setattr(ideas, "_Calls", _Scripted)
+    write = {"summary": "The cell types keep to their own areas. It is 12345 times sure.", "titles": [],
+             "ideas": [{"question": "x?", "text": pair["title"] + ".", "kind": "mechanism", "why": "w", "if_so": "s",
+                        "findings": ["F1"], "search": "immune cells tissue zones", "needs": ""},
+                       {"question": "Do the two types live in separate zones?", "kind": "mechanism",
+                        "text": "The two types live in separate zones of the tissue, not side by side.", "why": "w",
+                        "if_so": "each zone would hold one of the two.", "findings": ["F1"],
+                        "search": "immune cell zones tissue exclusion", "needs": ""},
+                       {"question": "Is it the staining?", "text": "One staining batch holds all images of one kind.",
+                        "kind": "confounder", "why": "w", "if_so": "s", "findings": ["F1"],
+                        "search": "staining batch multiplexed imaging", "needs": ""}]}
+    match = {"ideas": [{"idea": "I1", "tool": "neighborhoods", "a": "", "b": "", "expect": "", "earlier": "known",
+                        "source": "src_1", "quote": "occupy separate zones of the tissue",
+                        "says": "The two types live in separate zones.", "adds": "Here it is seen in each image."},
+                       {"idea": "I2", "tool": "", "a": "", "b": "", "expect": "", "earlier": "none", "source": "",
+                        "quote": "", "says": "", "adds": ""}]}
     _Scripted.asked = []
     _Scripted.replies = [
-        {"queries": ["immune cell tissue zones exclusion", "x"], "tissue": ""},
-        {"kept": [{"source": "src_1", "finding": "F1", "says": "The two types live in separate zones.",
-                   "quote": "occupy separate zones of the tissue"}]},
-        {"summary": "The cell types keep to their own areas. It is 12345 times sure.",
-         "ideas": [{"text": pair["title"] + ".", "tool": "neighborhoods", "findings": ["F1"]},
-                   {"text": "The two types live in separate zones of the tissue, not side by side.", "kind": "mechanism",
-                    "tool": "neighborhoods", "findings": ["F1"], "sources": ["src_1"], "why": "w", "shows": "s"}]}]
+        {"queries": [{"finding": "F1", "query": "immune cell tissue zones exclusion"}, {"finding": "F1", "query": "x y z w"},
+                     {"finding": "F2", "query": "immune cell tissue zones exclusion"}], "tissue": "human tonsil"},
+        {"findings": [{"finding": "F1", "earlier": "known", "source": "src_1", "says": "It was reported.",
+                       "quote": "words this paper does not hold at all"}]},
+        write, match]
     out = ideas.think(world.id, pay=True)
-    assert out["made"] and out["problem"] is None and out["ideas"] == 1
-    assert [t for t, _ in _Scripted.asked] == [ideas.TASK_READ, ideas.TASK_READ, ideas.TASK_WRITE]
+    assert out["made"] and out["problem"] is None and out["ideas"] == 2
+    assert [t for t, _, _ in _Scripted.asked] == [ideas.TASK_READ, ideas.TASK_READ, ideas.TASK_WRITE, ideas.TASK_READ]
     # The model reads a bounded digest: findings and verdicts, never an image name.
-    digest = _Scripted.asked[2][1]
+    digest = _Scripted.asked[2][2]
     assert "F1" in digest and len(digest) < 6000
+    # Ideas are written from the biology alone: the analyses that can run are shown to the matching call only.
+    assert "CAN RUN HERE" not in digest and "neighborhoods:" not in digest and "CAN RUN HERE" in _Scripted.asked[3][2]
+    # One search for each finding asked about and one for each idea; a query asked twice in a round is sent once.
+    assert searched == ["immune cell tissue zones exclusion", "immune cell zones tissue exclusion", "staining batch multiplexed imaging"]
     book = ideas.load(world.id)
     # The summary stays as written; the figure the findings do not hold is named beside it.
     assert book["summary"]["text"] == "The cell types keep to their own areas. It is 12345 times sure."
     assert book["summary"]["unresolved"] == ["12345"]
-    assert book["made"]["paid"] and len(book["made"]["calls"]) == 3 and book["made"]["notes"] == 1
+    assert book["made"]["paid"] and len(book["made"]["calls"]) == 4 and book["made"]["notes"] == 1
+    assert book["tissue"] == "human tonsil" and book["made"]["searches"] == 3
     said = _ledger(world, "?ideas=1&findings=1")
     written = [i for i in said["ideas"]["ideas"] if i["by"] == "assistant"]
     assert len(written) == 1 and written[0]["known"][0]["title"] == "Where the cells sit"
+    assert written[0]["earlier"]["word"] == "Known" and written[0]["earlier"]["paper"]["url"] == "https://doi.org/x"
     assert said["findings"]["short"]["by"] == "assistant" and "Not in the findings: 12345." in said["findings"]["short"]["note"]
     assert [i["test"]["tool"] for i in said["ideas"]["ideas"]] == ["neighborhoods"]
+    # A quote its paper does not hold: the finding says how many papers were read, and no more.
+    assert [e["word"] for e in said["ideas"]["earlier"].values()] == ["Not in 1 paper read"] * len(said["ideas"]["earlier"])
+    assert said["ideas"]["earlier"]
+    # The artifact is no idea to follow: it stands on the card of the finding it doubts.
+    assert [c["kind"] for c in said["ideas"]["checks"]] == ["confounder"]
+    cards = said["research"]
+    assert [s["id"] for s in cards["ideas"]["sections"]] == ["known"]
+    assert any(k.get("idea") == said["ideas"]["checks"][0]["id"] for c in cards["findings"] for k in c["checks"])
+    # Asked again with the same findings, nothing is looked up twice for them.
+    _Scripted.asked, _Scripted.replies, searched[:] = [], [write, match], []
+    ideas.think(world.id, pay=True)
+    assert [t for t, _, _ in _Scripted.asked] == [ideas.TASK_WRITE, ideas.TASK_READ]
+    assert "immune cell tissue zones exclusion" not in searched[:1] or len(searched) <= 2
 
 
 def test_a_cohort_of_hundreds_costs_what_four_images_do():

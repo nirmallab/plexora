@@ -36,7 +36,8 @@ class Mind:
 
         request = body.get("request") or body
         system = json.dumps(request.get("system"))
-        who = ("queries" if "You help a biologist find papers" in system else "screen" if "You screen papers" in system
+        who = ("queries" if "You help a biologist find what is already known" in system
+               else "screen" if "You check what is already known" in system
                else "ideas" if "reading a colleague's analysis" in system
                else "reviewer" if demo_assistant.REVIEWER in system else "analyst")
         self.asked.append(who)
@@ -45,11 +46,11 @@ class Mind:
             self.waiting.set()
             self.go.wait(60)
         if who == "queries":
-            return Reply(json.dumps({"queries": ["macrophage tumor response tissue"], "tissue": ""}))
+            return Reply(json.dumps({"queries": [{"finding": "F1", "query": "macrophage tumor response tissue"}], "tissue": ""}))
         if who == "screen":
-            return Reply(json.dumps({"kept": []}))
+            return Reply(json.dumps({"findings": []}))
         if who == "ideas":
-            return Reply(json.dumps({"summary": "Macrophages are rarer in responders.", "ideas": []}))
+            return Reply(json.dumps({"summary": "Macrophages are rarer in responders.", "titles": [], "ideas": []}))
         return self.inner(packet, body)
 
 
