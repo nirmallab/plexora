@@ -54,6 +54,27 @@ def _tested(notebook_id) -> set:
     return {s["cell_id"] for q in questions.ledger(notebook_id)["questions"] for h in q["hypotheses"] for s in h["steps"]}
 
 
+#: The page words of a hypothesis whose test found nothing.
+NOTHING = ("not_shown", "too_little", "untested")
+
+
+def _found_nothing(notebook_id, cell_id) -> bool:
+    """Whether a tested step showed nothing: no row of its table passes, and every hypothesis resting on it reads as not
+    shown. Such a draft has no finding to overstate (calling the groups alike is the answer check's), and reading it
+    cost 4 to 9 more steps for the same answer in three test rounds (2027-01-01). Unknown counts as something."""
+    from plexora.plugins.scimap.server import notebooks, questions
+
+    try:
+        contract = (notebooks.summary(notebook_id, cell_id).get("contract") or {})
+        if contract.get("passing") != 0:
+            return False
+        words = [h.get("shown") for q in questions.ledger(notebook_id)["questions"] for h in q["hypotheses"]
+                 if any(s["cell_id"] == cell_id for s in h["steps"])]
+        return all(w in NOTHING for w in words)
+    except Exception:  # noqa: BLE001 -- not known: read it
+        return False
+
+
 def due(notebook_id, text, made, reach=(), again=False) -> list:
     """The step numbers behind a conclusion the draft draws from new evidence. `made`: the steps of this turn, or with
     `again` the ones made since this turn's answer was last read: it is read a second time only when one of them
@@ -69,7 +90,7 @@ def due(notebook_id, text, made, reach=(), again=False) -> list:
             behind.append(n)
     for n in behind:
         cell = cells[n - 1]
-        if cell["id"] not in (made or ()):
+        if cell["id"] not in (made or ()) or _found_nothing(notebook_id, cell["id"]):
             continue
         if cell["id"] in tested or not again and (n in reach or cell.get("tool") == "python"):
             return behind

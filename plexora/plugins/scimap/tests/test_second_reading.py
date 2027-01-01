@@ -84,3 +84,20 @@ def test_a_reading_that_fails_holds_nothing_back(world, brain, monkeypatch):  # 
     said = world.settled(world.ask(ASK))
     assert "revising" not in kinds(said) and "error" not in kinds(said)
     assert assistant.profile(world.id).answer_retries == assistant.SENT_BACK
+
+
+def test_a_test_that_found_nothing_is_not_read_a_second_time(monkeypatch):
+    """Three test rounds: a null with its limits stated was read, 4 to 9 more steps ran, and the answer said the same."""
+    from plexora.plugins.scimap.server import notebooks, questions, review
+
+    passing, word = {"n": 0}, {"w": "not_shown"}
+    monkeypatch.setattr(notebooks, "summary", lambda nb, cell: {"contract": {"passing": passing["n"], "tested": True}})
+    monkeypatch.setattr(questions, "ledger", lambda nb: {"questions": [{"hypotheses": [
+        {"shown": word["w"], "steps": [{"cell_id": "c1"}]}]}]})
+    assert review._found_nothing("nb", "c1")
+    passing["n"] = 2
+    assert not review._found_nothing("nb", "c1")          # a row passes: there is a finding to read
+    passing["n"], word["w"] = 0, "weak"
+    assert not review._found_nothing("nb", "c1")          # a word held down is still a word
+    monkeypatch.setattr(notebooks, "summary", lambda nb, cell: {"contract": {}})
+    assert not review._found_nothing("nb", "c1")          # not known: read it
