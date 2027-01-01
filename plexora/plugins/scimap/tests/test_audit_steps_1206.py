@@ -208,10 +208,17 @@ def test_the_notebook_and_its_data_are_behind_one_cog():
     assert bar.count("sm-nb-menu") == 1 and 'icon("cog", "sm")' in bar and "saveDataDialog" not in bar
     menu = js[js.index("        notebookMenu(anchor) {"):js.index("        dataChoice() {")]
     for said in ("Notebooks", "New notebook", "On this data", "On other data…", "Save data…", "Rename", "Duplicate", "Delete", "Import notebook",
-                 "Export notebook", "Change results folder…", "Restore deleted steps"):
+                 "Export notebook", "Change results folder…", "Settings…", "Restore deleted steps"):
         assert f'"{said}"' in menu, said
     # The lists it opens in place are out of reach while they are closed.
     assert 'toggleAttribute("inert", !on)' in menu
+
+
+def test_the_data_tools_always_carry_their_names():
+    """View data, ROIs and Subsets are never icons alone, however narrow the window (owner, 2026-12-31)."""
+    css = (STATIC / "scimap.css").read_text(encoding="utf-8")
+    for rule in re.findall(r"([^{}]*sm-tbtn-label[^{}]*)\{([^{}]*)\}", css):
+        assert "display: none" not in rule[1], rule[0]
 
 
 def test_no_blue_rings_on_the_notebook_page():
@@ -222,7 +229,8 @@ def test_no_blue_rings_on_the_notebook_page():
         start = text.index(selector + " {")
         return text[start:text.index("}", start)]
 
-    for selector in (".sm-view.is-picked", ".sm-cell.is-configure", ".sm-cell.is-flash", ".sm-menu-item.is-current",
+    assert ".sm-view.is-picked {" not in css      # the chosen plot has no frame of its own (owner, 2026-12-31)
+    for selector in (".sm-cell.is-configure", ".sm-cell.is-flash", ".sm-menu-item.is-current",
                      '.sm-format[aria-checked="true"]', ".sm-input:focus", ".sm-search:focus-within",
                      ".sm-chip-btn.is-open"):
         body = rule(css, selector)

@@ -2357,8 +2357,8 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
 .sm-nbm-btn:disabled { cursor: default; opacity: 0.45; }
 .sm-nbm-part.is-three { display: grid; gap: 4px; grid-template-columns: repeat(3, 1fr); }
 .sm-nbm-part.is-three > .sm-nbm-item { gap: 8px; justify-content: center; padding: 0 6px; }
-.sm-nbm-part.is-files { display: grid; grid-template-columns: 1fr 1fr; }
-.sm-nbm-item.is-wide { grid-column: 1 / -1; }
+/* The wider column holds "Change results folder…" whole. */
+.sm-nbm-part.is-files { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); }
 /* A row's list opens under it, on a quiet ground behind a rule; long ones scroll. */
 .sm-nbm-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 220ms cubic-bezier(0.2, 0, 0, 1); }
 .sm-nbm-fold.is-open { grid-template-rows: 1fr; }
@@ -3256,20 +3256,10 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
     transition: border-color var(--sm-fast) var(--sm-ease), box-shadow var(--sm-fast) var(--sm-ease);
 }
 
-/* The plot the sidebar customizes: a dark edge and a soft ring ("selection is a tint and a dark mark, never a
-   blue ring", as in the sidebar). */
-.sm-view.is-picked {
-    border-color: #9aa3b2;
-    box-shadow: 0 0 0 3px rgba(58, 68, 89, 0.10);
-}
-
+/* The plot the sidebar customizes has no frame of its own (owner, 2026-12-31): its Customize button says which. */
 .sm-view.is-embedding {
     border: 0;
     border-radius: 0;
-}
-
-.sm-view.is-embedding.is-picked {
-    box-shadow: none;
 }
 
 .sm-view-bar {
@@ -8397,7 +8387,7 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 .sm-header.is-tracks {
     display: grid;
     gap: 12px;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-columns: minmax(80px, 1fr) minmax(0, auto) minmax(max-content, 1fr);
 }
 
 .sm-head-side {
@@ -8512,7 +8502,9 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
 .sm-tbtn.is-data {
     background: var(--surface-1);
     border-color: var(--sm-ui-edge);
+    flex: 0 1 auto;
     max-width: 220px;
+    min-width: 76px;
     padding: 0 7px 0 9px;
 }
 
@@ -8547,17 +8539,8 @@ code.sm-setup-map-v { background: var(--surface-2); border-radius: 4px; font-fam
     width: 1px;
 }
 
-/* Narrower windows keep the tools' icons; the names stay in the tooltips. */
-@media (max-width: 1380px) {
-    .sm-head-tools .sm-tbtn:not(.is-data) .sm-tbtn-label {
-        display: none;
-    }
-
-    .sm-head-tools .sm-tbtn:not(.is-data) {
-        padding: 0 8px;
-    }
-}
-
+/* View data, ROIs and Subsets always carry their names (owner, 2026-12-31): where room is short, the project's and
+   the data's names are cut instead. */
 @media (max-width: 1100px) {
     .sm-header.is-tracks .sm-head-stats,
     .sm-header.is-tracks .sm-saved {

@@ -1,6 +1,6 @@
 {% extends layout|default('base.html', true) %}
 {% block style %}
-    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/settings.css?v=20261230_guide_icons">
+    <link rel="stylesheet" href="{{ data.base_url }}/client/src/css/settings.css?v=20261231_focus">
 {% endblock %}
 {% block content %}
 <title>Plexora - Settings</title>
@@ -370,6 +370,70 @@
                         gated, clicked or counted.
                     </div>
                 </div>
+                {% if not website %}
+                {# The analysis notebook, desktop only (plugins/scimap/static/scimapFocus.js). The pictures are plain
+                   blocks: what is lit, what recedes. #}
+                <div class="settings-card">
+                    <fieldset class="settings-choice" id="settings_notebook_focus">
+                        <legend class="settings-field-label">Notebook focus</legend>
+                        <div class="settings-meta">What stands out while you work in a notebook.</div>
+                        <div class="settings-focus-options">
+                            <label class="settings-focus-option">
+                                <span class="settings-focus-thumb" aria-hidden="true"><i class="is-low"></i><b><u class="is-low"></u><u class="is-lit"></u><u class="is-low"></u></b><i class="is-low"></i></span>
+                                <span class="settings-radio">
+                                    <input type="radio" name="settings_notebook_focus" value="spotlight">
+                                    <span><strong>Step spotlight</strong><small>The step you are in stands out. The default.</small></span>
+                                </span>
+                            </label>
+                            <label class="settings-focus-option">
+                                <span class="settings-focus-thumb" aria-hidden="true"><i class="is-low"></i><b><u class="is-lit"></u><u class="is-lit"></u><u class="is-lit"></u></b><i class="is-low"></i></span>
+                                <span class="settings-radio">
+                                    <input type="radio" name="settings_notebook_focus" value="quiet">
+                                    <span><strong>Quiet sidebars</strong><small>Both sidebars recede. Every step stays clear.</small></span>
+                                </span>
+                            </label>
+                            <label class="settings-focus-option">
+                                <span class="settings-focus-thumb" aria-hidden="true"><i class="is-lit"></i><b><u class="is-low"></u><u class="is-low"></u><u class="is-low"></u></b><i class="is-low"></i></span>
+                                <span class="settings-radio">
+                                    <input type="radio" name="settings_notebook_focus" value="follow">
+                                    <span><strong>Follow me</strong><small>The part you are using stands out.</small></span>
+                                </span>
+                            </label>
+                            <label class="settings-focus-option">
+                                <span class="settings-focus-thumb is-fold" aria-hidden="true"><i class="is-low"></i><b><u class="is-lit"></u><u class="is-lit"></u><u class="is-lit"></u></b><i class="is-low"></i></span>
+                                <span class="settings-radio">
+                                    <input type="radio" name="settings_notebook_focus" value="fold">
+                                    <span><strong>Folded sidebars</strong><small>Sidebars start as thin strips, so plots are larger.</small></span>
+                                </span>
+                            </label>
+                            <label class="settings-focus-option">
+                                <span class="settings-focus-thumb" aria-hidden="true"><i class="is-lit"></i><b><u class="is-lit"></u><u class="is-lit"></u><u class="is-lit"></u></b><i class="is-lit"></i></span>
+                                <span class="settings-radio">
+                                    <input type="radio" name="settings_notebook_focus" value="even">
+                                    <span><strong>Everything</strong><small>Nothing is dimmed.</small></span>
+                                </span>
+                            </label>
+                        </div>
+                    </fieldset>
+                </div>
+                <div class="settings-card" id="settings_notebook_ai">
+                    <div class="settings-field-label">While BioCognia Intelligence works</div>
+                    <label class="settings-node-field settings-remote-check">
+                        <input type="checkbox" id="settings_notebook_ai_fold">
+                        <span>Fold both sidebars</span>
+                    </label>
+                    <div class="settings-meta">
+                        When you use it, in any mode. Open either one again anytime.
+                    </div>
+                    <label class="settings-node-field settings-remote-check">
+                        <input type="checkbox" id="settings_notebook_ai_message">
+                        <span>Show the investigation message</span>
+                    </label>
+                    <div class="settings-meta">
+                        A short message in the center of the notebook when it starts.
+                    </div>
+                </div>
+                {% endif %}
             </section>
 
             {# Segment & Quantify (plugins/segquant): what a run writes beside the
@@ -1282,6 +1346,6 @@
 {# remoteState.js is loaded by base.html, above and deferred, so it is parsed
    before this file runs -- the Remote servers section is one of its
    subscribers rather than a poller of its own. #}
-<script src="{{ data.base_url }}/client/src/js/services/viewerPrefs.js?v=20261211_cells" defer></script>
-<script src="{{ data.base_url }}/client/src/js/views/settingsPage.js?v=20261230_guide_icons" defer></script>
+<script src="{{ data.base_url }}/client/src/js/services/viewerPrefs.js?v=20261231_focus" defer></script>
+<script src="{{ data.base_url }}/client/src/js/views/settingsPage.js?v=20261231_focus" defer></script>
 {% endblock %}

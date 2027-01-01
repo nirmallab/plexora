@@ -393,6 +393,8 @@ window.ScimapFollow = (function () {
             if (pin !== this.pin) this.setPin(pin);
             if (this.lead && !ids.has(this.lead)) this.lead = null;
             this.rail.paint(cells, this.ws.tools);
+            // A step drawn again is a new node: the one that stands out still does.
+            if (this.ws.focus) this.ws.focus.paint();
             this.schedule();
             this.catchUp();
         }
@@ -480,6 +482,7 @@ window.ScimapFollow = (function () {
             }
             this.applied = id;
             this.rail.mark(this.pin ? this.pin.cell : id);
+            if (this.ws.focus) this.ws.focus.paint();
             this.show();
         }
 
@@ -550,6 +553,7 @@ window.ScimapFollow = (function () {
             } else if (pin) {
                 this.lead = null;
                 this.rail.mark(pin.cell);
+                if (this.ws.focus) this.ws.focus.paint();
                 if (this.ws.inspector) this.ws.inspector.setPinned(pin);
             }
         }

@@ -2010,6 +2010,7 @@ def _page_data(**values):
     from plexora import app, get_config_names
     from plexora.server import plugins as plugin_registry
     from plexora.server import tutorials
+    from plexora.server.routes.volume_routes import notebook_prefs
 
     base_url = app.config.get("PLEXORA_BASE_URL", "")
     data = {
@@ -2026,6 +2027,8 @@ def _page_data(**values):
         "plugin_nav_items": plugin_registry.nav_items(app, base_url),
         "scimap_url": f"{base_url}{PLUGIN.url_prefix}",
         "scimap_version": VERSION,
+        # What stands out on the page (scimapFocus.js), so it opens as it will stay.
+        "focus": notebook_prefs(),
         # Which video covers which tool, for the compasses (scimapGuide.js).
         "tutorials": tutorials.page_basics(app),
     }

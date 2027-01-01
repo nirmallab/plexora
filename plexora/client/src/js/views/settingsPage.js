@@ -3891,6 +3891,22 @@
                 prefs.flush?.();
             });
         }
+        // Settings > General: what stands out in a notebook, and what happens while the assistant works in it
+        // (viewerPrefs.js `notebook`; the page reads it as it opens).
+        const focus = document.querySelectorAll('input[name="settings_notebook_focus"]');
+        const boxes = { ai_fold: el("settings_notebook_ai_fold"), ai_message: el("settings_notebook_ai_message") };
+        if (focus.length && prefs) {
+            const save = (patch) => { prefs.set({ notebook: patch }); prefs.flush?.(); };
+            const draw = () => {
+                const now = prefs.notebook();
+                focus.forEach((radio) => { radio.checked = radio.value === now.focus; });
+                Object.entries(boxes).forEach(([key, box]) => { if (box) box.checked = now[key]; });
+            };
+            draw();
+            prefs.load().then(draw);
+            focus.forEach((radio) => radio.addEventListener("change", () => { if (radio.checked) save({ focus: radio.value }); }));
+            Object.entries(boxes).forEach(([key, box]) => box?.addEventListener("change", () => save({ [key]: box.checked })));
+        }
     };
 
     // Guided Tutorials: the guide icon on tools, the switch for automatic offers, the browser, and a

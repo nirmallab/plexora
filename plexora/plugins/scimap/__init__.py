@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261231_one_memory"
+VERSION = "20261231_text_messages"
 
 
 def _blueprint():
@@ -114,6 +114,10 @@ PLUGIN = Plugin(
         "scimapReading.js",
         # Which step the plot sidebar follows as the notebook scrolls, its summary's parts, the rail of steps.
         "scimapFollow.js",
+        # What stands out on the page, and the sidebars folding while the assistant works.
+        "scimapFocus.js",
+        # The notebook's settings, from its cog menu.
+        "scimapNotebookSettings.js",
         # Where to click next: a shimmer, in a pause.
         "scimapCue.js",
         "scimapInspector.js",
@@ -185,7 +189,7 @@ PLUGIN = Plugin(
         "scimapWorkspace.js",
     ),
     styles=("scimap.css", "scimapEmbed.css", "scimapBuilder.css", "scimapRegions.css", "scimapSubsets.css", "scimapQc.css",
-            "scimapAssistant.css"),
+            "scimapAssistant.css", "scimapFocus.css"),
     # On every viewer page: re-applies the overlay a step put on the image
     # (it persists across the projects of a dataset) and offers the way back
     # to the notebook. Asks the server nothing until a step has been viewed.

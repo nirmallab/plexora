@@ -18,6 +18,9 @@
  *               it is turning is never stored: a page never opens mid-motion.
  *     handles   the 3-D view's plane handles (views/volumeHandles.js):
  *               {visible, opacity of their outlines}
+ *     notebook  the analysis notebook (plugins/scimap/static/scimapFocus.js):
+ *               {focus: "spotlight" | "quiet" | "follow" | "fold" | "even",
+ *               ai_fold, ai_message}
  *     area      the Area tool's square (views/areaTool.js): {um: its side
  *               where the image states its spacing, px: where it does not}
  *
@@ -54,8 +57,22 @@
     //: How the cell layer draws (server/routes/volume_routes.py CELLS_DEFAULTS): `table_only`, a mask cell
     //: with no row in the cell table is not drawn (Settings > General).
     const CELLS = { table_only: true };
+    //: What stands out in the analysis notebook (server/routes/volume_routes.py NOTEBOOK_DEFAULTS; Settings > General).
+    const NOTEBOOK = { focus: "spotlight", ai_fold: true, ai_message: true };
+    const NOTEBOOK_FOCUS = ["spotlight", "quiet", "follow", "fold", "even"];
     const DEFAULTS = { sections: { xz: null, yz: null }, motion: "on", grid: GRID,
-                       rotate: ROTATE, handles: HANDLES, area: AREA, playback: PLAYBACK, cells: CELLS };
+                       rotate: ROTATE, handles: HANDLES, area: AREA, playback: PLAYBACK, cells: CELLS,
+                       notebook: NOTEBOOK };
+
+    /** The notebook's preferences, repaired over `base`. */
+    function mergeNotebook(base, patch) {
+        const out = { ...NOTEBOOK, ...(base || {}) };
+        if (!patch || typeof patch !== "object") return out;
+        if (NOTEBOOK_FOCUS.includes(patch.focus)) out.focus = patch.focus;
+        if (typeof patch.ai_fold === "boolean") out.ai_fold = patch.ai_fold;
+        if (typeof patch.ai_message === "boolean") out.ai_message = patch.ai_message;
+        return out;
+    }
 
     /** The cell layer's preferences, repaired over `base`. */
     function mergeCells(base, patch) {
@@ -217,6 +234,11 @@
             return mergeCells(this.prefs.cells || CELLS, null);
         }
 
+        /** The analysis notebook: `{focus, ai_fold, ai_message}`. */
+        notebook() {
+            return mergeNotebook(this.prefs.notebook, null);
+        }
+
         /** Whether planes may fade and the 3-D view may coast. */
         smoothMotion() {
             if (this._holds > 0) return false;
@@ -270,6 +292,8 @@
                 ? { playback: { ...(this._pending.playback || {}), ...(patch.playback || {}) } } : {};
             const cells = patch.cells || this._pending.cells
                 ? { cells: { ...(this._pending.cells || {}), ...(patch.cells || {}) } } : {};
+            const notebook = patch.notebook || this._pending.notebook
+                ? { notebook: { ...(this._pending.notebook || {}), ...(patch.notebook || {}) } } : {};
             this._pending = {
                 ...this._pending, ...patch,
                 sections: { ...(this._pending.sections || {}), ...(patch.sections || {}) },
@@ -279,6 +303,7 @@
                 ...area,
                 ...playback,
                 ...cells,
+                ...notebook,
             };
             this._paintRoot();
             this._announce();
@@ -303,6 +328,7 @@
                 area: mergeArea(this.prefs.area || AREA, patch?.area),
                 playback: mergePlayback(this.prefs.playback || PLAYBACK, patch?.playback),
                 cells: mergeCells(this.prefs.cells || CELLS, patch?.cells),
+                notebook: mergeNotebook(this.prefs.notebook, patch?.notebook),
             };
         }
 

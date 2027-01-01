@@ -97,11 +97,15 @@ window.ScimapWorkspace = (function () {
             this.flushTimer = null;
             this.pollTimer = null;
             this.saveState = "saved";
-            this.collapsed = store(SIDEBAR_KEY) === "collapsed" || window.innerWidth < 1100;
+            const kept = this.keptOpen();
+            this.collapsed = !kept.side;
             // Both sidebars open by default (Figure Builder's layout), the
             // right one unless it was closed; a window too narrow for three
             // columns opens it only on demand, as a sheet.
-            this.inspectorOpen = store(INSPECTOR_KEY) !== "closed" && window.innerWidth >= 1180;
+            this.inspectorOpen = kept.inspector;
+            // What stands out, and the page out of the assistant's way (scimapFocus.js).
+            this.focus = window.ScimapFocus ? new window.ScimapFocus.Focus(this) : null;
+            if (this.focus && this.focus.folded) { this.collapsed = true; this.inspectorOpen = false; }
             this.search = "";
             // Prepare's guided setup (scimapSetup.js): the whole page until the
             // data is prepared, and again whenever it is opened.
@@ -384,6 +388,7 @@ window.ScimapWorkspace = (function () {
             if (this.inspector) this.inspector.destroy();
             if (this.assistant) this.assistant.destroy();
             if (this.follow) this.follow.destroy();
+            if (this.focus) this.focus.destroy();
             if (this.cue) this.cue.destroy();
             // A sheet open as the page goes is closed as a sheet (its own close hooks run: the builder keeps its
             // tree and forgets an unanswered choice), not left behind for the next visit.
@@ -927,6 +932,7 @@ window.ScimapWorkspace = (function () {
             if (window.ScimapCue && !this.cue) this.cue = new window.ScimapCue.Cue(this);
             this.bodyNode = h("div.sm-body", null, this.sidebar, this.main);
             this.root.append(this.bodyNode);
+            if (this.focus) this.focus.attach(this.bodyNode);
             this.paintSidebar();
             this.paintColumn();
             if (this.inspectorOpen) {
@@ -1047,18 +1053,28 @@ window.ScimapWorkspace = (function () {
             }));
         }
 
+        /** The sidebars as the person last left them, where the window has room for them. */
+        keptOpen() {
+            return { side: store(SIDEBAR_KEY) !== "collapsed" && window.innerWidth >= 1100,
+                inspector: store(INSPECTOR_KEY) !== "closed" && window.innerWidth >= 1180 };
+        }
+
         openInspector(section) {
+            if (this.focus) this.focus.chose("inspector");
             this.inspectorOpen = true;
             store(INSPECTOR_KEY, "open");
             window.ScimapViews.setPicking(true);
             this.mountInspector();
             this.paintInspectorButton();
+            if (this.focus) this.focus.paintStrip();
             if (section && this.inspector) this.inspector.openSection(section);
         }
 
-        closeInspector() {
+        /** `keep`: folded by the page itself, so the person's own choice of open or closed stays as it was. */
+        closeInspector(options) {
+            if (this.focus) this.focus.chose("inspector");
             this.inspectorOpen = false;
-            store(INSPECTOR_KEY, "closed");
+            if (!(options && options.keep)) store(INSPECTOR_KEY, "closed");
             window.ScimapViews.setPicking(false);
             if (this.inspector) {
                 this.inspector.destroy();
@@ -1067,6 +1083,7 @@ window.ScimapWorkspace = (function () {
             if (this.scrim) this.scrim.remove();
             if (this.bodyNode) this.bodyNode.classList.remove("has-inspector");
             this.paintInspectorButton();
+            if (this.focus) this.focus.paintStrip();
             this.reflow();
         }
 
@@ -1410,9 +1427,10 @@ window.ScimapWorkspace = (function () {
             return node;
         }
 
-        toggleSidebar() {
+        toggleSidebar(options) {
+            if (this.focus) this.focus.chose("side");
             this.collapsed = !this.collapsed;
-            store(SIDEBAR_KEY, this.collapsed ? "collapsed" : "open");
+            if (!(options && options.keep)) store(SIDEBAR_KEY, this.collapsed ? "collapsed" : "open");
             this.paintSidebar();
             // The rail animates its width (its contents fade in, only now: not on every repaint); reflow when settled.
             this.sidebar.classList.add("is-toggling");
@@ -3468,7 +3486,8 @@ window.ScimapWorkspace = (function () {
                 h("div.sm-nbm-part.is-files", null,
                     item("", "trayUp", "Import notebook", () => this.importFile(), { title: "Open a .scimap file" }),
                     item("", "trayDown", "Export notebook", () => this.exportDialog()),
-                    item(".is-wide", "folder", "Change results folder…", () => this.browseFolder(null, nb.results_dir))),
+                    item("", "folder", "Change results folder…", () => this.browseFolder(null, nb.results_dir)),
+                    item("", "sliders", "Settings…", () => window.ScimapNotebookSettings.open(this), { "aria-label": "Notebook settings" })),
                 back ? h("div.sm-nbm-part", null, back.row, back.wrap) : null,
                 box ? h("div.sm-nbm-part", null, item(".is-quiet", box.icon, box.label, box.onSelect)) : null);
             this.place(node, anchor);

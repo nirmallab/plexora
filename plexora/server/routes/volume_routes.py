@@ -609,6 +609,29 @@ def normalize_cells(value):
     return {"table_only": only if isinstance(only, bool) else CELLS_DEFAULTS["table_only"]}
 
 
+#: What stands out in the analysis notebook (viewerPrefs.js NOTEBOOK; the page's scimapFocus.js): `focus` --
+#: "spotlight" the step in view, "quiet" the sidebars recede, "follow" the part in use, "fold" both sidebars start
+#: folded, "even" nothing recedes; `ai_fold` -- both sidebars fold while the assistant works by itself; `ai_message`
+#: -- the message in the middle of the page as it starts (Settings > General; owner, 2026-12-31).
+NOTEBOOK_FOCUS = ("spotlight", "quiet", "follow", "fold", "even")
+NOTEBOOK_DEFAULTS = {"focus": "spotlight", "ai_fold": True, "ai_message": True}
+
+
+def normalize_notebook(value):
+    """The notebook's preferences, repaired."""
+    given = value if isinstance(value, dict) else {}
+    out = {key: given[key] if isinstance(given.get(key), bool) else NOTEBOOK_DEFAULTS[key]
+           for key in ("ai_fold", "ai_message")}
+    focus = given.get("focus")
+    return {"focus": focus if focus in NOTEBOOK_FOCUS else NOTEBOOK_DEFAULTS["focus"], **out}
+
+
+def notebook_prefs():
+    """The stored notebook preferences: the notebook page is drawn with them, so nothing changes shade as it opens."""
+    stored = paths.read_settings().get("viewer")
+    return normalize_notebook(stored.get("notebook") if isinstance(stored, dict) else None)
+
+
 def normalize_viewer_prefs(value):
     """The viewer's preferences, repaired: a share outside its bounds is
     clamped, and anything that does not parse reads as its default."""
@@ -631,7 +654,8 @@ def normalize_viewer_prefs(value):
             "handles": normalize_handles(value.get("handles")),
             "area": normalize_area(value.get("area")),
             "playback": normalize_playback(value.get("playback")),
-            "cells": normalize_cells(value.get("cells"))}
+            "cells": normalize_cells(value.get("cells")),
+            "notebook": normalize_notebook(value.get("notebook"))}
 
 
 @app.route('/viewer_prefs', methods=['GET'])
@@ -676,9 +700,12 @@ def put_viewer_prefs():
         cells = current.get("cells") if isinstance(current.get("cells"), dict) else {}
         if isinstance(payload.get("cells"), dict):
             cells = {**cells, **payload["cells"]}
+        notebook = current.get("notebook") if isinstance(current.get("notebook"), dict) else {}
+        if isinstance(payload.get("notebook"), dict):
+            notebook = {**notebook, **payload["notebook"]}
         stored = normalize_viewer_prefs({**current, **payload, "sections": sections, "grid": grid,
                                          "rotate": rotate, "handles": handles, "area": area,
-                                         "playback": playback, "cells": cells})
+                                         "playback": playback, "cells": cells, "notebook": notebook})
         settings["viewer"] = stored
         paths.write_settings(settings)
     return jsonify(success=True, prefs=stored)

@@ -744,16 +744,6 @@ window.ScimapViews = (function () {
     function tools(s, p, reg) {
         const view = viewOf(s, p.view);
         const out = [customizeButton(s, p), quiet(iconButton("full", "Fullscreen", () => fullscreen(reg)), "Fullscreen")];
-        // How to read this (C7): opens in the sidebar, beside the plot (PR-7).
-        if (view.how_to_read) {
-            const read = iconButton("book", "How to read this", (e) => {
-                e.stopPropagation();
-                select(s.cell.id, p.id);
-                s.ctx.inspect(s.cell.id, p.id, "read");
-            });
-            read.classList.add("sm-view-read");
-            out.unshift(quiet(read, "How to read this"));
-        }
         const more = iconButton("dots", "More for this view", (e) => {
             const anchor = e.currentTarget;
             const items = [];

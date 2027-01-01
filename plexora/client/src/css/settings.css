@@ -405,7 +405,8 @@
 }
 
 /* Two switches in one card: each explanation sits under its own switch's words. */
-#settings_panel_tutorials .settings-remote-check + .settings-meta {
+#settings_panel_tutorials .settings-remote-check + .settings-meta,
+#settings_notebook_ai .settings-remote-check + .settings-meta {
     margin: 2px 0 var(--space-3) calc(13px + var(--space-2));
     white-space: normal;
 }
@@ -1863,3 +1864,41 @@ a.license-quiet-button:hover {
 .settings-web-copies-reload {
     margin-left: var(--space-2);
 }
+
+/* Settings > General: what stands out in a notebook. Each choice is its picture (two sidebars and three steps, lit
+   or receding) over its radio. */
+.settings-focus-options {
+    display: grid;
+    gap: var(--space-3);
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    margin-top: var(--space-3);
+}
+
+.settings-focus-option {
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    padding: 10px;
+}
+
+.settings-focus-option:hover { border-color: var(--border-strong); }
+.settings-focus-option:has(input:checked) { border-color: var(--accent-channel); }
+.settings-focus-option:has(input:focus-visible) { box-shadow: 0 0 0 3px var(--accent-channel-soft); }
+.settings-focus-option .settings-radio { padding: var(--space-2) 0 0; }
+
+.settings-focus-thumb {
+    background: #dfe3ea;
+    border-radius: var(--radius-sm);
+    display: flex;
+    gap: 6px;
+    height: 88px;
+    overflow: hidden;
+}
+
+.settings-focus-thumb i { flex: 0 0 24%; }
+.settings-focus-thumb.is-fold i { flex-basis: 6%; }
+.settings-focus-thumb b { display: flex; flex: 1; flex-direction: column; gap: 6px; padding: 6px 0; }
+.settings-focus-thumb u { border-radius: 3px; flex: 1; }
+.settings-focus-thumb u:nth-child(2) { flex: 3; }
+.settings-focus-thumb .is-lit { background: #ffffff; }
+.settings-focus-thumb .is-low { background: #eceff4; }

@@ -1,0 +1,231 @@
+/* What stands out in the notebook (scimapFocus.js puts the classes on .sm-body). A part that recedes has its colour
+   tokens re-pointed, as Figure Builder does for its light desk: never opacity, so words keep 4.5:1 on the ground they
+   sink into and a tool's icon 3:1, clearly above an unavailable tool's. */
+
+.sm-body.is-quiet-side .sm-sidebar,
+.sm-body.is-quiet-inspector:not(.is-narrow) .sm-inspector,
+.sm-focus-strip {
+    --surface-1: #f4f5f8;
+    --border-subtle: transparent;
+    --text-muted: #616c7e;
+    --sm-rule: #e6e9ef;
+}
+
+.sm-sidebar,
+.sm-inspector {
+    transition: background-color 220ms var(--sm-ease), border-color 220ms var(--sm-ease);
+}
+
+/* The tools, the most receded. */
+.sm-body.is-quiet-side .sm-sidebar {
+    --text-primary: #616c7e;
+    --text-secondary: #616c7e;
+    --sm-ink: #616c7e;
+    --sm-icon-ink: #647a91;
+}
+
+.sm-body.is-quiet-side .sm-search { background: #eceef3; }
+.sm-body.is-quiet-side .sm-search:focus-within { background: #ffffff; }
+.sm-body.is-quiet-side .sm-side-title { font-weight: 500; }
+.sm-body.is-quiet-side .sm-rail-btn.is-toggle { background: transparent; color: var(--sm-icon-ink); }
+.sm-body.is-quiet-side .sm-tool-tail.is-done .sm-ic { color: #8fb09c; }
+
+.sm-body.is-quiet-side :is(.sm-tool, .sm-rail-btn, .sm-wf-main):is(:hover, :focus-visible):not([aria-disabled="true"]) {
+    --text-primary: #344054;
+    --sm-ink: #1d2939;
+    --sm-icon-ink: #3f4a5c;
+}
+
+/* The plot sidebar: its words stay dark, its pictures of plots keep their colour, softer. */
+.sm-body.is-quiet-inspector:not(.is-narrow) .sm-inspector {
+    --sm-ui-edge: #e6e9ef;
+    --sm-pv-bg: #f4f5f8;
+    --sm-pv-0: #e9edf2;
+    --sm-pv-1: #d6dfe8;
+    --sm-pv-2: #bccad8;
+    --sm-pv-3: #94adc5;
+    --sm-pv-4: #7891aa;
+    --sm-pv-warm: #dfbcab;
+}
+
+.sm-body.is-quiet-inspector:not(.is-narrow) .sm-insp-card.is-on {
+    --sm-pv-bg: #e9eef4;
+    --sm-pv-0: #e6ebf1;
+    --sm-pv-1: #c9d7e5;
+    --sm-pv-2: #a3b9d0;
+    --sm-pv-3: #6d92b8;
+    --sm-pv-4: #4c6a8c;
+    --sm-pv-warm: #d79f86;
+    background: #e9eef4;
+}
+
+.sm-body.is-quiet-inspector:not(.is-narrow) .sm-insp-card:not(.is-on):is(:hover, :focus-visible),
+.sm-body.is-follow:not(.is-quiet-inspector) .sm-inspector {
+    --sm-pv-bg: #ffffff;
+    --sm-pv-0: #e8f0f8;
+    --sm-pv-1: #bdd6ee;
+    --sm-pv-2: #83aed8;
+    --sm-pv-3: #3579bd;
+    --sm-pv-4: #1f4a78;
+    --sm-pv-warm: #e0764f;
+}
+
+.sm-body.is-quiet-inspector:not(.is-narrow) .sm-insp-card:not(.is-on):is(:hover, :focus-visible) { background: #ffffff; }
+.sm-ui-preview svg * { transition: fill 220ms var(--sm-ease), stroke 220ms var(--sm-ease); }
+
+/* The steps around the one in view: their frame and words go quiet. Never a summary (an answer, not
+   a step), and never a collapsed step: a list of headers changing colour on a scroll distracts (owner, 2026-12-31). */
+.sm-cell {
+    transition: background-color 220ms var(--sm-ease), border-color 220ms var(--sm-ease), box-shadow 220ms var(--sm-ease);
+}
+
+.sm-body.is-quiet-steps .sm-cell[data-cell]:not(.is-spot, .is-folded) {
+    --text-primary: #616c7e;
+    --text-secondary: #616c7e;
+    --text-muted: #616c7e;
+    --sm-ink: #616c7e;
+    background: #f4f5f8;
+}
+
+.sm-body.is-quiet-steps .sm-cell[data-cell]:not(.is-spot, .is-folded, .is-failed, .is-outdated) { border-color: #e6e9ef; }
+.sm-body.is-quiet-steps .sm-cell[data-cell]:not(.is-spot, .is-folded, .is-selected, .is-flash, .is-configure) { box-shadow: none; }
+
+/* The step the keyboard acts on, away from the one in view: its mark stays, quiet. */
+.sm-body.is-quiet-steps .sm-cell.is-selected:not(.is-spot, .is-folded) { box-shadow: inset 3px 0 0 #c3cad6; }
+
+/* A plot is data: whole, wherever it stands. */
+.sm-body.is-quiet-steps .sm-cell[data-cell]:not(.is-spot, .is-folded) .sm-view {
+    --text-primary: #344054;
+    --text-secondary: #526075;
+    --text-muted: #6b7689;
+    --sm-ink: #1d2939;
+}
+
+.sm-body.is-quiet-steps .sm-cell.is-spot { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.08); }
+.sm-body.is-quiet-steps .sm-cell.is-spot.is-selected {
+    box-shadow: inset 3px 0 0 var(--sm-primary), 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+/* -- the sidebars folding for the assistant -- */
+
+.sm-body.is-easing .sm-sidebar { transition: width 1000ms cubic-bezier(0.2, 0, 0, 1); }
+.sm-body.is-easing .sm-sidebar.is-collapsed { align-items: flex-start; padding-left: 9px; }
+.sm-inspector.is-easing { overflow: hidden; }
+.sm-inspector.is-easing > :not(.sm-insp-grip) { flex-shrink: 0; min-width: var(--sm-insp-w, 320px); }
+.sm-inspector.is-easing > .sm-insp-body { flex-shrink: 1; }
+
+.sm-focus-strip {
+    align-items: center;
+    background: var(--surface-1);
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    padding: 12px 0;
+    width: 52px;
+}
+
+.sm-focus-strip .sm-rail-btn { color: #647a91; }
+.sm-focus-strip .sm-rail-btn:hover { color: #3f4a5c; }
+
+/* -- the message as it starts -- */
+
+.sm-focus-say {
+    align-items: center;
+    background: rgba(244, 245, 248, 0);
+    display: flex;
+    inset: 0;
+    justify-content: center;
+    pointer-events: none;
+    position: absolute;
+    transition: background-color 400ms linear;
+    z-index: 30;
+}
+
+.sm-focus-say.is-in { background: rgba(244, 245, 248, 0.62); }
+
+.sm-focus-card {
+    align-items: center;
+    background: #ffffff;
+    border: 1px solid #e4e7ee;
+    border-radius: 16px;
+    box-shadow: var(--sm-dialog);
+    color: var(--text-secondary);
+    display: flex;
+    flex-direction: column;
+    font-size: 14px;
+    gap: 8px;
+    line-height: 21px;
+    max-width: calc(100% - 32px);
+    opacity: 0;
+    padding: 28px 32px;
+    text-align: center;
+    transform: translateY(10px);
+    transition: opacity 400ms linear, transform 550ms cubic-bezier(0.2, 0, 0, 1);
+    width: 380px;
+}
+
+.sm-focus-card strong { color: var(--sm-ink); font-size: 20px; font-weight: 600; line-height: 26px; }
+.sm-focus-mark img { height: 36px; width: auto; }
+.sm-focus-say.is-in .sm-focus-card { opacity: 1; transform: none; }
+.sm-focus-say.is-out .sm-focus-card { transform: translateY(var(--to, 200px)) scale(0.4); }
+
+/* -- how to open what folded -- */
+
+.sm-focus-tip {
+    animation: sm-focus-tip-in 300ms linear;
+    background: #1d2939;
+    border-radius: 10px;
+    box-shadow: var(--sm-pop);
+    color: #f8fafc;
+    font-size: 12.5px;
+    left: 60px;
+    line-height: 19px;
+    padding: 12px 14px;
+    position: absolute;
+    top: 8px;
+    width: 272px;
+    z-index: 31;
+}
+
+.sm-focus-tip.is-right { left: auto; right: 60px; }
+.sm-focus-tip strong { font-size: 13px; }
+.sm-focus-tip p { margin: 0 0 8px; }
+.sm-focus-tip kbd { background: none; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 4px; color: inherit; font-family: var(--sm-mono); font-size: 11px; padding: 0 5px; }
+.sm-focus-tip .sm-btn { background: transparent; border-color: rgba(255, 255, 255, 0.35); color: #f8fafc; margin-left: auto; }
+.sm-focus-tip .sm-btn:hover { background: rgba(255, 255, 255, 0.12); }
+
+@keyframes sm-focus-tip-in { from { opacity: 0; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+    .sm-sidebar, .sm-inspector, .sm-cell, .sm-ui-preview svg *, .sm-focus-say, .sm-focus-card,
+    .sm-body.is-easing .sm-sidebar { transition: none; }
+    .sm-focus-tip { animation: none; }
+}
+
+/* The notebook's settings (scimapNotebookSettings.js). */
+.sm-nbs-tabs { padding: 12px 20px 0; }
+.sm-dialog-body.sm-nbs-body { display: grid; }
+.sm-nbs-pane { grid-area: 1 / 1; min-width: 0; visibility: hidden; }
+.sm-nbs-pane.is-on { visibility: visible; }
+.sm-dialog-body .sm-nbs-scope { color: var(--text-muted); font-size: 12px; line-height: 17px; }
+.sm-nbs-pane .sm-as-set-title { margin-bottom: 0; }
+.sm-nbs-pane :is(.sm-as-set-title, .sm-nbs-scope) + :is(.sm-as-limits, .sm-as-words) { margin-top: 10px; }
+.sm-nbs-pane .sm-as-online { margin-top: 12px; }
+.sm-nbs-rule { border-top: 1px solid var(--sm-rule); margin: 18px 0 14px; }
+.sm-nbs-cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); margin-top: 12px; }
+.sm-nbs-card { border: 1px solid var(--border-subtle); border-radius: 10px; cursor: pointer; padding: 8px 8px 10px; }
+.sm-nbs-card:hover { background: var(--sm-hover); }
+.sm-nbs-card:has(input:checked) { border-color: var(--sm-primary); box-shadow: inset 0 0 0 1px var(--sm-primary); }
+.sm-nbs-card:has(input:focus-visible) { outline: 2px solid var(--sm-primary); outline-offset: 2px; }
+.sm-nbs-card-text { align-items: flex-start; display: flex; gap: 8px; padding-top: 9px; }
+.sm-nbs-card-text input { accent-color: var(--sm-primary); flex: none; margin: 3px 0 0; }
+.sm-nbs-card-text strong { color: var(--sm-ink); display: block; font-size: 13px; font-weight: 600; line-height: 19px; }
+.sm-nbs-card-text small { color: var(--text-secondary); display: block; font-size: 12px; line-height: 16px; }
+.sm-nbs-thumb { background: #dfe3ea; border-radius: 6px; display: flex; gap: 5px; height: 72px; overflow: hidden; }
+.sm-nbs-thumb :is(i, u) { background: #eceff4; }
+.sm-nbs-thumb :is(i, u).is-lit { background: #fff; }
+.sm-nbs-thumb i { flex: 0 0 24%; }
+.sm-nbs-thumb.is-fold i { flex-basis: 6%; }
+.sm-nbs-thumb b { display: flex; flex: 1; flex-direction: column; gap: 5px; padding: 5px 0; }
+.sm-nbs-thumb u { border-radius: 3px; flex: 1; }
+.sm-nbs-thumb u:nth-child(2) { flex: 3; }

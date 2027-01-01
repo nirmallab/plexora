@@ -170,9 +170,8 @@ def test_beginner_r4_13_how_to_read_opens_beside_the_plot_never_over_it():
     for part in (_between(insp, "plotSections(cur) {", "readSection(cur) {"), _between(insp, "embeddingSections(cur) {", "countText(embed) {")):
         assert re.search(r"this\.exportSection\(cur\),\s*this\.readSection\(cur\),?\s*\];", part)
     assert 'folded: "read"' in insp and "this.acc.fold()" in insp
-    # The plot's bar opens the sidebar on that section; so does the step's line.
-    bar = _js("scimapViews.js")
-    assert 's.ctx.inspect(s.cell.id, p.id, "read")' in bar and "view.how_to_read" in bar
+    # The step's line opens the sidebar on that section; a plot's own bar has no button for it (owner, 2026-12-31).
+    assert "How to read this" not in _js("scimapViews.js")
     cells = _js("scimapCells.js")
     assert "ScimapReading.line(body.interpretation, () => ctx.readHelp(cell.id))" in cells
     work = _js("scimapWorkspace.js")
@@ -192,7 +191,8 @@ def test_beginner_r4_13_how_to_read_opens_beside_the_plot_never_over_it():
 def test_d2_sidebar_is_open_by_default_and_cards_replace_the_plot():
     work = _js("scimapWorkspace.js")
     # Open unless the person closed it, from 1180 px (a sheet below that would cover the steps).
-    assert 'this.inspectorOpen = store(INSPECTOR_KEY) !== "closed" && window.innerWidth >= 1180;' in work
+    assert 'inspector: store(INSPECTOR_KEY) !== "closed" && window.innerWidth >= 1180' in work
+    assert "const kept = this.keptOpen();" in work and "this.inspectorOpen = kept.inspector;" in work
     insp = _js("scimapInspector.js")
     assert "Closed by default" not in insp and "Open by default (owner D2)" in insp
     # A card switches the view of the plot it controls; it never adds a panel.

@@ -223,7 +223,7 @@ window.ScimapAssistant = (function () {
                 // Its clock goes on from when it was asked (the server's clock can be off: then from now).
                 if (Date.now() - at > 0 && Date.now() - at < 864e5) this.since = at;
             }
-            this.setRunning(said.running);
+            this.setRunning(said.running, first && !this.sending && !this.running);
             const read = steps ? this.readSteps() : null;
             const now = this.lastTurn();
             // Not away from steps it is adding, unless the person asked to see this one.
@@ -286,9 +286,11 @@ window.ScimapAssistant = (function () {
             }
         }
 
-        setRunning(on) {
+        /** `opened`: the page opened on work already under way. */
+        setRunning(on, opened) {
             if (this.running === Boolean(on)) { if (on) this.paintStatus(); return; }
             this.running = Boolean(on);
+            if (this.ws.focus) this.ws.focus.working(this.running, opened);
             this.box.classList.toggle("is-running", this.running);
             clearInterval(this.clock);
             if (this.running) {
@@ -1409,7 +1411,11 @@ window.ScimapAssistant = (function () {
             const doing = this.doing();
             const seconds = Math.round((Date.now() - (this.since || Date.now())) / 1000);
             const made = turn ? turn.cells.length : 0;
-            const parts = [h("span.sm-as-doing", null, h("span.sm-as-pulse", { "aria-hidden": "true" }), doing)];
+            // By itself, with the page out of its way (scimapFocus.js): said first.
+            const badge = this.ws.focus && this.ws.focus.badge();
+            const parts = [h("span.sm-as-doing", null, h("span.sm-as-pulse", { "aria-hidden": "true" }), badge ? badge + " · " + doing : doing)];
+            // The step it is on stands out while the page goes along with it.
+            if (this.ws.focus) this.ws.focus.paint();
             if (made) parts.push(h("span", null, made + (made === 1 ? " step" : " steps")));
             if (seconds > 4) parts.push(h("span", null, window.ScimapDom.clock(seconds)));
             if (this.queued) {
@@ -1592,8 +1598,12 @@ window.ScimapAssistant = (function () {
             else { this.fold(false); this.input.focus(); }
         }
 
-        /** What one message may use, and what the assistant is always told in this notebook. */
-        settings() {
+        /** The notebook's settings, on the assistant's own. */
+        settings() { window.ScimapNotebookSettings.open(this.ws, "assistant"); }
+
+        /** What one message may use, and what the assistant is always told in this notebook: the controls, and
+         *  `read()` for what `configure` takes (scimapNotebookSettings.js shows and saves them). */
+        settingsForm() {
             const s = this.state.settings;
             const ranges = this.state.ranges || {};
             const inputs = {};
@@ -1609,23 +1619,21 @@ window.ScimapAssistant = (function () {
             const look = this.state.lookups || {};
             const online = h("input", { type: "checkbox", checked: look.on || null, disabled: look.can_change ? null : true });
             const commands = h("input", { type: "checkbox", checked: s.commands || null });
-            this.ws.dialog((close) => [
-                h("div.sm-dialog-head", null, h("div", null, h("h1", null, "Limits and instructions"), h("p", null, "For this notebook.")), iconButton("x", "Close", close)),
-                h("div.sm-dialog-body", null, h("strong.sm-as-set-title", null, "One message may use"),
+            return {
+                nodes: [h("strong.sm-as-set-title", null, "One message may use"), h("p.sm-nbs-scope", null, "In this notebook."),
                     h("div.sm-as-limits", null, field("steps", "Steps"), field("plots", "Open plots"), field("minutes", "Time", "min"), field("credits", "Credits")),
                     h("strong.sm-as-set-title", null, "Always keep in mind"), words,
                     h("label.sm-as-online", null, online, h("span", null, h("strong", null, "Look things up online"),
                         h("small", null, look.can_change || look.on ? "Papers, markers and web pages, for every notebook. Search words are sent, never your data."
                             : (look.why || "Not available") + "."))),
                     this.state.can_command ? h("label.sm-as-online", null, commands, h("span", null, h("strong", null, "Use this computer"),
-                        h("small", null, "Commands and files, for this notebook. It asks before anything risky. Commands cannot be undone."))) : null),
-                h("div.sm-dialog-foot", null, button("Cancel", { onclick: close }), button("Save", { kind: "primary", onclick: async () => {
+                        h("small", null, "Commands and files, for this notebook. It asks before anything risky. Commands cannot be undone."))) : null].filter(Boolean),
+                read: () => {
                     const limits = {};
                     Object.entries(inputs).forEach(([k, node]) => { limits[k] = Number(node.value) || 0; });
-                    close();
-                    await this.configure({ limits, instructions: words.value, commands: commands.checked, ...(online.checked !== Boolean(look.on) ? { lookups: online.checked } : {}) });
-                } })),
-            ], { width: 520 });
+                    return { limits, instructions: words.value, commands: commands.checked, ...(online.checked !== Boolean(look.on) ? { lookups: online.checked } : {}) };
+                },
+            };
         }
     }
 

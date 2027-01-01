@@ -283,23 +283,24 @@ def test_viewer_prefs_are_the_users_merged_and_clamped(client):
     area = {"screen": 320}
     playback = {"fps": 10, "loop": True}
     cells = {"table_only": True}
+    notebook = {"focus": "spotlight", "ai_fold": True, "ai_message": True}
     paths.write_settings({"data_dir": "/somewhere"})
     grid = {"on": False, "faces": "walls", "step": "auto", "opacity": 0.18, "labels": True}
     assert client.get("/viewer_prefs").get_json() == {
         "sections": {"xz": None, "yz": None}, "motion": "on", "grid": grid, "rotate": turn,
         "handles": handles, "area": area,
-        "playback": playback, "cells": cells}
+        "playback": playback, "cells": cells, "notebook": notebook}
     client.put("/viewer_prefs", json={"sections": {"xz": 0.4}})
     stored = client.put("/viewer_prefs", json={"motion": "off"}).get_json()["prefs"]
     assert stored == {"sections": {"xz": 0.4, "yz": None}, "motion": "off", "grid": grid,
                       "rotate": turn, "handles": handles, "area": area,
-        "playback": playback, "cells": cells}
+        "playback": playback, "cells": cells, "notebook": notebook}
     # Out of bounds is clamped; nonsense reads as the default.
     stored = client.put("/viewer_prefs", json={
         "sections": {"yz": 9, "xz": True}, "motion": "sometimes"}).get_json()["prefs"]
     assert stored == {"sections": {"xz": None, "yz": 0.9}, "motion": "on", "grid": grid,
                       "rotate": turn, "handles": handles, "area": area,
-        "playback": playback, "cells": cells}
+        "playback": playback, "cells": cells, "notebook": notebook}
     client.put("/viewer_prefs", json={"sections": {"yz": 0.0}})
     assert client.get("/viewer_prefs").get_json()["sections"]["yz"] == 0.05
     # The rest of the settings file is left alone.
@@ -568,3 +569,15 @@ def test_section_geometry(tmp_path, client):
     assert geometry["height"] == 20 and geometry["width"] == 80
     assert geometry["level_shapes"] == [[20, 80], [10, 40]]
     assert client.get("/volume/vol/section?view=z1").status_code == 400
+
+
+def test_the_notebooks_focus_is_merged_and_repaired(client):
+    """Settings > General, Notebook focus: each control saves its own value and leaves the others."""
+    from plexora import paths
+
+    paths.write_settings({})
+    client.put("/viewer_prefs", json={"notebook": {"focus": "follow"}})
+    stored = client.put("/viewer_prefs", json={"notebook": {"ai_fold": False}}).get_json()["prefs"]["notebook"]
+    assert stored == {"focus": "follow", "ai_fold": False, "ai_message": True}
+    stored = client.put("/viewer_prefs", json={"notebook": {"focus": "loud", "ai_fold": "no"}}).get_json()["prefs"]["notebook"]
+    assert stored == {"focus": "spotlight", "ai_fold": True, "ai_message": True}
