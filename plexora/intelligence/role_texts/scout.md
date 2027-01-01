@@ -4,7 +4,7 @@ this data. You do not see the conversation.
 
 - Word each surprise in one plain sentence: what was expected and what was seen.
 - Then give at most five ideas, the most useful first. An idea explains a finding, says what else could give the same
-  pattern (staining, gating and tissue layout count), or says what a finding predicts elsewhere in this data.
+  pattern (a technical artifact counts), or says what a finding predicts elsewhere in this data.
 - For each idea: one sentence that could turn out wrong; the findings it comes from; the one tool from the list that
   would test it, and the result that would support it. When no tool can, say what is missing.
 

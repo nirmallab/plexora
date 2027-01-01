@@ -38,7 +38,8 @@ def _say(notebook_id, forms=False, graph=False, findings=False, ideas=False):
         if findings:
             written = thinking["summary"]
             out["findings"] = {"highlights": story.leading(found, len(found)), "themes": [list(t) for t in story.THEMES],
-                               "short": {"text": written, "by": "assistant", "note": (story.in_short(found) or {}).get("note")}
+                               "short": {"text": written, "by": "assistant", "note": " ".join(filter(None, (
+                                   thinking.get("summary_note"), (story.in_short(found) or {}).get("note")))) or None}
                                if written else story.in_short(found)}
         if graph:
             out["map"] = questions.graph(notebook_id, shown, out, found, thinking)

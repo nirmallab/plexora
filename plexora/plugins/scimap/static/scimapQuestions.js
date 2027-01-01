@@ -374,11 +374,11 @@ window.ScimapQuestions = (function () {
         ideasNote(s) {
             const m = s.made;
             const lines = [];
-            if (s.out_of_credits) lines.push("No credits left: these come from the steps alone.");
+            if (s.out_of_credits) lines.push("No credits left: ideas are written with credits.");
             else if (s.problem) lines.push(s.problem);
             if (s.stale) lines.push("The findings changed since ideas were last written.");
             else if (m && m.paid) lines.push("Read " + m.read + " paper" + (m.read === 1 ? "" : "s") + ", kept " + m.notes + " · " + (m.credits ? m.credits + " credit" + (m.credits === 1 ? "" : "s") + " · " : "") + ago(m.at));
-            else if (!s.can_pay) lines.push("From the steps alone. With BioCognia Intelligence, papers are read and more ideas written.");
+            else if (!s.can_pay) lines.push("With BioCognia Intelligence, papers are read and ideas written.");
             if (!s.search && s.search_why) lines.push(s.search_why);
             return lines.length ? h("p.sm-i-note", null, lines.join(" ")) : null;
         }

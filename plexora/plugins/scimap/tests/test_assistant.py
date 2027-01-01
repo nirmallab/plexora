@@ -460,14 +460,26 @@ def test_it_works_on_its_own_and_is_told_to_answer_briefly(world):
     system = json.dumps(assistant.prefix(""))
     assert "HOW TO ANSWER" in system and "At most 80 words" in system
     # A settled question leads on to another trend, offered; one still open comes first (owner, 2026-12-28).
-    assert "First judge whether their question is settled" in system and "point out one other thing seen in this data" in system
+    assert "A turn is not finished until the answer says what was asked" in system and "may follow in one line" in system
+    # Another trend is offered when one was seen, once, never ordered; no answer has to close on a question; and no
+    # worked example names a tissue or a disease (owner, 2026-12-31, from live conversations).
+    assert "point out one other" not in system and "ask whether to look into it" not in system
+    note = assistant.BRIEFLY.casefold()
+    assert "what was asked" in note and "offered again" in note and len(assistant.BRIEFLY) < 270
+    assert not [w for w in ("trend", "question", "[next]", "shall") if w in note]
+    assert "Shall I" not in assistant.ANSWERS and "End with a question only when you need their answer" in assistant.ANSWERS
+    how = " ".join(assistant.WORK)
+    assert "in proportion" in how and "no larger analysis in its place" in how and "the person's call" in how
+    for word in ("beta cell", "diabetes"):
+        assert word not in (assistant.ANSWERS + assistant.BRIEFLY + assistant.CLAIMS).casefold(), word
+    assert "under ten samples" not in assistant.CLAIMS
     # SCIMAP Pro's guide is a template for a written report: only its rules on what a result supports are taken.
     assert "Statistical unit" in system and "Interpretation boundaries" in system and "five" not in \
         assistant._limits_of_claims().lower()[:200]
     conversation = world.ask("what is in here?")
     world.settled(conversation)
     sent = json.dumps(assistant.service(world.id).store.load_messages(conversation))
-    assert "Answer in plain words, at most 80" in sent
+    assert "Answer what was asked, first and in full" in sent
 
 
 def _backend(world):

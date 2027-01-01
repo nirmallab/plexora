@@ -1,5 +1,6 @@
 """What the steps found, said plainly (server/story.py), and the ideas that lead on from it (server/ideas.py):
-free from the steps, then papers, then two cheap readings and one writing call. Nothing here reaches a network."""
+the analyses not run yet (free), then papers, then two cheap readings and one writing call. Only a model words an
+idea. Nothing here reaches a network."""
 
 from __future__ import annotations
 
@@ -68,34 +69,9 @@ def test_what_leads_is_tested_then_between_groups_then_two_types():
 # -- ideas lead on, never back ---------------------------------------------------------------------
 
 
-def test_a_rule_idea_is_tested_by_another_analysis_and_never_one_already_run():
-    found = [_found("A cells and B cells keep apart", pair={"a": "A cell", "b": "B cell", "effect": -1})]
-    can = {"interaction", "neighborhoods", "distance", "compare"}
-    made_ = ideas.rules(found, can, ran={"interaction"}, groups=[{"name": "arm"}], few=3)
-    assert {i["tool"] for i in made_} == {"neighborhoods", "distance", "compare"}
-    assert all(i["basis"] == ["c1"] and i["by"] == "steps" for i in made_)
-    assert next(i for i in made_ if i["tool"] == "compare")["params"] == {"what": "result", "by": "arm"}
-    again = ideas.rules(found, can, ran={"interaction", "neighborhoods", "distance", "compare"}, groups=[{"name": "arm"}])
-    assert again == []
-    # A type beside its own kind leads nowhere new.
-    assert ideas.rules([_found("own", pair={"a": "A cell", "b": "A cell", "effect": 1})], can) == []
-
-
-def test_a_trend_in_few_samples_asks_for_more_samples_not_another_run():
-    found = [_found("A cells and B cells sit together", strength="trend", pair={"a": "A cell", "b": "B cell", "effect": 1})]
-    idea, = ideas.rules(found, set(), few=3)
-    assert idea["tool"] is None and "3 samples" in idea["needs"] and "new samples" in idea["text"]
-
-
-def test_a_group_difference_leads_to_where_it_sits_and_no_analysis_is_offered_a_third_time():
-    found = [_found(f"{n} is lower in x than in y", cell=f"c{i}", tool="compare", way="down",
-                    groups={"of": "x", "against": "y", "about": n}) for i, n in enumerate(("Macrophage", "B cell"))]
-    found += [_found("A cells and B cells sit together", cell="c9", pair={"a": "A cell", "b": "B cell", "effect": 1})]
-    made_ = ideas.rules(found, {"neighborhoods", "survival", "distance"}, ran={"compare", "interaction"})
-    tools = [i["tool"] for i in made_]
-    assert tools.count("neighborhoods") == ideas.PER_TOOL and "survival" in tools and "compare" not in tools
-    # One idea from each finding in turn.
-    assert len({i["basis"][0] for i in made_[:3]}) == 3
+def test_code_words_no_hypothesis():
+    """Only a model states a hypothesis: what code offers from the steps is the analyses that have not run."""
+    assert not hasattr(ideas, "rules") and not hasattr(ideas, "_from_steps")
 
 
 def test_the_same_thing_in_other_words_is_told():
@@ -126,16 +102,20 @@ def test_a_note_needs_its_papers_own_words():
     assert ideas.kept_notes(said, sources, found) == []
 
 
-def test_a_summary_keeps_only_the_figures_the_findings_gave():
-    kept = ideas.kept_summary("They keep apart, 0.68 times chance. It is 99 percent certain. A novel finding.", {"0.68"})
-    assert kept == "They keep apart, 0.68 times chance."
+def test_a_summary_is_kept_as_written_and_a_figure_the_findings_lack_is_named():
+    text = "They keep apart, 0.68 times chance, at the first time point. It is 99 percent certain. A novel finding."
+    kept, unresolved = ideas.kept_summary(text, {"0.68"})
+    assert kept == text and unresolved == ["99"]
+    assert ideas.kept_summary("They keep apart, 0.68 times chance.", {"0.68"}) == ("They keep apart, 0.68 times chance.", [])
+    assert ideas.kept_summary("", {"1"}) == (None, [])
 
 
 def test_a_written_idea_is_held_to_the_notebook():
     found = [_found("CD8 T cells and Beta cells keep apart", pair={"a": "CD8 T cell", "b": "Beta cell", "effect": -1})]
     notes = [{"source": "s1", "says": "x", "cell": "c1"}]
     forms = {"types": [{"name": "phenotype", "values": ["CD8 T cell", "Beta cell", "Macrophage"]}],
-             "shapes": [{"id": "neighbors"}]}
+             "shapes": [{"id": "neighbors", "tool": "interaction", "pair": True,
+                         "ways": [["more", "more than chance"], ["less", "less than chance"]]}]}
     said = {"ideas": [
         {"text": "Beta cells keep apart from CD8 T cells.", "tool": "distance", "findings": ["F1"]},          # a finding again
         {"text": "CD8 T cells live in exocrine tissue outside the islets.", "tool": "hotspots", "findings": ["F1"],
@@ -145,12 +125,17 @@ def test_a_written_idea_is_held_to_the_notebook():
         {"text": "Macrophages stand between the two.", "tool": "interaction", "findings": ["F1"],
          "a": "macrophage", "b": "Beta cell", "expect": "more"},                                              # another pair
         {"text": "It is a new and unexplored thing entirely.", "tool": "nothing_here"},                        # leads nowhere
-        {"text": "This is a novel discovery about islets.", "tool": "hotspots"}]}
+        {"text": "Dendritic cells reach islets at the first time point of a novel course.", "tool": "hotspots"}]}
     kept = ideas.kept_ideas(said, found, notes, {"hotspots", "interaction", "distance"}, forms,
                             known=["Do macrophages gather near vessels?"])
-    assert [i["tool"] for i in kept] == ["hotspots", "interaction"]
+    # No idea is dropped for a word in it.
+    assert [i["tool"] for i in kept] == ["hotspots", "interaction", "hotspots"] and "first time point" in kept[2]["text"]
     assert kept[0]["sources"] == ["s1"] and kept[0]["basis"] == ["c1"] and kept[0]["by"] == "assistant"
     assert kept[1]["declared"]["a"] == "Macrophage" and kept[1]["declared"]["way"] == "more"
+    assert kept[1]["declared"]["shape"] == "neighbors"
+    # The form a pair fills is the notebook's own for that analysis: without one nothing is declared, and the
+    # analysis its finding came from leads nowhere new.
+    assert ideas.kept_ideas({"ideas": [said["ideas"][3]]}, found, notes, {"interaction"}, {**forms, "shapes": []}) == []
 
 
 # -- in a notebook --------------------------------------------------------------------------------
@@ -171,7 +156,21 @@ def quiet(monkeypatch):
     monkeypatch.setattr(ideas, "can_pay", lambda: False)
 
 
-def test_the_page_gets_highlights_ideas_and_a_map_that_only_leads_on(world, quiet):  # noqa: F811
+def _written(notebook_id, cell, tool="neighborhoods", text="The two types live in separate zones of the tissue."):
+    """An idea as a round of thinking keeps it, for the findings as they are now."""
+    idea = {"id": ideas.idea_id(text), "text": text, "question": "Do they live in separate zones?", "kind": "mechanism",
+            "why": "w", "basis": [cell], "sources": [], "tool": tool, "shows": "s", "params": {}, "declared": None,
+            "needs": None, "by": "assistant"}
+
+    def keep(book):
+        book["ideas"] = [idea]
+        book["made"] = {"key": ideas.key(story.highlights(notebook_id)), "at": 1.0, "by": "assistant", "paid": True}
+
+    ideas._change(notebook_id, keep)  # noqa: SLF001
+    return idea
+
+
+def test_with_no_model_the_page_gets_highlights_and_the_analyses_not_run_and_no_worded_idea(world, quiet):  # noqa: F811
     mine, job = demo_cohort.step(world.id, "interaction")
     assert job["status"] == "done"
     said = _ledger(world, "?findings=1&ideas=1&map=1")
@@ -179,10 +178,19 @@ def test_the_page_gets_highlights_ideas_and_a_map_that_only_leads_on(world, quie
     assert found and all(h["cell_id"] == mine and h["title"] and h["strength"] in ("tested", "trend") for h in found)
     assert said["findings"]["short"]["text"] and said["findings"]["short"]["by"] == "steps"
     thought = said["ideas"]
-    assert thought["ideas"] and all(i["by"] == "steps" for i in thought["ideas"]) and not thought["can_pay"]
-    # No idea is tested by the analysis its finding came from, and none opens a step the notebook has.
-    assert all((i["test"] or {}).get("tool") != "interaction" for i in thought["ideas"])
-    assert all(m["tool"] != "interaction" for m in thought["more"]) and len(thought["more"]) <= 4
+    assert thought["ideas"] == [] and not thought["can_pay"]
+    # What code offers: analyses the notebook has not run, each after the step it follows.
+    assert thought["more"] and len(thought["more"]) <= 4
+    assert all(m["tool"] != "interaction" and m["after"] and m["ask"] for m in thought["more"])
+    assert questions.loops(said["map"]) == []
+
+
+def test_a_written_idea_leads_on_in_the_map(world, quiet):  # noqa: F811
+    mine, _ = demo_cohort.step(world.id, "interaction")
+    _written(world.id, mine)
+    said = _ledger(world, "?ideas=1&map=1")
+    assert [i["by"] for i in said["ideas"]["ideas"]] == ["assistant"]
+    assert all(m["tool"] != "neighborhoods" for m in said["ideas"]["more"])
     graph = said["map"]
     assert {n["column"] for n in graph["nodes"]} >= {"finding", "idea"} and questions.loops(graph) == []
     layer = graph["layers"]
@@ -190,9 +198,9 @@ def test_the_page_gets_highlights_ideas_and_a_map_that_only_leads_on(world, quie
 
 
 def test_an_idea_set_aside_or_taken_up_is_not_offered_again(world, quiet):  # noqa: F811
-    demo_cohort.step(world.id, "interaction")
-    first = _ledger(world, "?ideas=1")["ideas"]["ideas"]
-    gone = first[0]
+    mine, _ = demo_cohort.step(world.id, "interaction")
+    gone = _written(world.id, mine)
+    assert [i["id"] for i in _ledger(world, "?ideas=1")["ideas"]["ideas"]] == [gone["id"]]
     said = world.post("/ideas", do="dismiss", idea=gone["id"])
     assert said.status_code == 200, said.json
     left = _ledger(world, "?ideas=1")["ideas"]
@@ -246,21 +254,21 @@ def test_a_paid_round_is_three_calls_and_what_it_writes_is_checked(world, monkey
     digest = _Scripted.asked[2][1]
     assert "F1" in digest and len(digest) < 6000
     book = ideas.load(world.id)
-    assert book["summary"]["text"] == "The cell types keep to their own areas."
+    # The summary stays as written; the figure the findings do not hold is named beside it.
+    assert book["summary"]["text"] == "The cell types keep to their own areas. It is 12345 times sure."
+    assert book["summary"]["unresolved"] == ["12345"]
     assert book["made"]["paid"] and len(book["made"]["calls"]) == 3 and book["made"]["notes"] == 1
     said = _ledger(world, "?ideas=1&findings=1")
     written = [i for i in said["ideas"]["ideas"] if i["by"] == "assistant"]
     assert len(written) == 1 and written[0]["known"][0]["title"] == "Where the cells sit"
-    assert said["findings"]["short"]["by"] == "assistant"
-    # A rule idea that would open the same analysis steps aside for the written one.
-    assert [i["test"]["tool"] for i in said["ideas"]["ideas"]].count("neighborhoods") == 1
+    assert said["findings"]["short"]["by"] == "assistant" and "Not in the findings: 12345." in said["findings"]["short"]["note"]
+    assert [i["test"]["tool"] for i in said["ideas"]["ideas"]] == ["neighborhoods"]
 
 
 def test_a_cohort_of_hundreds_costs_what_four_images_do():
     found = [_found(f"T{i} cells and U{i} cells sit together", cell=f"c{i % 7}",
                     pair={"a": f"T{i} cell", "b": f"U{i} cell", "effect": 1}) for i in range(400)]
     assert len(story.leading(found, story.DIGEST["found"])) == story.DIGEST["found"]
-    assert len(ideas.rules(found, {"neighborhoods", "distance"})) <= ideas.RULE_PAIRS * 2
 
 
 def test_the_image_registry_reads_hundreds_of_projects_in_one_pass():
@@ -273,6 +281,7 @@ def test_the_image_registry_reads_hundreds_of_projects_in_one_pass():
 
 def test_an_idea_taken_up_leads_from_its_finding_to_the_step_it_started(world, quiet):  # noqa: F811
     first, _ = demo_cohort.step(world.id, "interaction")
+    _written(world.id, first)
     idea = next(i for i in _ledger(world, "?ideas=1")["ideas"]["ideas"] if i["test"])
     then, job = demo_cohort.step(world.id, idea["test"]["tool"])
     assert job["status"] == "done"
