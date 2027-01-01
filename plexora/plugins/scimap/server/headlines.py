@@ -45,7 +45,20 @@ HAND_NOTE = "Groups drawn by hand on this data – describes, does not test."
 #: The interaction null in words, and what it cannot tell apart (D8, R4-06).
 INTERACTION_NULL = ("Chance is the labels shuffled over the whole image, positions kept; tissue compartments "
                     "produce this too, and being neighbors does not show signalling.")
-DISTANCE_NULL = "Chance is the labels shuffled within each image, positions kept."
+DISTANCE_NULL = ("Chance is the labels shuffled within each image, positions kept; tissue compartments produce this "
+                 "too.")
+#: SCIMAP Pro's name (`nullModel`) for chance as shuffled labels. On tissue where cell types sit in clumps (all real
+#: tissue) unrelated pairs come out as neighbors less often and farther apart than it 19-90% of the time, and pairs that
+#: only share a compartment more often (simulation, 2027-01-01): a result under it is told as what was measured.
+LABEL_SHUFFLE = "randomLabels"
+#: Said with a result the test across samples passed under that model.
+SHUFFLE_SAID = ("Against shuffled labels: cell types in clumps, or sharing a compartment, give this by themselves.")
+
+
+def chance_model(params, measured=True) -> str | None:
+    """The chance model a result was measured against: the one its record names (`nullModel`), else shuffled labels,
+    the only one before SCIMAP Pro recorded it. None where nothing was set against chance."""
+    return str((params or {}).get("nullModel") or "") or (LABEL_SHUFFLE if measured else None)
 #: Labels that name no cell type: no line or map opens on them.
 NOT_A_TYPE = frozenset({"unknown", "other", "unassigned", "none", "nan", ""})
 
@@ -2426,7 +2439,7 @@ def _pair_name(a, b):
 
 
 def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=None, floor=None,
-                column=None, pieces=False) -> dict:
+                column=None, pieces=False, model=LABEL_SHUFFLE) -> dict:
     """Cell-cell interaction: the most enriched and most avoided pairs by
     observed over expected, pairs under the count floor left unread, the
     null said plainly, and with several images the per-image agreement
@@ -2476,7 +2489,7 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
                                   {"n": n_images, "min_p": 2.0 / 2 ** n_images if n_images else None,
                                    "can_reach_alpha": bool(n_images and 2.0 / 2 ** n_images <= ALPHA),
                                    "tested": False}),
-                "null": INTERACTION_NULL, "drawn_by_hand": bool(hand)}
+                "null": INTERACTION_NULL, "chance_model": model, "drawn_by_hand": bool(hand)}
     if across and across.get("n_tested"):
         # p is read only across replicates, never over pairs within an image.
         contract["p_read"] = bool(across.get("can_reach_alpha"))
@@ -2533,7 +2546,12 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
     # say more, what is left unread and what chance means go to the fold under it, as notes.
     notes = []
     across_said = _across_line(readable, across, n_images, column).strip()
-    if _across_hits(readable, across):
+    if _across_hits(readable, across) and model == LABEL_SHUFFLE:
+        # What was measured, and what makes it without any relation between the two types: the pairs that pass
+        # are in the notes, never the finding.
+        rest += " " + SHUFFLE_SAID
+        notes.append(across_said)
+    elif _across_hits(readable, across):
         rest += " " + across_said
     elif lead is not None and contract["p_read"]:
         # Tested, and nothing holds: that is the finding, the strongest pair only what was seen.
@@ -2657,7 +2675,7 @@ def _distance_words(value) -> str:
 
 
 def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=None, left_out=0,
-             min_cells=DISTANCE_MIN_CELLS, across=None, n_images=1) -> dict:
+             min_cells=DISTANCE_MIN_CELLS, across=None, n_images=1, model=LABEL_SHUFFLE) -> dict:
     """Spatial distance. With the label-shuffle null: each pair against the
     distance expected by chance (BEGINNER-09, COMPUTATIONAL-14). Without it:
     the closest and farthest medians, and that rare types look far partly
@@ -2690,8 +2708,8 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
         return f"{name} ({count(int(cells), 'cell')})" if isinstance(cells, (int, float)) else name
 
     contract = {"effect": "log2 observed/expected distance" if null else "distance", "unit": unit,
-                "null": DISTANCE_NULL if null else None, "p_read": False, "describes": True,
-                "drawn_by_hand": bool(hand)}
+                "null": DISTANCE_NULL if null else None, "chance_model": model if null else None, "p_read": False,
+                "describes": True, "drawn_by_hand": bool(hand)}
     if null:
         contract["across_images"] = (
             {"n": across["n"], "unit": across["unit"], "min_p": across["min_p"],
@@ -2764,7 +2782,10 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
         else:
             rest = (f"{agree(near)}; farthest against chance: {kind(far['from'])} to {nearest(far)}, "
                     f"{times(far['log_ratio'])}{agree(far)}.")
-        if hits:
+        shuffled = hits and model == LABEL_SHUFFLE
+        if shuffled:
+            rest += " " + SHUFFLE_SAID
+        elif hits:
             rest += " " + across_said
         elif (across or {}).get("n_tested") and across.get("can_reach_alpha"):
             # Tested, and nothing holds: that leads, as in Cell-cell interaction.
@@ -2773,7 +2794,7 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
             strong = f"No pair differs from chance across {n} {plural(n, str(across.get('unit') or 'image'))}"
         extreme = max(measured, key=lambda p: abs(p["log_ratio"]))
         return out(strong, rest, ([under] if few or not large(extreme) else [])
-                   + ([across_said] if across_said and not hits else []) + [DISTANCE_NULL])
+                   + ([across_said] if across_said and (shuffled or not hits) else []) + [DISTANCE_NULL])
     rated = [p for p in measured if p["from"] != p["to"]] or measured
     pool = [p for p in rated if large(p)]
     small_out = bool(pool) and bool(small)

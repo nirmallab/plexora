@@ -2142,21 +2142,15 @@ window.ScimapCells = (function () {
         return (x >= 10 ? x.toFixed(0) : x.toFixed(1)) + "×";
     }
 
-    function pText(p) {
-        return p < 0.001 ? "<0.001" : String(Number(p.toPrecision(2)));
-    }
-
     function nicheType(t, niches) {
         const unit = niches.word || "image", units = niches.words || unit + "s";
         const tip = [t.kind + ": " + foldText(t.fold) + " its share of the " + unit
             + (t.pooled ? " (all cells pooled: no " + unit + " has enough of this neighborhood)" : " (median over " + t.n + " " + units + "; log2 ratio " + (t.log2 != null ? t.log2.toFixed(2) : "–") + ")")
             + (t.share != null ? "; " + pct(t.share * 100) + " of the neighborhood" : "") + "."];
         if (!t.pooled) tip.push("More " + t.kind + " than in the " + unit + " as a whole in " + t.k + " of " + t.n + " " + units + ".");
-        if (t.p_adj != null) tip.push("Adjusted p " + t.p_adj + " (raw " + t.p + "): signed-rank test of the per-" + unit + " ratios, corrected over every neighborhood and cell type tested.");
         return h("span.sm-niche-type", { "data-tooltip": tip.join(" ") },
             h("strong", null, t.kind), " " + foldText(t.fold),
-            t.pooled ? null : h("span.sm-niche-k", null, " · " + t.k + "/" + t.n),
-            t.p_adj != null ? h("span.sm-niche-k", null, " · p " + pText(t.p_adj)) : null);
+            t.pooled ? null : h("span.sm-niche-k", null, " · " + t.k + "/" + t.n));
     }
 
     /** The neighborhoods one holds nearly the same mix as, short: "domain_1" -> "1", more than two as a count. */

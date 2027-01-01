@@ -1054,7 +1054,8 @@ def distance(path, label, source, work, floor=None, min_cells=None):
     across = _across_images(path, f"{label}_across", null, False, work) if null else None
     made = headlines.distance(null or pooled, unit=unit, null=bool(null), hand=_hand(work), kinds=kinds,
                               floor=floor, column=column or None, left_out=len(left_out), min_cells=min_cells,
-                              across=across, n_images=len(images))
+                              across=across, n_images=len(images),
+                              model=headlines.chance_model(params))
     apart = _apart(work, converted, scale)
     if apart and made.get("notes") is not None:
         made["notes"].append({"text": f"Distances are between cell centers: neighboring cells are about {apart:.0f} {unit} "
@@ -1179,7 +1180,7 @@ def interaction(path, label, source, work, floor=None):
     made = headlines.interaction(pairs, n_images=len(images), symmetric=symmetric, hand=_hand(work),
                                  across=across, kinds=kinds, floor=floor,
                                  column=str(params.get("phenotype") or source or "") or None,
-                                 pieces=pieces)
+                                 pieces=pieces, model=headlines.chance_model(params))
     perms = params.get("nPerms", params.get("permutation", "?"))
     return {**made, "categories": cats, "images": images, "matrices": per, "statistic": "log_ratio",
             "aggregate": INTERACTION_AGGREGATE,
@@ -1368,8 +1369,7 @@ def niche_name(suggested, source=None) -> str:
 
 def _niches(path, label, params, groups, source=None) -> dict | None:
     """Each neighborhood across images, from SCIMAP Pro's `sp.domainEnrichment(imageId=)`: its suggested
-    name, its defining types with the median per-image ratio and "enriched in k of n images" (and the
-    adjusted p from six images), the images it is present in, and which one holds the most of its cells. The
+    name, its defining types with the median per-image ratio and "enriched in k of n images", the images it is present in, and which one holds the most of its cells. The
     image is the unit throughout, or the patient when the run counted each (`replicateBy`); no cell-level test
     is read, since the neighborhoods were built from these very mixes. None when the run
     made no such tables (an older SCIMAP Pro)."""
@@ -1423,12 +1423,9 @@ def _niches(path, label, params, groups, source=None) -> dict | None:
                      "near": [s.strip() for s in str(d.get("nearDuplicates") or "").split(",") if s.strip()]})
     if not rows:
         return None
+    # Whether a defining type comes back image after image is a count (`k` of `n`), read from `min_test` images on.
     testable = n_units >= min_test
-    reason = None if testable else (
-        "One image: whether a neighborhood recurs cannot be seen." if n_images < 2 else
-        f"No p-values: {n_units} images, and a test across images needs {min_test} or more."
-        if n_units == n_images else
-        f"No p-values: {n_images} images count as {n_units}, and a test needs {min_test} or more.")
+    reason = "One image: whether a neighborhood recurs cannot be seen." if n_images < 2 else None
     return {"rows": rows, "n_images": n_units, "replicate": str(params.get("replicateBy") or "") or None,
             "testable": testable, "no_test": reason,
             "min_cells": int(params.get("minCells") or 0), "presence": _num(params.get("presenceShare"), 3),
@@ -1484,7 +1481,7 @@ def niche_calls(niches, stability=None) -> dict | None:
         top = (row.get("types") or [None])[0]
         reproduces = True
         if niches.get("testable"):
-            reproduces = bool(top and top.get("p_adj") is not None and top["p_adj"] <= 0.05
+            reproduces = bool(top and top.get("n") and (top.get("k") or 0) / top["n"] >= MOST_IMAGES
                               and (top.get("log2") or 0) > 0)
         few = n >= 2 and share < FEW_IMAGES
         one = n >= ONE_MIN and ((row.get("top") or {}).get("share") or 0) >= ONE_SHARE
@@ -3875,10 +3872,10 @@ def gradients_summary(path, label, work, eff):
     made = headlines.gradients(over_all, reference, far=reach, left_out=left_out, min_cells=k.get("minCells"),
                                column=inputs.get("source"), sample_word=sample, feature_word=feature)
     order = {f: i for i, (f, _rows) in enumerate(headlines.gradient_rank(over_all))}
-    # No p: SCIMAP Pro's is over the cells of one image, which are not independent samples.
     place = {img: i for i, img in enumerate(measured)}
     typed = any(r["group"] != "all" for r in records)
     records.sort(key=lambda r: (order.get(r["feature"], len(order)), place.get(r["image"], 0)))
+    # No p: SCIMAP Pro's is over the cells of one image, which are not independent samples.
     rows = [[r["feature"], *([gradientfigs.said_cells(r["group"])] if typed else []), r["image"], _num(r["rho"], 3),
              r["cells"]] for r in records]
     columns = [{"key": "feature", "label": feature.capitalize()},
@@ -4486,13 +4483,13 @@ def region_table(path, label, effect, noun, rest, p=0.05, headline=None, ranks_o
     padj = next((c for c in ("pval_adj", "padj", "fdr", "qval") if c in frame.columns), None)
     if effect in frame.columns:
         frame = frame.iloc[(-frame[effect].abs()).argsort(kind="stable")]
+    hits = int((frame[padj] < p).sum()) if padj else None
+    names = {}
+    whole = frame
     if ranks_only:
         # A p with the cells of one image as its observations is no test of the tissue (clumped cell types alone
         # pass it 66% of the time, 2027-01-01): the table holds the sizes, and no p.
         frame = frame.drop(columns=[c for c in ("pval", "pval_adj", "padj", "fdr", "qval") if c in frame.columns])
-    hits = int((frame[padj] < p).sum()) if padj else None
-    names = {}
-    whole = frame
     if words is not None:
         names = words(_uns_dict(path, f"{label}_params"))
         frame = frame[[c for c in names if c in frame.columns]]

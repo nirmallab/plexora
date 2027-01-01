@@ -640,6 +640,7 @@ def tested_rows(tool, body) -> list:
         return [{"label": f"{r['from']} next to {r['to']}", "names": [r["from"], r["to"]], "effect": r["log_ratio"],
                  "p": r.get("p"), "q": r.get("p_adjusted"), "n": r.get("n_replicates") or across.get("n"),
                  "smallest": across.get("n"), "of": "chance", "unit": "image", "scale": "log2",
+                 "chance": contract.get("chance_model"), "together": r["log_ratio"] > 0,
                  "agree": [r.get("above"), r.get("n_images")]} for r in body.get("pairs") or []
                 if r.get("log_ratio") is not None]
     if tool == "polarization":
@@ -871,7 +872,8 @@ def _verdicts(notebook_id, book, cells) -> dict:
 
     def short(hid, said):
         test = book["hypotheses"][hid]["test"]
-        return _lined_up(notebook_id, test) or _short_of(said["row"], _patients(notebook_id, test, said["row"]))
+        return _lined_up(notebook_id, test) or _short_of(said["row"], _patients(notebook_id, test, said["row"])) \
+            or _by_chance_alone(said["row"])
 
     def turned(hid, said):
         return _turned(notebook_id, said, book["hypotheses"][hid]["test"])
@@ -1007,6 +1009,20 @@ def _lined_up(notebook_id, declared) -> list | None:
     except Exception:  # noqa: BLE001 -- judged without it
         return None
     return ["design" if found["id"] == "lined_up" else "same_split", found["text"]] if found else None
+
+
+def _by_chance_alone(row) -> list | None:
+    """Why a pair set against shuffled labels settles nothing: `[kind, sentence]`; None under any other chance model,
+    and for a comparison of such results between groups of patients, which is sound."""
+    from plexora.plugins.scimap.server.headlines import LABEL_SHUFFLE
+
+    if row.get("chance") != LABEL_SHUFFLE or row.get("of") != "chance":
+        return None
+    if row.get("together"):
+        return ["chance", "Against shuffled labels, cell types that share a compartment are together more by "
+                          "themselves: this alone does not show one seeks the other."]
+    return ["chance_alone", "Against shuffled labels, cell types that sit in clumps are apart by themselves: this "
+                            "does not show one avoids the other."]
 
 
 def _short_of(row, patients) -> list | None:

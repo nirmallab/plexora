@@ -70,6 +70,8 @@ def of(verdict, assessment=None, *, held=False, trend=0) -> str:
             return "too_little"  # however large: the groups cannot be told from their batches
         if verdict.get("same"):
             return "not_shown"  # no difference was supposed: a test that finds none shows nothing, and nothing leans to it
+        if hold == "chance_alone":
+            return "not_shown"  # apart against shuffled labels: cell types in clumps are that by themselves
         if hold == "same_split":
             return "weak"  # another column splits the samples the same way, and nobody said it is a batch
         return "weak" if trend > 0 or near(verdict) else "not_shown"
