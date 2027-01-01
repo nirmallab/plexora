@@ -1409,7 +1409,8 @@ def _niches(path, label, params, groups, source=None) -> dict | None:
                                         else None, 4),
                           "k": int(r.get("nEnriched") or 0),
                           "n": int(r.get("nReplicates" if by_unit else "nImages") or 0),
-                          "p": _num(r.get("p"), 4), "p_adj": _num(r.get("pAdj"), 4),
+                          # No p: the neighborhoods were made from these cell types, so a test of whether they
+                          # hold more of them is circular. How many images agree is a count, and is shown.
                           "pooled": median is None})
         rows.append({"id": gid, "name": niche_name(d.get("suggestedName") or gid, source),
                      "cells": int(d.get("nCells") or 0),
@@ -1465,8 +1466,8 @@ def cluster_stable(names, found) -> tuple[list, bool]:
 def niche_calls(niches, stability=None) -> dict | None:
     """`niches` with each neighborhood's stability call (`held`, `loose`, `between` from the stability check,
     `partly` between its cut-offs, None before it ran) and a verdict word only where the signals agree: "Holds up" when it is stable, in
-    most images (two images or more) and, where a test can run, its top defining type comes back image after
-    image (adjusted p <= 0.05 above 0); "Doubtful" when a reseed does not re-find it, it sits between
+    most images (two images or more) and, with enough images, its top defining type is above its share of the image
+    in most of them (a count: the types define the neighborhood, so no p is read); "Doubtful" when a reseed does not re-find it, it sits between
     others, it is in few images, or half its cells come from one. Otherwise no verdict. No composite score: the
     signals stay side by side."""
     if not isinstance(niches, dict) or not niches.get("rows"):
@@ -3828,7 +3829,7 @@ def gradients_top(path, label):
 def gradients_summary(path, label, work, eff):
     """Distance gradients: each marker's trend against the distance to the structure, over all cells and inside each
     cell type, tested across the patients (`tl.summarizeSamples`); with fewer than three images, each image's own
-    trends (Spearman, adjusted within the image). And the images left out (no structure there, or too few cells)."""
+    trends (Spearman), described and not tested. And the images left out (no structure there, or too few cells)."""
     from plexora.plugins.scimap.server import gradientfigs, headlines, units
 
     params = _uns_dict(path, f"{label}_params")
@@ -3874,16 +3875,16 @@ def gradients_summary(path, label, work, eff):
     made = headlines.gradients(over_all, reference, far=reach, left_out=left_out, min_cells=k.get("minCells"),
                                column=inputs.get("source"), sample_word=sample, feature_word=feature)
     order = {f: i for i, (f, _rows) in enumerate(headlines.gradient_rank(over_all))}
+    # No p: SCIMAP Pro's is over the cells of one image, which are not independent samples.
     place = {img: i for i, img in enumerate(measured)}
     typed = any(r["group"] != "all" for r in records)
     records.sort(key=lambda r: (order.get(r["feature"], len(order)), place.get(r["image"], 0)))
     rows = [[r["feature"], *([gradientfigs.said_cells(r["group"])] if typed else []), r["image"], _num(r["rho"], 3),
-             _sig(r["p"]) if r["p"] is not None else None, r["cells"]] for r in records]
+             r["cells"]] for r in records]
     columns = [{"key": "feature", "label": feature.capitalize()},
                *([{"key": "group", "label": "In cells"}] if typed else []),
                {"key": "image", "label": "Image"},
                {"key": "rho", "label": "Trend with distance (Spearman ρ)", "num": True},
-               {"key": "p", "label": "Adjusted p (within the image)", "num": True},
                {"key": "cells", "label": "Cells measured", "num": True}]
     return {**made, **base, "names": list(order),
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
@@ -4463,7 +4464,7 @@ def pooled_names(path, roi) -> dict:
 
 def region_table(path, label, effect, noun, rest, p=0.05, headline=None, ranks_only=False, words=None):
     """A region analysis' table (`uns[label]`, SCIMAP Pro's own columns), the
-    largest effects first. `headline(records, params)` writes the headline
+    largest effects first. `ranks_only`: its p counts cells, and is left out. `headline(records, params)` writes the headline
     (`headlines.region_*`); without it, how many pass an adjusted p below `p`. `words(params)`: the columns shown and
     how each is headed, in order; every column by its own name without it."""
     frame = _uns_frame(path, label)
@@ -4485,8 +4486,12 @@ def region_table(path, label, effect, noun, rest, p=0.05, headline=None, ranks_o
     padj = next((c for c in ("pval_adj", "padj", "fdr", "qval") if c in frame.columns), None)
     if effect in frame.columns:
         frame = frame.iloc[(-frame[effect].abs()).argsort(kind="stable")]
+    if ranks_only:
+        # A p with the cells of one image as its observations is no test of the tissue (clumped cell types alone
+        # pass it 66% of the time, 2027-01-01): the table holds the sizes, and no p.
+        frame = frame.drop(columns=[c for c in ("pval", "pval_adj", "padj", "fdr", "qval") if c in frame.columns])
     hits = int((frame[padj] < p).sum()) if padj else None
-    names = {"pval": RANKS_ONLY, "pval_adj": "Adjusted " + RANKS_ONLY} if ranks_only else {}
+    names = {}
     whole = frame
     if words is not None:
         names = words(_uns_dict(path, f"{label}_params"))

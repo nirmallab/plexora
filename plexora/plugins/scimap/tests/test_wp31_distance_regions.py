@@ -392,7 +392,7 @@ def test_biologist_r5_12_a_category_holding_named_regions_asks_category_or_name(
 # -- COMPUTATIONAL-R5-07: cell-level p is headed as a ranking -------------------------------------
 
 
-def test_computational_r5_07_region_table_heads_cell_level_p_as_ranks_only(zoned):
+def test_computational_r5_07_region_table_shows_no_cell_level_p(zoned):
     from plexora.plugins.scimap.server import adapter
 
     # Its own run: the module's file is shared, and a parallel worker never ran the test that wrote this before.
@@ -403,8 +403,8 @@ def test_computational_r5_07_region_table_heads_cell_level_p_as_ranks_only(zoned
            "kwargs": {"roi": "ROI_name", "feature": "ct"}}
     body = results.summarize("region_enrichment", eff, zoned, _work(zoned, images=["i0", "i1", "i2", "i3"]))
     labels = {c["key"]: c["label"] for c in body["table"]["columns"]}
-    assert labels["pval"] == "p (cells as observations; ranks only)"
-    assert labels["pval_adj"] == "Adjusted p (cells as observations; ranks only)"
+    assert not {"pval", "pval_adj"} & set(labels) and "log2Ratio" in labels
+    assert body["contract"]["p_read"] is False
 
 
 def test_computational_r5_07_svg_table_heads_cell_level_p_as_ranks_only(monkeypatch):

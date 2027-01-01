@@ -1701,70 +1701,70 @@ def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image", 
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": out_notes}
 
 
-def gradient_rank(records, alpha=ALPHA) -> list:
-    """Distance gradients' markers, the one that moves most first: the most images where it rises or falls at
-    `alpha` (adjusted within each image), then the largest median trend. `[(feature, [rows])]`, each row
-    `{feature, image, rho, p, cells}`."""
+#: Why a p over the cells of one image is never read, in the step's own words.
+CELLS_NOT_SAMPLES = "cells of one image are not independent"
+
+
+def not_tested(n_images, sample_word="image") -> str:
+    """What a step that measured inside each image says where no test across them ran."""
+    if 1 < int(n_images or 0) < ACROSS_MIN:
+        return f"No test: {CELLS_NOT_SAMPLES}, and a test across {sample_word}s needs {ACROSS_MIN}."
+    return f"No test: {CELLS_NOT_SAMPLES}."
+
+
+def gradient_rank(records) -> list:
+    """Distance gradients' markers, the largest median trend first. `[(feature, [rows])]`, each row
+    `{feature, image, rho, cells}`. A p over the cells of an image ranks nothing: with many cells it is small for a
+    trend of no size."""
     per = {}
     for r in records:
         per.setdefault(str(r["feature"]), []).append(r)
 
     def key(item):
-        rows = item[1]
-        rhos = [v for v in (_finite(r.get("rho")) for r in rows) if v is not None]
-        moving = sum(1 for r in rows if (_finite(r.get("p")) is not None and r["p"] < alpha))
-        return (-moving, -abs(_median(rhos)) if rhos else 0.0, item[0])
+        rhos = [v for v in (_finite(r.get("rho")) for r in item[1]) if v is not None]
+        return (-abs(_median(rhos)) if rhos else 0.0, item[0])
 
     return sorted(per.items(), key=key)
 
 
-def gradients(records, reference, *, alpha=ALPHA, far="", left_out=(), min_cells=None, sample_word="image",
+def gradients(records, reference, *, far="", left_out=(), min_cells=None, sample_word="image",
               feature_word="marker", column=None) -> dict:
-    """Distance gradients: the marker that rises or falls most steadily with distance from the structure (a
-    Spearman trend per image, adjusted within it), in how many images, and the next ones. SCIMAP Pro scores a
-    monotone trend only, and cells are not independent, so the caveat says both. `records`:
-    `[{feature, image, rho, p, cells}]`; `left_out`: the images with no result."""
-    ranked = gradient_rank(records, alpha)
+    """Distance gradients with no test across patients (fewer than three images): the marker whose trend with distance
+    from the structure is largest (a Spearman trend per image), and the next ones. It describes: cells are not
+    independent samples, so no p is read. `records`: `[{feature, image, rho, cells}]`; `left_out`: the images with no
+    result."""
+    ranked = gradient_rank(records)
     images = sorted({str(r["image"]) for r in records})
     ref = feature_name(reference, column) if reference not in (None, "") else "the structure"
-    contract = {"reference": reference, "alpha": alpha, "p_read": True, "unit": "cell", "test": "spearman",
-                "names": [f for f, _ in ranked], "n_images": len(images), "left_out": list(left_out)}
-    notes = [f"Spearman trend in each {sample_word} on its own, at a false discovery rate of {alpha:g} within "
-             f"it{far}.",
-             f"Steady rise or fall only: a {feature_word} that peaks partway out scores near zero (see the profile). "
-             "Cells are not independent, so p-values get small long before a trend is large."]
+    contract = {"reference": reference, "p_read": False, "describes": True, "tested": False, "unit": "cell",
+                "test": None, "names": [f for f, _ in ranked], "n_images": len(images), "left_out": list(left_out)}
+    notes = [f"Spearman trend in each {sample_word} on its own{far}.",
+             f"Steady rise or fall only: a {feature_word} that peaks partway out scores near zero (see the profile)."]
     gone = ""
     if left_out:
         why = f"too few {ref} cells" + (f", or fewer than {int(min_cells):,} others" if min_cells else "")
         gone = f" Left out: {_and(list(left_out)[:4])}{' and more' if len(left_out) > 4 else ''} ({why})."
-    moving = [(f, rows) for f, rows in ranked
-              if any(_finite(r.get("p")) is not None and r["p"] < alpha for r in rows)]
     out_notes = [{"text": t, "kind": "caveat"} for t in notes]
-    if not moving:
-        n = len(ranked)
-        return {"headline": {"strong": f"No {feature_word} rises or falls steadily with distance from {ref}",
-                             "rest": f" ({count(n, feature_word)}, {count(len(images), sample_word)})." + gone},
-                "contract": contract, "notes": out_notes}
+    untested = " " + not_tested(len(images), sample_word)
 
-    def way(rows):
+    def middle(rows):
         rhos = [v for v in (_finite(r.get("rho")) for r in rows) if v is not None]
-        med = _median(rhos) if rhos else 0.0
-        return med, ("falls" if med < 0 else "rises")
+        return _median(rhos) if rhos else 0.0
 
-    name, rows = moving[0]
-    med, said = way(rows)
-    agree = [r for r in rows if _finite(r.get("p")) is not None and r["p"] < alpha
-             and (_finite(r.get("rho")) or 0.0) * med > 0]
-    strong = f"{name} {said} with distance from {ref}"
-    if len(images) > 1:
-        strong += f" in {len(agree)} of {len(images)} {sample_word}s"
+    if not ranked:
+        return {"headline": {"strong": f"No trend measured with distance from {ref}", "rest": "." + gone},
+                "contract": contract, "notes": out_notes}
+    name, rows = ranked[0]
+    med = middle(rows)
     near = "higher near it" if med < 0 else "lower near it"
-    rest = f" ({near}; Spearman ρ {med:+.2f}{', the median' if len(rows) > 1 else ''})."
-    more = [f"{f} {way(rws)[1]}" for f, rws in moving[1:3]]
+    over = f", the median of {count(len(rows), sample_word)}" if len(rows) > 1 else ""
+    rest = f" (Spearman ρ {med:+.2f}{over}; {near})."
+    more = [f"{f} ({middle(rws):+.2f})" for f, rws in ranked[1:3]]
     if more:
         rest += f" Then {', '.join(more)}."
-    contract.update(lead=name, rho=med, agree=len(agree))
-    return {"headline": {"strong": strong, "rest": rest + gone}, "contract": contract, "notes": out_notes}
+    contract.update(lead=name, rho=med)
+    return {"headline": {"strong": f"Largest trend with distance from {ref}: {name}", "rest": rest + untested + gone},
+            "contract": contract, "notes": out_notes}
 
 
 def trend_rank(trends, alpha=ALPHA) -> list:
@@ -3463,7 +3463,7 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None, lost=None, d
             "notes": [{"text": t, "kind": "caveat"} for t in notes]}
 
 
-__all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "association",
+__all__ = ["ALPHA", "COUNT_FLOOR", "LABEL_SHUFFLE", "SHUFFLE_SAID", "chance_model", "not_tested", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "association",
            "compare", "compare_described", "composition", "feature_name", "floored", "rank_compare", "step_words", "survival", "survival_groups",
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",

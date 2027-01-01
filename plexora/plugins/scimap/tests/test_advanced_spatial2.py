@@ -200,14 +200,15 @@ def test_gradients_headline_names_the_marker_that_moves_and_what_a_trend_cannot_
             {"feature": "CD8", "image": "a", "rho": 0.01, "p": 0.9, "cells": 500}]
     made = headlines.gradients(rows, "Tumor", far=", cells within 200 µm", left_out=["c"], min_cells=10)
     said = _all(made)
-    assert said.startswith("CD3 falls with distance from Tumor in 2 of 2 images (higher near it; Spearman ρ -0.50, "
-                           "the median).")
-    assert "at a false discovery rate of 0.05 within it, cells within 200 µm." in said
-    assert "Then KRT rises." in said and "Left out: c (too few Tumor cells, or fewer than 10 others)." in said
-    assert "peaks partway out scores near zero" in said and "not independent" in said
+    # Two images: the size of the trend, and no p over their cells (2027-01-01: such a line was false 22-74% of the time).
+    assert said.startswith("Largest trend with distance from Tumor: CD3 (Spearman ρ -0.50, the median of 2 images; "
+                           "higher near it).")
+    assert "Spearman trend in each image on its own, cells within 200 µm." in said and "false discovery" not in said
+    assert "Then KRT (+0.06)" in said and "Left out: c (too few Tumor cells, or fewer than 10 others)." in said
+    assert "peaks partway out scores near zero" in said
+    assert "No test: cells of one image are not independent, and a test across images needs 3." in said
     assert made["contract"]["lead"] == "CD3" and made["contract"]["names"][0] == "CD3"
-    none = headlines.gradients([r for r in rows if r["feature"] == "CD8"], "Tumor")
-    assert none["headline"]["strong"] == "No marker rises or falls steadily with distance from Tumor"
+    assert made["contract"]["p_read"] is False
 
 
 # -- Boundaries -----------------------------------------------------------------------------------------------
@@ -288,10 +289,11 @@ def test_gradients_runs_with_trends_a_profile_drawn_from_the_stored_table_and_a_
     body = results.summarize("gradients", eff, tissue, work)
     said = headlines.text(body["headline"])
     # CD3 falls away from the tumor in both images that have one; img2 has none and is left out.
-    assert said.startswith("CD3 falls with distance from Tumor in 2 of 2 images"), said
+    assert said.startswith("Largest trend with distance from Tumor: CD3 (Spearman ρ"), said
+    assert "No test: cells of one image are not independent" in said and "p" not in {c["key"] for c in body["table"]["columns"]}
     assert "Left out: img2 (too few Tumor cells, or fewer than 30 others)." in said
     assert body["left_out"] == ["img2"] and body["images"] == ["img0", "img1"]
-    assert body["names"][0] == "CD3" and {r[-4] for r in body["table"]["rows"]} == {"img0", "img1"}
+    assert body["names"][0] == "CD3" and {r[-3] for r in body["table"]["rows"]} == {"img0", "img1"}
     assert body["unit"]["text"].endswith("each counted separately – describes these images.")
     c = views.context("gradients", eff, work)
     assert c.top == "CD3" and c.reference == "Tumor" and c.group == "ct"
