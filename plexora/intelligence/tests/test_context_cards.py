@@ -53,8 +53,8 @@ def profile():
 
 def test_the_card_holds_what_a_model_needs(rig):
     text = cards.card(rig.store, profile=profile())
-    for title in cards.TITLES.values():
-        assert f"{title}\n" in text, title
+    for name, title in cards.TITLES.items():
+        assert (f"{title}\n" in text) is (name != "others"), title            # one question: no other to list
     assert QUESTION in text and "Find what separates responders." in text
     assert "PD-L1 is higher in R than NR" in text and "q 0.01" in text
     assert "On this question: 1 of 2 comparisons passed. None was written down as a test first." in text
@@ -64,8 +64,23 @@ def test_the_card_holds_what_a_model_needs(rig):
     assert text.index("Use the 30 um radius") < text.index("Count patients, not images")       # latest first
     assert "Look at image P04_pre" in text and "P05_pre" not in text
     assert "- Image P08_pre. Why: technical, focus < 0.2." in text
-    assert "Data: multiplexed imaging, melanoma," in text
+    assert "Data: multiplexed imaging, disease: melanoma," in text
     assert "Not shown for length" not in text and len(text) <= cards.BUDGET
+
+
+def test_a_follow_up_in_the_chat_never_stands_in_for_the_research_question(rig):
+    """Live test 2026-12-31: the card after compaction named "How sure is that?" as the question and dropped the
+    result of the one it followed."""
+    later = rig.question("Do CD4 T cells differ between R and NR?")
+    rig.claim("CD4 T cells are higher in R than NR", question=later,
+              fields={**PDL1, "subject": "CD4 T cells"})
+    rig.question("How sure is that?")                                     # a follow-up: a question with no hypothesis
+    assert cards.in_hand(rig.store) == later
+    text = cards.card(rig.store, profile=profile())
+    assert "QUESTION\nDo CD4 T cells differ between R and NR?" in text and "How sure is that?" not in text
+    others = text.split("OTHER OPEN QUESTIONS\n", 1)[1].split("\n\n", 1)[0]
+    assert others.startswith("- Is PD-L1 tied to response?") and "PD-L1 is higher in R than NR" in others
+    assert "q 0.01" in others or "q 0.8" in others                            # its result goes with it
 
 
 def test_the_words_are_the_records_own(rig):
@@ -89,7 +104,8 @@ def test_the_same_record_gives_the_same_text_and_nothing_is_written(rig):
 
 def test_it_never_goes_over_and_gives_way_in_order(rig):
     full = cards.card(rig.store, profile=profile())
-    seen = set(cards.TITLES)
+    seen = {name for name, title in cards.TITLES.items() if f"{title}\n" in full}
+    order = [name for name in cards.GIVES_WAY if name in seen]              # the sections this card has
     entries = set(full.splitlines())
     for budget in range(len(full), 40, -37):
         text = cards.card(rig.store, profile=profile(), budget=budget)
@@ -99,8 +115,8 @@ def test_it_never_goes_over_and_gives_way_in_order(rig):
         held = {name for name, title in cards.TITLES.items() if f"{title}\n" in text}
         assert held <= seen                                                  # what went does not come back
         seen = held
-        gone = [name for name in cards.GIVES_WAY if name not in held]
-        assert gone == list(cards.GIVES_WAY[:len(gone)]) or budget < 120
+        gone = [name for name in order if name not in held]
+        assert gone == order[:len(gone)] or budget < 120
         # Whole lines only: every line is one of the full card's, or says what was left off.
         assert all(line in entries or line.startswith("Not shown for length:") for line in text.splitlines()) \
             or budget < 120

@@ -124,6 +124,6 @@ def test_empty_facts_and_no_graph_guess_nothing(monkeypatch):
 def test_the_profile_in_three_lines_says_what_is_not_confirmed():
     facts, rows = imaging(patient=["p1", "p1", "p2", "p2", "p3", "p4"], arm=["x"] * 4 + ["y"] * 2)
     said = infer.lines(infer.infer(facts, rows, "Melanoma"))
-    assert said == ["Data: multiplexed imaging, melanoma (not confirmed), tissue not known, human (not confirmed).",
+    assert said == ["Data: multiplexed imaging, disease: melanoma (not confirmed), tissue not known, human (not confirmed).",
                     "Design: 6 images, counted by patient: 4. arm by patient: x 2, y 2.", "Panel: 2 markers."]
     assert infer.lines(None) == []

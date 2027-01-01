@@ -182,6 +182,8 @@ def assistant_events(notebook_id):
 
     chat = _chat(notebook_id)
     cid = _conversation(chat, request.args.get("conversation"))
+    if cid:
+        chat.close_cut_off(cid)
     after = max(0, request.args.get("after", 0, type=int) or 0)
     wait = 0.0 if _work.mode() == "cooperative" else min(WAIT_S, max(0.0, request.args.get("wait", 0, type=float)))
     said = chat.events(cid, after, wait if chat.running(cid) and cid not in chat._over else 0.0)  # noqa: SLF001

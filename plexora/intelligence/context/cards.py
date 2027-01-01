@@ -26,15 +26,16 @@ BUDGET = 6_000
 #: One entry's length: whole sentences up to this many characters, and always the first.
 LINE_CHARS = 420
 #: The most lines of a section, whatever the budget; the card counts the others.
-MOST = {"hypotheses": 8, "tried": 8, "doubts": 6, "decisions": 8, "tasks": 6, "left_out": 8}
+MOST = {"hypotheses": 8, "others": 5, "tried": 8, "doubts": 6, "decisions": 8, "tasks": 6, "left_out": 8}
 TITLES = {"objective": "OBJECTIVE", "study": "THE STUDY", "question": "QUESTION", "hypotheses": "HYPOTHESES",
+          "others": "OTHER OPEN QUESTIONS",
           "tried": "TRIED SO FAR", "doubts": "STILL IN DOUBT", "decisions": "DECIDED", "tasks": "WAITING ON THE PERSON",
           "left_out": "LEFT OUT", "lessons": "LESSONS"}
 #: What is dropped first when the card is too long.
-GIVES_WAY = ("lessons", "tasks", "decisions", "left_out", "tried", "study", "doubts", "objective", "hypotheses",
-             "question")
+GIVES_WAY = ("lessons", "tasks", "decisions", "left_out", "tried", "others", "study", "doubts", "objective",
+             "hypotheses", "question")
 #: What a dropped line was, for the card's last line.
-DROPPED = {"lessons": "lesson", "tasks": "task", "decisions": "decision", "left_out": "exclusion", "tried": "line on what was tried",
+DROPPED = {"lessons": "lesson", "others": "other question", "tasks": "task", "decisions": "decision", "left_out": "exclusion", "tried": "line on what was tried",
            "study": "line on the data", "doubts": "doubt", "objective": "line on the objective",
            "hypotheses": "hypothesis", "question": "line of the question"}
 WORDS = {"untested": "Not tested", "insufficient": "Too little data", "weak": "Weak", "mixed": "Mixed",
@@ -44,15 +45,16 @@ WORDS = {"untested": "Not tested", "insufficient": "Too little data", "weak": "W
 def card(reader, *, question_id=None, profile=None, budget: int = BUDGET, shared=()) -> str:
     """The study as a model reads it, at most `budget` characters.
 
-    `question_id`: the question in hand; the one the record calls active when None. `profile`: `profile.store.current`.
+    `question_id`: the question in hand; when None, the latest open one with a hypothesis (`in_hand`). `profile`: `profile.store.current`.
     `shared`: lessons that hold beyond their study (`lessons.Pool.shared`), read after the study's own.
     Empty for a record that holds nothing, and for a budget no sentence of the question fits in."""
-    question_id = question_id or views.summary(reader)["active"]
+    question_id = question_id or in_hand(reader)
     question = reader.node(question_id) if question_id else None
     claims = _claims(reader, question["id"]) if question else []
     made = {"objective": _objective(reader), "study": infer.lines(profile),
             "question": _question(reader, question) if question else [],
             "hypotheses": [_hypothesis(reader, c) for c in claims],
+            "others": _others(reader, question["id"] if question else None),
             "tried": _tried(reader, claims), "doubts": _doubts(reader, claims if question else None),
             "decisions": _decisions(reader), "tasks": _tasks(reader), "left_out": _left_out(reader),
             "lessons": _lessons(reader, profile, question, claims, shared)}
@@ -125,6 +127,40 @@ def _question(reader, question) -> list:
     out = [ended(question["text"]), ended(f"Where it stands: {row['state_words']}")]
     if row["missing"]:
         out.append(ended("Missing: " + ", ".join(str(m) for m in row["missing"][:6])))
+    return out
+
+
+#: A question still being worked on: not settled, either way, by the work or by a person.
+UNSETTLED = ("open", "competing_explanations_remain", "awaiting_human_judgment_or_data")
+
+
+def _open(reader) -> list:
+    """The questions still being worked on, oldest first, each with its hypotheses."""
+    out = []
+    for question in reader.nodes("question"):
+        if ((reader.summary(question["id"]) or {}).get("state") or "open") in UNSETTLED:
+            out.append((question, _claims(reader, question["id"])))
+    return out
+
+
+def in_hand(reader):
+    """The question in hand: the latest one still worked on that has a hypothesis. A follow-up asked in the chat ("How sure is
+    that?") is a question with none, and never stands in for the research question; with none, the record's active."""
+    held = [question["id"] for question, claims in _open(reader) if claims]
+    return held[-1] if held else views.summary(reader)["active"]
+
+
+def _others(reader, question_id) -> list:
+    """The other questions still worked on that have a hypothesis, newest first: each with where it stands and its first word."""
+    out = []
+    for question, claims in reversed(_open(reader)):
+        if question["id"] == question_id or not claims:
+            continue
+        row = views.ledgerRow(reader, question["id"])
+        found = compiled.claimCard(reader, claims[0], rows=1)
+        out.append(_line(question["text"], f"Where it stands: {row['state_words']}",
+                         f"{_word(found['status'])}: {found['proposition']}",
+                         _result(found["evidence"][0]) if found["evidence"] else ""))
     return out
 
 
@@ -249,4 +285,9 @@ def _lessons(reader, profile, question, claims, shared=()) -> list:
             for n in retrieve.matching(profile, [*near, *rest, *others])]
 
 
-__all__ = ["BUDGET", "GIVES_WAY", "card"]
+def lessons(reader, *, profile=None, shared=()) -> list:
+    """The lessons a model reads with the study, at most three, as the card lists them: for a turn's own notes."""
+    return _lessons(reader, profile, None, (), shared)
+
+
+__all__ = ["BUDGET", "GIVES_WAY", "card", "in_hand", "lessons"]
