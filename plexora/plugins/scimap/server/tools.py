@@ -496,7 +496,7 @@ TOOLS = {
                    _f("pair", "Paired by", "column", None, role="samples", optional=True, placeholder="None",
                       group="advanced",
                       help="A column naming the pairs, such as a patient seen before and after. Two groups only."),
-                   _f("adjust", "Adjusted for", "columns", None, role="samples", group="advanced", placeholder="None",
+                   _f("adjust", "Adjusted for", "columns", None, role="covariates", group="advanced", placeholder="None",
                       noun="columns",
                       help="Holds these equal in one test, such as age, sex or batch: the difference between two samples "
                            "alike in them. Numbers are read as a scale, words as groups."),
@@ -572,7 +572,7 @@ TOOLS = {
                       show_if={"what": "result"}, show_if_chance="result", help=CHANCE_HELP),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help=UNIT_HELP),
-                   _f("adjust", "Adjusted for", "columns", None, role="samples", group="advanced",
+                   _f("adjust", "Adjusted for", "columns", None, role="covariates", group="advanced",
                       show_if={"what": ["composition", "expression", "measure", "result"]},
                       placeholder="None", noun="columns",
                       help="Compares samples alike in these columns, such as age or stage. Numbers are read as a "
@@ -920,7 +920,7 @@ TOOLS = {
                    _f("patient", "Patient", "column", None, role="samples",
                       help="The sample column naming each image's patient. Each patient gets its own baseline, "
                            "and the p-value rests on the patients, not the images."),
-                   _f("covariate", "Adjusted for", "columns", None, role="samples", placeholder="None",
+                   _f("covariate", "Adjusted for", "columns", None, role="covariates", placeholder="None",
                       group="advanced", noun="columns",
                       help="Sample columns held constant in one model while the groups are compared, such as the "
                            "tissue site and the batch."),
@@ -1067,6 +1067,7 @@ for _spec in TOOLS.values():
 ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels": "cell labels",
               "regions": "ROIs",
               "clusters_first": "clusters or neighborhoods", "samples": "a sample column with two groups or more",
+              "covariates": "a sample column",
               "replicates": "another sample column", "labels_states": "cell labels",
               "result": "a spatial step", "numbers": "a number column",
               "outcome": "a sample column with two values", "time": "a follow-up time column",
@@ -1833,6 +1834,10 @@ def _says_little(name, values) -> bool:
     return len(said) < 2 or said <= _YES_NO
 
 
+#: The role of a number column that holds one value per image.
+SAMPLE_NUMBER = "sample_numbers"
+
+
 def column_roles(document, work) -> dict:
     """`{column: role}` for every categorical column a step can read.
 
@@ -1857,6 +1862,9 @@ def column_roles(document, work) -> dict:
         if name != skip and name not in sampled and not is_field_of_view(name) and not name.endswith("_before_ROIs"):
             roles[name] = "traits" if _says_little(name, values[name]) else "labels"
     roles.update(dict.fromkeys(sampled, "samples"))
+    # A number each image holds once (an age, a follow-up time): never a grouping, and what a test can be adjusted for.
+    numbers = set(number_columns(work))
+    roles.update({name: SAMPLE_NUMBER for name in sample_columns(document) if name in numbers and name not in roles})
     # Regions already in the file: a viewer's Map to cells, QC regions, a
     # column named for regions. Grouped and compared like the step's own.
     try:
@@ -2005,6 +2013,15 @@ def join_copy(work, columns=None, images=None) -> set:
     return {"batch"} if images and held >= images else set()
 
 
+def _as_written(column):
+    """A column's values as text, a whole number without its ".0": 1 is "1" as the data's own categories say it."""
+    import pandas as pd
+
+    if pd.api.types.is_numeric_dtype(column) and not pd.api.types.is_bool_dtype(column):
+        return column.map(lambda v: "" if v != v else str(int(v)) if float(v).is_integer() else repr(float(v)))
+    return column.astype(str)
+
+
 def image_level_columns(document) -> dict:
     """`{column: {image: value}}`: the categorical columns that came with the data or a script made (no other step wrote
     them) holding one value per image and two values or more across the images -- a condition or patient the person brought
@@ -2055,6 +2072,9 @@ def image_level_columns(document) -> dict:
         names = [c["name"] for c in info.get("columns") or []
                  if c.get("kind") == "category" and c["name"] != image and c["name"] not in made | copied
                  and 2 <= int(c.get("n") or 0) <= max(n_images, 2)]
+        # A number each image holds once is a sample's too: an age, a follow-up time, an event as 0 and 1. Until
+        # 2027-01-01 only words were read, so "adjust for age" was refused and Survival found no follow-up times.
+        names += [c for c in number_columns({**work, "columns": info.get("columns")}) if c not in made | copied]
         if names and n_images >= 2:
             frame = working.obs_columns(path, [image, *names])
             if image in frame.columns:
@@ -2062,7 +2082,7 @@ def image_level_columns(document) -> dict:
                 for name in names:
                     if name not in frame.columns:
                         continue
-                    values = frame[name].astype(str).where(frame[name].notna(), "")
+                    values = _as_written(frame[name]).where(frame[name].notna(), "")
                     per = values.groupby(keys, observed=True).nunique()
                     if len(per) and int(per.max()) == 1:
                         first = values.groupby(keys, observed=True).first()
@@ -2155,6 +2175,9 @@ def columns_for(role, roles, work=None) -> list:
         # Two groups or more to compare.
         counts = {c["name"]: int(c.get("n") or 0) for c in (work or {}).get("columns") or []}
         return [c for c, r in roles.items() if r == "samples" and (work is None or counts.get(c, 0) >= 2)]
+    if role == "covariates":
+        # Adjusted for: the sample columns, then a number each sample holds once (an age).
+        return columns_for("samples", roles, work) + [c for c, r in roles.items() if r == SAMPLE_NUMBER]
     if role == "replicates":
         image = (work or {}).get("image_column") or "imageid"
         return [image] + [c for c, r in roles.items() if r == "samples"]
@@ -5656,10 +5679,10 @@ def _held_equal(p, roles, work, used, pair) -> list:
         return []
     if not install_has("tl.compareGroups", "covariates"):
         raise ValueError("Adjusted for needs a newer SCIMAP Pro (tl.compareGroups covariates).")
-    found = columns_for("samples", roles, work)
+    found = columns_for("covariates", roles, work)
     for column in chosen:
         if column not in found:
-            raise ValueError(gone(column, "samples", work))
+            raise ValueError(gone(column, "covariates", work))
         if column in used:
             raise ValueError(f"Adjusted for needs another column than {column}, which this step reads already.")
     if pair:
@@ -6000,10 +6023,10 @@ def _adjusted(p, roles, work, replicate, time, event) -> list:
         return []
     if not install.supports("sample_groups"):
         raise ValueError(install.why_not("sample_groups"))
-    found = columns_for("samples", roles, work)
+    found = columns_for("covariates", roles, work)
     for column in chosen:
         if column not in found:
-            raise ValueError(gone(column, "samples", work))
+            raise ValueError(gone(column, "covariates", work))
         if column in (replicate, time, event):
             raise ValueError(f"Adjusted for needs another column than {column}, which this step reads already.")
     return list(dict.fromkeys(chosen))
@@ -6363,8 +6386,8 @@ def _mixed_model(p, roles, work, document, source, label, image, inputs):
     asked = p.get("covariate") or []    # one column, as a step saved before several could be held equal has it, or a list
     covariates = list(dict.fromkeys(str(c).strip() for c in ([asked] if isinstance(asked, str) else asked) if str(c).strip()))
     for covariate in covariates:
-        if covariate not in samples:
-            raise ValueError(gone(covariate, "samples", work))
+        if covariate not in columns_for("covariates", roles, work):
+            raise ValueError(gone(covariate, "covariates", work))
         if covariate in (by, patient):
             raise ValueError("Adjusted for needs another column than the groups compared and the patient.")
     what = mixed_what(p)
