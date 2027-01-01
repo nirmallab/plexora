@@ -981,10 +981,10 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
         extra.append(f"{int(k_r)} vs {int(k_o)} {many}")
     p_adj = _finite(lead.get("pval_adj"))
     if p_adj is not None and not hand:
-        extra.append(f"adjusted p {p_text(p_adj)}")
-        was = _finite(lead.get("unadjusted_pval")) if held else None
-        if was is not None and g["can_reach_alpha"]:
-            extra.append(f"p {p_text(was)} without adjusting")
+        # "adjusted for Age" and "adjusted p" in one line are two different things under one word: with columns held
+        # equal the p says what it was corrected for. The p without them is the table's.
+        extra.append((f"p {p_text(p_adj)}" + (f" after correcting for {len(rows):,} tests" if len(rows) > 1 else ""))
+                     if held else f"adjusted p {p_text(p_adj)}")
     rest = f" ({'; '.join(extra)})." if extra else "."
     if hand:
         rest += " " + HAND_NOTE
@@ -1000,6 +1000,8 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
             rest += (some_pass(hits, len(rows), noun, ALPHA) if hits else
                      f"{none_pass(len(rows), noun)} an adjusted p below {ALPHA:g}; that does not show they "
                      "do not matter.")
+        if held:
+            rest = rest.replace("an adjusted p below", "a corrected p below")
     if lo is not None and hi is not None and lo <= 0.5 <= hi:
         rest += " Its interval reaches 0.5: with this many samples the separation could be chance."
         contract["interval_reaches_chance"] = True
@@ -1202,11 +1204,15 @@ def survival_groups(row, params, groups, *, column, hand=False, sample_word="sam
     if hand:
         return {"headline": {"strong": f"Time to the event by {column}", "rest": f". {had} {HAND_NOTE}"},
                 "contract": contract}
+    # How SCIMAP Pro counted the p (`pMethod`): by permutation where a group is small.
+    method = str((row or {}).get("pMethod") or "")
+    counted = ", by permutation" if method.startswith("permutation") else ""
+    contract.update(test="logRank", p=p, **({"p_method": method} if method and method != "nan" else {}))
     if p is not None and p < ALPHA:
-        strong, rest = f"Time to the event differs by {column}", f" (log-rank p {p_text(p)}). {had}"
+        strong, rest = f"Time to the event differs by {column}", f" (log-rank p {p_text(p)}{counted}). {had}"
     else:
         strong = f"No clear difference in time to the event by {column}"
-        rest = (f" (log-rank p {p_text(p)})" if p is not None else "") + f". {had} That does not show there is none."
+        rest = (f" (log-rank p {p_text(p)}{counted})" if p is not None else "") + f". {had} That does not show there is none."
     notes = []
     if events < 20:
         rest += f" With {events} {plural(events, 'event')} this is a lead, not a finding."
@@ -2626,7 +2632,7 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
     # The headline says the effect, and the test only when it found pairs (computed); why the test cannot
     # say more, what is left unread and what chance means go to the fold under it, as notes.
     notes = []
-    across_said = _across_line(readable, across, n_images, column).strip()
+    across_said = _across_line(readable, across, n_images, column, model=model).strip()
     if _across_hits(readable, across):
         # What was measured, and why it is not a finding under this chance model (shuffled labels: what makes it
         # without any relation between the two types): the pairs that pass are in the notes, never the finding.
@@ -2690,7 +2696,7 @@ def _across_hits(readable, across) -> list:
                   key=lambda p: -abs(p["log_ratio"]))
 
 
-def _across_line(readable, across, n_images=0, column=None, named=True) -> str:
+def _across_line(readable, across, n_images=0, column=None, named=True, model=LABEL_SHUFFLE) -> str:
     """The cross-image test in words, p read only as a gate: the pairs that
     differ from chance across the replicates, or why the test cannot say.
     Under ACROSS_MIN images the step makes no test, and says so. `named` false: how many of the tested pairs, for a
@@ -2714,17 +2720,20 @@ def _across_line(readable, across, n_images=0, column=None, named=True) -> str:
     if not hits:
         return (f" Across {units}, no pair differs from chance at an adjusted p below {ALPHA:g}; "
                 "that does not show they are like chance.")
-    if not named:
-        return (f" Across {units}, {len(hits)} of {int(across['n_tested'])} pairs differ from chance at an adjusted p "
-                f"below {ALPHA:g}.")
-    # The pairs of two different types first, those together before those apart: what a person asked the step for.
-    told = sorted(hits, key=lambda p: (not two_types(p["from"], p["to"]), p["log_ratio"] < 0, -abs(p["log_ratio"])))
-    named = ", ".join(f"{_pair_name(feature_name(p['from'], column), feature_name(p['to'], column))} "
-                      f"({times(p['log_ratio'])})" for p in told[:3])
-    more = f" and {len(hits) - 3} more" if len(hits) > 3 else ""
-    return (f" Across {units}, {len(hits)} {plural(len(hits), 'pair')} {plural(len(hits), 'differs', 'differ')} "
-            f"from chance at an adjusted p below "
-            f"{ALPHA:g}: {named}{more}.")
+    # What was seen, counted without the p: inside images that p is below 0.05 for nearly every pair of real tissue,
+    # related or not, so "k pairs differ from chance at an adjusted p below 0.05" read as k findings.
+    return " " + pairs_seen(readable, units, model, near=not named)
+
+
+def pairs_seen(readable, units, model=LABEL_SHUFFLE, near=False) -> str:
+    """"Across 12 images, 9 of 28 pairs are neighbors more often than with shuffled labels and 19 less often."; of
+    distances, "closer" and "farther"."""
+    tested = [p for p in readable if p.get("p_adjusted") is not None and p.get("log_ratio") is not None]
+    up, down = sum(1 for p in tested if p["log_ratio"] > 0), sum(1 for p in tested if p["log_ratio"] < 0)
+    than = "with shuffled labels" if str(model or LABEL_SHUFFLE) == LABEL_SHUFFLE else "under the chance model"
+    first, second = (down, up) if near else (up, down)
+    return (f"Across {units}, {first:,} of {len(tested):,} pairs are {'closer' if near else 'neighbors more often'} than "
+            f"{than} and {second:,} {'farther' if near else 'less often'}.")
 
 
 #: The fewest cells of the target kind an image needs for a distance pair to be read there: SCIMAP Pro's
@@ -2852,7 +2861,7 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
 
         strong = (f"{_capital(kind(near['from']))} to {nearest(near)}: "
                   f"{times(near['log_ratio'])} the distance expected by chance")
-        across_said = _across_line(measured, across, n_images, column, named=False).strip()
+        across_said = _across_line(measured, across, n_images, column, named=False, model=model).strip()
         hits = bool(_across_hits(measured, across))
         if far["log_ratio"] < math.log2(1.1):
             # "farthest against chance: ..., 1x" read as a finding where every pair is within 1.1x of chance (the

@@ -243,10 +243,11 @@ def _pair(**more):
     ({"effect": 0.9, "together": True}, "Hint", "share a compartment are together more by themselves")])
 def test_a_pair_against_shuffled_labels_is_never_solid(more, page, said):
     card = cards.build({"questions": [], "order": []}, [_pair(**more)], {})["findings"][0]
-    assert card["page"] == page and said in card["sentence"] and card["tested"] == "Tested in 10 patients"
+    # What was seen, with no p: on tissue with no relation between two types that p is below 0.05 nearly every time
+    # (owner, 2027-01-01), so the card has no Chance row and says "Seen in", and the step's table keeps the p.
+    assert card["page"] == page and said in card["sentence"] and card["tested"] == "Seen in 10 patients"
     rows = {r["label"]: r.get("text") for r in card["evidence"]["rows"]}
-    assert rows["Test"] == "Against shuffled labels (Wilcoxon signed-rank test), 10 patients"
-    assert rows["Chance"] == "p 0.004, allowing for the 2 comparisons in this step"
+    assert rows["Test"] == "Against shuffled labels, 10 patients" and "Chance" not in rows
     # Written down beforehand it is the record's word, never the solid one, and the reason is said once.
     shown, kind = ("weak", "chance") if more else ("not_shown", "chance_alone")
     from plexora.plugins.scimap.server import questions
@@ -263,7 +264,7 @@ def test_a_pair_under_another_chance_model_says_that_model_and_is_a_hint():
     card = cards.build({"questions": [], "order": []}, [_pair(chance="independentPatterns")], {})["findings"][0]
     assert card["page"] == "Hint" and card["sentence"] == headlines.EXPERIMENTAL_SAID
     assert card["evidence"]["rows"][1]["text"] == (
-        "Against each cell type's own pattern, shifted across the tissue, experimental (Wilcoxon signed-rank test), 10 patients")
+        "Against each cell type's own pattern, shifted across the tissue, experimental, 10 patients")
 
 
 @pytest.mark.parametrize("fact", [

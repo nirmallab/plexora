@@ -94,7 +94,7 @@ def table(body, name=None, offset=0, limit=TABLE_ROWS) -> dict | None:
 def _passed_first(found) -> list:
     """A tested table's rows with those that pass on top: ordered by effect, the one gene of 980 that differs stood below
     twenty that do not (2026-12-30)."""
-    at = next((i for i, c in enumerate(found["columns"]) if str(c.get("label")).casefold() in ("adjusted p", "fdr")), None)
+    at = next((i for i, c in enumerate(found["columns"]) if str(c.get("label")).casefold() in ("adjusted p", "corrected p", "fdr")), None)
     if at is None:
         return found["rows"]
 
@@ -360,18 +360,21 @@ def _few(body) -> str | None:
     return f"{n} {what}{'' if n == 1 else 's'} behind this."
 
 
+#: The column of a pair's p against chance inside images, named so that it is not read as evidence for the pair.
+PAIR_P = "p against chance inside images (nearly any pair passes: not evidence)"
+
+
 def _pair_rows(body, limit=TABLE_ROWS) -> dict | None:
-    """The pairs of cell types a spatial step tested, strongest evidence first: its matrix as rows."""
+    """The pairs of cell types a spatial step set against chance, furthest from it first: its matrix as rows. The p is
+    of the pair against chance inside images, which nearly any pair of real tissue passes: its column says so, and the
+    rows are not ranked by it."""
     pairs = body.get("pairs")
     if body.get("table") or not isinstance(pairs, list) or not pairs or "log_ratio" not in (pairs[0] or {}):
         return None
-    few = bool(_few(body))
-    ranked = sorted((r for r in pairs if r.get("log_ratio") is not None),
-                    key=lambda r: (r["p_adjusted"] if r.get("p_adjusted") is not None and not few else 2,
-                                   -abs(r["log_ratio"])))
+    ranked = sorted((r for r in pairs if r.get("log_ratio") is not None), key=lambda r: -abs(r["log_ratio"]))
     rows = [[f"{r['from']} next to {r['to']}", round(2 ** r["log_ratio"], 2),
              f"{r.get('above')} of {r.get('n_images')} {'pieces of tissue' if body.get('pieces') else 'images'}", r.get("p_adjusted")] for r in ranked[:limit]]
-    columns = ["pair", "times chance", "above chance in", "adjusted p"]
+    columns = ["pair", "times chance", "above chance in", PAIR_P]
     return {"columns": columns, "of": len(pairs), "rows": rows}
 
 
@@ -381,16 +384,15 @@ def _nearest_rows(body, limit=TABLE_ROWS) -> dict | None:
     pairs = body.get("null")
     if body.get("table") or not isinstance(pairs, list) or not pairs or not {"from", "to", "observed", "log_ratio"} <= set(pairs[0]):
         return None
-    few, unit = bool(_few(body)), str(body.get("distance_unit") or "px").replace("um", "µm")
+    unit = str(body.get("distance_unit") or "px").replace("um", "µm")
     per = body.get("pixel_size") if unit == "px" and isinstance(body.get("pixel_size"), (int, float)) else None
     unit, per = ("µm", per) if per else (unit, 1)
-    ranked = sorted((r for r in pairs if r.get("log_ratio") is not None and not r.get("left_out")),
-                    key=lambda r: (r["p_adjusted"] if r.get("p_adjusted") is not None and not few else 2, -abs(r["log_ratio"])))
+    ranked = sorted((r for r in pairs if r.get("log_ratio") is not None and not r.get("left_out")), key=lambda r: -abs(r["log_ratio"]))
     if not ranked:
         return None
     rows = [[f"{r['from']} to the nearest {'other ' if r['from'] == r['to'] else ''}{r['to']}", round(r["observed"] * per, 1), round(r["expected"] * per, 1),
              round(2 ** r["log_ratio"], 2), f"{r.get('below')} of {r.get('n_images')} images", r.get("p_adjusted")] for r in ranked[:limit]]
-    columns = ["pair", f"median {unit}", f"by chance, {unit}", "times chance (below 1: closer)", "closer in", "adjusted p"]
+    columns = ["pair", f"median {unit}", f"by chance, {unit}", "times chance (below 1: closer)", "closer in", PAIR_P]
     return {"columns": columns, "of": len(ranked), "rows": rows}
 
 

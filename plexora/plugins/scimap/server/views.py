@@ -3307,12 +3307,24 @@ def _outcome_title(c, said) -> str:
     return said.format(noun)
 
 
+def _association_title(c) -> str:
+    """The Separation plot's title; with samples held alike in some columns it draws the adjusted effect, and says so."""
+    read = c.outcome or {}
+    if not read.get("effects"):
+        return _outcome_title(c, "How well each {} separates the outcomes (0.5 is chance)")
+    from plexora.plugins.scimap.server import headlines
+
+    said = "Ratio of each cell type's share between the outcomes" if read.get("scale") == "ratio" else \
+        _outcome_title(c, "Difference of each {} between the outcomes")
+    return f"{said}, adjusted for {headlines._and(read.get('adjusted') or [])}"  # noqa: SLF001
+
+
 CATALOGUE["association"] = (
     # The separation per feature with its interval and the chance line at 0.5 (pl.responseAssociation), the strongest
     # first in either direction: that is what its `top` ranks by, and without it by the responding side alone.
     View("effect", "Separation", "How well each feature separates the two outcomes, with its interval", "forest",
          "responseAssociation", lambda c, o: dict(label=c.label, kind="effect", top=len(c.features) or None),
-         lambda c, o: _outcome_title(c, "How well each {} separates the outcomes (0.5 is chance)")),
+         lambda c, o: _association_title(c)),
     View("feature", "Samples", "The samples behind one feature, in the two outcomes", "dots",
          "responseAssociation", lambda c, o: dict(label=c.label, kind="feature", feature=_pair_key(c, o)),
          lambda c, o: _feature_name(c, o, "The top feature") + f" in each {c.counted}, by outcome",
@@ -4985,8 +4997,14 @@ def catalogue(tool_id, c: Ctx) -> dict:
         used |= set(names)
         on_plot, subjects = plot_keys(v, names, every)
         hint = lexicon.fill(v.hint.replace("{coord_unit}", c.length_unit), c.mode)
+        name = v.name
+        if c.tool == "association" and v.id == "effect" and (getattr(c, "outcome", None) or {}).get("effects"):
+            # Samples held alike in some columns: the plot draws the adjusted effect, not the separation.
+            ratio = c.outcome.get("scale") == "ratio"
+            name = "Share ratio" if ratio else "Difference"
+            hint = f"The adjusted {'ratio of shares' if ratio else 'difference'} between the two outcomes, with its interval"
         views.append({
-            "id": v.id, "name": lexicon.fill(v.name, c.mode), "hint": hint, "icon": v.icon, "kind": v.kind, "cost": v.cost,
+            "id": v.id, "name": lexicon.fill(name, c.mode), "hint": hint, "icon": v.icon, "kind": v.kind, "cost": v.cost,
             "controls": names, "quick": [k for k in v.quick if (k in names or k not in v.controls) and (k != "image_group" or k in names)],
             "defaults": given, "on_plot": on_plot, "subjects": subjects,
             # What a list with nothing chosen in it stands for, when that is not every choice.

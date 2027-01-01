@@ -129,7 +129,9 @@ def number(row) -> str | None:
         said = _figure(2 ** effect)
         return said + (f", likely {_figure(2 ** lo)} to {_figure(2 ** hi)}" if both else "")
     if scale == "points":
-        return f"{effect:+.2g} percentage points"
+        return f"{effect:+.2g} percentage points" + (f", likely {lo:+.2g} to {hi:+.2g}" if both and row.get("held_equal") else "")
+    if scale == "adjusted":
+        return f"adjusted difference {effect:+.2g}" + (f", likely {lo:+.2g} to {hi:+.2g}" if both else "")
     if scale == "separation":
         return f"separation {abs(effect) * 2:.2f} of 1"
     if scale == "score":

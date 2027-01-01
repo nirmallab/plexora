@@ -87,7 +87,9 @@ def test_the_line_reports_the_adjusted_difference_and_says_what_it_is_adjusted_f
     made = headlines.association(ROWS, PARAMS, column="phenotype", what="composition", sample_word="image")  # noqa: F811
     line = made["headline"]["strong"] + made["headline"]["rest"]
     assert line.startswith("Higher share of Macrophage in non-responder (difference 10.1 points, 95% interval 7.5 to 12.8; "
-                           "adjusted for age and site; median 8.0% vs 18.0%; 8 vs 8 patients; adjusted p 0.0002; p 0.02 without adjusting)"), line
+                           "adjusted for age and site; median 8.0% vs 18.0%; 8 vs 8 patients; p 0.0002 after correcting for 2 tests)"), line
+    # "adjusted for age" and "adjusted p" are two things under one word: no line has both (owner, 2027-01-01).
+    assert "adjusted p" not in line and "without adjusting" not in line and line.endswith("1 of 2 labels pass a corrected p below 0.05.")
     assert "separation" not in line and "0.5" not in line
     assert made["contract"]["adjusted"] == ["age", "site"] and made["contract"]["effect"] == "adjusted difference"
     assert made["contract"]["passing"] == 1
@@ -138,9 +140,67 @@ def test_the_reading_and_the_plot_do_not_give_the_separation_as_the_adjusted_res
     assert "Separation, not adjusted (0.5 is chance)" in outcomefigs._axis_words(said)  # noqa: SLF001
     assert "Separation (0.5 is chance)" in outcomefigs._axis_words({**said, "adjusted": []})  # noqa: SLF001
     tested = questions.tested_rows("association", body)
-    assert tested[0]["held_equal"] == ["age", "site"] and tested[0]["scale"] == "difference"
+    assert tested[0]["held_equal"] == ["age", "site"] and tested[0]["scale"] == "points"
+    from plexora.plugins.scimap.server import sizes
+
+    # The card's number says its unit (it read "-10, likely -13 to -7.5").
+    assert sizes.number(tested[0]) == "-10 percentage points, likely -13 to -7.5"
+    assert sizes.number({"effect": 0.4, "lo": 0.1, "hi": 0.7, "scale": "adjusted"}) == "adjusted difference +0.4, likely +0.1 to +0.7"
     assert (tested[0]["of"], tested[0]["against"], tested[0]["effect"]) == ("responder", "non-responder", -10.1)
     assert (tested[0]["p"], tested[0]["q"]) == (0.0, 0.0002), "the adjusted test's p is the p"
+
+
+def _forest():
+    """SCIMAP Pro's forest of the separations, as the page gets it."""
+    data = [{"type": "scatter", "mode": "markers", "x": [0.9, 0.1], "y": ["Treg", "Macrophage"], "customdata": [[1], [2]],
+             "error_x": {"type": "data", "array": [0.1, 0.3], "arrayminus": [0.3, 0.1]}}]
+    layout = {"xaxis": {"range": [0, 1]}, "yaxis": {}, "shapes": [{"type": "line", "x0": 0.5, "x1": 0.5}]}
+    return data, layout
+
+
+@pytest.mark.parametrize("kind, scale, at, xs, axis", [
+    ("log2ShareRatio", "ratio", 1, [0.5, 1.25], "Adjusted ratio of shares (1 is no difference)"),
+    ("adjustedDifference", "points", 0, [-100.0, 100 * 0.3219], "Adjusted difference, points of share (0 is none)")])
+def test_the_plot_of_an_adjusted_result_draws_the_adjusted_effect_with_its_interval(monkeypatch, kind, scale, at, xs, axis):
+    """It drew the separation, which is not adjusted, with the adjusted p beside it (owner, 2027-01-01)."""
+    rows = [_row("Macrophage", -1.0, -1.5, -0.5, 0.00003, 0.0002, effectType=kind), _row("Treg", 0.3219, -0.2, 0.8, 0.51, 0.51, effectType=kind)]
+    monkeypatch.setattr(results, "_stat_records", lambda path, label: (rows, PARAMS))
+    tests = results.outcome_tests("x.h5ad", "a")
+    assert list(tests["effects"]) == ["Macrophage", "Treg"] and tests["effects"]["Macrophage"] == [-1.0, -1.5, -0.5]
+
+    class C:
+        pairs, pair_keys, features, what = None, [], [], "composition"
+    C.tests = tests
+    said = outcomefigs.separation(C, ["non-responder", "responder"])
+    assert said["scale"] == scale and said["adjusted"] == ["age", "site"]
+    data, layout = _forest()
+    outcomefigs.restyle(data, layout, {"outcome": said})
+    trace = data[0]
+    assert trace["y"] == ["Macrophage", "Treg"], "the headline's order"
+    assert [round(v, 2) for v in trace["x"]] == [round(v, 2) for v in xs]
+    low = [x - d for x, d in zip(trace["x"], trace["error_x"]["arrayminus"])]
+    assert round(low[0], 3) == round(2 ** -1.5 if scale == "ratio" else -150.0, 3)
+    assert layout["shapes"][0]["x0"] == layout["shapes"][0]["x1"] == at and layout["xaxis"]["type"] == ("log" if scale == "ratio" else "linear")
+    assert axis in layout["xaxis"]["title"]["text"] and "Separation" not in layout["xaxis"]["title"]["text"]
+    assert ("2x the share, 95% interval 1.4x to 2.8x" if scale == "ratio" else "Difference 100.0 points") in trace["text"][0]
+    assert "Higher in non-responder, adjusted for age, site" in trace["text"][0] and "after correcting for 2 tests" in trace["text"][0]
+    assert not any("adj" in str(n.get("text")) for n in layout["annotations"]) and layout["annotations"][0]["text"] == "<i>p</i>, corrected"
+
+
+def test_the_plot_without_columns_held_equal_stays_the_separation(monkeypatch):
+    plain = [{k: v for k, v in r.items() if k not in ("effect", "effectType", "adjustedFor")} | {"test": "mannwhitney"} for r in ROWS]
+    monkeypatch.setattr(results, "_stat_records", lambda path, label: (plain, {**PARAMS, "covariates": []}))
+    tests = results.outcome_tests("x.h5ad", "a")
+    assert "effects" not in tests
+
+    class C:
+        pairs, pair_keys, features, what = None, [], [], "composition"
+    C.tests = tests
+    said = outcomefigs.separation(C, ["non-responder", "responder"])
+    data, layout = _forest()
+    outcomefigs.restyle(data, layout, {"outcome": said})
+    assert data[0]["x"] == [0.9, 0.1] and layout["shapes"][0]["x0"] == 0.5
+    assert "Separation (0.5 is chance)" in layout["xaxis"]["title"]["text"]
 
 
 def test_a_refusal_to_adjust_is_one_line_in_the_pages_words():

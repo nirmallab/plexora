@@ -93,6 +93,12 @@ def how_tested(row, tool, *, judged=None, step=None, record=None) -> dict | None
     sizes = {g["name"]: g["n"] for g in record.get("groups") or ()}
     groups = [{"name": str(g), "n": sizes.get(str(g))} for g in (of, against) if g and against]
     p, q = (record.get("p"), record.get("p_adjusted")) if own else (row.get("p"), row.get("q"))
+    if of == "chance":
+        # A pair set against chance inside images: on tissue with no relation between the two types that p is below
+        # 0.05 nearly every time, so the page shows what was seen and no p (the step's full table keeps it).
+        p = q = None
+        record = {**record, "test_words": None}
+        row = {**row, "test": None}
     if judged.get("whole"):
         p_adjusted, family, family_words = judged.get("q"), judged["whole"], "rows compared"
     elif judged.get("corrected"):
@@ -411,7 +417,9 @@ def _step_card(h, checks, earlier, titles, behind) -> dict:
     doubts = _unique([*({"text": t, "fact": True} for t in facts), *_doubts(checks, [h["cell_id"]], h["id"])])
     if _fact(doubts):
         word = {**word, **words.page(word["shown"], True)}
-    over = f"{'Tested' if tested else 'Seen'} in {h['over']}" if h.get("over") and h["strength"] != "described" else None
+    # Set against chance inside images: what was seen, whatever the test across them gave.
+    inside = bool(chance) or row.get("of") == "chance"
+    over = f"{'Tested' if tested and not inside else 'Seen'} in {h['over']}" if h.get("over") and h["strength"] != "described" else None
     return {
         "id": f"f:{h['id']}", "kind": "step", **word,
         "marks": [{"word": "Out of date", "tone": "warn", "tip": "A step it rests on changed since it ran"}] if h.get("outdated") else [],
@@ -515,7 +523,11 @@ def behind(notebook_id, shown=None):
             facts = []
             if cell["tool"] in story.COMPARES:
                 unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
-                told = questions.shared_by(notebook_id, (effective.get("inputs") or {}).get("by"),
+                # The column the groups are of: Compare groups' own, Association's outcome, Survival's groups.
+                from plexora.plugins.scimap.server import tools
+
+                given = effective.get("inputs") or {}
+                told = questions.shared_by(notebook_id, given.get(tools._COMPARED_BY.get(cell["tool"], "by")) or given.get("by"),  # noqa: SLF001
                                            {"unit": unit.get("unit"), "against": True})
                 guessed = agentsteps.images_as_samples(store.load(notebook_id), body)
                 facts = [t for t in (told, guessed) if t]

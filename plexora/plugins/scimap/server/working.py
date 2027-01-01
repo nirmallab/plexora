@@ -59,6 +59,13 @@ def _file_lock(path) -> threading.RLock:
 
 #: How many `writing` blocks hold each file (by real path): a lock held only by a reader is worth a short wait.
 _writers: dict = {}
+#: When the write that holds each file began (monotonic), and the reads going on beside a long one (`read_turn`).
+_writing_since: dict = {}
+_beside: dict = {}
+_beside_done = threading.Condition()
+#: A write this young is waited for by a page's read (a label, the sample details: a second or two); beside a longer
+#: one the read goes on. And how long a write waits for the reads that began beside the one before it.
+SHORT_WRITE, READS_END = 5.0, 30.0
 
 
 def being_written(path) -> bool:
@@ -149,13 +156,38 @@ class reading:
 @contextlib.contextmanager
 def read_turn(path):
     """Around a page's read of the working file, so that no step starts writing beside it (HDF5 refuses the write:
-    "file is already open for read-only"). While a step is writing, the read goes on without a wait."""
+    "file is already open for read-only"). A write that began under `SHORT_WRITE` seconds ago is waited for; beside a
+    longer one the read goes on, and the next write waits for it."""
     lock = read_lock(path)
+    key = None
+    if lock is None:
+        # A write is going on. HDF5 lets a read open beside a writer, and refuses a writer while a read is open: a read
+        # that began beside one write and was still open when the next began made that write fail ("Another program
+        # has the data file open", 2027-01-01). So a short write is waited for, and the read then holds the lock; a
+        # read beside a long one is counted, and the next write waits for it to close (`writing.__enter__`).
+        key = os.path.realpath(str(path))
+        with _file_locks_guard:
+            since = _writing_since.get(key)
+        left = SHORT_WRITE - (time.monotonic() - since) if since is not None else 0.0
+        waited = _file_lock(path)
+        if left > 0 and waited.acquire(timeout=left):
+            lock, key = waited, None
+        else:
+            with _beside_done:
+                _beside[key] = _beside.get(key, 0) + 1
     try:
         yield
     finally:
         if lock is not None:
             lock.release()
+        if key is not None:
+            with _beside_done:
+                left = _beside.get(key, 1) - 1
+                if left > 0:
+                    _beside[key] = left
+                else:
+                    _beside.pop(key, None)
+                _beside_done.notify_all()
 
 
 class writing:
@@ -171,6 +203,13 @@ class writing:
             self._lock.acquire()
             with _file_locks_guard:
                 _writers[self._key] = _writers.get(self._key, 0) + 1
+                first = _writers[self._key] == 1
+                if first:
+                    _writing_since[self._key] = time.monotonic()
+            if first:
+                # The reads that began beside the write before this one close first (`read_turn`).
+                with _beside_done:
+                    _beside_done.wait_for(lambda: not _beside.get(self._key), timeout=READS_END)
         return self
 
     def __exit__(self, *exc):
@@ -182,6 +221,7 @@ class writing:
                 _writers[self._key] = left
             else:
                 _writers.pop(self._key, None)
+                _writing_since.pop(self._key, None)
         try:
             # Describe the file again before letting go of it: a reader that
             # finds the lock taken keeps the last description, so the first

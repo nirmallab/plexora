@@ -754,8 +754,8 @@ window.ScimapCells = (function () {
         const work = ctx.work || {};
         // Several columns (Survival's Adjusted for), the ones the server offers.
         if (field.kind === "columns") {
-            // Never one the step already reads as something else: the follow-up time, the event, the patient.
-            const taken = ["time", "event", "replicate", "by", "patient"].map((n) => values[n] || (cell.choice_defaults || {})[n]);
+            // Never one the step already reads as something else: the outcome, the follow-up time, the event, the groups, the patient.
+            const taken = ["outcome", "time", "event", "group", "replicate", "by", "pair", "patient"].map((n) => values[n] || (cell.choice_defaults || {})[n]);
             return ((cell.choices || {})[field.name] || []).map(String).filter((c) => !taken.includes(c));
         }
         if (field.of === "@markers") {

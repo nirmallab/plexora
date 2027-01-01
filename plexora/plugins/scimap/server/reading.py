@@ -1155,8 +1155,15 @@ def _association(tool_id, view_id, body, opts, entry, mode):
             lo, hi = _finite(r.get("lo")), _finite(r.get("hi"))
             text = (f"{_cap(name(r['feature']))}: no difference between the outcomes" if higher in ("", "neither") else
                     f"{_cap(name(r['feature']))} is higher in {higher}") + f", adjusted for {headlines._and(held)}"  # noqa: SLF001
-            text += f": difference {r['effect']:g}" + (f" ({lo:g} to {hi:g})" if lo is not None and hi is not None else "") + "."
-            facts.append(_fact(text, tip="The difference between two samples alike in what was adjusted for (a linear model).",
+            if body.get("effect_scale") == "ratio":
+                # A share: the ratio of the two outcomes' shares, told from the side it is higher in (the table holds log2).
+                e, a, b = abs(r["effect"]), lo, hi
+                a, b = (-b, -a) if r["effect"] < 0 and a is not None and b is not None else (a, b)
+                text += f": {2 ** e:.2g}x the share" + (f" ({2 ** a:.2g}x to {2 ** b:.2g}x)" if a is not None and b is not None else "") + "."
+            else:
+                unit = " points" if body.get("effect_scale") == "points" else ""
+                text += f": difference {r['effect']:g}{unit}" + (f" ({lo:g} to {hi:g})" if lo is not None and hi is not None else "") + "."
+            facts.append(_fact(text, tip="Between two samples alike in what was adjusted for (a linear model).",
                                group=str(r["feature"])))
             continue
         if higher in ("", "neither"):
@@ -1190,6 +1197,8 @@ def _association(tool_id, view_id, body, opts, entry, mode):
     else:
         p = _fact(f"{_passes(0, contract.get('n_tests') or len(rows))} an adjusted p below 0.05; that does not "
                   "show they do not matter.")
+    if held and p and "adjusted p" in p.get("text", ""):
+        p = {**p, "text": p["text"].replace("an adjusted p below", "a corrected p below")}
     lead = rows[0] if rows else None
     could = _could(f"{_cap(name(lead['feature']))} may track the outcome; on a small cohort a {'difference' if held else 'separation'} this size is often "
                    "chance, so confirm it in new samples.", group=str(lead["feature"])) if lead else None

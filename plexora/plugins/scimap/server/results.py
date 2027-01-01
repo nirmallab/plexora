@@ -2422,9 +2422,26 @@ def outcome_tests(path, label) -> dict | None:
     group = str(params.get("responder") or "")
     from plexora.plugins.scimap.server import headlines
 
-    return {"baseline": str(params.get("nonResponder") or ""), "omnibus": False, "pairs": {},
-            "words": headlines.outcome_words(params), "adjusted": headlines.outcome_adjusted(records, params),
-            "rows": {r["feature"]: {group: _finite_num(r.get("pval_adj"))} for r in records}}
+    held = headlines.outcome_adjusted(records, params)
+    out = {"baseline": str(params.get("nonResponder") or ""), "omnibus": False, "pairs": {},
+           "words": headlines.outcome_words(params), "adjusted": held,
+           "rows": {r["feature"]: {group: _finite_num(r.get("pval_adj"))} for r in records}}
+    if held:
+        # What the plot of an adjusted result draws: the adjusted effect and its interval, in the headline's order.
+        known = [r for r in records if _finite_num(r.get("effect")) is not None]
+        known.sort(key=lambda r: (*headlines._by_p(r), -abs(_finite_num(r.get("effect")) or 0.0)))  # noqa: SLF001
+        out["effects"] = {r["feature"]: [_finite_num(r.get(k)) for k in ("effect", "ci_low", "ci_high")] for r in known}
+        out["scale"] = association_scale(known)
+        level = {round(100 * v) for r in known if (v := _finite_num(r.get("ci_level"))) is not None}
+        out["level"] = level.pop() if len(level) == 1 else 95
+    return out
+
+
+def association_scale(records, share=None) -> str:
+    """What an adjusted Association's effects are: "ratio" (log2 of the ratio of two shares), "points" (a difference of
+    shares, older SCIMAP Pro) or "difference" (in the feature's own unit)."""
+    kinds = {str(r.get("effectType") or "") for r in records if _finite_num(r.get("effect")) is not None}
+    return "ratio" if kinds == {"log2ShareRatio"} else "points" if share and kinds == {"adjustedDifference"} else "difference"
 
 
 def survival_tests(path, label) -> dict:
@@ -2777,9 +2794,9 @@ def _association_adjusted(records, params, what, pairs, hand, share, said, held,
 
     responder, other = str(params.get("responder") or "responding"), str(params.get("nonResponder") or "other")
     order = sorted(records, key=lambda r: (*headlines._by_p(r), -abs(_finite_num(r.get("effect")) or 0.0)))  # noqa: SLF001
-    kinds = {str(r.get("effectType") or "") for r in records if _finite_num(r.get("effect")) is not None}
-    ratio = kinds == {"log2ShareRatio"}    # a share, adjusted as the ratio of the groups' shares (as Compare groups)
-    points = share and kinds == {"adjustedDifference"}
+    kind = association_scale(records, share)
+    ratio = kind == "ratio"    # a share, adjusted as the ratio of the groups' shares (as Compare groups)
+    points = kind == "points"
     scale = 100 if share else 1
 
     def told(v, places=2 if share else 4):
@@ -2805,7 +2822,7 @@ def _association_adjusted(records, params, what, pairs, hand, share, said, held,
                 {"key": "effect", "label": "Adjusted share ratio (log2)" if ratio else "Adjusted difference (points)" if points
                  else "Adjusted difference", "num": True},
                 {"key": "lo", "label": f"{bounds} low", "num": True}, {"key": "hi", "label": f"{bounds} high", "num": True}]
-               + ([] if hand else [{"key": "padj", "label": "Adjusted p", "num": True},
+               + ([] if hand else [{"key": "padj", "label": "Corrected p", "num": True},
                                    {"key": "p", "label": "p", "num": True},
                                    {"key": "plain_p", "label": "Not adjusted: p", "num": True}])
                + [{"key": "plain_auc", "label": f"Not adjusted: chance {yes} is higher", "num": True},
@@ -2816,7 +2833,7 @@ def _association_adjusted(records, params, what, pairs, hand, share, said, held,
     n_r = params.get("nResponder")
     per = [int(n_r), int(params["nSamples"]) - int(n_r)] if n_r is not None and params.get("nSamples") is not None \
         else None
-    out = {"groups": [responder, other], "adjusted_for": held,
+    out = {"groups": [responder, other], "adjusted_for": held, "effect_scale": kind,
            "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
            "per_group": per, "table": {"columns": columns, "rows": rows}}
     lacking = int(_finite_num(params.get("nNoCovariate")) or 0)
@@ -5199,8 +5216,20 @@ def summarize(tool_id, eff, path, work, hand=(), warnings=()) -> dict:
         contract["unit_text"] = body["unit"]["text"]
     if tool_id in ("compare", "association", "survival", "mixed_model") and label:
         missed = not_estimated(_uns_dict(path, f"{label}_params"), warnings)
+        # Not what a note of the step's own already says of the same column and value.
+        said = [str(n.get("text") or "") for n in body.get("notes") or () if isinstance(n, dict)]
+        missed = [m for m in missed if not ((named := re.findall(r"'([^']+)'", m["text"])) and any(
+            all(re.search(rf"\b{re.escape(q)}\b", text) for q in named) for text in said))]
         if missed:
             body["notes"] = [*(body.get("notes") or ()), *missed]
+    if tool_id == "interaction" and label:
+        # What SCIMAP Pro's record says the data show against its chance model (`cautions`, a newer one).
+        try:
+            said = str(_uns_dict(path, f"{label}_params").get("cautions") or "").strip()
+        except KeyError:
+            said = ""
+        if said and said != "nan":
+            body["notes"] = [*(body.get("notes") or ()), {"text": said.replace("`", ""), "kind": "caveat"}]
     return clean(body)
 
 

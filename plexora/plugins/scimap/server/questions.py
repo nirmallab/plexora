@@ -702,6 +702,9 @@ def tested_rows(tool, body) -> list:
                        of=contract.get("responder") or of, against=contract.get("reference") or contract.get("non_responder"),
                        groups=len(groups), scale="log2" if "log2" in str(contract.get("effect") or "").lower()
                        or (body.get("spatial") or {}).get("logged") else "difference")
+            if row["scale"] == "difference" and body.get("effect_scale") in ("points", "difference") and contract.get("adjusted"):
+                # An adjusted Association's difference: in points of share, or in the feature's own unit, and said so.
+                row["scale"] = "points" if body["effect_scale"] == "points" else "adjusted"
         elif value("points"):
             # No ratio where a type is all but absent from a group: the clearest difference there is.
             row.update(effect=value("points"), lo=None, hi=None, of=of, against=contract.get("reference"),
@@ -1018,14 +1021,22 @@ def _lined_up(notebook_id, declared) -> list | None:
     return ["design" if found["id"] == "lined_up" else "same_split", found["text"]] if found else None
 
 
+#: Said of a result set against chance inside each image where the step names no chance model.
+INSIDE_SAID = "Set against chance inside each image: a lead to test between groups of patients, not a finding."
+
+
 def _by_chance_alone(row) -> list | None:
     """Why a pair set against chance inside images settles nothing: `[kind, sentence]`; None for a comparison of such
     results between groups of patients, which is sound. Under shuffled labels the reason is the tissue's own clumps;
     under any other model, that none is established (SCIMAP Pro's other one is experimental, 2027-01-01)."""
     from plexora.plugins.scimap.server.headlines import EXPERIMENTAL_SAID, LABEL_SHUFFLE
 
-    if not row.get("chance") or row.get("of") != "chance":
+    if row.get("of") != "chance":
         return None
+    if not row.get("chance"):
+        # Any other result set against chance inside each image and tested across them: no chance model inside an
+        # image gives a sound test across patients (2027-01-01), so it leans and settles nothing.
+        return ["chance", INSIDE_SAID]
     if row["chance"] != LABEL_SHUFFLE:
         return ["chance", EXPERIMENTAL_SAID]
     if row.get("together"):

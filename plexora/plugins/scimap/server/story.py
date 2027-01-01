@@ -114,9 +114,10 @@ def _pair(row, unit) -> dict:
     a, b = row["names"]
     more = row["effect"] > 0
     if a == b:
-        title = f"{_cap(_cells(a))} {'gather with their own kind' if more else 'are spread apart from each other'}"
+        title = f"{_cap(_cells(a))} are {'often' if more else 'seldom'} next to each other"
     else:
-        title = f"{_cap(_cells(a))} and {_cells(b)} {'sit together' if more else 'keep apart'}"
+        # What was seen, never a relation: "sit together" read as attraction.
+        title = f"{_cap(_cells(a))} and {_cells(b)} are {'often' if more else 'seldom'} next to each other"
     where = _agreed(row, unit)
     return {"title": title, "detail": f"Neighbors {_as_often(row['effect'])}{', ' + where if where else ''}.",
             "stat": {"value": _times(row["effect"]), "label": "chance"}, "way": "up" if more else "down",
@@ -318,7 +319,7 @@ def highlights(notebook_id, shown=None, found=None) -> list:
     """What the finished steps found, one record per thing worth reading:
     `{id, cell_id, number, step, tool, theme, title, detail, stat, way, strength, over, outdated, by, pair,
     questions, hypotheses}`."""
-    from plexora.plugins.scimap.server import designcheck, notebooks, questions, store
+    from plexora.plugins.scimap.server import designcheck, notebooks, questions, store, tools
 
     shown = shown or notebooks.view(notebook_id)
     found = questions.findings(notebook_id, shown) if found is None else found
@@ -331,8 +332,10 @@ def highlights(notebook_id, shown=None, found=None) -> list:
         run = notebooks._shown_run(cell) or {}  # noqa: SLF001
         body = store.get_result(notebook_id, run.get("run_id") or "") or {}
         kept = _said(cell["tool"], body, f["strength"] == "trend")
-        caution = designcheck.could_be(shown["notebook"], ((run.get("effective") or {}).get("inputs") or {}).get("by")) \
-            if kept and cell["tool"] in COMPARES else None
+        # The column the groups are of: Compare groups' own, Association's outcome, Survival's groups.
+        given = (run.get("effective") or {}).get("inputs") or {}
+        by = given.get(tools._COMPARED_BY.get(cell["tool"], "by")) or given.get("by")  # noqa: SLF001
+        caution = designcheck.could_be(shown["notebook"], by) if kept and cell["tool"] in COMPARES else None
         if caution:
             kept = [{**said, "detail": f"{said['detail']} {caution}", "caution": caution} for said in kept]
         mine = []

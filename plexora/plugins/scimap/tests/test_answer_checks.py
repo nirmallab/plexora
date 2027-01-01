@@ -75,6 +75,23 @@ def test_what_the_steps_do_not_hold_is_doubted(steps, text, rule, words):
     assert words.format(**steps[1]) in said["doubts"][0]["why"], said
 
 
+@pytest.mark.parametrize("text", [
+    "Tumor cells significantly avoid each other [step {interaction}].",
+    "Tumor cells avoid each other, with an adjusted p of 0.004 across the patients [step {interaction}]."])
+def test_a_pairs_p_against_chance_told_as_evidence_is_doubted(steps, text):
+    """Inside images nearly any pair of real tissue passes that test (owner, 2027-01-01): the reader is told, and the
+    answer is not sent back."""
+    said = steps[0](text)
+    assert [(d["rule"], d["outcome"]) for d in said["doubts"]] == [("pair_p", "unresolved")], said
+    assert "no evidence for a pair" in said["doubts"][0]["why"] and said["doubts"][0]["steps"] == [steps[1]["interaction"]]
+
+
+def test_a_p_of_pairs_compared_between_groups_is_not_doubted(steps):
+    body = notebooks.summary
+    said = steps[0]("B cells and CD4 T cells are neighbors more often in responders, though not significantly [step {pairs}].")
+    assert "pair_p" not in _rules(said) and body, said
+
+
 def test_a_number_its_step_does_not_show_comes_with_its_parts_for_the_page(steps):
     """The page says it as a sentence of its own: the number and the steps held against it, apart from the words."""
     doubt = steps[0]("Tumor cells are 61.3% of cells [step {composition}].")["doubts"][0]

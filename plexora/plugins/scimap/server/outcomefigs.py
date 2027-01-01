@@ -46,8 +46,15 @@ def separation(c, groups, more="higher") -> dict:
     rows = {named.get(n, n): next(iter(by.items()), (None, None)) for n, by in (tests.get("rows") or {}).items()}
     left, words = tests.get("baseline") or "the other", tests.get("words") or {}
     right = next((g for g, _ in rows.values() if g), None) or next((g for g in groups if g != left), "the outcome")
-    return {"kind": "separation", "left": words.get(left, left), "right": words.get(right, right), "more": more, "tests": {n: p for n, (_, p) in rows.items()},
-            "adjusted": [str(c) for c in tests.get("adjusted") or ()]}
+    out = {"kind": "separation", "left": words.get(left, left), "right": words.get(right, right), "more": more, "tests": {n: p for n, (_, p) in rows.items()},
+           "adjusted": [str(c) for c in tests.get("adjusted") or ()]}
+    if out["adjusted"] and tests.get("effects"):
+        # Samples held alike in some columns: the plot draws the adjusted effect, which is what its p is of.
+        scale = tests.get("scale") or "difference"
+        # A share SCIMAP Pro adjusted as a difference (before it gave the ratio) is a fraction: drawn in points.
+        scale = "points" if scale == "difference" and getattr(c, "what", None) == "composition" else scale
+        out.update(effects={named.get(n, n): v for n, v in tests["effects"].items()}, scale=scale, level=tests.get("level") or 95)
+    return out
 
 
 def per_words(kwargs, what) -> str:
@@ -71,6 +78,10 @@ def _number(value) -> float | None:
 def _axis_words(said) -> str:
     if said["kind"] == "separation":
         left, right = (comparefigs.short(said[side], 24) for side in ("left", "right"))
+        if said.get("effects"):
+            middle = {"ratio": "Adjusted ratio of shares (1 is no difference)",
+                      "points": "Adjusted difference, points of share (0 is none)"}.get(said.get("scale"), "Adjusted difference (0 is none)")
+            return f"← {said['more']} in {left}    {middle}    {said['more']} in {right} →"
         # Samples held alike in some columns: the p beside each row is the adjusted test's, the separation is not.
         plain = ", not adjusted" if said.get("adjusted") else ""
         return f"← {said['more']} in {left}    Separation{plain} (0.5 is chance)    {said['more']} in {right} →"
@@ -92,6 +103,9 @@ def _forest(data, layout, said) -> None:
     from plexora.plugins.scimap.server import figures
 
     rows, low, high = [], [], []
+    held = said["kind"] == "separation" and bool(said.get("effects"))
+    if held:
+        _adjusted_rows(data, layout, said)
     for trace in data:
         if trace.get("type") != "scatter" or not trace.get("error_x"):
             continue
@@ -108,13 +122,19 @@ def _forest(data, layout, said) -> None:
         high += [v + u for v, u in zip(values, up) if v is not None and u is not None]
         rows += [n for n in names if n not in rows]
     comparefigs._put(layout, "xaxis", _axis_words(said))  # noqa: SLF001
-    if said["kind"] == "separation":
+    if held and said.get("scale") != "ratio":
+        layout["xaxis"] = {k: v for k, v in layout["xaxis"].items() if k not in ("tickmode", "tickvals", "ticktext", "range")}
+        layout["xaxis"].update(type="linear", autorange=True)
+    elif said["kind"] == "separation" and not held:
         layout["xaxis"] = {**layout["xaxis"], "tickmode": "array", "tickvals": STEPS,
                            "ticktext": [_from_chance(v) for v in STEPS]}
         for trace in data:
             if trace.get("error_x"):
                 _hover_separation(trace, said)
     elif low and high:
+        if held:
+            layout["xaxis"] = {k: v for k, v in layout["xaxis"].items() if k != "range"}
+            layout["xaxis"].update(type="log", autorange=True)
         ticks = ratio_ticks(min(low), max(high))
         layout["xaxis"] = {**layout["xaxis"], "tickmode": "array", "tickvals": ticks,
                            "ticktext": [f"{v:g}" for v in ticks]}
@@ -127,6 +147,67 @@ def _forest(data, layout, said) -> None:
     beside = [(i, said["tests"].get(n)) for i, n in enumerate(rows)]
     if any(p is not None for _, p in beside):
         comparefigs._p_column(layout, beside)  # noqa: SLF001
+        if held:
+            # "adjusted for age" in the title and "p adj" beside it are two things under one word.
+            for note in layout["annotations"]:
+                if note.get("text") == P_ADJ:
+                    note["text"] = "<i>p</i>, corrected"
+            layout["margin"] = {**layout["margin"], "r": max(layout["margin"].get("r") or 0, 84)}
+
+
+#: The heading `comparefigs._p_column` gives its column.
+P_ADJ = "<i>p</i><sub>adj</sub>"
+
+
+def scaled(said, v):
+    """An adjusted effect as its axis has it: a log2 ratio as the ratio, a share in points, anything else as it is."""
+    if v is None:
+        return None
+    return 2.0 ** v if said.get("scale") == "ratio" else 100.0 * v if said.get("scale") == "points" else v
+
+
+def effect_words(said, v, lo, hi) -> str:
+    """"2.3x the share, 95% interval 1.7x to 3x" or "difference 10.1 points, ...", told from the side it is higher in."""
+    ratio, points = said.get("scale") == "ratio", said.get("scale") == "points"
+    if v < 0 and lo is not None and hi is not None:
+        lo, hi = -hi, -lo
+    one = (lambda x: f"{2 ** x:.2g}x") if ratio else (lambda x: f"{100 * x:.1f}") if points else (lambda x: f"{x:.3g}")
+    text = f"{one(abs(v))} the share" if ratio else f"Difference {one(abs(v))}{' points' if points else ''}"
+    return text + (f", {said.get('level') or 95}% interval {one(lo)} to {one(hi)}" if lo is not None and hi is not None else "")
+
+
+def _adjusted_rows(data, layout, said) -> None:
+    """The forest SCIMAP Pro drew of the separations, redrawn as the adjusted effect of each row with its interval:
+    a ratio of shares on a log axis with its line at 1, a difference with its line at 0, in the headline's order."""
+    from plexora.plugins.scimap.server import figures
+
+    effects = said["effects"]
+    ratio = said.get("scale") == "ratio"
+    for trace in data:
+        if trace.get("type") != "scatter" or not trace.get("error_x"):
+            continue
+        drawn = {str(v) for v in figures._decode(trace.get("y"))}  # noqa: SLF001
+        names = [n for n in effects if n in drawn and effects[n][0] is not None]
+        xs, up, down, text = [], [], [], []
+        for n in names:
+            v, lo, hi = effects[n]
+            x, a, b = scaled(said, v), scaled(said, lo), scaled(said, hi)
+            xs.append(x)
+            up.append(b - x if b is not None else 0.0)
+            down.append(x - a if a is not None else 0.0)
+            p = said["tests"].get(n)
+            side = "" if not v else f"<br>{said['more'].capitalize()} in {said['right' if v > 0 else 'left']}"
+            text.append(effect_words(said, v, lo, hi) + side + ", adjusted for " + ", ".join(said["adjusted"])
+                        + (f"<br>{comparefigs.p_label(p, adjusted=False)} after correcting for {len(said['tests'])} tests"
+                           if p is not None and len(said["tests"]) > 1 else f"<br>{comparefigs.p_label(p, adjusted=False)}"
+                           if p is not None else ""))
+        trace.update(x=xs, y=names, text=text, hovertemplate="%{y}<br>%{text}<extra></extra>")
+        trace.pop("customdata", None)
+        trace["error_x"] = {**trace["error_x"], "type": "data", "symmetric": False, "array": up, "arrayminus": down}
+    at = 1 if ratio else 0
+    for shape in layout.get("shapes") or []:
+        if shape.get("type") == "line" and shape.get("x0") == shape.get("x1") == 0.5:
+            shape["x0"] = shape["x1"] = at
 
 
 def _from_chance(auc) -> str:
@@ -255,13 +336,19 @@ def download(figure, spec) -> bool:
     said = spec["outcome"]
     axes = [a for a in figure.axes if a.get_visible()]
     if said["kind"] != "curves":
+        held = said["kind"] == "separation" and bool(said.get("effects"))
         for axis in axes:
             rows = {round(float(y), 3): t.get_text() for y, t in zip(axis.get_yticks(), axis.get_yticklabels())}
+            edge = _adjusted_file(axis, rows, said) if held else None
             for artist in [t for t in axis.findobj(Text) if _COUNTS.match(t.get_text().strip())]:
                 at = artist.xy[1] if hasattr(artist, "xy") else artist.get_position()[1]
                 p = said["tests"].get(rows.get(round(float(at), 3)))
                 artist.set_math_fontfamily(comparefigs.MATH)
-                artist.set_text("  " + comparefigs.p_label(p, file=True) if p is not None else "")
+                label = comparefigs.p_label(p, file=True) if p is not None else ""
+                if held:
+                    label = label.replace(r"\mathrm{adj}", r"\mathrm{corrected}")
+                    artist.set_x(edge)
+                artist.set_text("  " + label if p is not None else "")
             for artist in axis.collections:
                 if isinstance(artist, PathCollection):
                     artist.set_sizes([26.0])
@@ -270,7 +357,9 @@ def download(figure, spec) -> bool:
                 elif isinstance(artist, LineCollection):
                     artist.set_color(comparefigs.INTERVAL)
             axis.set_xlabel(_axis_words(said))
-            if said["kind"] == "separation":
+            if held and said.get("scale") != "ratio":
+                continue
+            if said["kind"] == "separation" and not held:
                 axis.xaxis.set_major_locator(FixedLocator(STEPS))
                 axis.xaxis.set_major_formatter(FuncFormatter(lambda v, _: _from_chance(round(v, 1))))
                 continue
@@ -292,6 +381,57 @@ def download(figure, spec) -> bool:
         if axis.get_xlabel() == "time":
             axis.set_xlabel(said.get("time") or "Follow-up")
     return True
+
+
+def _adjusted_file(axis, rows, said) -> float:
+    """SCIMAP Pro's static forest of the separations redrawn as the adjusted effects (as `_adjusted_rows` on the page);
+    the right edge of the axis, where each row's p is written."""
+    from matplotlib.collections import LineCollection, PathCollection
+
+    effects = said["effects"]
+    ratio = said.get("scale") == "ratio"
+
+    def of(y):
+        got = effects.get(rows.get(round(float(y), 3)))
+        return [scaled(said, v) for v in got] if got and got[0] is not None else None
+    ends = []
+    caps = 0
+    for artist in axis.collections:
+        if isinstance(artist, PathCollection):
+            spots = artist.get_offsets()
+            kept = [(of(y)[0], y) for _, y in spots if of(y)]
+            artist.set_offsets(kept or spots[:0])
+        elif isinstance(artist, LineCollection):
+            lines, flat = [], None
+            for seg in artist.get_segments():
+                (x0, y0), (x1, y1) = seg[0], seg[-1]
+                flat = bool(abs(y0 - y1) < 1e-9)
+                got = of((y0 + y1) / 2)
+                if not got or got[1] is None or got[2] is None:
+                    continue
+                if flat:
+                    lines.append([(got[1], y0), (got[2], y1)])
+                    ends += [got[1], got[2]]
+                else:
+                    lines.append([(got[1 + caps % 2], y0), (got[1 + caps % 2], y1)])
+            if flat is False:
+                caps += 1
+            artist.set_segments(lines)
+    at = 1.0 if ratio else 0.0
+    for line in axis.lines:
+        xs = list(line.get_xdata())
+        if len(xs) == 2 and xs[0] == xs[1] == 0.5:
+            line.set_xdata([at, at])
+    ends = [v for v in ends if v is not None] + [at]
+    low, high = min(ends), max(ends)
+    if ratio:
+        axis.set_xscale("log")
+        low, high = low / 1.15, high * 1.15
+    else:
+        pad = 0.06 * ((high - low) or 1.0)
+        low, high = low - pad, high + pad
+    axis.set_xlim(low, high)
+    return high
 
 
 __all__ = ["describe", "download", "ended_without", "followed", "per_words", "ratio_ticks", "restyle", "separation", "time_ticks"]

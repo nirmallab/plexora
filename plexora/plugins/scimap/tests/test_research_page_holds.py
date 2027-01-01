@@ -51,8 +51,9 @@ def test_pairs_against_shuffled_labels_are_never_solid_and_say_their_chance_mode
     assert len(research["findings"]) >= 2
     for card in research["findings"]:
         assert card["page"] in ("Hint", "No difference seen"), card
-        assert _rows(card)["Test"] == "Against shuffled labels (Wilcoxon signed-rank test), 12 images"
-        assert card["tested"] == "Tested in 12 images"
+        # What was seen and no p (owner, 2027-01-01): no Chance row, "Seen in", and a title that names no relation.
+        assert _rows(card)["Test"] == "Against shuffled labels, 12 images" and "Chance" not in _rows(card)
+        assert card["tested"] == "Seen in 12 images" and "sit together" not in card["title"] and "keep apart" not in card["title"]
     titles = {c["title"] for c in research["findings"] if c["page"] == "No difference seen" and c["evidence"]["rows"][0]["label"] == "Test"}
     assert titles <= {"No pair of cell types stands out from chance.", "No pair of cell types is closer or farther apart than chance."}
 
@@ -136,7 +137,7 @@ def test_a_summary_cell_keeps_how_its_steps_were_tested(world):  # noqa: F811
     assert under[compare]["text"].startswith("Mann–Whitney test over 12 patients")
     # The pairs against shuffled labels have a line too since 2027-01-01, and it says it describes the images.
     pairs = [r for c, r in under.items() if c != compare]
-    assert all(r["describes"] and r["text"].startswith("Against shuffled labels in each image, then a ") for r in pairs), under
+    assert all(r["describes"] and r["text"].startswith("Against shuffled labels in each image. ") and r["p"] is None for r in pairs), under
     assert store.load(world.id)["summaries"][-1]["tested"] == under
 
 

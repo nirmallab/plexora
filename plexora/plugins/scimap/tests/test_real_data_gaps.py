@@ -26,8 +26,11 @@ def test_the_test_across_images_of_pairs_is_recorded_as_a_description(world, too
     how = body["how_tested"]
     assert how["describes"] is True and how["chance_model"] == headlines.LABEL_SHUFFLE and how["against"] == "Against shuffled labels"
     assert how["test_words"] == "Wilcoxon signed-rank test" and how["n"] == 12 and how["unit_words"] == "image"
-    assert joined in how["feature"] and how["p"] is not None and how["tests_in_family"] > 1
-    assert how["text"].startswith("Against shuffled labels in each image, then a Wilcoxon signed-rank test over 12 images. ")
+    # No p in the record or its line: inside images nearly any pair of real tissue passes it (owner, 2027-01-01).
+    assert joined in how["feature"] and how["p"] is None and how["p_adjusted"] is None and how["tests_in_family"] > 1
+    assert how["text"].startswith(f"Against shuffled labels in each image. {how['feature']}: ") and " p " not in how["text"]
+    assert f" Across 12 images, " in how["text"] and (" pairs are closer than with shuffled labels and " if tool == "distance" else
+                                                      " pairs are neighbors more often than with shuffled labels and ") in how["text"]
     assert how["text"].endswith("This describes the images, not attraction or avoidance.")
     assert howtested.for_cells(world.id, [step])[step]["text"] == how["text"], "the line under an answer says the same"
     # Its p is nobody's evidence: no pair is a settled hypothesis.
@@ -45,7 +48,10 @@ def test_a_number_of_a_pair_against_chance_is_seen_not_tested():
     assert step.from_test().numbers() == [], "nothing of it is a tested number"
     record = howtested.of(body, {}, 3)
     assert record["describes"] and record["unit_words"] == "patient" and record["feature"] == "T next to B"
-    assert "over 33 patients" in record["text"] and "p 0.002; 0.004 after correction" in record["text"]
+    assert record["text"] == ("Against shuffled labels in each image. T next to B: 1.8x chance. Across 33 patients, 1 of 1 pairs are "
+                              "neighbors more often than with shuffled labels and 0 less often. This describes the images, not "
+                              "attraction or avoidance.")
+    assert record["p"] is None and record["p_adjusted"] is None
     other = howtested.of({**body, "contract": {**body["contract"], "chance_model": "independentPatterns"}}, {}, 3)
     assert other["text"].endswith("This describes the images: the chance model is experimental.")
     assert howtested.of({**body, "contract": {**body["contract"], "across_images": {"n": 2, "tested": False}}}, {}, 3) is None
@@ -117,3 +123,64 @@ def test_what_a_function_could_not_estimate_is_one_plain_line_with_the_result():
               "estimated. The other terms are fitted as if the samples holding such a value were left out. Another grouping of "
               "'plexora_adjust_Stage' gives other adjusted p-values.")
     assert [n["text"] for n in results.not_estimated({}, [theirs])] == ["The term for 'Stage' = 'I' (1 sample, no event) cannot be estimated."]
+
+
+# -- a pair against chance inside images is what was seen, on every surface (owner, 2027-01-01) --------------------------
+
+
+def test_a_card_of_a_pair_is_titled_as_what_was_seen():
+    from plexora.plugins.scimap.server import story
+
+    row = {"names": ["B cell", "CD4 T cell"], "effect": 0.85, "agree": [11, 12], "of": "chance"}
+    assert story._pair(row, "image")["title"] == "B cells and CD4 T cells are often next to each other"  # noqa: SLF001
+    assert story._pair({**row, "effect": -0.85}, "image")["title"] == "B cells and CD4 T cells are seldom next to each other"  # noqa: SLF001
+    assert story._pair({**row, "names": ["Treg", "Treg"]}, "image")["title"] == "Treg cells are often next to each other"  # noqa: SLF001
+
+
+def test_the_assistants_table_of_pairs_does_not_offer_their_p_as_evidence():
+    from plexora.plugins.scimap.server import agentsteps
+
+    pairs = [{"from": "A", "to": "B", "log_ratio": 0.2, "above": 7, "n_images": 12, "p_adjusted": 0.001},
+             {"from": "A", "to": "C", "log_ratio": 1.5, "above": 12, "n_images": 12, "p_adjusted": 0.04}]
+    made = agentsteps._pair_rows({"pairs": pairs})  # noqa: SLF001
+    assert made["columns"][-1] == agentsteps.PAIR_P and "not evidence" in agentsteps.PAIR_P and "adjusted p" not in made["columns"]
+    assert [r[0] for r in made["rows"]] == ["A next to C", "A next to B"], "furthest from chance first, never the lowest p"
+    near = agentsteps._nearest_rows({"null": [{**q, "observed": 10.0, "expected": 20.0, "below": 9} for q in pairs]})  # noqa: SLF001
+    assert near["columns"][-1] == agentsteps.PAIR_P
+
+
+def test_any_result_against_chance_inside_images_leans_and_shows_no_p():
+    """No chance model inside an image gives a sound test across patients: a comparison between groups does."""
+    from plexora.plugins.scimap.server import cards
+
+    row = {"label": "PD-1 toward PD-L1", "effect": 0.2, "p": 0.001, "q": 0.004, "n": 12, "of": "chance", "unit": "image", "scale": "score"}
+    assert questions._by_chance_alone(row) == ["chance", questions.INSIDE_SAID]  # noqa: SLF001
+    how = cards.how_tested(row, "polarization")
+    assert how["p"] is None and how["p_adjusted"] is None and how["tested"] is False
+    between = {"label": "B cell next to CD4 T cell", "effect": 0.9, "p": 0.01, "q": 0.03, "n": 12, "of": "responder", "against": "non-responder"}
+    assert questions._by_chance_alone(between) is None  # noqa: SLF001
+    assert cards.how_tested(between, "compare")["p"] == 0.01, "a comparison of pairs between groups keeps its p"
+
+
+def test_the_note_of_pairs_counts_what_was_seen_without_a_p():
+    pairs = [{"from": "A", "to": "B", "log_ratio": 1.0, "p_adjusted": 0.01}, {"from": "A", "to": "C", "log_ratio": -0.4, "p_adjusted": 0.5},
+             {"from": "B", "to": "C", "log_ratio": -0.1, "p_adjusted": 0.03}]
+    assert headlines.pairs_seen(pairs, "12 images") == "Across 12 images, 1 of 3 pairs are neighbors more often than with shuffled labels and 2 less often."
+    assert headlines.pairs_seen(pairs, "9 patients", "independentPatterns", near=True) == (
+        "Across 9 patients, 2 of 3 pairs are closer than under the chance model and 1 farther.")
+
+
+# -- the log-rank test says how its p was counted ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("method, words", [("permutation", "Log-rank test, by permutation"), ("permutation, every split", "Log-rank test, by permutation"),
+                                           ("asymptotic", "Log-rank test"), (None, "Log-rank test")])
+def test_a_log_rank_test_counted_by_permutation_says_so(method, words):
+    groups = [{"group": "no", "n": 10, "events": 7}, {"group": "yes", "n": 23, "events": 9}]
+    row = {"pval": 0.0312, **({"pMethod": method} if method else {})}
+    made = headlines.survival_groups(row, {"nSamples": 33, "unitOfReplication": "patient"}, groups, column="response", sample_word="image")
+    line = headlines.text(made["headline"])
+    assert ("(log-rank p 0.031, by permutation)" in line) is bool(method and method.startswith("permutation")), line
+    record = howtested.of({**made, "unit": {"unit": "patient", "n": 33}}, {}, 4)
+    assert record["test_words"] == words and record["p"] == 0.0312
+    assert record["text"] == f"{words} over 33 patients (10 no, 23 yes). Time to the event: p 0.031."

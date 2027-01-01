@@ -78,6 +78,8 @@ def of(body, effective=None, step=None, feature=None) -> dict | None:
     across = contract.get("across_images") if isinstance(contract.get("across_images"), dict) else {}
     if contract.get("chance_model") and across.get("tested"):
         return _against_chance(body, contract, across, step, feature)
+    if contract.get("test") == "logRank" and contract.get("p") is not None and contract.get("p_read"):
+        return _log_rank(contract, unit, step)
     if contract.get("tested") is False or contract.get("p_read") is False or unit.get("describes") or not columns:
         return None
     p_at, adj_at = _column(columns, ("p", "pval"), ("p",)), _column(columns, ("padj", "pval_adj"), ("adjusted p",))
@@ -115,27 +117,51 @@ def of(body, effective=None, step=None, feature=None) -> dict | None:
     return record
 
 
+def _log_rank(contract, unit, step) -> dict:
+    """The record of Survival by sample groups: one log-rank test, counted by permutation where a group is small
+    (SCIMAP Pro's `pMethod`)."""
+    words = TESTS["logRank"] + (", by permutation" if str(contract.get("p_method") or "").startswith("permutation") else "")
+    groups = [{"name": str(g["group"]), "n": int(g["n"])} for g in contract.get("groups") or [] if isinstance(g, dict)]
+    record = {
+        "step": step, "feature": "Time to the event", "test_name": "logRank", "test_words": words,
+        "unit_words": unit.get("unit") or contract.get("unit"), "n": contract.get("n") or unit.get("n"), "groups": groups,
+        "paired_by": None, "adjusted_for": [], "p": contract["p"], "p_adjusted": None, "tests_in_family": 1,
+        "effect": None, "effect_words": None, "interval": None, "p_method": contract.get("p_method"),
+    }
+    record["text"] = said_of(record)
+    return record
+
+
 def _against_chance(body, contract, across, step, feature) -> dict | None:
     """The record of pairs set against chance inside each image and tested across the images or patients."""
     from plexora.plugins.scimap.server import headlines
 
     near = isinstance(body.get("null"), list)
     pairs = [q for q in (body.get("null") if near else body.get("pairs")) or []
-             if isinstance(q, dict) and q.get("p") is not None and not q.get("left_out")]
+             if isinstance(q, dict) and q.get("p") is not None and not q.get("left_out") and not q.get("floored")]
 
     def name(q):
         return f"{q.get('from')} to the nearest {q.get('to')}" if near else f"{q.get('from')} next to {q.get('to')}"
     mine = next((q for q in pairs if name(q) == str(feature)), None) if feature is not None else None
-    lead = mine or min(pairs, key=lambda q: (q.get("p_adjusted") if q.get("p_adjusted") is not None else 2, q["p"]), default=None)
+    named = contract.get("lead") or ()
+    lead = mine or next((q for q in pairs if [q.get("from"), q.get("to")] == list(named)), None) \
+        or max((q for q in pairs if q.get("log_ratio") is not None), key=lambda q: abs(q["log_ratio"]), default=None)
     if lead is None:
         return None
+    n = lead.get("n_replicates") or across.get("n")
+    unit = across.get("unit") or "image"
     test = _NAMES.get(str(across.get("test") or ""), str(across.get("test") or "").split(",")[0]) or None
     record = {
         "step": step, "feature": name(lead), "test_name": test, "test_words": test_words(test) if test else None,
-        "unit_words": across.get("unit") or "image", "n": lead.get("n_replicates") or across.get("n"), "groups": [],
-        "paired_by": None, "adjusted_for": [], "p": lead.get("p"), "p_adjusted": lead.get("p_adjusted"),
+        "unit_words": unit, "n": n, "groups": [],
+        # No p: inside images it is below 0.05 for nearly every pair of real tissue, related or not. The step's table
+        # keeps it; the record says what was seen.
+        "paired_by": None, "adjusted_for": [], "p": None, "p_adjusted": None,
         "tests_in_family": len(pairs), "effect": lead.get("log_ratio"), "effect_words": "Times chance (log2)", "interval": None,
         "describes": True, "chance_model": contract["chance_model"], "against": headlines.chance_words(contract["chance_model"]),
+        "seen": (f"{headlines.times(lead['log_ratio'])} {'the distance expected by chance' if near else 'chance'}"
+                 if lead.get("log_ratio") is not None else None),
+        "pairs_seen": headlines.pairs_seen(pairs, headlines.count(int(n), unit), contract["chance_model"], near=near) if n else None,
     }
     record["text"] = said_of(record)
     return record
@@ -165,8 +191,9 @@ def said_of(record) -> str:
         from plexora.plugins.scimap.server.headlines import LABEL_SHUFFLE
 
         why = ", not attraction or avoidance" if record.get("chance_model") == LABEL_SHUFFLE else ": the chance model is experimental"
-        return (f"{record.get('against') or 'Against chance'} in each image, then a {record.get('test_words') or 'test'}{over}. "
-                f"{record.get('feature')}: {told}. This describes the images{why}.")
+        seen = f" {record.get('feature')}: {record['seen']}." if record.get("seen") else ""
+        counted = f" {record['pairs_seen']}" if record.get("pairs_seen") else ""
+        return f"{record.get('against') or 'Against chance'} in each image.{seen}{counted} This describes the images{why}."
     return f"{record.get('test_words') or 'Tested'}{over}. {record.get('feature')}: {told}."
 
 
