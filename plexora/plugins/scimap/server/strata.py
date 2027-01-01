@@ -206,7 +206,9 @@ def _text(column, found, p, declared, of, sign) -> str:
     group = str(declared.get("group") or of)
     ways: dict = {}
     for level, r in found["levels"].items():
-        way = WAYS[declared["expect"]][0 if r["effect"] * sign > 0 else 1] if r["p"] <= ALPHA else None
+        # No direction supposed: `sign` is the way the whole row went, said of the group the effect is of.
+        named = WAYS.get(declared["expect"]) or (("higher", "lower") if sign > 0 else ("lower", "higher"))
+        way = named[0 if r["effect"] * sign > 0 else 1] if r["p"] <= ALPHA else None
         ways.setdefault(way, []).append((level, r))
     parts = []
     for way, held in sorted(ways.items(), key=lambda w: (w[0] is None, min(list(found["levels"]).index(v) for v, _ in w[1]))):

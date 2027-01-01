@@ -1433,7 +1433,7 @@ def _placed(view, settings, more, takes) -> tuple:
 
 
 #: A plot's settings by what they choose: one plot calls its cell types `groups`, another `feature`.
-_ALIKE = (("marker", "markers", "markerA", "gene", "genes", "polar_marker", "feature", "color"),
+_ALIKE = (("marker", "markers", "markerA", "gene", "genes", "polar_marker", "feature", "features", "color"),
           ("cell_types", "cell_type", "types", "type", "kinds", "kind", "groups", "group", "feature", "row", "rows", "only", "highlight", "subset"),
           ("image", "images", "sample", "samples", "polar_image"),
           ("from", "pair_from", "source"), ("to", "pair_to", "target"),
@@ -2190,7 +2190,7 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
             _start_on(notebook_id, current)
     else:
         if not tool:
-            _refuse("Name the tool to use.")
+            _refuse("A call needs `tool` (an id under ANALYSES) to add a step, or `cell_id` to change one.")
         params = _templated(notebook_id, tool, params)
         params, only, views = _within_plot(notebook_id, tool, params, only, views, between)
         params, between = _compares_samples(notebook_id, tool, params, between)
@@ -2612,6 +2612,8 @@ _LABELS_CALLED = frozenset({"labels", "phenotype", "celltypecolumn", "labelcolum
 #: What to hold equal, in a comparison, a mixed model or a survival model.
 _HELD_EQUAL = frozenset({"covariate", "covariates", "adjust", "adjustfor", "adjustedfor", "adjustby", "controlfor", "confounder", "confounders",
                          "holdequal"})
+#: What a list of marker names is called elsewhere.
+_MARKERS_CALLED = frozenset({"feature", "features", "gene", "genes"})
 
 
 def _settings_named(params, fields) -> dict:
@@ -2631,6 +2633,8 @@ def _settings_named(params, fields) -> dict:
         if name is None and fold(key) in _HELD_EQUAL:
             name = next((f for f in ("adjust", "covariate") if f in fields), None)
             value = value[0] if name == "covariate" and isinstance(value, (list, tuple)) and len(value) == 1 else value
+        if name is None and fold(key) in _MARKERS_CALLED and "markers" in fields:
+            name, value = "markers", [value] if isinstance(value, str) else value
         if name == "adjust" and isinstance(value, str) and value:
             value = [value]
         if name is None or name in params and name != key or name in out:
@@ -2894,14 +2898,19 @@ CHANGES = ("show", "views", "colors", "version", "open", "close", "remove", "res
 
 
 def change(notebook_id, cell_id, action, *, views=None, position=None, colors=None, column=None, version=None,
-           title=None, data=None, groups=None, image=None, on_show=None, on_viewer=None, by=None) -> dict:
+           title=None, data=None, groups=None, image=None, on_show=None, on_viewer=None, by=None, cell_ids=None,
+           made_by=None, drop_data=False) -> dict:
     """The edits a person makes on a step's head: go to it (`show`), choose its plots and how they look (`views`), set
     its groups' colors (`colors`), put back an earlier version (`version`), fold and unfold it, remove, restore, move,
-    keep and stop it; the notebook's `title`; and the `data` new steps start on. `on_show(cell_id, asked)` brings the page to a step."""
+    keep and stop it; the notebook's `title`; and the `data` new steps start on. `on_show(cell_id, asked)` brings the page to a step.
+    `cell_ids`, `made_by`: several steps removed or restored in one call (`_several`). `drop_data`: a removed step's
+    columns go from the data too, unless another step or notebook reads them."""
     from plexora.plugins.scimap.server import notebooks
 
     if action not in CHANGES:
         _refuse(f"unknown change {action!r}; one of {', '.join(CHANGES)}")
+    if action in ("remove", "restore") and (cell_ids or made_by):
+        return _several(notebook_id, action, [*([cell_id] if cell_id else []), *(cell_ids or [])], made_by, drop_data)
     if action == "title":
         if not str(title or "").strip():
             _refuse("Give the notebook's new title as `title`.")
@@ -2946,15 +2955,54 @@ def change(notebook_id, cell_id, action, *, views=None, position=None, colors=No
     if action == "remove":
         if cell.get("tool") == "prepare":
             _refuse("Prepare data stays: every step reads it.")
+        from plexora.plugins.scimap.server import lineage
+
         checks = _checks_of(notebook_id, cell_id)
-        notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": c} for c in (*checks, cell_id)])
-        return {"cell_id": cell_id, "done": action, "undo": "restore", **({"removed_with_it": checks} if checks else {})}
+        wrote = sorted(lineage.columns_made(lineage.shown_run(cell))) if drop_data else []
+        notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": c, **({"drop_column": True} if drop_data else {})}
+                                          for c in (*checks, cell_id)])
+        return {"cell_id": cell_id, "done": action, "undo": "restore", **({"removed_with_it": checks} if checks else {}),
+                **({"columns_it_wrote": wrote, "dropped": "those no other step or notebook reads"} if wrote else {})}
     op = {"move": {"op": "move_cell", "id": cell_id, "to": max(0, int(position or 1) - 1)},
           "keep": {"op": "keep", "id": cell_id},
           "open": {"op": "set_collapsed", "id": cell_id, "collapsed": False},
           "close": {"op": "set_collapsed", "id": cell_id, "collapsed": True}}[action]
     notebooks.apply_ops(notebook_id, [op])
     return {**out, "step": _number(_document(notebook_id), cell_id)}
+
+
+def _several(notebook_id, action, cell_ids, made_by, drop_data) -> dict:
+    """Several steps removed, or put back, in one call: those named and, with `made_by`, every step that author added.
+    Each is removed as one alone would be; the reply names what went and what could not."""
+    cells = _document(notebook_id)["cells"]
+    if made_by and action == "remove":
+        cell_ids = [*cell_ids, *(c["id"] for c in cells if (c.get("by") or {}).get("kind") == made_by and c.get("tool") != "prepare")]
+    elif made_by:
+        cell_ids = [*cell_ids, *(d["cell"]["id"] for d in _document(notebook_id).get("deleted") or ()
+                                 if (d["cell"].get("by") or {}).get("kind") == made_by)]
+    cell_ids = list(dict.fromkeys(map(str, cell_ids)))
+    if not cell_ids:
+        _refuse(f"The {made_by} added no step that is {'in the notebook' if action == 'remove' else 'kept to restore'}.")
+    names = {c["id"]: f"{i}. {step_name(c)} [{c['id']}]" for i, c in enumerate(cells, 1)}
+    done, left, wrote = [], [], []
+    # Last first: a step goes before the one it reads.
+    for cell_id in sorted(cell_ids, key=lambda i: -list(names).index(i) if i in names else 0):
+        if action == "remove" and cell_id in done:
+            continue    # went with the step it checked
+        try:
+            said = change(notebook_id, cell_id, action, drop_data=drop_data)
+        except RunError as exc:
+            left.append({"cell_id": cell_id, "why": exc.message})
+            continue
+        done += [*(said.get("removed_with_it") or ()), cell_id]
+        wrote += said.get("columns_it_wrote") or ()
+    after = _document(notebook_id)
+    kept = len(after.get("deleted") or ())
+    names = {**{c["id"]: f"{i}. {step_name(c)} [{c['id']}]" for i, c in enumerate(after["cells"], 1)}, **names}
+    return {"done": action, ("removed" if action == "remove" else "restored"): [names.get(i, i) for i in reversed(done)],
+            **({"not_removed" if action == "remove" else "not_restored": left} if left else {}),
+            **({"columns_they_wrote": sorted(set(wrote)), "dropped": "those no other step or notebook reads"} if wrote else {}),
+            **({"undo": f"restore, with cell_ids; the last {kept} removed steps are kept"} if action == "remove" and done else {})}
 
 
 def _in_viewer(notebook_id, cell_id, column, groups, image, on_viewer) -> dict:

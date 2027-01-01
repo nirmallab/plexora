@@ -46,6 +46,8 @@ MAP_IDEAS = 6
 ROLES = ("main", "rival")
 #: Ways a declared row can go: the sign of its effect.
 MORE, LESS = ("more", "higher", "closer_together"), ("less", "lower", "farther_apart")
+#: No direction was supposed: the test passes whichever way the row goes, and is never against for its direction.
+EITHER = "different"
 
 
 def _new(kind) -> str:
@@ -153,8 +155,8 @@ def _declared(notebook_id, given) -> dict | None:
         raise RunError("invalid_input", "Name the row this is about: the cell type, the pair of cell types or the "
                                         "marker.")
     expect = str(given.get("expect") or "")
-    if expect not in (*MORE, *LESS):
-        raise RunError("invalid_input", f"The expectation is one of {', '.join((*MORE, *LESS))}.")
+    if expect not in (*MORE, *LESS, EITHER):
+        raise RunError("invalid_input", f"The expectation is one of {', '.join((*MORE, *LESS, EITHER))}.")
     between = given.get("between") if isinstance(given.get("between"), dict) and given["between"].get("by") else None
     if between:    # places in the same images: that tool's own paired test
         tool, params, between = agentsteps._compares_parts(notebook_id, tool, params, between)  # noqa: SLF001
@@ -167,12 +169,12 @@ def _declared(notebook_id, given) -> dict | None:
                 "row": row[:3], "than": than, "expect": expect, "group": None,
                 "why": " ".join(str(given.get("why") or "").split())[:300] or None}
     places = not between and _in_places(tool, params)
-    if places and not given.get("group"):
+    if places and not given.get("group") and expect != EITHER:
         raise RunError("invalid_input", "Name the place that should be higher or lower, as `group`.")
     of = None
     if tool == "python" and between:    # its own test, between the groups named: it is read from the table it leaves
         of, between = {"by_column": between["by"]}, None
-    if tool == "python" and not between and not given.get("group"):
+    if tool == "python" and not between and not given.get("group") and expect != EITHER:
         raise RunError("invalid_input", "Name the group of the script's table that should be higher or lower, as `group`.")
     # A Python step tests only through the table it leaves (`pystep.test_of`); until it runs, that is its declaration.
     if not between and not places and not _tests_alone(tool) and tool != "python":
@@ -188,12 +190,12 @@ def _declared(notebook_id, given) -> dict | None:
         between = None    # said of the result itself ("next to each other more than by chance"), which this step tests
     if between and bynumber.follows(notebook_id, between["by"]):
         # A number of each patient has no groups: more of it goes with more of the row, or with less.
-        if (group or "").casefold().startswith("low"):
+        if (group or "").casefold().startswith("low") and expect != EITHER:
             expect = {**dict(zip(MORE, LESS)), **dict(zip(LESS, MORE))}[expect]
         return {"tool": tool, "params": params, "between": between, "number": True, "row": row[:3], "expect": expect, "group": None,
                 **({"only": given["only"]} if isinstance(given.get("only"), dict) and given["only"] else {}),
                 "why": " ".join(str(given.get("why") or "").split())[:300] or None}
-    if between and not group:
+    if between and not group and expect != EITHER:
         raise RunError("invalid_input", "Name the group that should be higher or lower.")
     only = given.get("only") if isinstance(given.get("only"), dict) and given["only"] else None
     return {"tool": tool, "params": params, "between": between, **(of or {}), **({"only": only} if only else {}),
@@ -296,7 +298,16 @@ def expectation(test) -> str | None:
     if test.get("only"):
         what += " in " + ", ".join(v for values in test["only"].values() for v in values)
     way = {"more": "more", "less": "less", "higher": "higher", "lower": "lower", "closer_together": "closer together",
-           "farther_apart": "farther apart"}[test["expect"]]
+           "farther_apart": "farther apart"}.get(test["expect"])
+    if way is None:    # no direction supposed
+        by = registry.record(test["tool"])["name"].lower()
+        if test.get("than"):
+            return f"{what}: different from {' and '.join(test['than'])} in the same images, either way, by {by}"
+        if test.get("number"):
+            return f"{what}: goes with {test['between']['by']}, either way, by {by}"
+        if test.get("between"):
+            return f"{what}: different between {test['between']['by']} groups, either way, by {by}"
+        return f"{what}: different, either way, by " + ("the script's own test" if test["tool"] == "python" else by)
     if test.get("than"):
         return f"{what}: {way} than {' and '.join(test['than'])} in the same images, by " \
                f"{registry.record(test['tool'])['name'].lower()}"
@@ -786,6 +797,9 @@ def _verdicts(notebook_id, book, cells) -> dict:
             sign = -sign  # closer is less of it; neighbors, or a share within reach, are more
         if declared.get("group") and row.get("of") and declared["group"] != row["of"]:
             sign = -sign
+        if declared["expect"] == EITHER:
+            # No direction was supposed: the way the row went is the way looked for, so direction alone is never against.
+            sign = -1 if (row.get("effect") or 0) < 0 else 1
         said.update(row=row, sign=sign, state=found["state"], why=found["why"], tool=found["cell"]["tool"],
                     seen=bool(declared.get("seen_in") or found["started_at"] and found["started_at"] < declared["declared_at"]),
                     changed=_changed(found, h, notebook_id))

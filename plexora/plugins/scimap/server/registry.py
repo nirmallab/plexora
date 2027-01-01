@@ -266,7 +266,8 @@ def record(tool_id) -> dict:
         "needs": _needs(edges),
         "parameters": [_parameter(f, defaults) for f in form["fields"] if tools._taken(f)],
         **({"how": said} if (said := {"subset": agentsteps.SUBSET_TAKES,
-                                      "celltypes": agentsteps.TEMPLATE_TAKES, "compare": _HOW["compare"]}.get(tool_id)) else {}),
+                                      "celltypes": agentsteps.TEMPLATE_TAKES, "compare": _HOW["compare"],
+                                      "expression": _HOW["expression"]}.get(tool_id)) else {}),
         **({"cells_in_words": '"CD163+ Macrophage", "PD-L1+", "within 25 µm of Tumor": wherever a column or a cell type goes, no script first.'}
            if any(f["name"] == "source" for f in form["fields"]) and tool_id not in ("celltypes", "name_groups", "markers") else {}),
         "views": _views(tool_id),
@@ -407,8 +408,10 @@ def _told(tool_id) -> list:
             (1.2, " ".join(said.get("use_when") or [])), (0.6, " ".join(str(f.get("description") or "") for f in own[:1]))]
 
 
+#: A marker compared between groups of samples in every cell type by one test (`agentsteps.on_one_type`, acrosstypes.py).
+EVERY_TYPE = 'Every cell type in one test: tool expression with `between` and params {"by_type": true}. One row a cell type and marker.'
 #: The short way to a function that a tool's own setting runs.
-_HOW = {"compare": 'A number of each sample in words is a `measure`: "share of Treg in T cell", "ratio of T cell to Macrophage", '
+_HOW = {"expression": EVERY_TYPE, "compare": 'A number of each sample in words is a `measure`: "share of Treg in T cell", "ratio of T cell to Macrophage", '
                    '"density of T cell", "distance from Treg to T cell", "share of T cell within 30 µm of Tumor".', **dict.fromkeys(("composition", "tl.featureAssociation"),
                      'Two measures of each sample held against each other (rank correlation), in one call: composition or expression with '
                      '`between` {"by": "share of T cell"}, or "share of Ki67+ in Tumor", "density of T cell", or a column of numbers.')}
