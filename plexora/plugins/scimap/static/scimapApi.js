@@ -348,6 +348,7 @@ window.ScimapApi = (function () {
         why: (id, claim) => request("GET", nb(id) + "/why/" + encodeURIComponent(claim), undefined, { quiet: true }),
         decide: (id, claim, does) => request("POST", nb(id) + "/why/" + encodeURIComponent(claim), { do: does }),
         changed: (id) => request("GET", nb(id) + "/changed", undefined, { quiet: true }),
+        researchPlot: (id, card) => request("GET", nb(id) + "/research/plot?card=" + encodeURIComponent(card), undefined, { quiet: true }),
         home: (id) => request("GET", nb(id) + "/home", undefined, { quiet: true }),
         sayStudy: (id, body) => request("POST", nb(id) + "/study", body),
         opportunity: (id, idea, does) => request("POST", nb(id) + "/opportunity", { idea, do: does }),

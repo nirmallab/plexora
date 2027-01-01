@@ -11,7 +11,7 @@ window.ScimapStudy = (function () {
     const API = window.ScimapApi;
     const ROWS = 3;
 
-    const badge = (b) => window.ScimapQuestions.badge(b.word, b.tone);
+    const badge = (b) => window.ScimapQuestions.badge(b.page || b.word, b.page_tone || b.tone);
     const many = (n, one, more) => n + " " + (n === 1 ? one : more || one + "s");
     // "today" and "yesterday" inside a line, other days as named.
     const when = (at) => { const d = window.ScimapQuestions.day(at); return d === "Today" || d === "Yesterday" ? d.toLowerCase() : d; };

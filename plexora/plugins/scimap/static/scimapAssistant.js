@@ -1366,12 +1366,18 @@ window.ScimapAssistant = (function () {
             this.input.setSelectionRange(this.input.value.length, this.input.value.length);
         }
 
+        /** Beside Research, the box is asked about the tab that is shown. */
+        onResearch() {
+            const q = this.ws.questions;
+            return q && q.mode === "research" && !q.claim ? (q.tab === "ideas" ? "Ask for more ideas" : "Ask about these findings") : null;
+        }
+
         /** The empty box's words. */
         paintHint() {
             this.offered = this.running_() || this.locked() ? null : this.following();
             const words = this.running_() ? this.run.hint() : this.offered ? this.offered.text : this.running ? "Add something while it works"
                 : this.usable() ? (this.askedBack() ? "Write a reply" : this.executes() ? "What should it run? For example: cluster the cells and draw a UMAP"
-                    : "What would you like to work on today?") : "Which analysis would you like to run?";
+                    : this.onResearch() || "What would you like to work on today?") : "Which analysis would you like to run?";
             if (this.input.placeholder !== words) this.input.placeholder = words;
             const shown = Boolean(this.offered) && !this.input.value;
             this.tab.hidden = !shown;

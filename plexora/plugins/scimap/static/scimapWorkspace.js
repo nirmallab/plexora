@@ -1884,7 +1884,7 @@ window.ScimapWorkspace = (function () {
                     const what = { idea: { word: "Idea" }, decision: { word: "Decision" }, lesson: { word: "Lesson" } };
                     return q.changedRows().map((row, i) => {
                         const c = (q.moved || [])[i] || {};
-                        return Object.assign({ mark: c.kind === "word" ? c.now : what[c.kind] || null }, row);
+                        return Object.assign({ mark: c.kind === "word" ? { word: c.now.page, tone: c.now.page_tone } : what[c.kind] || null }, row);
                     });
                 },
                 goNext: (next) => {

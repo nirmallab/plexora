@@ -12756,8 +12756,7 @@ a.sm-s-source:hover strong { text-decoration: underline; text-underline-offset: 
 .sm-n-pin.is-on svg path:first-child { fill: currentColor; }
 .sm-n-hidden { align-items: center; border-top: 1px solid var(--border-subtle); color: var(--text-secondary); display: flex; font-size: 12.5px; gap: 6px; padding: 9px 0 4px; }
 .sm-n-hidden > .sm-q-link { padding: 0; }
-.sm-n-tried { color: var(--text-secondary); font-size: 12.5px; line-height: 19px; margin: 0 0 6px; }
-.sm-n-seen, .sm-n-look { align-items: center; background: var(--surface-0, #fff); border: 1px solid var(--border-strong); border-radius: 5px; color: var(--text-primary); display: inline-flex; flex: none; font-size: 12px; font-weight: 500; gap: 4px; line-height: 18px; padding: 0 7px; white-space: nowrap; }
+.sm-n-look { align-items: center; background: var(--surface-0, #fff); border: 1px solid var(--border-strong); border-radius: 5px; color: var(--text-primary); display: inline-flex; flex: none; font-size: 12px; font-weight: 500; gap: 4px; line-height: 18px; padding: 0 7px; white-space: nowrap; }
 .sm-n-obj > .sm-btn { flex: none; }
 @media (max-width: 720px) {
     .sm-n-row { flex-wrap: wrap; }
