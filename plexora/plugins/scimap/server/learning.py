@@ -338,7 +338,8 @@ WEEK = 7 * 86400
 
 
 def spend(notebook_id, *, since=None) -> dict:
-    """The usage page: each role's calls, credits and failed calls this week, and the totals. Calls come from this
+    """The usage page: each role's calls, credits and failed calls this week, and the totals. A call the person stopped
+    is counted as stopped, never as failed. Calls come from this
     notebook's conversations (`loop.usage`); code moves, which call no model, from the study's ledger."""
     from plexora.intelligence import roles as _roles
     from plexora.intelligence.loop import ledger
@@ -350,7 +351,7 @@ def spend(notebook_id, *, since=None) -> dict:
     path = _trace(notebook_id)
     spending.settle(notebook_id)
     rows = _usage.calls(path, start=start) if path is not None and path.exists() else {"model": [], "tools": []}
-    tally, waiting = {}, 0
+    tally, waiting, stopped = {}, 0, 0
     for row in rows["model"]:
         if row.get("problem") == spending.UNSETTLED and row.get("charged_micro") is None:
             waiting += 1    # a call a stop cut: the gateway charges it later, and its row says so, not 0
@@ -358,7 +359,9 @@ def spend(notebook_id, *, since=None) -> dict:
         into = tally.setdefault(_usage.role_of(row.get("task"), row.get("kind")), {"calls": 0, "credits": 0.0, "failed": 0})
         into["calls"] += 1
         into["credits"] += float(row.get("charged_micro") or 0) / _usage.CREDIT_MICRO
-        if row.get("problem") or row.get("valid") == 0:
+        if row.get("problem") in (spending.STOPPED, spending.UNSETTLED):
+            stopped += 1    # the person pressed Stop: nothing failed
+        elif row.get("problem") or row.get("valid") == 0:
             into["failed"] += 1
     for row in rows["tools"]:
         if row.get("ok") == 0:
@@ -383,7 +386,8 @@ def spend(notebook_id, *, since=None) -> dict:
     if waiting:
         out.append({"role": "stopped", "word": "Stopped, charge not yet known", "does": "The gateway charges a stopped call afterwards",
                     "calls": waiting, "credits": None, "failed": 0})
-    return {"rows": out, **total, "since": start, **({"charge_not_yet_known": waiting} if waiting else {})}
+    return {"rows": out, **total, "since": start, **({"stopped": stopped + waiting} if stopped + waiting else {}),
+            **({"charge_not_yet_known": waiting} if waiting else {})}
 
 
 #: Where a lesson came from, by what raised it, else by its kind.

@@ -250,7 +250,9 @@ def _batches(notebook_id, profile) -> dict:
     held = (profile or {}).get("design") or {}
     read = (held.get("value") or {}).get("batches") or []
     text = ", ".join(str(c) for c in said) if said else "None" if said is not None else ""
-    return {"field": "design", "key": "batches", "name": "Batches", "text": text or "Not said", "known": bool(text),
+    # Nobody said: the columns that read as batches are named as a guess, so "Not said" is not read as "there are none".
+    guess = "Not said. A guess: " + ", ".join(str(c) for c in read) if read else "Not said"
+    return {"field": "design", "key": "batches", "name": "Batches", "text": text or guess, "known": bool(text),
             "from": "You said" if said is not None else "Columns made by how the samples were processed, not by what they are",
             "at": held.get("at") if said is not None else None, "said": said is not None,
             "edit": {"kind": "part", "part": "batches", "value": ", ".join(str(c) for c in (said if said is not None else read)),

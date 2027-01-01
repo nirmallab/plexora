@@ -287,7 +287,7 @@ window.ScimapStudy = (function () {
             h("div.sm-q-title", null, h("h1", null, "Usage and lessons")),
             h("section.sm-q-card.sm-s-card.sm-u-usage", null,
                 h("div.sm-w-head", null, h("h2", null, "Usage this week, by role"), u ? h("span.sm-s-note", null,
-                    n1(u.credits) + " credits · " + many(u.calls, "call") + " · " + many(u.failed, "tool") + " failed") : null),
+                    n1(u.credits) + " credits · " + many(u.calls, "call") + " · " + many(u.failed, "tool") + " failed" + (u.stopped ? " · " + u.stopped + " stopped" : "")) : null),
                 !u ? h("p.sm-w-none", null, home.spentFailed || "Reading…")
                     : [h("div.sm-u-row.is-head", null, h("span.sm-u-role", null, "Role"), h("span.sm-u-num", null, "Calls"),
                         h("span.sm-u-num", null, "Credits"), h("span.sm-u-num", null, "Failed")),

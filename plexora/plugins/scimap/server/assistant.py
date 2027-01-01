@@ -422,7 +422,12 @@ def _read_by_another(notebook_id, text, found) -> str | None:
     chat = _SERVICES[notebook_id]
     asked = next((e.get("text") for e in reversed(chat.store.events(cid)) if e.get("event") == "user_message"), "")
     audit = [f"\"{d['text']}\" {d['why']}" for d in found.get("doubts") or ()]
-    read = chat.unless_stopped(cid, lambda: review.look(notebook_id, asked, text, steps, audit, conversation=cid))
+    # The page says so while it runs: the answer on it looked final for the 8 to 12 s a reading takes (live, 2027-01-01).
+    chat.store.append_event(cid, {"event": "checking", "on": True, "turn": turn.number})
+    try:
+        read = chat.unless_stopped(cid, lambda: review.look(notebook_id, asked, text, steps, audit, conversation=cid))
+    finally:
+        chat.store.append_event(cid, {"event": "checking", "on": False, "turn": turn.number})
     if read is None:
         return None
     checks = sum(bool(p["check"]) for p in read["points"])
@@ -524,6 +529,23 @@ class _Bound:
 
     def __getattr__(self, name):
         return getattr(self._session, name)
+
+
+#: How a refusal repeated in a turn goes on, for the model alone.
+AGAIN = " (Refused "
+#: Marks of text written for a caller that writes calls: a tool or a setting by its id, a value as it is sent.
+_FOR_A_CALLER = re.compile(r"`|scimap_|[{}\[\]]|\b(params|cell_id|notebook_id)\b|\w_\w*\(")
+
+
+def plainly(text) -> str | None:
+    """The opening sentences of a refusal that the person can read as they are, two at most: it stops at the first that
+    is written for a caller (`_FOR_A_CALLER`). None when the first one is."""
+    kept = []
+    for sentence in re.split(r"(?<=[.?!])\s+", " ".join(str(text or "").split())):
+        if not sentence or _FOR_A_CALLER.search(sentence) or len(kept) == 2:
+            break
+        kept.append(sentence if sentence.endswith((".", "?", "!")) else sentence + ".")
+    return " ".join(kept) or None
 
 
 #: What a background job hears of a call that needs the person's yes.
@@ -721,6 +743,11 @@ def _backend_class():
         # -- running a call
 
         def invoke(self, tool, arguments, *, policy, approved=False):
+            """The call, answered. What a refusal says to the person goes to the page by itself (`Turn.refusing`): the
+            reply is written for the model."""
+            return self.chat.turn(self.cid).refusing(tool, arguments, self._invoke(tool, arguments, policy=policy, approved=approved))
+
+        def _invoke(self, tool, arguments, *, policy, approved=False):
             from spatialagents.policy import elevated
 
             from plexora.agent import registry
@@ -767,7 +794,7 @@ def _backend_class():
 
                 each = viewertools.on_every_image(self.chat.notebook_id, arguments) if tool != "render_region" else []
                 if each:
-                    said = {name: self.invoke(tool, {**given, "project": given["project"]}, policy=policy) for name, given in each}
+                    said = {name: self._invoke(tool, {**given, "project": given["project"]}, policy=policy) for name, given in each}
                     return {"ok": True, "result": {"by_image": {
                         name: s["result"] if s.get("ok") else {"error": (s.get("error") or {}).get("message")} for name, s in said.items()}}}
                 try:
@@ -1001,8 +1028,32 @@ class Turn:
         if self.refused[key] < 2:
             return outcome
         return {**outcome, "error": {**error, "message": error["message"] + (
-            f" (Refused {self.refused[key]} times in this turn for this reason. Do not send it again: read the settings with "
+            f"{AGAIN}{self.refused[key]} times in this turn for this reason. Do not send it again: read the settings with "
             "scimap_describe_tool, take another way, or tell the person what stopped you and what is in the notebook now.)")}}
+
+    def refusing(self, tool, arguments, outcome):
+        """`outcome` as the model reads it. A call that was refused is told to the person in one plain line, as an event
+        of its own: what was tried, and why it did not run where that can be said in the form's words."""
+        error = outcome.get("error") if isinstance(outcome, dict) and not outcome.get("ok") else None
+        if not isinstance(error, dict):
+            return outcome
+        detail = error.get("detail") if isinstance(error.get("detail"), dict) else {}
+        shown = detail.get("person") or str(error.get("message") or "").split(AGAIN)[0]
+        self.chat.store.append_event(self.cid, {"event": "refused", "tool": tool, "what": self._tried(tool, arguments),
+                                                "text": plainly(shown), "turn": self.number})
+        if "person" not in detail:
+            return outcome
+        return {**outcome, "error": {**error, "detail": {k: v for k, v in detail.items() if k != "person"} or None}}
+
+    def _tried(self, tool, arguments) -> str | None:
+        """The analysis a refused call was for, by the name its step has on the page."""
+        from plexora.plugins.scimap.server import store, tools
+
+        given = arguments if isinstance(arguments, dict) else {}
+        asked = given.get("tool") or given.get("analysis")
+        if not asked and given.get("cell_id"):
+            asked = next((c["tool"] for c in store.load(self.chat.notebook_id)["cells"] if c["id"] == given["cell_id"]), None)
+        return (tools.TOOLS.get(asked) or {}).get("name") if isinstance(asked, str) else None
 
     def watched(self, cell_id, stage, projects):
         """The images of `projects` are being gated in the viewer: the page shows it under the step while it goes on."""

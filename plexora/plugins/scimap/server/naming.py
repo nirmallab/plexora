@@ -462,11 +462,12 @@ class Reader:
     def between(self, between) -> dict:
         """The comparison's columns and groups as the sample sheet has them."""
         out = dict(between or {})
-        for name in ("by", "replicate", "strata", "pair", "patient", "covariate"):
+        for name in ("by", "replicate", "strata", "pair", "patient"):
             if isinstance(out.get(name), str) and self.column(out[name]):
                 out[name] = self.column(out[name])
-        if out.get("adjust"):
-            out["adjust"] = [self.column(c) or c for c in ([out["adjust"]] if isinstance(out["adjust"], str) else out["adjust"])]
+        for name in ("adjust", "covariate"):
+            if out.get(name):
+                out[name] = [self.column(c) or c for c in ([out[name]] if isinstance(out[name], str) else out[name])]
         by = out.get("by")
         if isinstance(by, str) and self.values(by):
             if out.get("groups"):

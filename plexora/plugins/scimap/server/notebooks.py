@@ -2047,7 +2047,7 @@ def _apply(document, op):
         if isinstance(op.get("by"), dict):
             # Who added it, when it was not the person: the assistant, with its conversation and message
             # (agentsteps.py). The step is an ordinary one in every other way.
-            cell["by"] = {k: op["by"][k] for k in ("kind", "conversation", "turn", "role", "input") if op["by"].get(k)}
+            cell["by"] = {k: op["by"][k] for k in ("kind", "conversation", "turn", "role", "input", "measure") if op["by"].get(k)}
         if isinstance(op.get("taken"), dict):
             # Another notebook on this data has this step's result: the run takes it over (elsewhere.py).
             cell["taken"] = dict(op["taken"])

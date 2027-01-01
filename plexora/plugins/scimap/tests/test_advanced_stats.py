@@ -228,7 +228,7 @@ def test_mixed_model_runs_and_reads_on_the_patients(world, cohort):
     for view_id in ("forest", "samples"):
         drawn = figures.draw("mixed_model", eff, cohort, work, view_id)
         assert drawn.get("figure") and not drawn.get("error"), drawn.get("error")
-    assert figures.draw("mixed_model", eff, cohort, work, "forest")["note"].endswith("One value per image")
+    assert figures.draw("mixed_model", eff, cohort, work, "forest")["note"].endswith("Each image within its patient")
     facts = reading.in_result("mixed_model", "forest", body, mode="imaging")
     assert facts and not reading.jargon_in(facts)
     assert any(f["text"].startswith("It rests on the patients: 4 ctrl, 4 trt, over 15 images") for f in facts)

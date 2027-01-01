@@ -546,12 +546,14 @@ def also_does(wanted) -> list:
 # -- settings, checked before a step is made ----------------------------------------------
 
 
-def _wrong(f, value) -> str | None:
-    kind = f["kind"]
+def _wrong(f, value, person=False) -> str | None:
+    """What is wrong with one setting's value. `person`: for the page, the setting and its choices by the words the
+    form shows, not the names a call uses."""
+    kind, name = f["kind"], (f.get("label") or f["name"]) if person else f["name"]
     if f.get("choices") and kind in ("segmented", "select", "choice"):
         allowed = [c[0] for c in f["choices"]]
         if value not in allowed and str(value) not in {str(a) for a in allowed}:
-            return f"{f['name']} is one of {', '.join(str(a) for a in allowed)}, not {value!r}"
+            return f"{name} is one of {', '.join(str(c[1] if person else c[0]) for c in f['choices'])}, not {value!r}"
     if kind in ("slider", "number"):
         from plexora.plugins.scimap.server import units
 
@@ -560,14 +562,15 @@ def _wrong(f, value) -> str | None:
         try:
             number = float(value)
         except (TypeError, ValueError):
-            return f"{f['name']} is a number, not {value!r}"
+            return f"{name} is a number, not {value!r}"
         low, high = f.get("min"), f.get("max")
         if (low is not None and number < low) or (high is not None and number > high):
-            return f"{f['name']} is between {low} and {high}, not {value}"
+            return f"{name} is between {low} and {high}, not {value}"
     if kind in ("markers", "columns", "channels") and not isinstance(value, (list, tuple)):
-        return f"{f['name']} is a list"
+        return f"{name} is a list"
     if kind in ONE_VALUE and isinstance(value, (list, tuple, dict, set)):
-        return f"{f['name']} takes one value ({KIND_WORDS[kind].split(';')[0]}), not {len(value)}"
+        return (f"{name} takes one value ({KIND_WORDS[kind].split(';')[0]}), not "
+                + ("a set of settings" if isinstance(value, dict) else f"a list of {len(value)}"))
     return None
 
 
@@ -578,13 +581,15 @@ ONE_VALUE = frozenset({"column", "marker", "label", "category", "value", "repres
 
 
 def one_value(tool_id, params):
-    """`params` where a list of one, given to a setting that holds one value, is that value."""
+    """`params` where a list of one, given to a setting that holds one value, is that value, and one column name, given
+    to a setting that holds several, is a list of it."""
     from plexora.plugins.scimap.server import tools
 
     kinds = {f["name"]: f["kind"] for f in (tools.TOOLS.get(tool_id) or {}).get("fields") or []}
-    if not isinstance(params, dict) or not any(isinstance(v, (list, tuple)) for v in params.values()):
+    if not isinstance(params, dict):
         return params
-    return {k: v[0] if kinds.get(k) in ONE_VALUE and isinstance(v, (list, tuple)) and len(v) == 1 else v
+    return {k: v[0] if kinds.get(k) in ONE_VALUE and isinstance(v, (list, tuple)) and len(v) == 1 else
+            [v] if kinds.get(k) == "columns" and isinstance(v, str) and v else v
             for k, v in params.items()}
 
 
@@ -592,21 +597,27 @@ def check(tool_id, params) -> list:
     """What is wrong with `params` for `tool_id`, as sentences; empty when
     nothing is. The form cannot send such settings; a call written by hand or
     by the assistant can."""
+    return [said for said, _shown in check_told(tool_id, params)]
+
+
+def check_told(tool_id, params) -> list:
+    """`check`, as `(said, shown)`: each sentence as the caller reads it, with the names a call uses and the settings
+    there are, and as the page shows it to the person, in the form's words."""
     from plexora.plugins.scimap.server import tools
 
     if tool_id not in tools.TOOLS:
-        return [f"There is no tool {tool_id!r}. The tools are: {', '.join(offered())}."]
+        return [(f"There is no tool {tool_id!r}. The tools are: {', '.join(offered())}.", f"There is no analysis called {tool_id}.")]
     fields = {f["name"]: f for f in tools.TOOLS[tool_id]["fields"]}
     out = []
     for name, value in (params or {}).items():
         if name not in fields:
-            out.append(f"{tool_id} has no setting {name!r}; it has {', '.join(fields) or 'none'}")
+            out.append((f"{tool_id} has no setting {name!r}; it has {', '.join(fields) or 'none'}", f"It has no setting called {name}"))
             continue
         if value in (None, "", [], {}):
             continue
         wrong = _wrong(fields[name], value)
         if wrong:
-            out.append(wrong)
+            out.append((wrong, _wrong(fields[name], value, person=True)))
     return out
 
 

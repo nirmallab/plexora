@@ -43,6 +43,10 @@ def test_a_check_it_names_runs_before_the_answer_is_final(world, brain):  # noqa
     kept = [e for e in assistant.service(world.id).store.events(said["conversation"]) if e["event"] == "reading"]
     assert [(e["points"], e["checks"], e["left_out"], e["steps"]) for e in kept] == [(1, 1, 0, 2)]
     assert "reading" not in kinds(said)
+    # While the reading runs the page's status line says so: its start and its end are events of their own, before the
+    # answer is set aside.
+    seen = [e.get("on") for e in said["events"] if e["event"] == "checking"]
+    assert seen == [True, False] and kinds(said).index("checking") < kinds(said).index("set_aside")
 
 
 def test_what_it_asked_and_nobody_ran_stays_visible_and_changes_no_word(world, brain):  # noqa: F811

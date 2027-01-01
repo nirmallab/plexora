@@ -170,6 +170,10 @@ window.ScimapTalk = (function () {
             if (turn.revising) turn.revising.why = e.why || "";
             break;
         }
+        case "checking":
+            // A second reading of the answer runs (or ended): the status line says so while it does.
+            turn.reading = Boolean(e.on);
+            break;
         case "done":
             // The answer the turn ends on is written: what stood in for it gives way.
             if (!e.agent) turn.answered = true;
@@ -216,10 +220,17 @@ window.ScimapTalk = (function () {
             else add({ kind: "work", calls: [call] });
             break;
         }
+        case "refused": {
+            // What the server says of a call it refused, for the person: the call's own answer is written for the model.
+            const call = turn.items.flatMap((i) => i.kind === "work" ? i.calls : []).reverse().find((c) => c.tool === e.tool && c.ok === null);
+            if (call) call.said = { what: e.what || null, text: e.text || null };
+            break;
+        }
         case "tool_result":
             turn.items.forEach((i) => i.kind === "work" && i.calls.forEach((c) => {
                 if (c.id !== e.tool_use_id) return;
                 c.ok = e.ok !== false;
+                // Read for what held the call back (`held`), never shown: it is the model's copy.
                 c.why = e.ok === false ? String(e.message || (e.error && (e.error.message || e.error)) || e.summary || "") : null;
                 // Left out by the person, or kept for the plan: not a failure, and said where it was decided.
                 c.held = c.why ? (/^The user declined/.test(c.why) ? "declined" : /^Plan mode:/.test(c.why) ? "plan" : null) : null;
@@ -282,6 +293,7 @@ window.ScimapTalk = (function () {
             break;
         case "stopped":
             turn.state = "stopped";
+            turn.reading = false;
             add({ kind: "note", text: "Stopped." });
             break;
         case "error":
@@ -300,6 +312,7 @@ window.ScimapTalk = (function () {
         }
         case "turn_finished":
             turn.doing = null;
+            turn.reading = false;
             turn.ended = e.at || null;
             turn.items.forEach((i) => { if (i.live) i.live = false; if (i.kind === "live") i.open = false; });
             if (turn.state === "running") turn.state = "done";
@@ -382,6 +395,17 @@ window.ScimapTalk = (function () {
         if (!said.length) return "";
         const line = said.slice(0, 3).join(", ") + (said.length > 3 ? " and more" : "");
         return line.charAt(0).toUpperCase() + line.slice(1);
+    }
+
+    /** One call of a folded stretch of work, in a line for the person: what it was, and for one that was refused what
+     *  the server said of it in plain words. Never the call's own answer, which is written for the model. */
+    function callLine(c) {
+        const did = c.purpose || words(c.tool);
+        if (c.ok !== false) return did;
+        const said = c.said || {};
+        const what = said.what || (c.step ? (c.tool === "scimap_save_file" ? "A file" : "An analysis") : did.charAt(0).toUpperCase() + did.slice(1));
+        if (said.text) return what + ": " + said.text;
+        return what + (!c.step && !said.what ? ": it did not work." : c.tool === "scimap_save_file" ? " was not saved." : " did not run.");
     }
 
     /** Whether a turn ends in a plan to agree to: work was held back for it, or its answer lists steps in order. */
@@ -596,5 +620,5 @@ window.ScimapTalk = (function () {
         };
     }
 
-    return { blank, reduce, size, onComputer, cut, placed, closing, stands, checking, narrates, lead, plans, checks, words, workWords, blocks, inline, statements, doubts };
+    return { blank, reduce, size, onComputer, cut, placed, closing, stands, checking, narrates, lead, plans, checks, words, workWords, callLine, blocks, inline, statements, doubts };
 })();

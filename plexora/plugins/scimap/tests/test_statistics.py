@@ -690,7 +690,7 @@ def test_a_choice_of_several_opens_with_what_is_chosen_not_with_everything():
     for noun in ('noun: field.noun || "choices"', 'noun: "channels"'):
         assert f"{noun}, multiple: true, allowEmpty: true" in js
     # Never the step's own time, event or patient column.
-    assert '["time", "event", "replicate"].map' in js
+    assert '["time", "event", "replicate", "by", "patient"].map' in js
 
 
 def test_the_curves_say_who_left_without_the_event():
@@ -815,7 +815,7 @@ def test_a_survival_band_has_no_dots_at_its_corners(world, cohort):
 
 def test_a_headlines_p_is_never_rounded_onto_the_line():
     assert [headlines.p_text(p) for p in (0.046, 0.0523, 0.0499, 0.0501, 0.05, 0.2, 0.0123)] == \
-        ["0.046", "0.052", "0.0499", "0.05", "0.05", "0.2", "0.01"]
+        ["0.046", "0.052", "0.0499", "0.05", "0.05", "0.2", "0.012"]
 
 
 # -- registered everywhere -------------------------------------------------------------------------------------

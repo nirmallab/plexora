@@ -20,9 +20,8 @@ def _tools(notebook):
 def test_a_list_where_one_column_goes_is_refused_before_a_step_is_stored(world):
     before = _tools(world.id)
     with pytest.raises(agentsteps.RunError) as refused:
-        agentsteps.analyze(world.id, "mixed_model", {"by": "arm", "patient": "patient", "covariate": ["imageid", "arm"]},
-                           by={"kind": "assistant"})
-    assert "covariate takes one value (a column name), not 2" in refused.value.message
+        agentsteps.analyze(world.id, "mixed_model", {"by": "arm", "patient": ["imageid", "arm"]}, by={"kind": "assistant"})
+    assert "patient takes one value (a column name), not a list of 2" in refused.value.message
     assert _tools(world.id) == before
     notebooks.view(world.id)
 
@@ -30,10 +29,10 @@ def test_a_list_where_one_column_goes_is_refused_before_a_step_is_stored(world):
 def test_a_list_of_one_is_read_as_its_value():
     from plexora.plugins.scimap.server import registry
 
-    assert registry.one_value("mixed_model", {"covariate": ["site"], "by": "arm"}) == {"covariate": "site", "by": "arm"}
+    assert registry.one_value("mixed_model", {"patient": ["subject"], "by": "arm"}) == {"patient": "subject", "by": "arm"}
     assert registry.one_value("compare", {"adjust": ["age"]}) == {"adjust": ["age"]}
-    assert registry.check("mixed_model", {"covariate": "site"}) == []
-    assert registry.check("mixed_model", {"by": {"column": "arm"}}) == ["by takes one value (a column name), not 1"]
+    assert registry.check("mixed_model", {"patient": "subject"}) == []
+    assert registry.check("mixed_model", {"by": {"column": "arm"}}) == ["by takes one value (a column name), not a set of settings"]
 
 
 def test_a_call_that_breaks_after_its_step_is_stored_takes_the_step_back(world, monkeypatch):
@@ -70,16 +69,15 @@ def test_a_failure_nobody_wrote_a_refusal_for_takes_every_draft_of_the_call_out(
 
 
 def test_a_notebook_opens_with_a_step_whose_stored_value_has_the_wrong_shape(world):
-    """The bricked notebook of the live test: a draft mixed model with a list in Adjusted for."""
+    """The bricked notebook of the live test: a draft mixed model with a list where one column goes."""
     notebooks.apply_ops(world.id, [{"op": "add_cell", "tool": "composition", "params": {}}])
 
     def bad(document):
-        document["cells"].append({"id": "c_bad", "tool": "mixed_model", "params": {"by": "arm", "patient": "patient",
-                                                                                  "covariate": ["imageid", "arm"]}})
+        document["cells"].append({"id": "c_bad", "tool": "mixed_model", "params": {"by": "arm", "patient": ["imageid", "arm"]}})
 
     store.mutate(world.id, bad)
     cells = {c["id"]: c for c in notebooks.view(world.id)["notebook"]["cells"]}
-    assert cells["c_bad"]["invalid"] == [{"field": "covariate", "value": "['imageid', 'arm']", "reason": "Adjusted for takes one value."}]
+    assert cells["c_bad"]["invalid"] == [{"field": "patient", "value": "['imageid', 'arm']", "reason": "Patient takes one value."}]
     assert len(cells) == 3
 
 
@@ -241,6 +239,9 @@ def test_a_stopped_call_is_settled_from_the_gateway_when_the_usage_page_is_read(
     assert gateway.asked[3:] == [("GET", "/v1/ai/requests/req_c")]
     page = learning.spend(world.id, since=began)
     assert "charge_not_yet_known" not in page and all(r["role"] != "stopped" for r in page["rows"])
+    # A call the person stopped is not a failure: it is counted as stopped (live, 2027-01-01: "1 tool failed").
+    assert page["stopped"] == 3 and page["failed"] == learning.spend(world.id, since=began + 10**6)["failed"] == 0
+    assert all(r["failed"] == 0 for r in page["rows"])
     assert spending.charged(world.id, conversation=cid) == own + 76_000
 
 
@@ -387,7 +388,8 @@ def test_the_page_puts_what_a_failed_script_printed_in_the_printed_block():
     from pathlib import Path
 
     page = (Path(__file__).parents[1] / "static" / "scimapCells.js").read_text()
-    assert 'h("pre.sm-details.sm-printed", { "aria-label": "Printed before the script failed"' in page
+    assert 'h("div.sm-printed-label", null, "Printed before the error")' in page
+    assert 'h("pre.sm-details.sm-printed", { "aria-label": "Printed before the error"' in page
 
 
 # -- restored steps go back where they were; a step an analysis reads is not a check ---------------------------------

@@ -51,7 +51,9 @@ def _plainly(specs) -> list:
             try:
                 return handler(*args, **kwargs)
             except RunError as exc:
-                raise _error("invalid_input", exc.message) from exc
+                # `person`: the same refusal in the form's words, which the notebook's page shows (assistant.Turn.refusing).
+                shown = exc.detail.get("person") if isinstance(exc.detail, dict) else None
+                raise _error("invalid_input", exc.message, {"person": shown} if shown else None) from exc
         return call
 
     return [{**s, "handler": told(s["handler"])} for s in specs]

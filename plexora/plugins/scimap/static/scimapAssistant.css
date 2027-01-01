@@ -479,7 +479,10 @@ a.sm-as-cite.is-source:hover { background: #eef2f7; }
 .sm-as-unfounded { color: var(--text-secondary); font-size: 12.5px; line-height: 18px; }
 .sm-as-look { margin: 0; padding: 6px 12px; color: var(--text-secondary); font-size: 12.5px; line-height: 18px; border-top: 1px solid var(--border-subtle, var(--border)); }
 .sm-as-look strong { color: var(--text-primary); font-weight: 600; }
-.sm-as-cite.is-gone { cursor: default; opacity: 0.6; text-decoration: line-through; }
+.sm-as-cite.is-gone { cursor: default; opacity: 0.6; }
+/* A citation and the mark that ends its sentence, on one line. */
+.sm-as-tied { white-space: nowrap; }
+.sm-as-tied > .sm-as-cite { margin-right: 0; }
 
 .sm-as-fold, .sm-as-checks {
     align-items: center;

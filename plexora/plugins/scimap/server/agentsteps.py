@@ -991,13 +991,18 @@ def _checked(tool, params):
                 tool=tool)
     if tool in registry.BY_HAND:
         _refuse(f"{registry.record(tool)['name']} is set by hand: ask the person to do it on the page.", tool=tool)
-    wrong = registry.check(tool, params)
+    wrong = registry.check_told(tool, params)
     if tool == functionstep.TOOL and not wrong:
         refused = functionstep.refusal(str((params or {}).get("function") or ""))
         if refused:
-            wrong = [refused]
+            wrong = [(refused, None)]
     if wrong:
-        _refuse(" ".join(w if w.endswith((".", "?")) else w + "." for w in wrong[:5]), tool=tool)
+        def sentences(said):
+            return " ".join(w if w.endswith((".", "?")) else w + "." for w in said)
+
+        # `person`: the same refusal in the form's words, for the page (assistant.Turn.refusing takes it out of the reply).
+        shown = [p for _m, p in wrong[:2] if p]
+        _refuse(sentences(m for m, _p in wrong[:5]), tool=tool, **({"person": sentences(shown)} if shown else {}))
 
 
 _RULES_TAKE = '`rules` is a list: [{"name": "T cells", "rule": "CD3+"}, {"name": "Macrophages", "rule": "(CD68+ or CD163+)"}], with "parent" for a kind of a type above it.'
@@ -1499,6 +1504,9 @@ def _shown_too(notebook_id, cell_id, panels) -> list | None:
 
 #: The setting of each test between samples that takes the column `between.by` names.
 _GROUPS_IN = {"compare": "by", "association": "outcome", "survival": "group"}
+#: What a run's stored call holds that no setting makes: its own name, whether somebody named it, what it counted, the
+#: file a subset writes, and the calls around it (compared by themselves, `_already`).
+_NOT_THE_CALL = frozenset({"label", "named", "experimental_unit", "data", "before", "after"})
 
 
 #: `replicate` when the person said samples are not independent and the data does not say which belong together.
@@ -1659,23 +1667,39 @@ def _state(notebook_id, cell_id) -> str | None:
 def _already(notebook_id, op, state="done") -> str | None:
     """The step that is there and says what `op` (an add_cell) would: the same call on the same data, done and
     current (or in another `state`). Running it again would only repeat it. The calls are compared as they run, with
-    every default in them, so a setting left empty and the value it stands for are one. Where a step writes its file
-    is its own."""
+    every default in them, so a setting left empty and the value it stands for are one. Everything a step's settings
+    make is compared (`_SAME_CALL`): a setting that changes what it reads or shows and not its call is one too. Where a
+    step writes its file is its own."""
     from plexora.plugins.scimap.server import notebooks, tools
 
+    def plain(value, own):
+        """As stored, with a name made from the result's own (a UMAP's graph, a comparison's leave-one-out) as `*`: it
+        is no more a setting than the result's name is."""
+        if isinstance(value, str):
+            # The name by itself or with more joined on (`compare_loo`), never inside another word (`tl.compareGroups`).
+            return re.sub(rf"(?<![A-Za-z0-9]){re.escape(own)}(?![A-Za-z0-9])", "*", value) if own else value
+        if isinstance(value, dict):
+            return {plain(str(k), own): plain(v, own) for k, v in value.items()}
+        if isinstance(value, (list, tuple, set, frozenset)):
+            return [plain(v, own) for v in (sorted(value, key=str) if isinstance(value, (set, frozenset)) else value)]
+        return value if isinstance(value, (int, float, bool, type(None))) else str(value)
+
+    def own(effective):
+        return str((effective.get("kwargs") or {}).get("label") or effective.get("label") or "")
+
     def call(effective):
-        kwargs = effective.get("kwargs") or {}
-        # A name made from the result's own (a UMAP's graph) is no more a setting than the result's name is.
-        own = str(kwargs.get("label") or "")
-        return (effective.get("key"), effective.get("code"),
-                {k: v.replace(own, "*") if own and isinstance(v, str) else v for k, v in kwargs.items() if k not in ("label", "outputDir")},
-                # What the images are stood by is part of what a step says, where it is not in the call.
-                (effective.get("inputs") or {}).get("by") if op["tool"] in _IMAGES_BY else None)
+        held = {k: v for k, v in effective.items() if k not in _NOT_THE_CALL and k not in ("key", "code")}
+        held["kwargs"] = {k: v for k, v in (effective.get("kwargs") or {}).items() if k not in ("label", "outputDir")}
+        return effective.get("key"), effective.get("code"), plain(held, own(effective))
 
     def around(effective):
-        """The calls before and after the step's own, where a setting of the step may be (a UMAP's number of components)."""
-        return {c.get("key"): {k: v for k, v in (c.get("kwargs") or {}).items() if isinstance(v, (int, float, list, type(None)))}
-                for c in [*(effective.get("before") or ()), *(effective.get("after") or ())]}
+        """The calls before and after the step's own, where a setting of the step may be (a UMAP's number of components,
+        the column an across-samples summary counts by)."""
+        out = {}
+        for c in [*(effective.get("before") or ()), *(effective.get("after") or ())]:
+            out.setdefault(c.get("key"), []).append(plain({k: v for k, v in (c.get("kwargs") or {}).items()
+                                                           if k not in ("label", "outputDir", "recompute")}, own(effective)))
+        return out
 
     document = copy.deepcopy(_document(notebook_id))
     like = [c["id"] for c in document["cells"] if c["tool"] == op["tool"]]
@@ -2594,11 +2618,20 @@ def placed_right(tool, given) -> dict:
     between = given.get("between") or moved.get("between")
     if tool in tools.STAT_TOOLS and between:
         # A comparison is asked to compare: the groups are its own settings, and there is no second step to make.
+        # Every setting given there is one of the test's: taken, or refused by name where it has none such (2027-01-01:
+        # `adjust` was dropped without a word and the unadjusted step answered).
         asked = {"by": between} if isinstance(between, str) else {**(between.get("settings") or {}), **between}
+        if asked.get("test") not in (None, _AUTO, tool):
+            _refuse(f"{tools.TOOLS[tool]['name']} is the test itself, so `test` {asked['test']!r} is not one of its "
+                    "settings: leave it out, or name another analysis as `tool`.")
         column = next((f for f in ("by", "outcome") if f in fields), None)
-        for name, value in ((column, asked.get("by")), ("replicate", asked.get("replicate"))):
-            if name in fields and value and not read.get(name):
+        asked = {(column if k == "by" and column else k): v for k, v in asked.items()
+                 if k not in ("settings", "test") and v not in (None, "", [], {})}
+        for name, value in _settings_named(asked, fields).items():
+            if read.get(name) in (None, "", [], {}):
                 read[name] = value
+            elif read[name] != value and _listed(read[name]) != _listed(value):
+                _refuse(f"{name} is given twice, as {read[name]!r} in `params` and as {value!r} in `between`: give it once.")
         moved.pop("between", None)
         given = {**given, "between": None}
     if "source" in fields and "source" not in read and read.get("label") and given.get("notebook_id") \
@@ -2744,10 +2777,9 @@ def _settings_named(params, fields) -> dict:
             name = next((f for f in ("source", "labels") if f in fields), None)
         if name is None and fold(key) in _HELD_EQUAL:
             name = next((f for f in ("adjust", "covariate") if f in fields), None)
-            value = value[0] if name == "covariate" and isinstance(value, (list, tuple)) and len(value) == 1 else value
         if name is None and fold(key) in _MARKERS_CALLED and "markers" in fields:
             name, value = "markers", [value] if isinstance(value, str) else value
-        if name == "adjust" and isinstance(value, str) and value:
+        if name in ("adjust", "covariate") and isinstance(value, str) and value:
             value = [value]
         if name is None or name in params and name != key or name in out:
             name = key

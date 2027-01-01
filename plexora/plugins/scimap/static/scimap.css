@@ -2080,6 +2080,9 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
 /* what a script printed: its result where it left no table; scrolls past 12 lines */
 .sm-printed { color: var(--sm-ink); margin: 0; max-height: 236px; }
 
+/* under a failed script's error: the label says the block is what it printed before the error */
+.sm-printed-label { color: var(--sm-ink); font-size: 12px; font-weight: 600; margin: 10px 0 4px; }
+
 /* outdated: a compact amber strip, as the other notes in a step */
 .sm-stale {
     align-items: center;

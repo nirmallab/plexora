@@ -90,16 +90,23 @@ def count(n, one, many=None) -> str:
 
 
 def p_text(p) -> str:
+    """A p as the page says it, in a step's line and on its plot alike: 0.0035, 0.015, 0.046, 0.65, < 0.0001. Read at three
+    digits first, as SCIMAP Pro's plots hold it, so the two never round apart (0.9451: 0.95 on the line, 0.94 on the plot);
+    three decimals from 0.01 to 0.1, and never rounded onto the other side of 0.05."""
+    from decimal import ROUND_HALF_UP, Decimal
+
     p = _finite(p)
     if p is None:
         return "–"
     if p < 0.0001:
         return "< 0.0001"
-    if p >= 0.01 and f"{p:.2f}" == "0.05" and p != 0.05:
-        # Never rounded onto 0.05, which would leave open whether it passed: 0.046, 0.0523.
-        said = f"{p:.3f}"
-        return (said if (float(said) < 0.05) == (p < 0.05) else f"{p:.5f}").rstrip("0")
-    return f"{p:.2g}" if p < 0.01 else f"{p:.2f}".rstrip("0").rstrip(".")
+    held = Decimal(f"{p:.3g}")
+    if held < Decimal("0.01"):
+        return f"{float(held):.2g}"
+    if held >= Decimal("0.1"):
+        return str(held.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)).rstrip("0").rstrip(".")
+    said = held.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    return (str(said) if (said < Decimal(str(ALPHA))) == (p < ALPHA) else f"{p:.5f}").rstrip("0")
 
 
 def plain(v, sign="+") -> str:

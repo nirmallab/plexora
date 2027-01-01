@@ -182,13 +182,10 @@ def _text(axis):
 
 
 def p_said(p) -> str:
-    """The p in few digits, never rounded onto the other side of 0.05: 0.0035, 0.046, 0.65, < 0.0001."""
+    """The p as the step's line says it (`headlines.p_text`): one rounding for the line and the plot."""
     from plexora.plugins.scimap.server import headlines
 
-    if p is None or not 0.01 <= p < 0.1:
-        return headlines.p_text(p)
-    said = f"{p:.3f}"
-    return (said if (float(said) < ALPHA) == (p < ALPHA) else f"{p:.5f}").rstrip("0")
+    return headlines.p_text(p)
 
 
 def p_label(p, file=False, adjusted=True) -> str:

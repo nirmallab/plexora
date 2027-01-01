@@ -166,6 +166,11 @@ def test_what_a_person_said_of_the_design_is_read_from_the_profile(world, monkey
     profile.of(world.id)
     line = next(ln for ln in profile.about(world.id)["lines"] if ln.get("key") == "batches")
     assert (line["text"], line["said"], line["edit"]["part"]) == ("Not said", False, "batches")
+    held = profile.of(world.id)
+    with monkeypatch.context() as read:
+        read.setattr(profile, "of", lambda _id: {**held, "design": {**held["design"], "value": {**held["design"]["value"], "batches": ["Charge"]}}})
+        line = next(ln for ln in profile.about(world.id)["lines"] if ln.get("key") == "batches")
+        assert (line["text"], line["said"], line["known"]) == ("Not said. A guess: Charge", False, False), "not read as none"
     with pytest.raises(ValueError, match="No sample column is called lot"):
         profile.correct(world.id, "design", {"batches": ["lot"]})
     profile.correct(world.id, "design", {"batches": ["charge"]})

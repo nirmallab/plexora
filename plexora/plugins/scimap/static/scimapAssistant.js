@@ -683,8 +683,11 @@ window.ScimapAssistant = (function () {
                 return { sig: JSON.stringify([open, item.calls]), draw: () => h("div.sm-as-work", null,
                     h("button.sm-as-fold", { type: "button", "aria-expanded": String(open), onclick: () => this.toggle(key) },
                         icon(open ? "chevD" : "chevR", "xs"), h("span", null, Talk.workWords(item))),
-                    open ? h("ul.sm-as-calls", null, item.calls.filter((c) => !c.held && (!c.step || c.ok === false)).map((c) => h("li", { class: c.ok === false ? "is-bad" : null },
-                        c.on && c.on.what ? [c.on.says || Talk.words(c.tool), " ", h("code", null, c.on.what)] : c.purpose || Talk.words(c.tool), c.why ? h("span", null, " · " + c.why) : null))) : null) };
+                    // The same refusal twice in a row is said once.
+                    open ? h("ul.sm-as-calls", null, item.calls.filter((c) => !c.held && (!c.step || c.ok === false))
+                        .filter((c, k, all) => !(k && c.ok === false && all[k - 1].ok === false && Talk.callLine(c) === Talk.callLine(all[k - 1])))
+                        .map((c) => h("li", { class: c.ok === false ? "is-bad" : null },
+                        c.on && c.on.what ? [c.on.says || Talk.words(c.tool), " ", h("code", null, c.on.what), c.ok === false ? " · " + ((c.said && c.said.text) || "did not run") : null] : Talk.callLine(c)))) : null) };
             }
             if (p.kind === "approval") return this.approval(p, item);
             if (p.kind === "paused") return this.paused(p, item);
@@ -805,7 +808,9 @@ window.ScimapAssistant = (function () {
                 if (x.t === "step") {
                     const id = item.cites && item.cites[x.s];
                     if (id && this.cell(id)) return this.stepLink(id, "sm-as-cite", true, kinds.at(id));
-                    return h("span.sm-as-cite.is-gone", { "data-tooltip": id ? "This step was removed" : null }, "step " + x.s);
+                    // A citation is of a step, not of a place in the list: once its step is gone it names no number, which
+                    // by then is another step's.
+                    return h("span.sm-as-cite.is-gone", { "data-tooltip": id ? "This step was deleted" : null }, id ? "deleted step" : "step " + x.s);
                 }
                 if (x.t === "src") {
                     const s = (item.sources || {})[x.s];
@@ -816,7 +821,26 @@ window.ScimapAssistant = (function () {
                 const cut = kinds.cut(x.s);
                 return cut.length > 1 ? cut.map((s, i) => (i % 2 ? h("span.sm-as-kind", null, s) : s)) : x.s;
             };
-            const parts = (list) => list.map(part);
+            // The mark that ends a sentence stays with the citation before it: a period alone on the next line otherwise.
+            const parts = (list) => {
+                const out = [];
+                let chip = -1;
+                list.forEach((x) => {
+                    if (x.t === "step" || x.t === "src") {
+                        const node = part(x);
+                        if (node) chip = out.push(node) - 1;
+                        return;
+                    }
+                    const mark = chip >= 0 && x.t === "text" ? /^[.,;:!?)\u201d\u2019]+/.exec(x.s) : null;
+                    if (mark) {
+                        out[chip] = h("span.sm-as-tied", null, out[chip], mark[0]);
+                        x = { t: "text", s: x.s.slice(mark[0].length) };
+                    }
+                    chip = -1;
+                    if (x.s) out.push(part(x));
+                });
+                return out;
+            };
             const nodes = Talk.blocks(item.text).map((b) => {
                 if (b.kind === "ul" || b.kind === "ol") return h(b.kind, null, b.items.map((i) => h("li", null, parts(i))));
                 if (b.kind === "h") return h("p.sm-as-h", null, h("strong", null, parts(b.parts)));
@@ -1463,6 +1487,7 @@ window.ScimapAssistant = (function () {
                 const left = Math.round(turn.retrying.until - Date.now() / 1000);
                 return "The AI service is busy. Trying again" + (left > 4 ? " in " + window.ScimapDom.clock(left) : "");
             }
+            if (turn && turn.reading) return "Checking the answer";
             if (turn && turn.doing && this.cell(turn.doing)) return "Running " + this.stepName(turn.doing);
             if (open) {
                 return Talk.words(open.tool).replace(/^./, (c) => c.toUpperCase()).replace(/^Read /, "Reading ").replace(/^Looked /, "Looking ")

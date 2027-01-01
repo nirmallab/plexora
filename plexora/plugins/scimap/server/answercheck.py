@@ -372,6 +372,7 @@ def check(notebook_id, text, facts=None) -> dict:
 
     claims = _claimed(notebook_id)
     beside = _beside(cells, claims)
+    rests = _rests_on(cells)
     told: list = []
     _walk(facts or {}, told)
     _walk(_noticed(notebook_id), told)
@@ -408,6 +409,13 @@ def check(notebook_id, text, facts=None) -> dict:
                 continue
             # One analysis makes two steps (the shares, then their comparison), and its numbers come back together.
             if any(_holds(s, one) for b in behind for n in beside.get(b.number, ()) if (s := step(n))):
+                continue
+            # A comparison of shares and the step that holds each sample's own shares of the same labels, on the same
+            # cells: "every image at 32% or higher" is read off the values the test was made from (2027-01-01). A share
+            # as that step holds it: a count or a ratio ("3.5 times") is among so many shares by chance.
+            if one[2] and not one[5] and any(
+                    _near(one[0], one[1], s.numbers(), one[4]) or _near(one[0] / 100, one[1] + 2, s.numbers(), one[4])
+                    for b in behind for n in rests.get(b.number, ()) if (s := step(n))):
                 continue
             # Only a step whose headline says it is named: in a long table any number is found.
             other = next((s for n in cells if (s := step(n)) and s not in behind
@@ -482,6 +490,39 @@ def _beside(cells, claims) -> dict:
     groups += [{n, made[str(result)]} for n, r in ran.items() if questions.compares(cells[n])
                and str(result := (r.get("inputs") or {}).get("result")) in made]
     return {n: sorted(set().union(*(g for g in groups if n in g)) - {n}) for n in cells}
+
+
+def _rests_on(cells) -> dict:
+    """`{test: the steps its values came from}` (`_made_from`), for every test between samples."""
+    from plexora.plugins.scimap.server import notebooks, questions
+
+    ran = {n: (notebooks._shown_run(c) or {}).get("effective") or {} for n, c in cells.items()}  # noqa: SLF001
+    return {n: _made_from(cells, ran, n) for n in cells if questions.compares(cells[n])}
+
+
+def _made_from(cells, ran, test) -> list:
+    """The steps whose values a test between samples was computed from: those the registry pairs with that test
+    (`statistics.between_groups`) on the column of labels it reads, on the same cells."""
+    from plexora.plugins.scimap.server import registry
+
+    reads = (ran[test].get("inputs") or {}).get("source")
+    what = (ran[test].get("display") or {}).get("what")
+    if not reads or (ran[test].get("inputs") or {}).get("result"):
+        return []
+    out = []
+    for n, cell in cells.items():
+        if n == test or (cell.get("data_id") or "main") != (cells[test].get("data_id") or "main"):
+            continue
+        try:
+            pairing = (registry.record(cell["tool"]).get("statistics") or {}).get("between_groups") or {}
+        except KeyError:
+            continue
+        own = {"@label": ran[n].get("label"), "@source": (ran[n].get("inputs") or {}).get("source")}
+        asks = {k: own.get(v, v) if isinstance(v, str) else v for k, v in (pairing.get("params") or {}).items()}
+        if cells[test].get("tool") in (pairing.get("tool"), *(pairing.get("also") or ())) \
+                and asks.get("what") == what and asks.get("source") == reads:
+            out.append(n)
+    return out
 
 
 def _claimed(notebook_id) -> list:

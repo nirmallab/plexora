@@ -1247,7 +1247,7 @@ def read(notebook_id, tool, given, by=None, on_step=None) -> tuple:
         phrased.append(found["column"])
         if found["column"].casefold() not in columns:
             step = agentsteps.analyze(notebook_id, "python", {"title": found["title"], "code": found["code"]}, clean=False,
-                                      after=place, by=_input(by), on_step=on_step)
+                                      after=place, by={**_input(by), **({"measure": True} if found.get("number") else {})}, on_step=on_step)
             if step["status"] != "done":
                 agentsteps._refuse(f"\"{found['title']}\" could not be read from the cells: {step.get('error') or step['status']}.")  # noqa: SLF001
             made.append({"cell_id": step["cell_id"], "column": found["column"], "rule": found["rule"], "result": step.get("result")})

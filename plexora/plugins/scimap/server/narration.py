@@ -118,6 +118,8 @@ def _next(cell, *, first, document=None) -> str:
         return f"{lead} draw this plot: {agentsteps.step_name(cell)}."
     if tool == "python":
         title = str(params.get("title") or "").strip()
+        if title and (cell.get("by") or {}).get("measure"):  # a number of each sample the next step reads, not a script of the person's
+            return f"{lead} measure this in each sample: {title.rstrip('.')}."
         return f"{lead} run a script: {title.rstrip('.')}." if title else f"{lead} run a script."
     name = _lower(agentsteps.step_name(cell))
     return f"I'll run {name} as a check." if check else f"{lead} run {name}."

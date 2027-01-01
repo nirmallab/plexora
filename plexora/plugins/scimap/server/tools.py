@@ -920,10 +920,10 @@ TOOLS = {
                    _f("patient", "Patient", "column", None, role="samples",
                       help="The sample column naming each image's patient. Each patient gets its own baseline, "
                            "and the p-value rests on the patients, not the images."),
-                   _f("covariate", "Adjusted for", "column", None, role="samples", optional=True, placeholder="None",
-                      group="advanced",
-                      help="A sample column held constant while the groups are compared, such as the tissue "
-                           "site."),
+                   _f("covariate", "Adjusted for", "columns", None, role="samples", placeholder="None",
+                      group="advanced", noun="columns",
+                      help="Sample columns held constant in one model while the groups are compared, such as the "
+                           "tissue site and the batch."),
                    _f("reference", "Against", "category", None, of="by", optional=True, placeholder="Not set",
                       group="advanced",
                       help="The group every other is compared with. Not set: the first in sorted order."),
@@ -6218,8 +6218,9 @@ def _mixed_model(p, roles, work, document, source, label, image, inputs):
     reference = str(p.get("reference") or "").strip() or None
     if reference and tally and reference not in tally:
         raise ValueError(f"{reference} is not a group of {by}: choose one of {', '.join(tally)}.")
-    covariate = str(p.get("covariate") or "").strip() or None
-    if covariate:
+    asked = p.get("covariate") or []    # one column, as a step saved before several could be held equal has it, or a list
+    covariates = list(dict.fromkeys(str(c).strip() for c in ([asked] if isinstance(asked, str) else asked) if str(c).strip()))
+    for covariate in covariates:
         if covariate not in samples:
             raise ValueError(gone(covariate, "samples", work))
         if covariate in (by, patient):
@@ -6240,9 +6241,9 @@ def _mixed_model(p, roles, work, document, source, label, image, inputs):
         near = resultpairs.step_of(document, values)[1] == resultpairs.NEAR
         read = resultpairs.describe(document, work, values, None if near else "distance")
         values += resultpairs.CHANCE if read["chance"] else ""
-    inputs.update(by=by, patient=patient, **({"covariate": covariate} if covariate else {}))
+    inputs.update(by=by, patient=patient, **{f"covariate_{i + 1}": column for i, column in enumerate(covariates)})
     kwargs = {"values": values, "groupBy": by, "replicateBy": image, "nestedIn": patient,
-              "covariates": [covariate] if covariate else None, "reference": reference, "minGroups": MIN_SAMPLES,
+              "covariates": covariates or None, "reference": reference, "minGroups": MIN_SAMPLES,
               "label": label}
     counts = sorted(per_patient.values())
     display = {"what": what, "groups": tally, "images": dict(sorted(images.items())),

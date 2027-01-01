@@ -755,7 +755,7 @@ window.ScimapCells = (function () {
         // Several columns (Survival's Adjusted for), the ones the server offers.
         if (field.kind === "columns") {
             // Never one the step already reads as something else: the follow-up time, the event, the patient.
-            const taken = ["time", "event", "replicate"].map((n) => values[n] || (cell.choice_defaults || {})[n]);
+            const taken = ["time", "event", "replicate", "by", "patient"].map((n) => values[n] || (cell.choice_defaults || {})[n]);
             return ((cell.choices || {})[field.name] || []).map(String).filter((c) => !taken.includes(c));
         }
         if (field.of === "@markers") {
@@ -2802,7 +2802,8 @@ window.ScimapCells = (function () {
             const inBar = retryInBar(cell, ctx);
             // What a script printed before it failed, in the block printed output has (`sm-printed`), under the error.
             const printed = cell.tool === "python" && err.detail && typeof err.detail.printed === "string" && err.detail.printed.trim()
-                ? h("pre.sm-details.sm-printed", { "aria-label": "Printed before the script failed", tabindex: "0" }, err.detail.printed) : null;
+                ? h("div.sm-printed-before", null, h("div.sm-printed-label", null, "Printed before the error"),
+                    h("pre.sm-details.sm-printed", { "aria-label": "Printed before the error", tabindex: "0" }, err.detail.printed)) : null;
             return h("div.sm-failure.has-err", null, window.ScimapError.node(shown, {
                 // A study-size refusal: running again changes nothing, so its way forward leads.
                 ws: ctx.ws, where: "step", retry: err.code === "too_few_samples" || inBar ? null : () => ctx.run(cell.id),
