@@ -288,7 +288,7 @@ def one(scenario, save, review=True, model="sonnet", review_model=None, minutes=
             job = runner.wait(notebooks.run_cell(notebook, prepare["id"])["job_id"], 600)
             if job["status"] != "done":
                 raise RuntimeError(f"Prepare failed: {job}")
-            reading.switch(notebook, bool(review))
+            assistant.service(notebook).configure({"second_reading": bool(review)})
         with FakeGateway(brain, credits_micro=10 ** 13) as gateway:
             assistant.set_gateway(lambda: client(gateway))
             credits.entitled = lambda: True
