@@ -954,10 +954,15 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
         d, low, high = _finite(lead.get("effect")), _finite(lead.get("ci_low")), _finite(lead.get("ci_high"))
         if d is not None and d < 0 and low is not None and high is not None:
             low, high = -high, -low    # told from the side of the group it is higher in
-        points = (lambda v: f"{100 * v:.1f}") if share else (lambda v: f"{v:.3g}")
+        # A share is adjusted as the ratio of the two groups' shares (log2, SCIMAP Pro's `log2ShareRatio`, as Compare
+        # groups), anything else as a difference in its own unit.
+        ratio = str(lead.get("effectType") or "") == "log2ShareRatio"
+        if ratio:
+            contract["effect"] = "adjusted log2 share ratio"
+        points = (lambda v: f"{2 ** v:.2g}x") if ratio else (lambda v: f"{100 * v:.1f}") if share else (lambda v: f"{v:.3g}")
         level = round(100 * (_finite(lead.get("ci_level")) or 0.95))
         if d is not None:
-            extra.append(f"difference {points(abs(d))}{' points' if share else ''}"
+            extra.append((f"{points(abs(d))} the share" if ratio else f"difference {points(abs(d))}{' points' if share else ''}")
                          + (f", {level}% interval {points(low)} to {points(high)}" if low is not None and high is not None
                             else ""))
         extra.append(f"adjusted for {_and(held)}")
@@ -999,7 +1004,8 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
         rest += " Its interval reaches 0.5: with this many samples the separation could be chance."
         contract["interval_reaches_chance"] = True
     elif held and contract.get("interval_reaches_chance"):
-        rest += " Its interval reaches 0: with this many samples the difference could be chance."
+        rest += (" Its interval reaches 1x" if str(lead.get("effectType") or "") == "log2ShareRatio" else " Its interval reaches 0") \
+            + ": with this many samples the difference could be chance."
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
 
 
@@ -1007,7 +1013,7 @@ def outcome_adjusted(rows, params) -> list:
     """The sample columns an Association result held equal, `[]` for the plain test (SCIMAP Pro's `covariates`)."""
     named = (params or {}).get("covariates")
     named = [str(c) for c in (named if named is not None else [])]
-    return named if named and any(str(r.get("effectType") or "") == "adjustedDifference" for r in rows) else []
+    return named if named and any(str(r.get("test") or "") == "adjusted" or str(r.get("adjustedFor") or "").strip() for r in rows) else []
 
 
 def outcome_higher(row, responder, other) -> str:

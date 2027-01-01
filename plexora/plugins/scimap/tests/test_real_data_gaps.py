@@ -28,7 +28,7 @@ def test_the_test_across_images_of_pairs_is_recorded_as_a_description(world, too
     assert how["test_words"] == "Wilcoxon signed-rank test" and how["n"] == 12 and how["unit_words"] == "image"
     assert joined in how["feature"] and how["p"] is not None and how["tests_in_family"] > 1
     assert how["text"].startswith("Against shuffled labels in each image, then a Wilcoxon signed-rank test over 12 images. ")
-    assert how["text"].endswith("This describes the images: cell types in clumps, or sharing a compartment, give such a p by themselves.")
+    assert how["text"].endswith("This describes the images, not attraction or avoidance.")
     assert howtested.for_cells(world.id, [step])[step]["text"] == how["text"], "the line under an answer says the same"
     # Its p is nobody's evidence: no pair is a settled hypothesis.
     rows = questions.tested_rows(tool, body)
@@ -112,3 +112,8 @@ def test_what_a_function_could_not_estimate_is_one_plain_line_with_the_result():
     assert [n["text"] for n in results.not_estimated(held, ["Stage: I cannot be estimated (1 sample, 0 events)"])] == [
         "Stage: I cannot be estimated (1 sample, 0 events)."]
     assert results.not_estimated({"method": "coxPH"}, ["Ties were broken by the Efron method."]) == []
+    # As SCIMAP Pro's cl.survivalAnalysis words it (81c187af): the fit's own numbers are left out of the line.
+    theirs = ("covariates: the term for 'plexora_adjust_Stage' = 'I' (1 sample, no event; fitted coef -18.3, se 4e+03) cannot be "
+              "estimated. The other terms are fitted as if the samples holding such a value were left out. Another grouping of "
+              "'plexora_adjust_Stage' gives other adjusted p-values.")
+    assert [n["text"] for n in results.not_estimated({}, [theirs])] == ["The term for 'Stage' = 'I' (1 sample, no event) cannot be estimated."]

@@ -164,10 +164,9 @@ def said_of(record) -> str:
         # Against chance inside each image: what ran, and that its p describes the images.
         from plexora.plugins.scimap.server.headlines import LABEL_SHUFFLE
 
-        why = ("cell types in clumps, or sharing a compartment, give such a p by themselves" if record.get("chance_model") == LABEL_SHUFFLE
-               else "the chance model is experimental")
+        why = ", not attraction or avoidance" if record.get("chance_model") == LABEL_SHUFFLE else ": the chance model is experimental"
         return (f"{record.get('against') or 'Against chance'} in each image, then a {record.get('test_words') or 'test'}{over}. "
-                f"{record.get('feature')}: {told}. This describes the images: {why}.")
+                f"{record.get('feature')}: {told}. This describes the images{why}.")
     return f"{record.get('test_words') or 'Tested'}{over}. {record.get('feature')}: {told}."
 
 

@@ -101,6 +101,20 @@ def test_the_line_reports_the_adjusted_difference_and_says_what_it_is_adjusted_f
     assert "separation 0.90" in plain["headline"]["rest"] and "adjusted for" not in plain["headline"]["rest"]
 
 
+def test_a_share_adjusted_as_a_ratio_of_shares_is_told_as_one():
+    """SCIMAP Pro adjusts a share on the scale Compare groups does (`log2ShareRatio`, 1 is twice the share)."""
+    rows = [_row("Macrophage", -1.2, -1.6, -0.8, 0.0001, 0.0007, effectType="log2ShareRatio")]
+    made = headlines.association(rows, PARAMS, what="composition")  # noqa: F811
+    line = made["headline"]["strong"] + made["headline"]["rest"]
+    assert line.startswith("Higher share of Macrophage in non-responder (2.3x the share, 95% interval 1.7x to 3x; adjusted for age and site; "), line
+    assert "separation" not in line and made["contract"]["effect"] == "adjusted log2 share ratio"
+    out = results._association_adjusted(rows, PARAMS, "composition", None, False, True, {}, ["age", "site"], {})  # noqa: SLF001
+    first = dict(zip([c["key"] for c in out["table"]["columns"]], out["table"]["rows"][0]))
+    assert out["table"]["columns"][2]["label"] == "Adjusted share ratio (log2)" and (first["effect"], first["lo"], first["hi"]) == (-1.2, -1.6, -0.8)
+    tested = questions.tested_rows("association", {**made, **out})
+    assert tested[0]["scale"] == "log2" and tested[0]["held_equal"] == ["age", "site"]
+
+
 def test_the_table_leads_with_the_adjusted_result_and_names_the_rest_as_not_adjusted():
     out = results._association_adjusted(ROWS, PARAMS, "composition", None, False, True, {}, ["age", "site"], {})  # noqa: SLF001
     keys = [c["key"] for c in out["table"]["columns"]]
@@ -173,7 +187,7 @@ def test_an_adjusted_step_says_so_on_its_line_its_table_and_how_it_was_tested(ha
     body = notebooks.summary(hands.world.id, held["cell_id"])
     how = body["how_tested"]
     assert how["test_words"] == "Linear model" and how["adjusted_for"] == ["Years", "Site"] and how["n"] == 11
-    assert how["effect_words"].startswith("Adjusted difference") and how["interval"] and how["interval"][0] < how["effect"] < how["interval"][1]
+    assert how["effect_words"].startswith("Adjusted ") and how["interval"] and how["interval"][0] < how["effect"] < how["interval"][1]
     assert how["text"].startswith("Linear model over 11 images (6 responder, 5 non-responder), adjusted for Years and Site. ")
     keys = [c["key"] for c in body["table"]["columns"]]
     lead = dict(zip(keys, body["table"]["rows"][0]))

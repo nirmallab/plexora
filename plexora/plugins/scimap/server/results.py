@@ -2777,16 +2777,22 @@ def _association_adjusted(records, params, what, pairs, hand, share, said, held,
 
     responder, other = str(params.get("responder") or "responding"), str(params.get("nonResponder") or "other")
     order = sorted(records, key=lambda r: (*headlines._by_p(r), -abs(_finite_num(r.get("effect")) or 0.0)))  # noqa: SLF001
+    kinds = {str(r.get("effectType") or "") for r in records if _finite_num(r.get("effect")) is not None}
+    ratio = kinds == {"log2ShareRatio"}    # a share, adjusted as the ratio of the groups' shares (as Compare groups)
+    points = share and kinds == {"adjustedDifference"}
     scale = 100 if share else 1
 
     def told(v, places=2 if share else 4):
         return _num(scale * v, places) if (v := _finite_num(v)) is not None else None
 
+    def size(v):
+        return told(v) if points else _num(v, 2 if ratio else 4)
+
     def named(v):
         text = "" if v is None else str(v)
         return text[:-2] if text.endswith(".0") else text
-    rows = [[r["feature"], named(headlines.outcome_higher(r, responder, other)), told(r.get("effect")),
-             told(r.get("ci_low")), told(r.get("ci_high"))]
+    rows = [[r["feature"], named(headlines.outcome_higher(r, responder, other)), size(r.get("effect")),
+             size(r.get("ci_low")), size(r.get("ci_high"))]
             + ([] if hand else [_num(r.get("pval_adj"), 4), _num(r.get("pval"), 4), _num(r.get("unadjusted_pval"), 4)])
             + [_num(r.get("auc"), 2), told(r.get("medianResponder")), told(r.get("medianNonResponder")),
                _num(r.get("nResponder"), 0), _num(r.get("nNonResponder"), 0), howtested.test_words(r.get("test"))]
@@ -2796,7 +2802,8 @@ def _association_adjusted(records, params, what, pairs, hand, share, said, held,
     yes, no = said.get(responder, responder), said.get(other, other)
     columns = ([{"key": "feature", "label": _tested_word(what, pairs)},
                 {"key": "higher", "label": "Higher in"},
-                {"key": "effect", "label": "Adjusted difference" + (" (points)" if share else ""), "num": True},
+                {"key": "effect", "label": "Adjusted share ratio (log2)" if ratio else "Adjusted difference (points)" if points
+                 else "Adjusted difference", "num": True},
                 {"key": "lo", "label": f"{bounds} low", "num": True}, {"key": "hi", "label": f"{bounds} high", "num": True}]
                + ([] if hand else [{"key": "padj", "label": "Adjusted p", "num": True},
                                    {"key": "p", "label": "p", "num": True},
@@ -5216,7 +5223,10 @@ def not_estimated(params, warnings=()) -> list:
         if not _NOT_ESTIMATED.search(text):
             continue
         line = next((part.strip() for part in re.split(r"(?<=[.!?])\s+", text.strip()) if _NOT_ESTIMATED.search(part)), text.strip())
-        line = errors.held_words(line.replace(tools.CLINICAL_ADJUST, "").replace("`", ""))
+        # Without the argument it is filed under ("covariates: ") and the numbers of the fit that failed.
+        line = re.sub(r"^[a-z][A-Za-z_]*:\s+", "", line.replace(tools.CLINICAL_ADJUST, "").replace("`", ""))
+        line = re.sub(r"\s*\((?:fitted|coef)[^)]*\)|;\s*(?:fitted|coef)[^)]*(?=\))", "", line)
+        line = errors.held_words(line)
         line = line[0].upper() + line[1:] + ("" if line.endswith((".", "!", "?")) else ".")
         if line not in said:
             said.append(line)
