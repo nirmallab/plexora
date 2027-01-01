@@ -160,27 +160,16 @@ def test_a_question_about_a_group_rests_on_the_comparison_and_never_on_chance(wo
     assert all("chance" not in r["text"] for side in ("for", "against", "neither") for r in why[side])
 
 
-def test_objections_say_what_rules_each_out_and_the_move_for_it(world, tested, monkeypatch):  # noqa: F811
+def test_an_objection_says_who_raised_it_and_the_move_for_it(world, tested):  # noqa: F811
     q, h = tested
-    critic = {"id": "ob_batch", "text": "One staining batch holds most responders", "state": "open", "note": None,
-              "by": "critic", "rule_out": {"tool": "compare", "settings": {"groupBy": "batch"}}, "limits": None,
-              "answer": None}
-    monkeypatch.setattr(questions, "_critic", lambda nb, hid: [dict(critic)] if hid == h else [])
     questions.record(world.id, "critique", hypothesis=h, text="Responders were biopsied later")
     why = world.get(f"/why/{h}").json["why"]
     said = {o["text"]: o for o in why["objections"]}
-    one = said["One staining batch holds most responders"]
-    assert one["by"] == "Critic" and one["rule"] == "a Compare groups step, groupBy: batch" and one["word"] is None
-    assert one["move"]["by"] == "code" and not one["mine"]
     mine = said["Responders were biopsied later"]
     assert mine["by"] == "You" and mine["rule"] is None and mine["mine"] and mine["at"]
     assert mine["move"]["by"] == "model" and mine["move"]["message"]
     # Rivals are the other hypotheses only; objections have their own list.
     assert all(r["hypothesis"] for r in why["rivals"])
-    # Ruled out by a run, it says so and offers nothing more.
-    monkeypatch.setattr(questions, "_critic", lambda nb, hid: [{**critic, "state": "ruled_out"}] if hid == h else [])
-    again = {o["id"]: o for o in world.get(f"/why/{h}").json["why"]["objections"]}["ob_batch"]
-    assert again["word"] == "Ruled out" and again["move"] is None
 
 
 def test_the_question_s_next_is_the_agenda_s_first_move_for_it(world, tested):  # noqa: F811

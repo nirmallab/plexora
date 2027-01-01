@@ -15,8 +15,6 @@ The signals, each read from the record's log with who did it (`harvest`):
     claim_rejected       a person rejected a hypothesis                 corrected    this study
     doubt_settled        a person settled a doubt (dealt with, or not)  corrected    data of this kind
     profile_corrected    a person corrected what the study is           corrected    data of this kind
-    critic_overturned    a claim did not hold in the run its objection  misleading   data of this kind
-                         named
     step_removed         a person removed a step the assistant added    corrected    this study
                          (the notebook says so: `removed_step`)
 
@@ -41,15 +39,12 @@ SIGNALS = {
     "claim_rejected": ("corrected", "study"),
     "doubt_settled": ("corrected", "data_kind"),
     "profile_corrected": ("corrected", "data_kind"),
-    "critic_overturned": ("misleading", "data_kind"),
     "step_removed": ("corrected", "study"),
 }
 #: The preference that says how far the log was read.
 READ_TO = "lessons:read_to"
 #: How a person can settle a doubt without it holding.
 DID_NOT_APPLY = frozenset({"not_applicable", "does_not_apply", "dismissed", "irrelevant", "rejected"})
-#: An objection's answer when the claim did not hold in the run it named (`critic.rivals._answer`).
-DID_NOT_HOLD = "the claim did not hold in it"
 #: What a lesson may be `learned_from` (`record.graph`).
 LEARNED_FROM = ("question", "claim", "objective", "opportunity")
 #: Studies that must keep a lesson before others see it.
@@ -127,19 +122,6 @@ def _signals(reader, since, profile) -> list:
                                                                      if on else "") + f" was settled by a person: {said}.")
             out.append((event["event_id"], "doubt_settled", text, _test_function(reader, on["id"]) if on else None,
                         [node["id"], *([on["id"]] if on else [])], applies))
-        elif kind == "assumption" and node.get("kind") == "objection":
-            answer = (fields.get("props") or {}).get("answer") or {}
-            if answer.get("says") != DID_NOT_HOLD:
-                continue
-            props = node.get("props") or {}
-            claim = reader.claim(props.get("claim") or "")
-            tool = (props.get("rule_out") or {}).get("tool") or (props.get("rule_out") or {}).get("function")
-            text = ((f"\u201c{_quote(claim['text'], 100)}\u201d" if claim else "A claim") +
-                    f" did not hold when checked for \u201c{_quote(node['text'], 120)}\u201d" +
-                    (f" with {tool}" if tool else "") + ": check that before calling such a claim supported.")
-            out.append((event["event_id"], "critic_overturned", text,
-                        _test_function(reader, claim["id"]) if claim else None,
-                        [node["id"], *([claim["id"]] if claim else [])], applies))
         elif kind == "profile" and person:
             props = fields.get("props") or {}
             read, said = props.get("read") or {}, props.get("said") or {}

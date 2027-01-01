@@ -28,7 +28,7 @@ _ROLE_OF = {task: role for role, task in roles.TASKS.items()}
 
 
 def role_of(task, kind=None) -> str:
-    """The role a call with this gateway task was made as: `plexora.chat.critic` -> critic."""
+    """The role a call with this gateway task was made as: `plexora.chat.critic` -> reviewer."""
     if kind == "keep_warm":
         return "keep_warm"
     if not task:

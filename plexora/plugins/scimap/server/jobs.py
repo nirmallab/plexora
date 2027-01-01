@@ -8,7 +8,7 @@
     papers          the notebooks' own "read papers after an answer" (ideas.py), the same switch
 
     lessons         what a person corrects (a hypothesis rejected, a doubt settled, a step of the assistant's removed, the
-                    profile corrected) and what a critic's check overturned becomes a lesson, by code (learning.py)
+                    profile corrected) becomes a lesson, by code (learning.py)
 
 Three more are listed and cannot be switched on yet, with why: reading new files, re-rating opportunities (worked out
 each time they are shown), and looking for public data. They come with the parts they need.

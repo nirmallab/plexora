@@ -400,6 +400,12 @@ def _doubted(notebook_id, typed, *, by, wait, on_step) -> dict | None:
                                 {"note": "Clusters could not settle it: say which marker is in doubt."})}
 
 
+def between(body) -> bool:
+    """Whether a result is a test between samples, each counted once: what a sentence about groups of them rests on."""
+    unit, contract = (body.get(k) if isinstance(body.get(k), dict) else {} for k in ("unit", "contract"))
+    return bool(contract.get("tested")) or unit.get("describes") is False
+
+
 def _few(body) -> str | None:
     """That a result between cell types is a trend, when too few images or patients stand behind it."""
     unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
@@ -470,7 +476,7 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS, about=None) -> dict:
     out = {
         "step": _number(document, cell_id), "cell_id": cell_id, "tool": cell["tool"], "name": step_name(cell),
         "result": (_planned(notebook_id).get(cell_id, "") + (_text(body.get("headline")) or "")).strip() or None, "over": (body.get("unit") or {}).get("text"),
-        "strength": _few(body), "tested_between_samples": bool(contract.get("tested")) or None,
+        "strength": _few(body), "tested_between_samples": between(body) or None,
         "reading": _text((body.get("interpretation") or {})) or None,
         "check": _text(body.get("check")) or None,
         "to_split": _to_split(body), "top_markers": (leaders := _leaders(body)),
@@ -808,7 +814,15 @@ def outline(notebook_id) -> dict:
             **({"other_notebooks": theirs} if (theirs := _theirs(notebook_id)) else {}),
             **({"study": kept} if (kept := _study(notebook_id)) else {}),
             **({"questions": asked} if (asked := _questions(notebook_id, shown)) else {}),
+            **({"not_settled": left} if (left := _not_settled(notebook_id)) else {}),
             **({"ideas": offered} if (offered := _ideas(notebook_id)) else {})}
+
+
+def _not_settled(notebook_id) -> list:
+    """What a second reading of a conclusion asked and nobody settled (review.py)."""
+    from plexora.plugins.scimap.server import review
+
+    return review.open_points(notebook_id)
 
 
 def _noticed(notebook_id) -> tuple:

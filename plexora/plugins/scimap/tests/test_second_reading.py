@@ -1,0 +1,72 @@
+"""A conclusion is read by a second scientist before the person sees it, and the assistant answers by going on (review.py)."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("scimappro")
+pytest.importorskip("spatialagents.runner")
+
+from plexora.plugins.scimap.server import agentsteps, assistant, questions, review  # noqa: E402
+from plexora.plugins.scimap.tests.test_assistant import kinds, made, world  # noqa: E402, F401
+
+ASK = "Is this read by another scientist?"
+POINT = {"about": "Macrophages are rarer", "problem": "They may only have moved", "would_change": "The share would say nothing of the tumor.",
+         "steps": [2], "check": {"tool": "interaction", "how": "beside tumor cells"}}
+
+
+@pytest.fixture
+def brain(world):  # noqa: F811
+    from plexora.plugins.scimap.server import store
+
+    held = world.gateway.brain
+    brain = next(c.cell_contents for c in held.__closure__ if type(c.cell_contents).__name__ == "Brain")
+    brain.review, brain.read[:] = {"points": [], "left_out": []}, []
+    store.put_meta(world.id, review.KEY, None)
+    yield brain
+    brain.review = {"points": [], "left_out": []}
+
+
+def test_a_check_it_names_runs_before_the_answer_is_final(world, brain):  # noqa: F811
+    brain.review = {"points": [POINT], "left_out": []}
+    said = world.settled(world.ask(ASK))
+    assert len(brain.read) == 1, "read once: the new step tested nothing between samples"
+    assert [c["tool"] for c in world.cells() if c["tool"] != "prepare"] == ["composition", "compare", "interaction"]
+    texts = [e["text"] for e in said["events"] if e["event"] == "text" and e["text"]]
+    assert "still sit beside tumor cells" in texts[-1] and "set_aside" in kinds(said)
+    assert not review.open_points(world.id), "it was checked"
+
+
+def test_what_it_asked_and_nobody_ran_stays_visible_and_changes_no_word(world, brain):  # noqa: F811
+    brain.review = {"points": [{**POINT, "check": None}], "left_out": []}
+    before = [h["word"] for q in questions.ledger(world.id)["questions"] for h in q["hypotheses"]]
+    said = world.settled(world.ask(ASK))
+    checks = [e for e in said["events"] if e["event"] == "checks"][-1]
+    assert [(d["rule"], d["outcome"]) for d in checks["doubts"] if d["rule"] == "review"] == [("review", "unresolved")]
+    assert any("They may only have moved" in p for p in agentsteps.outline(world.id)["not_settled"])
+    assert [h["word"] for q in questions.ledger(world.id)["questions"] for h in q["hypotheses"]][:len(before)] == before
+
+
+def test_sound_work_costs_one_reading_and_is_not_touched(world, brain):  # noqa: F811
+    said = world.settled(world.ask(ASK))
+    assert len(brain.read) == 1 and "revising" not in kinds(said)
+    draft = brain.read[0]
+    assert "Macrophages are rarer in responders" in draft and "scimap_analyze" not in draft, "the record and the draft, not the work"
+
+
+def test_a_description_is_not_read_and_the_switch_holds(world, brain):  # noqa: F811
+    world.settled(world.ask("What data is here?"))
+    assert not brain.read
+    review.switch(world.id, False)
+    try:
+        world.settled(world.ask(ASK))
+        assert not brain.read
+    finally:
+        review.switch(world.id, True)
+
+
+def test_a_reading_that_fails_holds_nothing_back(world, brain, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(review, "_ask", lambda *a: (_ for _ in ()).throw(RuntimeError("no answer")))
+    said = world.settled(world.ask(ASK))
+    assert "revising" not in kinds(said) and "error" not in kinds(said)
+    assert assistant.profile(world.id).answer_retries == assistant.MENDED + assistant.READ

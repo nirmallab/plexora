@@ -58,7 +58,7 @@ def test_a_follow_up_about_other_cell_types_asks_a_question_of_its_own(world):  
 
 
 def _supported(nb):
-    """Macrophages fewer in responders, written down and tested: the page says it holds (as test_critic_adapter)."""
+    """Macrophages fewer in responders, written down and tested: the page says it holds."""
     from plexora.plugins.scimap.server import agentsteps, asked
 
     between, by = {"by": "arm", "replicate": "patient"}, {"kind": "assistant"}
@@ -71,9 +71,8 @@ def _supported(nb):
 
 def test_the_answer_check_sends_back_a_verdict_the_page_does_not_show(world, monkeypatch):  # noqa: F811
     """Live run, task difference: the page said "Supported in one cohort" and the answer "only a trend"."""
-    from plexora.plugins.scimap.server import answercheck, critic
+    from plexora.plugins.scimap.server import answercheck
 
-    monkeypatch.setattr(critic, "argue", lambda *a, **k: None)
     held, out = _supported(world.id)
     told, = held.ended(out)["hypotheses"]
     assert told["verdict"].startswith("Supported")
@@ -86,9 +85,8 @@ def test_the_answer_check_sends_back_a_verdict_the_page_does_not_show(world, mon
 
 def test_a_doubt_about_the_labels_a_claim_rests_on_holds_its_word_down(world, monkeypatch):  # noqa: F811
     """Live run, task wrong_labels: the run noticed the labels were doubtful, and the claim stayed supported."""
-    from plexora.plugins.scimap.server import critic, secondlook
+    from plexora.plugins.scimap.server import secondlook
 
-    monkeypatch.setattr(critic, "argue", lambda *a, **k: None)
     doubt = {"id": "d1", "about": ["Macrophage"], "where": "", "seen": "phenotype: In every image, about 40% of the Macrophage look like Tumor (PanCK).", "look": ""}
     monkeypatch.setattr(secondlook, "of", lambda *a, **k: [doubt])
     held, out = _supported(world.id)

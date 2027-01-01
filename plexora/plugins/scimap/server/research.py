@@ -213,7 +213,7 @@ SETTLED_AS = {"ruled_out": "Ruled out", "run": "Ran: read what it shows", "addre
 
 
 def _rule(rule) -> str | None:
-    """What would rule an objection out, in words: the step and the settings the critic named."""
+    """What would rule an objection out, in words: the step and the settings it names."""
     from plexora.plugins.scimap.server import tools
 
     if not (rule or {}).get("tool"):
@@ -238,16 +238,13 @@ def _objections(notebook_id, asked, h, held) -> list:
         log.warning("the moves of %s's objections were not worked out", h["id"], exc_info=True)
     out = []
     for o in h["objections"]:
-        critic = o.get("by") == "critic"
-        node = held.node(o["id"]) if critic and held is not None else None
         answer = o.get("answer") or {}
         word = SETTLED_AS.get(o["state"]) or (f"Still open: {answer['says']}" if answer.get("says") else None)
         move = found.get(o["id"])
         out.append({"id": o["id"], "text": o["text"], "note": o.get("note"), "rule": _rule(o.get("rule_out")),
-                    "by": "Critic" if critic else _who(o.get("by")),
-                    "at": _at((node or {}).get("created_at")) if critic else o.get("at"),
+                    "by": _who(o.get("by")), "at": o.get("at"),
                     "state": o["state"], "word": word, "tone": "plain" if o["state"] != "open" else "warn",
-                    "mine": not critic and o["state"] == "open",
+                    "mine": o["state"] == "open",
                     "move": {k: move.get(k) for k in ("id", "by", "kind", "message")} if move else None})
     return out
 

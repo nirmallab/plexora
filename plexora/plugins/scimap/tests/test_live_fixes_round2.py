@@ -5,14 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from plexora.plugins.scimap.server import answercheck, asked, critic, designcheck, questions, secondlook, withoutthem
+from plexora.plugins.scimap.server import answercheck, asked, designcheck, questions, secondlook, withoutthem
 from plexora.plugins.scimap.tests.test_assistant import made, world  # noqa: F401
 from plexora.plugins.scimap.tests.test_live_fixes_1231 import _supported
-
-
-@pytest.fixture(autouse=True)
-def _no_critic(monkeypatch):
-    monkeypatch.setattr(critic, "argue", lambda *a, **k: None)
 
 
 def _doubt(where="", about="Macrophage", like="Tumor", **more):

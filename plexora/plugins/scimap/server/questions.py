@@ -1038,8 +1038,7 @@ def ledger(notebook_id, shown=None) -> dict:
                 " ".join(h["text"].casefold().split()) == " ".join(t.casefold().split()) for t in read_off)
             objections = [{k: c.get(k) for k in ("id", "text", "state", "note", "by", "at", "doubt")} for c in book["critiques"]
                           if c["hypothesis"] == hid]
-            objections += _critic(notebook_id, hid)
-            open_ones = [c for c in objections if c["state"] == "open" and c.get("limits") != "interpretation"]
+            open_ones = [c for c in objections if c["state"] == "open"]
             row, leans, mark = v.get("row") or {}, _leans(v), kept.get(hid) or {}
             # Its test on the images nothing is doubted in, where some are (`asked.Expected`).
             without = h.get("without") if v["status"] == "supported" else None
@@ -1089,17 +1088,6 @@ def ledger(notebook_id, shown=None) -> dict:
         log.warning("the comparisons of %s were not counted", notebook_id, exc_info=True)
         tried = None
     return {"questions": out, "counts": counts, "why": why, "tried": tried}
-
-
-def _critic(notebook_id, hypothesis_id) -> list:
-    """The critic's objections, listed with a person's. One that only limits what the result may be taken to
-    mean (`limits: interpretation`) is shown and does not hold the result itself down."""
-    try:
-        from plexora.plugins.scimap.server import critic
-
-        return critic.of(notebook_id, hypothesis_id)
-    except Exception:  # noqa: BLE001 -- the ledger stands without them
-        return []
 
 
 def _leans(v) -> int:

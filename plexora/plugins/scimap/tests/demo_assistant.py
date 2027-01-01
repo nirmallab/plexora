@@ -131,7 +131,8 @@ def follicles(body, state):
 
 
 def doubted(body, state):
-    """A first answer with a number no step holds: the answer check sets it aside, and the second keeps to the step."""
+    """A first answer that tells a difference the wrong way round: the answer check sets it aside, and the second keeps to
+    the step."""
     if said(body).startswith("[Before this answer is shown"):
         step = re.search(r"\[step (\d+)\]", json.dumps(body["messages"][-2:]))
         return ("Counted by patient, the share of macrophages is close in the two arms; the composition step does not "
@@ -140,14 +141,31 @@ def doubted(body, state):
         return call("", ("scimap_analyze", {"tool": "composition", "params": {}, "views": ["stacked"],
                                             "between": {"by": "arm", "replicate": "patient"}}))
     got = results(body)[0]
-    return f"Yes. Macrophages are 87.3% more frequent in non-responders [step {got.get('step')}]."
+    other = (got.get("comparison") or {}).get("step")
+    return f"No. Macrophages are more frequent in the responder arm than in the non-responder arm [step {other}]."
 
 
-doubted.revises = True
-#: How the answer check asks for an answer again (assistant._answer_problem).
-REVISE = "[Before this answer is shown"
+def reread(body, state):
+    """A conclusion a second scientist asks more of: the analysis they name runs before the answer is final."""
+    compared = ("scimap_analyze", {"tool": "composition", "params": {}, "views": ["stacked"],
+                                   "between": {"by": "arm", "replicate": "patient"}})
+    if said(body).startswith(READ):
+        if state == 0:
+            return call("", ("scimap_analyze", {"tool": "interaction", "params": {}, "views": []}))
+        return "Macrophages are rarer in responders, and they still sit beside tumor cells there [step 2]."
+    if state == 0:
+        return call("", compared)
+    return f"Macrophages are rarer in responders [step {(results(body)[0].get('comparison') or {}).get('step')}]."
 
-SCRIPTS = [(r"follicle", follicles), (r"fewer macrophages", doubted), (r"investigate|find out what", investigate), (r"next to|neighbo|interact", interaction),
+
+doubted.revises = reread.revises = True
+#: How an answer comes back: from the answer check, and from a second reading (assistant._answer_problem).
+READ = "[Before this is final"
+REVISE = ("[Before this answer is shown", READ)
+#: How the second reading's own call is told from the assistant's.
+REVIEWER = "You are a scientist reading"
+
+SCRIPTS = [(r"follicle", follicles), (r"fewer macrophages", doubted), (r"read by another", reread), (r"investigate|find out what", investigate), (r"next to|neighbo|interact", interaction),
            (r"composition|how many|share", composition), (r"compare the groups", ask_back),
            (r"what|data|here", look)]
 
@@ -158,30 +176,36 @@ class Brain:
     def __init__(self, scripts=None):
         self.scripts = scripts or SCRIPTS
         self.bodies = []
+        #: What a second reading of a conclusion says, and the drafts it was given.
+        self.review, self.read = {"points": [], "left_out": []}, []
 
     def __call__(self, packet, body):
         from spatialagents.testing import Reply
 
         body = body.get("request") or body
         self.bodies.append(body)
+        if REVIEWER in json.dumps(body.get("system")):
+            self.read.append(json.dumps(body["messages"]))
+            return Reply(json.dumps(self.review))
         text = said(body)
-        if text.startswith(REVISE):
-            # Asked to answer again from the steps: a script that knows how does; any other says its answer again.
-            asked = next((t for t in (said({"messages": body["messages"][:i]}) for i in range(len(body["messages"]), 0, -1))
-                          if t and not t.startswith(REVISE)), "")
-            script = next((sc for pattern, sc in self.scripts if re.search(pattern, asked, re.I)), None)
-            if getattr(script, "revises", False):
-                return Reply(str(script(body, 0)))
-            before = next((m for m in reversed(body["messages"]) if m["role"] == "assistant"), {"content": []})
-            content = before["content"]
-            return Reply(content if isinstance(content, str) else "".join(b.get("text", "") for b in content if b.get("type") == "text")
-                         or "Done.")
         turns = 0
         for message in reversed(body["messages"]):
             if message["role"] == "assistant":
                 turns += 1
             elif any(b.get("type") == "text" for b in message["content"] if isinstance(b, dict)):
                 break
+        if text.startswith(REVISE):
+            # Asked to answer again from the steps: a script that knows how does; any other says its answer again.
+            asked = next((t for t in (said({"messages": body["messages"][:i]}) for i in range(len(body["messages"]), 0, -1))
+                          if t and not t.startswith(REVISE)), "")
+            script = next((sc for pattern, sc in self.scripts if re.search(pattern, asked, re.I)), None)
+            if getattr(script, "revises", False):
+                answer = script(body, turns)
+                return answer if isinstance(answer, Reply) else Reply(str(answer))
+            before = next((m for m in reversed(body["messages"]) if m["role"] == "assistant"), {"content": []})
+            content = before["content"]
+            return Reply(content if isinstance(content, str) else "".join(b.get("text", "") for b in content if b.get("type") == "text")
+                         or "Done.")
         for pattern, script in self.scripts:
             if re.search(pattern, text, re.I):
                 answer = script(body, turns)

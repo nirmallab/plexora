@@ -373,7 +373,7 @@ plexora = [
     # The AI tasks a gateway call names (plexora/ai/tasks.py).
     "ai/tasks.yaml",
     # What each role of the engine is told (plexora/intelligence/roles.py).
-    "intelligence/critic/roles/*.md",
+    "intelligence/role_texts/*.md",
 ]
 
 [tool.pytest.ini_options]

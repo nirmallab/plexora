@@ -337,8 +337,44 @@ def _card_of(notebook_id):
     return made
 
 
+#: How often one turn's answer may come back to it: for what its steps contradict, and after a second reading (review.py),
+#: again only when the answer then rests on new evidence. The runner allows their sum.
+MENDED, READ = 2, 2
+
+
+def _at_work(notebook_id):
+    """`(conversation, turn)` whose answer is being looked at, or `(None, None)` outside one."""
+    held = _SERVICES.get(notebook_id)
+    for cid, turn in list(held._turns.items()) if held is not None else ():  # noqa: SLF001
+        if held.running(cid):
+            return cid, turn
+    return None, None
+
+
+def _read_by_another(notebook_id, text, unresolved) -> str | None:
+    """A conclusion from new evidence, read by a second scientist: what the writer is told, or None. It may go on
+    investigating; what it concludes stays its own."""
+    from plexora.intelligence import review as rules
+    from plexora.plugins.scimap.server import review
+
+    cid, turn = _at_work(notebook_id)
+    if turn is None or turn.readings >= READ or not review.on(notebook_id):
+        return None
+    steps = review.due(notebook_id, text, turn.steps[turn.read_to:])
+    if not steps:
+        return None
+    asked = next((e.get("text") for e in reversed(_SERVICES[notebook_id].store.events(cid)) if e.get("event") == "user_message"), "")
+    found = review.look(notebook_id, asked, text, steps, [f"\"{d['text']}\" {d['why']}" for d in unresolved])
+    if found is None:
+        return None
+    turn.readings, turn.read_to, turn.reading = turn.readings + 1, len(turn.steps), found
+    turn.charged += found["charged"]
+    return rules.note(found, can_run=turn.has_room())
+
+
 def _answer_problem(notebook_id):
-    """The answer check (answercheck.py) as the runner asks it: a note to answer again with, or None."""
+    """What an answer meets before it is final, as the runner asks it: a note to go on with, or None. First the audit, by
+    code and free: only what the results contradict comes back. Then a second reading of a conclusion, by a model."""
     def check(text):
         from plexora.plugins.scimap.server import agentsteps, answercheck
 
@@ -349,8 +385,14 @@ def _answer_problem(notebook_id):
         found = answercheck.after_answer(notebook_id, text, facts)
         # Only what the results show to be wrong is sent back; what could not be settled is told beside the answer.
         doubts = [d for d in (found or {}).get("doubts") or [] if d.get("outcome") == "contradicted"]
-        if not doubts:
-            return None
+        turn = _at_work(notebook_id)[1]
+        if not doubts or turn is not None and turn.mended >= MENDED:
+            note = _read_by_another(notebook_id, text, (found or {}).get("doubts") or [])
+            if note:
+                _DOUBTED[notebook_id] = [{"text": "", "why": "a second reading asked for more.", "rule": "review"}]
+            return note
+        if turn is not None:
+            turn.mended += 1
         _DOUBTED[notebook_id] = doubts[:4]
         said = " ".join(f"\"{d['text']}\": {d['why']}" for d in doubts[:4])
         return ("[Before this answer is shown, mend this and only this: " + said + " Then give the whole answer again. "
@@ -382,7 +424,7 @@ def profile(notebook_id=None):
         if "summarize" in known:
             hooks["summarize"] = _card_of(notebook_id)
         if ANSWER_RETRY and "check_answer" in known:
-            hooks["check_answer"] = _answer_problem(notebook_id)
+            hooks["check_answer"], hooks["answer_retries"] = _answer_problem(notebook_id), MENDED + READ
     return ChatProfile(
         prefix=prefix, subagent_brief=subagent_brief, disclosure=DISCLOSURE, turn_task="chat.turn",
         subagent_task="chat.subagent", feature="chat",
@@ -701,6 +743,8 @@ class Turn:
         self.call = 0  # what the last model call cost
         self.running = None
         self.stop_at = None
+        self.mended = self.readings = self.read_to = 0  # how often its answer came back, and the steps read by then
+        self.reading = None  # what the last second reading said (review.py)
         self.scripted = False  # whether the call being made comes from a run_program script
 
     def refusal(self) -> str | None:
@@ -717,6 +761,14 @@ class Turn:
             return None
         return (f"This turn has reached its limit of {self.stop_at}. Start no more analyses: say what was found, what "
                 "is still open and what you would run next. The person can answer to go on.")
+
+    def has_room(self) -> bool:
+        """Whether another analysis may start: asked, not used up."""
+        before = self.stop_at
+        try:
+            return self.refusal() is None
+        finally:
+            self.stop_at = before
 
     def credits_left(self) -> float | None:
         """What this turn may still spend; None without a limit of its own."""
@@ -1172,12 +1224,25 @@ def _service_class():
                 facts = (json.loads(self.store.load(cid).get("outline") or "{}") or {}).get("data")
             except (KeyError, ValueError):
                 facts = None
-            found = answercheck.after_answer(self.notebook_id, text, facts)
-            if not found or not found["sentences"]:
+            found = answercheck.after_answer(self.notebook_id, text, facts) or {"sentences": [], "doubts": []}
+            found = {**found, "doubts": [*found["doubts"], *self._unsettled(cid)]}
+            if not found["sentences"] and not found["doubts"]:
                 return
             self.store.append_event(cid, {"event": "checks", **found})
             if found["doubts"]:
                 self.mark(cid, doubts=[f"\"{d['text']}\" {d['why']}" for d in found["doubts"][:4]])
+
+        def _unsettled(self, cid) -> list:
+            """What a second reading asked and the turn did not settle, told beside the answer."""
+            from plexora.plugins.scimap.server import review
+
+            turn = self._turns.get(cid)
+            if turn is None or not turn.reading:
+                return []
+            points = review.keep(self.notebook_id, turn.reading, turn.steps[turn.read_to:])
+            turn.reading = None
+            return [{"text": p["about"], "rule": "review", "why": p["problem"], "outcome": "unresolved"}
+                    for p in points if p["state"] == "open"]
 
         def _looked(self, cid):
             """What the model knows of the notebook at the end of its turn: its own steps are not news to it."""

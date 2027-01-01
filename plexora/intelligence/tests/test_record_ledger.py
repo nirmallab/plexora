@@ -28,11 +28,11 @@ def test_a_move_is_kept_once_and_read_back_in_order(store):
     first = ledger.record(store, _move(0))
     assert first["revision"] is not None
     assert ledger.record(store, _move(0))["revision"] is None     # the same move twice is one entry
-    ledger.record(store, _move(1, role="critic", kind="critic"))
+    ledger.record(store, _move(1, role="reviewer", kind="review"))
     moves = ledger.moves(store)
     assert [m["id"] for m in moves] == ["run_1:0", "run_1:1"]
     assert moves[0]["tokens"] == {"input": 100, "cache_read": 0, "cache_write": 0, "output": 20}
-    assert moves[1]["role"] == "critic" and moves[0]["kept"] == ["cell_0"]
+    assert moves[1]["role"] == "reviewer" and moves[0]["kept"] == ["cell_0"]
     assert ledger.moves(store, run="other") == [] and len(ledger.moves(store, conversation="c1")) == 2
 
 

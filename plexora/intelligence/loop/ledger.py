@@ -9,8 +9,8 @@
 A move is
 
     id            unique; a conversation's turn is `<conversation>:<turn>`
-    kind          question | steer | turn | critic | interrupted | job
-    role          analyst | reader | scout | critic (`roles.ROLES`)
+    kind          question | steer | turn | review | interrupted | job
+    role          analyst | reader | scout | reviewer (`roles.ROLES`)
     run           the run it belongs to, or None for a turn a person asked for
     question      the question it worked on, when it had one
     conversation  where it ran (and `notebook`, whose trace has its calls)
@@ -32,7 +32,7 @@ from datetime import datetime, timezone
 
 from ..record.store import actorOf
 
-KINDS = ("question", "steer", "turn", "critic", "interrupted", "job")
+KINDS = ("question", "steer", "turn", "review", "interrupted", "job")
 TOKENS = ("input", "cache_read", "cache_write", "output")
 RECORDED, DISCARDED = "move.recorded", "move.discarded"
 

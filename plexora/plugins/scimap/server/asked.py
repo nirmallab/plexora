@@ -246,13 +246,6 @@ class Expected:
         for one in self.ids:
             questions.failed(self.notebook_id, one, why)
 
-    def _argued(self, rows) -> dict:
-        try:
-            return _argue(self.notebook_id, rows, self.ids)
-        except Exception:  # noqa: BLE001 -- a critic never stops a verdict being told
-            log.warning("the critic was not asked", exc_info=True)
-            return {}
-
     def ended(self, said) -> dict:
         """What the run says about them, for the assistant: `{question, hypotheses, not_written}`."""
         from plexora.plugins.scimap.server import questions
@@ -260,7 +253,7 @@ class Expected:
         for one in self.ids:
             questions.ended(self.notebook_id, one, said)
         ids = [*self.ids, *tested_again(self.notebook_id, said, self.ids)]
-        out = {"question": self.question, **_told(self.notebook_id, ids, second_look(self.notebook_id, ids), self._argued),
+        out = {"question": self.question, **_told(self.notebook_id, ids, second_look(self.notebook_id, ids)),
                "not_written": self.refused}
         return {k: v for k, v in out.items() if v}
 
@@ -363,14 +356,12 @@ def told_again(notebook_id, said) -> dict | None:
     return _told(notebook_id, ids, second_look(notebook_id, ids)) if ids else None
 
 
-def _told(notebook_id, ids, doubted, argued=None) -> dict:
+def _told(notebook_id, ids, doubted) -> dict:
     """Hypotheses as the page shows them, for the assistant."""
     from plexora.plugins.scimap.server import questions
 
     rows = {h["id"]: h for q in questions.ledger(notebook_id)["questions"] for h in q["hypotheses"]}
-    argued = argued(rows) if argued else {}
     out = {"hypotheses": [{"text": rows[i]["text"], "verdict": rows[i]["word"], "why": rows[i]["said"],
-                           **({"objections": argued[i]} if argued.get(i) else {}),
                            **({"in_doubt": doubted[i]} if doubted.get(i) else {})} for i in ids if i in rows]}
     if any(rows[i]["status"] in ("supported", "against", "unsettled") for i in ids if i in rows):
         out["how_to_read"] = ("The verdicts answer the question, and the page shows them: the answer agrees with "
@@ -408,22 +399,6 @@ def _in_doubt(mine, less) -> dict | None:
         return None
     said = {"what": [d.get("short") or d["seen"] for d in mine[:3]]}
     return {**said, "without_those_images": _less_said(less)} if less else said
-
-
-def _argue(notebook_id, rows, ids) -> dict:
-    """`{hypothesis: [objection]}` from the critic, for the hypotheses that just became supported and are due
-    (`critic.argue`): what else could explain each, and the run that would rule it out. Empty with the switch off."""
-    from plexora.plugins.scimap.server import critic
-
-    out = {}
-    for one in ids:
-        row = rows.get(one)
-        if not row or row["status"] != "supported":
-            continue
-        made = critic.argue(notebook_id, one)
-        if made and made["objections"]:
-            out[one] = [{k: o.get(k) for k in ("says", "state", "rule_out") if o.get(k)} for o in made["objections"]]
-    return out
 
 
 def _question_for(notebook_id, by, said) -> str | None:

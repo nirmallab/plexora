@@ -85,19 +85,15 @@ def _alone(assessment) -> str:
 
 
 def held(reader, claim_id) -> bool:
-    """Whether an objection to the claim is open and holds its result down: a person's (an open assumption it is
-    `confounded_by`) or the critic's. One that only limits what the result may be taken to mean does not."""
+    """Whether an objection to the claim is open and holds its result down: an open assumption it is
+    `confounded_by`, raised by a person or by the second look at its labels. One that only limits what the result may be
+    taken to mean does not."""
     for edge in reader.edgesFrom(claim_id, "confounded_by"):
         node = reader.node(edge["dst"])
         if node is not None and not node.get("retired_rev") and node.get("state") == "open" \
                 and (node.get("props") or {}).get("limits") != "interpretation":
             return True
-    try:
-        from plexora.intelligence.critic import rivals
-
-        return any(o.get("state") == "open" and o.get("limits") != "interpretation" for o in rivals.of(reader, claim_id))
-    except Exception:  # noqa: BLE001 -- without the critic's, a person's objections decide
-        return False
+    return False
 
 
 def word(reader, claim_id) -> str:

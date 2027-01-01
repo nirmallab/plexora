@@ -113,7 +113,7 @@ def sentences(text) -> list:
     return out
 
 
-def _cited(sentence) -> list:
+def cited(sentence) -> list:
     found = []
     for run in re.findall(r"\[steps? ([\d,\s\u2013and-]+)\]", sentence, re.I):
         for a, b in re.findall(r"(\d+)(?:\s*[\u2013-]\s*(\d+))?", run):
@@ -132,10 +132,8 @@ class _Step:
         self.table = agentsteps.main_table(self.body, 200) or {}
         self.run = notebooks._shown_run(cell) or {}  # noqa: SLF001
         self.few = agentsteps._few(self.body)  # noqa: SLF001
-        unit, contract = self.body.get("unit"), self.body.get("contract")
-        unit, contract = unit if isinstance(unit, dict) else {}, contract if isinstance(contract, dict) else {}
         #: A test between samples: what a sentence about groups of them needs.
-        self.between = bool(contract.get("tested")) or unit.get("describes") is False
+        self.between = agentsteps.between(self.body)
         pairs = self.body.get("pairs")
         across = isinstance(pairs, list) and any(isinstance(p, dict) and p.get("p_adjusted") is not None for p in pairs)
         self.tested = self.between or (across and not self.few)
@@ -324,12 +322,12 @@ def check(notebook_id, text, facts=None) -> dict:
     _walk([h["said"] for h in claims] + [str(o.get("note") or "") for h in claims for o in h["objections"]], told)
     known = sorted({*_sorted(told), *_GIVEN.get(notebook_id, ())})
     parts = sentences(text)
-    everywhere = list(dict.fromkeys(n for p in parts for n in _cited(p)))
+    everywhere = list(dict.fromkeys(n for p in parts for n in cited(p)))
     limited = bool(_LIMIT.search(str(text or "")))
     terms = _terms(notebook_id, document)
     out, doubts = [], []
     for sentence in parts:
-        own = _cited(sentence)
+        own = cited(sentence)
         steps = [s for n in own if (s := step(n))]
         # A sentence without a citation stands on what the answer cites elsewhere.
         behind = steps or [s for n in everywhere if (s := step(n))]

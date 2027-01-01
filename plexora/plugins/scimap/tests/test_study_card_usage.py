@@ -70,7 +70,7 @@ def test_the_usage_page_lists_every_role_and_counts_the_week(here):
     here.settled(cid)
     page = here.get("/usage").json["page"]
     roles = [r["role"] for r in page["rows"]]
-    assert roles[:4] == ["analyst", "critic", "reader", "scout"] and "code" in roles
+    assert roles[:4] == ["analyst", "reviewer", "reader", "scout"] and "code" in roles
     analyst = page["rows"][0]
     assert analyst["word"] == "Analyst" and analyst["calls"] >= 1 and analyst["does"]
     assert page["calls"] == sum(r["calls"] for r in page["rows"])

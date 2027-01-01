@@ -109,8 +109,8 @@ def note_move(notebook_id, run, move) -> None:
         started = ended - seconds
         index = len((run or {}).get("moves") or ())
         entry = {"id": f"{(run or {}).get('id') or 'run'}:{index}:{int(started)}", "kind": move.get("kind") or "question",
-                 # A move code made (a step, no model) is not the analyst's, and the critic's call is its own.
-                 "role": {"code": "code", "critic": "critic"}.get(move.get("by"), "analyst"),
+                 # A move code made (a step, no model) is not the analyst's.
+                 "role": "code" if move.get("by") == "code" else "analyst",
                  "run": (run or {}).get("id"), "question": move.get("question"),
                  "conversation": (run or {}).get("conversation"), "notebook": notebook_id, "at": started,
                  "seconds": seconds, "credits": move.get("credits"),
@@ -295,7 +295,7 @@ def shared_for(notebook_id) -> list:
 
 def usage(notebook_id, conversation=None) -> dict:
     """What the study's moves cost, by role and by kind, from the ledger; and what this notebook's conversations
-    cost by role, from their trace (calls the ledger has no move for included, the critic's and the reader's)."""
+    cost by role, from their trace (calls the ledger has no move for included, the reviewer's and the reader's)."""
     from plexora.intelligence.loop import ledger
     from plexora.intelligence.loop import usage as _usage
 
@@ -309,7 +309,7 @@ def usage(notebook_id, conversation=None) -> dict:
 
 #: The roles of the usage page, in order, each with what it does. A role the trace names besides these shows under its
 #: own name, after them.
-ROLES = (("analyst", "Analyst", "Answers and runs the moves"), ("critic", "Critic", "Raises objections to results"),
+ROLES = (("analyst", "Analyst", "Answers and runs the moves"), ("reviewer", "Reviewer", "Reads a conclusion before you do"),
          ("reader", "Reader", "Reads papers"), ("scout", "Scout", "Finds opportunities"),
          ("keep_warm", "Keeping ready", "Holds what was read between calls"),
          ("code", "Code", "Steps run without a model"))
@@ -344,7 +344,7 @@ def spend(notebook_id, *, since=None) -> dict:
     if code:
         tally["code"] = {"calls": len(code), "credits": 0.0, "failed": 0}
     known = {key: (word, does) for key, word, does in ROLES}
-    order = [key for key, *_ in ROLES if key in tally or key in ("analyst", "critic", "reader", "scout", "code")]
+    order = [key for key, *_ in ROLES if key in tally or key in ("analyst", "reviewer", "reader", "scout", "code")]
     order += sorted(k for k in tally if k not in known)
     out = []
     for key in order:
@@ -359,7 +359,6 @@ def spend(notebook_id, *, since=None) -> dict:
 #: Where a lesson came from, by what raised it, else by its kind.
 FROM = {"claim_rejected": "You rejected a hypothesis", "doubt_settled": "You settled a doubt",
         "profile_corrected": "You corrected what the study is",
-        "critic_overturned": "A result did not hold in the check an objection named",
         "step_removed": "You removed a step the assistant added",
         "failed": "It did not work", "uninformative": "It told nothing", "misleading": "It misled",
         "not_measurable": "It could not be measured", "corrected": "You corrected it"}

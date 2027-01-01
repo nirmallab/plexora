@@ -90,18 +90,6 @@ def test_a_corrected_profile_teaches_what_was_misread(store):
     assert sum("tissue was read as colon" in t for t in texts) == 1 and any("disease" in t for t in texts)
 
 
-def test_a_claim_that_did_not_hold_against_its_objection_teaches(store):
-    claim = _claim(store)
-    objection = _doubt(store, claim, "Spillover from touching cells marks them", kind="objection",
-                       props={"claim": claim, "rule_out": {"tool": "spillover_check", "function": "pp.spill"}})
-    store.transact("settle", lambda tx: tx.emit("node.updated", {"id": objection, "fields": {"state": "open", "props": {
-        "answer": {"ref": "run_9", "says": lessons.DID_NOT_HOLD}}}}), actor={"kind": "system", "name": "scimappro"})
-    kept = lessons.harvest(store, profile=_profile())
-    node = store.node(kept[0]["id"])
-    assert kept[0]["signal"] == "critic_overturned" and node["kind"] == "misleading"
-    assert "did not hold when checked for" in node["text"] and "spillover_check" in node["text"]
-
-
 def test_a_removed_step_is_a_lesson_kept_once(store):
     step = {"cell": "cell_7", "tool": "interaction", "name": "Interaction", "function": "sp.spatialCooccurrence"}
     one = lessons.removed_step(store, step, profile=_profile())

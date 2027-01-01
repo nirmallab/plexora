@@ -377,9 +377,6 @@ def _sync(notebook_id, held, shown) -> bool:
     finally:
         door.close()
     _link_tests(notebook_id, held, door)
-    from plexora.plugins.scimap.server import critic
-
-    critic.settle(held)  # an objection a run has since answered lets go, or stands, by code
     return whole
 
 
