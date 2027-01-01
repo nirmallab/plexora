@@ -99,5 +99,7 @@ def test_a_test_that_found_nothing_is_not_read_a_second_time(monkeypatch):
     assert not review._found_nothing("nb", "c1")          # a row passes: there is a finding to read
     passing["n"], word["w"] = 0, "weak"
     assert not review._found_nothing("nb", "c1")          # a word held down is still a word
+    word["w"] = "not_shown"
     monkeypatch.setattr(notebooks, "summary", lambda nb, cell: {"contract": {}})
-    assert not review._found_nothing("nb", "c1")          # not known: read it
+    assert review._found_nothing("nb", "c1")              # the step a test was made from: its hypothesis's word says it
+    assert not review._found_nothing("nb", "c2")          # no count and no hypothesis: not known, read it

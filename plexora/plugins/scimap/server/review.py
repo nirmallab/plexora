@@ -65,12 +65,11 @@ def _found_nothing(notebook_id, cell_id) -> bool:
     from plexora.plugins.scimap.server import notebooks, questions
 
     try:
-        contract = (notebooks.summary(notebook_id, cell_id).get("contract") or {})
-        if contract.get("passing") != 0:
-            return False
+        passing = (notebooks.summary(notebook_id, cell_id).get("contract") or {}).get("passing")
         words = [h.get("shown") for q in questions.ledger(notebook_id)["questions"] for h in q["hypotheses"]
                  if any(s["cell_id"] == cell_id for s in h["steps"])]
-        return all(w in NOTHING for w in words)
+        # The step a hypothesis's test was made from (the shares it compared) has no count of its own: its word says it.
+        return not passing and all(w in NOTHING for w in words) and (passing == 0 or bool(words))
     except Exception:  # noqa: BLE001 -- not known: read it
         return False
 
