@@ -862,6 +862,10 @@ def _store_class():
             if event.get("event") in ("text", "done"):
                 text, following = parted(event.get("text"))
                 event = {**event, "text": text, **({"next": following} if following else {})}
+            if event.get("event") in ("error", "paused"):
+                from plexora.plugins.scimap.server import credits
+
+                event = credits.plainly(event)
             numbered = super().append_event(conversation_id, event)
             if self.heard is not None:
                 self.heard(conversation_id, numbered)

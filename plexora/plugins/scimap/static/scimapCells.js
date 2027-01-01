@@ -87,23 +87,32 @@ window.ScimapCells = (function () {
 
     // -- the head ------------------------------------------------------------
 
-    /** Under this width a cut settings summary says nothing ("Ch…", "4 pr…"): it is hidden, and the
-     *  title's tooltip still holds it. A summary that fits whole stays. */
-    const SUB_MIN = 80;
-    // The result-name chip likewise: "int…" names nothing; its tooltip holds the name.
+    // A result-name chip narrower than this is hidden: "int…" names nothing; its tooltip holds the name.
     const CHIP_MIN = 56;
     const cramp = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => entries.forEach((e) => {
         const el = e.target;
         if (!el.isConnected) { cramp.unobserve(el); return; }
         const chip = el.classList.contains("sm-code-chip");
-        el.classList.toggle("is-cramped", subCramped(e.contentRect.width, el.scrollWidth, chip ? CHIP_MIN : SUB_MIN));
+        el.classList.toggle("is-cramped", chip ? subCramped(e.contentRect.width, el.scrollWidth, CHIP_MIN) : !fitSub(el, e.contentRect.width));
         // A cut name says itself in full on hover.
         if (chip) el.toggleAttribute("data-tooltip", el.scrollWidth > el.clientWidth + 1);
         if (chip && el.hasAttribute("data-tooltip")) el.setAttribute("data-tooltip", el.textContent);
     })) : null;
 
     function subCramped(width, needed, min) {
-        return width < (min || SUB_MIN) && needed > Math.ceil(width) + 1;
+        return width < min && needed > Math.ceil(width) + 1;
+    }
+
+    /** The settings in short, as many whole ones as there is room for: "From phenotype · Median", never "Within 40 p…".
+     *  The title's tooltip has them all. False where not one fits. */
+    function fitSub(el, width) {
+        if (!el.dataset.full) el.dataset.full = el.textContent;
+        const parts = el.dataset.full.split(" · ");
+        for (let k = parts.length; k; k -= 1) {
+            el.textContent = parts.slice(0, k).join(" · ");
+            if (el.scrollWidth <= Math.ceil(width) + 1) return true;
+        }
+        return false;
     }
 
     /** A code chip in the head: hidden where only a stub of it would show. */

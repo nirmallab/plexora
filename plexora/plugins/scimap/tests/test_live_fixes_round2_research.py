@@ -97,6 +97,10 @@ def test_an_answer_about_what_the_study_was_thought_to_be_is_out_of_date(world):
         assert q[fine]["status"] == "answered" and not q[fine]["answer"].get("past")
     assert said["order"][:2] == [after, other] and set(said["order"][2:]) == {short, told}
 
+    from plexora.plugins.scimap.server import research
+
+    assert {r["badge"]["word"] for r in research.home(world.id)["open"]} == {"Out of date"}, "the study's home says the same"
+
     # Put back: the first answer holds again.
     profile.correct(world.id, "tissue", "colorectal cancer")
     q = {x["id"]: x for x in _ledger(world)["questions"]}

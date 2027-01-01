@@ -130,7 +130,7 @@ window.ScimapRun = (function () {
             this.bar.setAttribute("data-state", r.state);
             this.bar.replaceChildren(h("span.sm-r-dot.is-" + tone, { "aria-hidden": "true" }),
                 h("span.sm-r-words", { "data-tooltip": r.objective }, words),
-                h("span.sm-r-budget", { "aria-label": spent + " used" },
+                h("span.sm-r-budget", { "aria-label": spent + " used", "data-tooltip": "What this work used of the most it may use" },
                     h("span.sm-r-meter", { "aria-hidden": "true" }, h("span", { style: { width: Math.round(share * 100) + "%" } })),
                     h("span", null, spent)),
                 ...this.actions());

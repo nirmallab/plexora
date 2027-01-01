@@ -335,8 +335,8 @@ window.ScimapInspector = (function () {
         /** What moved in the notebook's research, newest first (scimapQuestions.js). */
         changedSection(rows) {
             return this.sumSection("changed", "What changed", rows.length ? h("ul.sm-insp-found.is-changed", null, rows.map((r) => h("li", null,
-                h(r.go ? "button.sm-insp-changed" : "div.sm-insp-changed", r.go ? { type: "button", onclick: r.go } : null,
-                    h("span", null, r.text), h("small", null, r.detail))))) : h("p.sm-insp-quiet", null, "Nothing yet"));
+                h(r.go ? "button.sm-insp-changed" : "div.sm-insp-changed", { "data-tooltip": r.detail || null, ...(r.go ? { type: "button", onclick: r.go } : {}) },
+                    h("span", null, r.text))))) : h("p.sm-insp-quiet", null, "Nothing yet"));
         }
 
         nextSection(next) {

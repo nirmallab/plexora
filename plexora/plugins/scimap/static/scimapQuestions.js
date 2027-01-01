@@ -79,7 +79,7 @@ window.ScimapQuestions = (function () {
             // Questions, findings and ideas are one page: asked for by name, that page opens at its part.
             const part = PARTS.includes(mode) ? mode : null;
             if (part) mode = "research";
-            if (part === "questions" && !claim && this.all().length > CAPS.asked) this.wide.asked = true;
+            if (part === "questions" && !claim && this.all().length > Math.max(CAPS.asked, this.ledger.settled || 0)) this.wide.asked = true;
             if (part && part !== "questions") this.wide["open_" + part] = true;
             const main = this.ws.main;
             const was = this.mode + (this.claim ? " " + this.claim : "");
@@ -258,13 +258,17 @@ window.ScimapQuestions = (function () {
             const said = this.ledger.findings;
             const all = said.highlights;
             const asked = this.all();
-            const head = h("div.sm-q-title", null, h("div", null, h("h1", null, "Research"), h("p", null, "Questions this notebook works on")),
+            const head = h("div.sm-q-title", null, h("h1", null, "Research"),
                 h("span.sm-spacer"), this.draft ? null : button("New question", { icon: "plus", onclick: () => this.ask() }));
             if (!all.length && !asked.length && !this.draft) {
                 return [head, this.nextCard(), h("div.sm-empty.sm-q-empty", null, h("div", null, h("h2", null, "No question yet"),
                     h("p", null, "Ask one below, or write one and choose its test before it runs.")))];
             }
-            const shown = this.wide.asked ? asked : asked.slice(-CAPS.asked);
+            // In the server's order: what the data settled leads and is always shown, an answer that no longer holds is last.
+            const byId = new Map(asked.map((q) => [q.id, q]));
+            const order = (this.ledger.order || []).map((id) => byId.get(id)).filter(Boolean);
+            const first = Math.max(CAPS.asked, this.ledger.settled || 0);
+            const shown = this.wide.asked ? order : order.slice(0, first);
             // With no question yet, what the steps found is what there is to read.
             const open = (part) => (this.wide["open_" + part] === undefined ? !asked.length && part === "findings" : this.wide["open_" + part]);
             const fold = (part, label, count, body) => h("section.sm-q-fold", { "data-part": part },
@@ -281,7 +285,7 @@ window.ScimapQuestions = (function () {
                 this.nextCard(),
                 h("section.sm-q-list", { "data-part": "questions" }, this.draft ? this.composer() : null,
                     shown.map((q) => this.question(q, q.id === counted ? tried : null)),
-                    asked.length > CAPS.asked ? h("button.sm-q-link", { type: "button", onclick: () => { this.wide.asked = !this.wide.asked; this.paint(); } },
+                    asked.length > first ? h("button.sm-q-link", { type: "button", onclick: () => { this.wide.asked = !this.wide.asked; this.paint(); } },
                         this.wide.asked ? "Show fewer" : "Show all " + asked.length + " questions", icon(this.wide.asked ? "chevD" : "chevR", "xs")) : null),
                 all.length ? fold("findings", "Found in the steps", all.length, () => this.found_(said)) : null,
                 all.length ? fold("ideas", "Opportunities", ideas, () => this.next()) : null,
@@ -292,8 +296,7 @@ window.ScimapQuestions = (function () {
             const all = said.highlights;
             const wide = this.wide.found;
             return [said.short ? h("section.sm-f-short", null,
-                h("div.sm-f-short-head", null, h("h3", null, "In short"),
-                    h("span.sm-q-note", null, said.short.by === "assistant" ? "Written by AI from the findings below" : null)),
+                h("div.sm-f-short-head", null, h("h3", { "data-tooltip": said.short.by === "assistant" ? "Written by AI from the findings below" : null }, "In short")),
                 h("p.sm-f-lead", null, said.short.text),
                 said.short.note ? h("p.sm-f-caveat", null, said.short.note) : null) : null,
             wide && all.length > CAPS.found ? said.themes.map(([id, label]) => {
@@ -335,7 +338,7 @@ window.ScimapQuestions = (function () {
             // The first idea is open, to show what one holds; any other opens when its line is pressed.
             if (this.openIdea === undefined && open.length) this.openIdea = open[0].id;
             return h("div.sm-f-theme", null,
-                h("div.sm-f-short-head", null, h("span.sm-q-note", null, "Noticed along the way, not yet followed"), h("span.sm-spacer"), this.ideasActions(s)),
+                h("div.sm-f-short-head", null, h("span.sm-spacer"), this.ideasActions(s)),
                 this.ideasNote(s),
                 open.length ? null : h("p.sm-q-none", null, s.can_pay ? "No idea yet. Look for ideas, or run another analysis." : "No idea yet. Another analysis may lead to one."),
                 shown.map((i) => this.idea(i)),
@@ -452,7 +455,9 @@ window.ScimapQuestions = (function () {
             // The answer's first lines carry it; the reasons and the cautions open on request.
             const open = this.opened && this.opened.has(q.id);
             const rest = said.slice(1);
-            return [h("p.sm-q-answer.is-lead", null, said[0], rest.length ? null : cites),
+            // Under a tested hypothesis the card's word is the test's: an answer that no longer holds says so itself.
+            return [h("p.sm-q-answer.is-lead" + (a.past ? ".is-past" : ""), { "data-tooltip": a.past || null },
+                a.past && q.hypotheses.length ? [badge("Out of date", "warn"), " "] : null, said[0], rest.length ? null : cites),
                 open ? rest.map((p, i) => h("p.sm-q-answer", null, p, i === rest.length - 1 ? cites : null)) : null,
                 rest.length ? h("button.sm-q-link", { type: "button", "aria-expanded": String(Boolean(open)), onclick: () => {
                     this.opened = this.opened || new Set();

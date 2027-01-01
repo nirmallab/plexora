@@ -269,7 +269,7 @@ window.ScimapStudy = (function () {
     // What other files add: whole pages under the home, cards in its grid, buttons at its title.
     const PAGES = {
         opportunities: (home) => [
-            h("div.sm-q-title", null, h("div", null, h("h1", null, "Opportunities"), h("p", null, "Noticed along the way, not yet followed"))),
+            h("div.sm-q-title", null, h("h1", { "data-tooltip": "Noticed along the way, not yet followed" }, "Opportunities")),
             home.said.opportunities.length ? home.said.opportunities.map((o) => home.opportunity(o))
                 : h("p.sm-q-none", null, "Nothing noticed yet. Another analysis may lead to one.")],
     };
@@ -279,9 +279,9 @@ window.ScimapStudy = (function () {
         const rows = home.lessonRows;
         const lessonsNote = null;
         return [
-            h("div.sm-q-title", null, h("div", null, h("h1", null, "Usage and lessons"), h("p", null, home.said.study.title + " · this week"))),
+            h("div.sm-q-title", null, h("h1", null, "Usage and lessons")),
             h("section.sm-q-card.sm-s-card.sm-u-usage", null,
-                h("div.sm-w-head", null, h("h2", null, "Usage by role"), u ? h("span.sm-s-note", null,
+                h("div.sm-w-head", null, h("h2", null, "Usage this week, by role"), u ? h("span.sm-s-note", null,
                     n1(u.credits) + " credits · " + many(u.calls, "call") + " · " + many(u.failed, "tool") + " failed") : null),
                 !u ? h("p.sm-w-none", null, home.spentFailed || "Reading…")
                     : [h("div.sm-u-row.is-head", null, h("span.sm-u-role", null, "Role"), h("span.sm-u-num", null, "Calls"),

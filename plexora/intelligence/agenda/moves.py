@@ -119,7 +119,7 @@ def _tell_apart(q) -> list:
     rows, out = _live(q), []
     if not rows:
         if not (q.get("answer") and not q["answer"].get("untested")):
-            out.append(_move("frame", 2, "Frame the question", "What each explanation expects decides which analysis "
+            out.append(_move("frame", 2, f"Choose a test: {q['text']}", "What each explanation expects decides which analysis "
                              "can answer it.", "model", question=q["id"],
                              message=f"Before running anything, record up to {RIVALS} hypotheses that could answer "
                                      "this question, one of them technical (staining, segmentation, gating, batch or "
