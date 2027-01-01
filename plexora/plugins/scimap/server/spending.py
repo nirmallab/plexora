@@ -11,12 +11,24 @@ from its first word. That is how a background job with 10 credits spent 14 on it
     a_move(rows, cid)        what one move of a run can cost before its first answer, or in all
 
 `rows` are the conversation trace's model calls (`plexora.intelligence.loop.usage.calls`), oldest first.
+
+That trace is also the notebook's one ledger of what the gateway charged it. The conversation's own calls are written
+there by its runner; every other call made for the notebook (a second reading, Ideas, gating on the images) is made or
+written down here, so the Usage page, the totals, a run's budget and what the assistant is told all read one record.
+
+    ask(notebook_id, request, key, ...)   a model call beside the conversation, made and written to the ledger
+    noted(notebook_id, micro, task, ...)  a charge something else made for this notebook, written to the ledger
+    charged(notebook_id, ...)             what the ledger holds, in micro-USD: the notebook, or one conversation
+    by_conversation(notebook_id)          the same, for each conversation
 """
 
 from __future__ import annotations
 
 import dataclasses
+import logging
 import time
+
+log = logging.getLogger("plexora.scimap.spending")
 
 #: What a token costs against a plain one sent: read from the provider's cache, written to it, written by the model.
 #: The proportions of the models that answer turns; the price itself is read off this notebook's own calls.
@@ -43,11 +55,78 @@ LAST = ("[The budget pays for this call and no other. Call no tool: answer now f
         "still open.]")
 
 
+#: A ledger row of a call made beside a conversation (`kind`), and the row of one no conversation asked for (`run_id`).
+ASIDE, NOTEBOOK = "aside", "notebook"
+
+
+def _ledger(notebook_id):
+    from plexora.plugins.scimap.server import assistant, store
+
+    return assistant._trace_at(store.notebook_dir(notebook_id) / "assistant")  # noqa: SLF001
+
+
+def noted(notebook_id, micro, task, *, conversation=None, response=None, turn=None) -> int:
+    """A charge written to the notebook's ledger: `micro` micro-USD for `task`, in `conversation` when one asked for
+    it. `turn`: the notebook's conversations (`assistant.NotebookChat`) when the turn under way made the call: it is
+    said there as a `usage` event, which the turn's own count and a run's budget read. What was charged. A ledger that
+    cannot be written never fails the call that was paid."""
+    micro = int(micro or 0)
+    try:
+        held, usage = _ledger(notebook_id), getattr(response, "usage", None)
+        if held is not None:
+            held.call(conversation or NOTEBOOK, kind=ASIDE, task=task, charged_micro=micro,
+                      price_micro=int(getattr(response, "price_micro", 0) or micro),
+                      cost_micro=getattr(response, "cost_micro", None), model=getattr(response, "model", None),
+                      provider=getattr(response, "provider", None),
+                      gateway_request_id=getattr(response, "gateway_request_id", None),
+                      latency_ms=int(getattr(response, "latency_ms", 0) or 0),
+                      input_uncached=int(getattr(usage, "input_uncached", 0) or 0),
+                      cache_read=int(getattr(usage, "cache_read", 0) or 0),
+                      cache_write=int(getattr(usage, "cache_write", 0) or 0),
+                      output_tokens=int(getattr(usage, "output_tokens", 0) or 0))
+    except Exception:  # noqa: BLE001
+        log.warning("a charge of %s was not written to the ledger of %s", micro, notebook_id, exc_info=True)
+    if turn is not None and conversation and micro:
+        turn.store.append_event(conversation, {"event": "usage", "charged_micro": micro, "aside": task, "agent": task})
+    return micro
+
+
+def ask(notebook_id, request, key, *, conversation=None, turn=None):
+    """One model call for the notebook that is not a conversation's own: made, and written to the ledger."""
+    from plexora.plugins.scimap.server import assistant
+
+    response = assistant._gateway().messages(request, idempotency_key=key)  # noqa: SLF001
+    noted(notebook_id, getattr(response, "charged_micro", 0), request.task, conversation=conversation, response=response,
+          turn=turn)
+    return response
+
+
+def charged(notebook_id, *, conversation=None, start=None) -> int:
+    """What the gateway charged this notebook, in micro-USD, as its ledger holds it: every kind of call."""
+    from plexora.intelligence.loop import usage
+    from plexora.plugins.scimap.server import store
+
+    found = usage.calls(store.notebook_dir(notebook_id) / "assistant" / "trace.sqlite", conversation=conversation, start=start)
+    return sum(int(r.get("charged_micro") or 0) for r in found["model"])
+
+
+def by_conversation(notebook_id) -> dict:
+    """`{conversation: micro-USD}`: what each was charged, as the ledger holds it."""
+    from plexora.intelligence.loop import usage
+    from plexora.plugins.scimap.server import store
+
+    out = {}
+    for row in usage.calls(store.notebook_dir(notebook_id) / "assistant" / "trace.sqlite")["model"]:
+        out[row.get("run_id")] = out.get(row.get("run_id"), 0) + int(row.get("charged_micro") or 0)
+    return out
+
+
 def rows_of(chat) -> list:
-    """The model calls of a notebook's conversations, oldest first."""
+    """The model calls of a notebook's conversations, oldest first. A call made beside them says nothing of what a
+    conversation's next one costs."""
     from plexora.intelligence.loop import usage
 
-    return usage.calls(chat.root / "trace.sqlite")["model"]
+    return [r for r in usage.calls(chat.root / "trace.sqlite")["model"] if r.get("kind") != ASIDE]
 
 
 def _sent(row) -> int:
@@ -152,4 +231,5 @@ class Counted:
         return getattr(self._inner, name)
 
 
-__all__ = ["Counted", "a_move", "a_reading", "fits", "measured", "next_one", "rate", "rows_of", "sending", "size"]
+__all__ = ["ASIDE", "NOTEBOOK", "Counted", "a_move", "a_reading", "ask", "by_conversation", "charged", "fits", "measured", "next_one", "noted",
+           "rate", "rows_of", "sending", "size"]

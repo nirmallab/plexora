@@ -375,9 +375,16 @@ def _card_of(notebook_id):
     return made
 
 
-#: How often one turn's answer may come back to it: for what its steps contradict, and after a second reading (review.py),
-#: again only when the answer then rests on new evidence. The runner allows their sum.
-MENDED, READ = 2, 2
+#: How often one turn's answer may be sent back to be written again, whatever sends it: what its steps contradict (the
+#: answer check) or a second reading (review.py). After that, what is still open is told beside the answer.
+SENT_BACK = 2
+#: How often one turn's answer may be read by a second scientist: once, and once more only after a new step that tested
+#: something (`review.due`, `again`).
+READ = 2
+#: Told before the next message in a conversation whose last request the person stopped: unanswered, it is still the
+#: last thing the model was asked, and it would carry it out.
+STOPPED = ("[The person stopped their last request ({asked}) before it was finished. It is over: do not carry it out or go "
+           "on with it unless this message asks for it.]")
 
 
 def _at_work(notebook_id):
@@ -391,31 +398,37 @@ def _at_work(notebook_id):
 
 def _read_by_another(notebook_id, text, found) -> str | None:
     """A conclusion from new evidence, read by a second scientist: what the writer is told, or None. It may go on
-    investigating; what it concludes stays its own."""
+    investigating; what it concludes stays its own. Read once in a turn, and again only after a new step that tested
+    something. A reading the person stops is dropped: the draft stands."""
     from plexora.intelligence import review as rules
     from plexora.plugins.scimap.server import review
 
     cid, turn = _at_work(notebook_id)
     if turn is None or turn.readings >= READ or not review.on(notebook_id) or not turn.affords_reading():
         return None
-    steps = review.due(notebook_id, text, turn.steps[turn.read_to:], found.get("reach") or ())
+    steps = review.due(notebook_id, text, turn.steps[turn.read_to:], found.get("reach") or (), again=bool(turn.readings))
     if not steps:
         return None
-    asked = next((e.get("text") for e in reversed(_SERVICES[notebook_id].store.events(cid)) if e.get("event") == "user_message"), "")
-    read = review.look(notebook_id, asked, text, steps, [f"\"{d['text']}\" {d['why']}" for d in found.get("doubts") or ()])
+    chat = _SERVICES[notebook_id]
+    asked = next((e.get("text") for e in reversed(chat.store.events(cid)) if e.get("event") == "user_message"), "")
+    audit = [f"\"{d['text']}\" {d['why']}" for d in found.get("doubts") or ()]
+    read = chat.unless_stopped(cid, lambda: review.look(notebook_id, asked, text, steps, audit, conversation=cid))
     if read is None:
         return None
     turn.readings, turn.read_to, turn.reading = turn.readings + 1, len(turn.steps), read
-    turn.charged += read["charged"]
     return rules.note(read, can_run=turn.has_room())
 
 
 def _answer_problem(notebook_id):
     """What an answer meets before it is final, as the runner asks it: a note to go on with, or None. First the audit, by
-    code and free: only what the results contradict comes back. Then a second reading of a conclusion, by a model."""
+    code and free: only what the results contradict comes back. Then a second reading of a conclusion, by a model. The
+    two share one count (`SENT_BACK`): past it nothing is sent back, and nothing is paid to be read."""
     def check(text):
         from plexora.plugins.scimap.server import agentsteps, answercheck
 
+        turn = _at_work(notebook_id)[1]
+        if turn is not None and turn.sent_back >= SENT_BACK:
+            return None
         try:
             facts = agentsteps.outline(notebook_id).get("data")
         except Exception:  # noqa: BLE001 -- checked without what the outline says
@@ -423,14 +436,14 @@ def _answer_problem(notebook_id):
         found = answercheck.after_answer(notebook_id, text, facts)
         # Only what the results show to be wrong is sent back; what could not be settled is told beside the answer.
         doubts = [d for d in (found or {}).get("doubts") or [] if d.get("outcome") == "contradicted"]
-        turn = _at_work(notebook_id)[1]
-        if not doubts or turn is not None and turn.mended >= MENDED:
+        if not doubts:
             note = _read_by_another(notebook_id, text, found or {})
             if note:
+                turn.sent_back += 1
                 _DOUBTED[notebook_id] = [{"text": "", "why": "a second reading asked for more.", "rule": "review"}]
             return note
         if turn is not None:
-            turn.mended += 1
+            turn.sent_back += 1
         _DOUBTED[notebook_id] = doubts[:4]
         said = " ".join(f"\"{d['text']}\": {d['why']}" for d in doubts[:4])
         return ("[Before this answer is shown: the results contradict this in it. " + said + " Find out which of the two is right: "
@@ -463,7 +476,7 @@ def profile(notebook_id=None):
         if "summarize" in known:
             hooks["summarize"] = _card_of(notebook_id)
         if ANSWER_RETRY and "check_answer" in known:
-            hooks["check_answer"], hooks["answer_retries"] = _answer_problem(notebook_id), MENDED + READ
+            hooks["check_answer"], hooks["answer_retries"] = _answer_problem(notebook_id), SENT_BACK
     return ChatProfile(
         prefix=prefix, subagent_brief=subagent_brief, disclosure=DISCLOSURE, turn_task="chat.turn",
         subagent_task="chat.subagent", feature="chat",
@@ -834,7 +847,7 @@ class Turn:
         self.call = 0  # what the last model call cost
         self.running = None
         self.stop_at = None
-        self.mended = self.readings = self.read_to = 0  # how often its answer came back, and the steps read by then
+        self.sent_back = self.readings = self.read_to = 0  # how often its answer came back or was read, and the steps read by then
         self.reading = None  # what the last second reading said (review.py)
         self.scripted = False  # whether the call being made comes from a run_program script
         self.budget = None  # what the whole turn may cost, in micro-USD, counted before each call (`within`)
@@ -906,7 +919,9 @@ class Turn:
         """Gating on the images: what it cost counts for this turn, the wait for it does not."""
         spent = (outcome.get("result") or {}).get("credits") if outcome.get("ok") else None
         if spent:
-            self.charged += int(float(spent) * CREDIT_MICRO)
+            from plexora.plugins.scimap.server import spending
+
+            spending.noted(self.chat.notebook_id, int(float(spent) * CREDIT_MICRO), "gating", conversation=self.cid, turn=self.chat)
             self.started += seconds
 
     def placed(self, arguments) -> dict:
@@ -1069,10 +1084,28 @@ def _service_class():
                 return given
 
             def held(text):
-                spent_up = any(turn.last and self.running(cid) for cid, turn in list(self._turns.items()))
-                return None if spent_up or executes(self.notebook_id) else check(text)
+                # Nor after Stop: nothing paid starts then, and the answer that is there stands.
+                over = any((turn.last or self.stopped(cid)) and self.running(cid) for cid, turn in list(self._turns.items()))
+                return None if over or executes(self.notebook_id) else check(text)
 
             return dataclasses.replace(given, check_answer=held)
+
+        def stopped(self, cid) -> bool:
+            """Whether the person stopped the turn under way, or the one that ended last."""
+            return bool(self.store.control(cid).get("stopped"))
+
+        def unless_stopped(self, cid, work):
+            """What `work()` returns, or None as soon as the person stops the turn: a paid call made for an answer (a
+            second reading) must not hold Stop up. The call itself cannot be taken back: it ends by itself, and what it
+            was charged is in the ledger."""
+            box = {}
+            thread = threading.Thread(target=lambda: box.update(made=work()), name=f"scimap-aside-{cid}", daemon=True)
+            thread.start()
+            while thread.is_alive():
+                thread.join(0.1)
+                if self.stopped(cid):
+                    return None
+            return None if self.stopped(cid) else box.get("made")
 
         def note(self, conversation_id, text):
             """A note for the model's next turn, once: one still waiting is not queued again."""
@@ -1283,18 +1316,22 @@ def _service_class():
 
         def spent(self, cid) -> dict:
             """AI credits used by the message being answered and by the whole conversation so far, and what is left
-            where the last answer told it. Numbers only: the assistant is asked what the work cost."""
-            from plexora.plugins.scimap.server import credits
+            where the last answer told it. Numbers only: the assistant is asked what the work cost. The conversation's
+            is read from the notebook's ledger (spending.py): every call made for it, whatever made it. A call is
+            charged when it ends, so the one that asks is not in them yet."""
+            from plexora.plugins.scimap.server import credits, spending
 
             turn = self.turn(cid)
             try:
-                whole = int((self.runner(cid).record or {}).get("charged_micro") or 0)
+                whole = spending.charged(self.notebook_id, conversation=cid)
             except Exception:  # noqa: BLE001 -- a conversation with no call yet
                 whole = 0
             account = (credits._read.get("body") or {}).get("account") or {}  # noqa: SLF001
             left = account.get("available_micro")
+            now = {"not_counted_yet": "the call being made" + (f", about {turn.call / CREDIT_MICRO:.1f}" if turn.call else "")} \
+                if self.running(cid) else {}
             return {"this_message": round(turn.charged / CREDIT_MICRO, 1),
-                    "this_conversation": round(max(whole, turn.charged) / CREDIT_MICRO, 1),
+                    "this_conversation": round(max(whole, turn.charged) / CREDIT_MICRO, 1), **now,
                     **({"balance": round(int(left) / CREDIT_MICRO, 1)} if left is not None else {})}
 
         def _heard(self, cid, event):
@@ -1306,7 +1343,11 @@ def _service_class():
                 credits.refused(event.get("reason"))
             if event.get("event") == "error" and event.get("code") == "rate_limited":
                 credits.refused("rate_limited", event.get("retry_after"))  # the ring reads the limit, not "offline"
-            if event.get("event") == "usage":
+            if event.get("event") == "usage" and event.get("aside"):
+                # A call made beside the conversation's own in this turn (spending.noted): it counts for the turn.
+                if self._turns.get(cid) is not None:
+                    self._turns[cid].charged += int(event.get("charged_micro") or 0)
+            elif event.get("event") == "usage":
                 credits.spent(event.get("balance_micro"))
                 told = None if event.get("agent") else self._telling.pop(cid, None)
                 if told:
@@ -1320,6 +1361,9 @@ def _service_class():
             if event.get("event") == "done":
                 if not executes(self.notebook_id):
                     self._checked(cid, event.get("text"))
+                if not event.get("agent") and self.stopped(cid):
+                    # Stopped while its answer was being read a second time: the answer stands, and the page says it.
+                    self.store.append_event(cid, {"event": "stopped"})
             if event.get("event") == "revising" and not event.get("agent"):
                 # The first answer did not hold to its steps: the page sets it aside, saying why.
                 doubts = _DOUBTED.pop(self.notebook_id, [])
@@ -1347,10 +1391,25 @@ def _service_class():
 
                     learning.note_turn(self.notebook_id, self, cid, held)  # the study's ledger; never raises
                 self._looked(cid)
-                from plexora.plugins.scimap.server import ideas
+                from plexora.plugins.scimap.server import ideas, runs
 
+                by_person = self.stopped(cid)
+                if by_person and event.get("state") == "stopped":
+                    self._stopped_request(cid)
                 if not executes(self.notebook_id):
-                    ideas.after_turn(self.notebook_id)
+                    ideas.after_turn(self.notebook_id, stopped=by_person or event.get("state") == "stopped",
+                                     steps=len(held.steps) if held is not None else 0, conversation=cid,
+                                     by_run=self._origin(cid) == runs.ORIGIN)
+
+        def _origin(self, cid):
+            """Who began the conversation's last turn: None for a person."""
+            return next((e.get("origin") for e in reversed(self.store.events(cid)) if e.get("event") == "anchor"), None)
+
+        def _stopped_request(self, cid):
+            """The person stopped a request before it was answered: the next message says so (`STOPPED`)."""
+            asked = next((e.get("text") for e in reversed(self.store.events(cid)) if e.get("event") == "user_message"), "")
+            words = " ".join(str(asked or "").split())
+            self.note(cid, STOPPED.format(asked=json.dumps(words[:300] + ("…" if len(words) > 300 else ""), ensure_ascii=False)))
 
         def _asked(self, cid, event):
             """A task left for the person (`scimap_ask_person`): the conversation names it, so the page shows it there."""

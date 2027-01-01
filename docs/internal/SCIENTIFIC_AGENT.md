@@ -30,7 +30,9 @@ One loop serves a person's message and a background run (`spatialagents.runner._
    (`intelligence/review.py`, `server/review.py`). It names what would change the conclusion and the analysis that
    would show it. The writer runs that, or says why it does not matter.
 5. **Go on or finish.** The loop reopens after steps 3 and 4: the model may run more analyses before the answer is
-   final. Limits: `MENDED` and `READ` in `assistant.py`.
+   final. An answer is sent back twice a turn at most, whatever sends it (`SENT_BACK` in
+   `assistant.py`), and read a second time only after a new step that tested something (`READ`); what is still open
+   after that is shown beside the answer.
 
 ### A run
 

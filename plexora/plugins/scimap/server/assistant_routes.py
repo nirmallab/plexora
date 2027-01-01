@@ -84,17 +84,29 @@ def _chat(notebook_id):
     return assistant.service(notebook_id)
 
 
-def _costs(chat) -> list:
+def _charged(chat) -> dict:
+    """What each conversation was charged, from the notebook's ledger (spending.py): its second readings and the
+    Ideas that followed it included."""
+    from plexora.plugins.scimap.server import spending
+
+    try:
+        return spending.by_conversation(chat.notebook_id)
+    except Exception:  # noqa: BLE001 -- the ring still shows the balance
+        return {}
+
+
+def _costs(chat, charged) -> list:
     """What this notebook's recent questions cost, newest first."""
-    return [int(r.get("charged_micro") or 0) // max(1, int(r.get("turns") or 1))
-            for r in chat.store.list(limit=12) if r.get("charged_micro")]
+    return [charged[r["session_id"]] // max(1, int(r.get("turns") or 1))
+            for r in chat.store.list(limit=12) if charged.get(r["session_id"])]
 
 
 def _credits(chat, refresh=False) -> dict:
-    said = credits.state(assistant._GATEWAY, refresh=refresh, turns=_costs(chat))  # noqa: SLF001
+    charged = _charged(chat)
+    said = credits.state(assistant._GATEWAY, refresh=refresh, turns=_costs(chat, charged))  # noqa: SLF001
     said["recent"] = [{"title": r.get("title") or "Untitled", "at": r.get("updated_at") or r.get("created_at"),
-                       "credits": round(int(r.get("charged_micro") or 0) / credits.CREDIT_MICRO, 1)}
-                      for r in chat.store.list(limit=6) if r.get("charged_micro")]
+                       "credits": round(charged[r["session_id"]] / credits.CREDIT_MICRO, 1)}
+                      for r in chat.store.list(limit=6) if charged.get(r["session_id"])]
     return said
 
 

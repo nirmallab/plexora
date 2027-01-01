@@ -69,4 +69,4 @@ def test_a_reading_that_fails_holds_nothing_back(world, brain, monkeypatch):  # 
     monkeypatch.setattr(review, "_ask", lambda *a: (_ for _ in ()).throw(RuntimeError("no answer")))
     said = world.settled(world.ask(ASK))
     assert "revising" not in kinds(said) and "error" not in kinds(said)
-    assert assistant.profile(world.id).answer_retries == assistant.MENDED + assistant.READ
+    assert assistant.profile(world.id).answer_retries == assistant.SENT_BACK

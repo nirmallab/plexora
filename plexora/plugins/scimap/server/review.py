@@ -1,6 +1,7 @@
 """A conclusion read by a second scientist before the person sees it (`plexora.intelligence.review`), and answered by going on.
 
     due(notebook_id, text, made, reach)     the steps the draft concludes from, when there is a conclusion to read; else []
+                                            (`again`: a second time in a turn, only after a new step that tested something)
     look(notebook_id, asked, text, ...)     one call: `{points, left_out, steps, credits}`; None when it could not be made
     keep(notebook_id, found, made)          what became of each point once the final answer is there
     open_points(notebook_id)                the ones nobody has settled, for the outline: later turns know of them
@@ -53,8 +54,10 @@ def _tested(notebook_id) -> set:
     return {s["cell_id"] for q in questions.ledger(notebook_id)["questions"] for h in q["hypotheses"] for s in h["steps"]}
 
 
-def due(notebook_id, text, made, reach=()) -> list:
-    """The step numbers behind a conclusion the draft draws from new evidence. `made`: the steps of this turn."""
+def due(notebook_id, text, made, reach=(), again=False) -> list:
+    """The step numbers behind a conclusion the draft draws from new evidence. `made`: the steps of this turn, or with
+    `again` the ones made since this turn's answer was last read: it is read a second time only when one of them
+    tested something."""
     from plexora.plugins.scimap.server import agentsteps, answercheck, store
 
     cells = store.load(notebook_id)["cells"]
@@ -68,7 +71,7 @@ def due(notebook_id, text, made, reach=()) -> list:
         cell = cells[n - 1]
         if cell["id"] not in (made or ()):
             continue
-        if n in reach or cell["id"] in tested or cell.get("tool") == "python":
+        if cell["id"] in tested or not again and (n in reach or cell.get("tool") == "python"):
             return behind
         try:
             if agentsteps.digest(notebook_id, cell["id"]).get("tested_between_samples"):
@@ -94,22 +97,25 @@ def material(notebook_id, asked, text, steps, audit=()) -> tuple:
              "results": results, **({"not_found_by_code": list(audit)} if audit else {})}, list(outline.get("ready") or ()))
 
 
-def _ask(notebook_id, packet) -> tuple:
-    from plexora.plugins.scimap.server import ideas
+def _ask(notebook_id, packet, conversation=None) -> tuple:
+    """The reading's one call, written to the notebook's ledger under the conversation it reads for."""
+    from plexora.plugins.scimap.server import assistant, ideas
 
-    calls = ideas._Calls(notebook_id, int(time.time() * 1000))  # noqa: SLF001
+    # In a turn: what it costs is the turn's too.
+    calls = ideas._Calls(notebook_id, int(time.time() * 1000), conversation,  # noqa: SLF001
+                         assistant._SERVICES.get(notebook_id) if conversation else None)  # noqa: SLF001
     said = calls.ask(packet["task"], packet["system"], packet["user"], packet["schema"], packet["max_tokens"],
                      capability="text_reasoning")
     return said, calls.charged
 
 
-def look(notebook_id, asked, text, steps, audit=(), ask=None) -> dict | None:
+def look(notebook_id, asked, text, steps, audit=(), ask=None, conversation=None) -> dict | None:
     """The draft read once. A reading that cannot be made never holds an answer back."""
     from plexora.intelligence import review
 
     try:
         seen, tools = material(notebook_id, asked, text, steps, audit)
-        answer, charged = (ask or _ask)(notebook_id, review.packet(seen, tools))
+        answer, charged = (ask or _ask)(notebook_id, review.packet(seen, tools), conversation)
         found = review.accept(answer, steps=_numbers(notebook_id).values(), tools=tools)
     except Exception:  # noqa: BLE001
         log.warning("a conclusion was not read before it was final", exc_info=True)

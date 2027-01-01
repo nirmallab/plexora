@@ -294,8 +294,9 @@ def shared_for(notebook_id) -> list:
 
 
 def usage(notebook_id, conversation=None) -> dict:
-    """What the study's moves cost, by role and by kind, from the ledger; and what this notebook's conversations
-    cost by role, from their trace (calls the ledger has no move for included, the reviewer's and the reader's)."""
+    """The study's moves, by role and by kind, from its ledger of moves; and what this notebook was charged, in all
+    and by role, from its ledger of model calls (`totals.credits`, `calls`): every call, the reviewer's, the reader's
+    and the ones no move stands for included."""
     from plexora.intelligence.loop import ledger
     from plexora.intelligence.loop import usage as _usage
 
@@ -303,7 +304,23 @@ def usage(notebook_id, conversation=None) -> dict:
     moves = ledger.moves(held, conversation=conversation) if held is not None else []
     path = _trace(notebook_id)
     calls = _usage.summary(path, conversation=conversation) if path is not None else None
-    return {"totals": ledger.totals(moves), "moves": moves[-MOST_MOVES:], "calls": calls}
+    return {"totals": _as_charged(ledger.totals(moves), calls), "moves": moves[-MOST_MOVES:], "calls": calls}
+
+
+def _as_charged(totals, calls) -> dict:
+    """The moves' totals with the credits and calls the notebook's ledger of model calls holds (spending.py): a move
+    knows its turn's own calls, and the ledger every call the gateway charged, a round of Ideas among them. One number
+    is shown everywhere. Credits by kind of move are left out: no move stands for the calls made outside one."""
+    if not calls:
+        return totals
+    out = {**totals, "credits": round(calls["credits"], 4), "calls": calls["calls"],
+           "by_role": {k: dict(v) for k, v in totals["by_role"].items()},
+           "by_kind": {k: {f: n for f, n in v.items() if f != "credits"} for k, v in totals["by_kind"].items()}}
+    for role in {*out["by_role"], *calls["by_role"]}:
+        paid = calls["by_role"].get(role) or {"credits": 0.0, "calls": 0}
+        into = out["by_role"].setdefault(role, {"moves": 0})
+        into.update(credits=round(paid["credits"], 4), calls=paid["calls"])
+    return out
 
 
 

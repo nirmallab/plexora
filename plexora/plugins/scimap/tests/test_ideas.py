@@ -216,7 +216,7 @@ class _Scripted:
     replies: list = []
     asked: list = []
 
-    def __init__(self, notebook_id, stamp):
+    def __init__(self, notebook_id, stamp, conversation=None):
         self.n, self.charged, self.served = 0, 0, []
 
     def ask(self, task, system, prompt, schema_, max_tokens, capability="text_routine"):
