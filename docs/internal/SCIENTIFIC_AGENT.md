@@ -1,0 +1,120 @@
+# The assistant as a scientific agent
+
+Branch `feature/scientific-agent`, 2026-12-31. This note says how the intelligence works after the refactor, what each
+hardcoded rule became, and how to extend it without adding rules.
+
+## The principle
+
+Code checks what can be checked. The model judges everything else.
+
+- **Code owns facts:** numbers, direction of a difference, whether a test ran, data integrity, provenance, budgets,
+  permissions.
+- **The model owns science:** what to run next, what a result means, what confounds it, how sure to be, when the work
+  is done.
+- **A failed check is feedback.** It goes back to the model as something to look into. It never deletes evidence or
+  rewrites an answer by itself.
+- **A failure seen once is never answered with a rule for that case.** Make the evidence visible in a tool's reply, or
+  improve a principle in `assistant.WORK`.
+
+## The loop
+
+One loop serves a person's message and a background run (`spatialagents.runner._loop`, hooks in
+`plugins/scimap/server/assistant.py`).
+
+1. **Reason and act.** The model picks tools freely. Nothing fixes the method or the order.
+2. **Observe.** Each tool reply states facts: what was found, over how many samples, what the design cannot separate,
+   what the second look noticed. No reply tells the model how to word its answer.
+3. **Verify (code, free).** `answercheck.check` audits the draft. Only what the results contradict comes back, with an
+   invitation to find out which side is right.
+4. **Review (model).** A conclusion drawn from new evidence is read by a second scientist who did not write it
+   (`intelligence/review.py`, `server/review.py`). It names what would change the conclusion and the analysis that
+   would show it. The writer runs that, or says why it does not matter.
+5. **Go on or finish.** The loop reopens after steps 3 and 4: the model may run more analyses before the answer is
+   final. Limits: `MENDED` and `READ` in `assistant.py`.
+
+### A run
+
+A run (`server/runs.py`) is the same loop, repeated in stretches.
+
+- The model is told the objective, where each question stands, what the record shows as open and what is left to spend.
+- It decides what to do. It goes on for as long as its answer ends with `[next] ...`, and ends the run by leaving that
+  out.
+- Code does only what needs no judgment: it reruns outdated steps and runs tests already written down (free), holds
+  the budget and permissions, and stops a run whose last two stretches left nothing behind.
+- A result code made is always read by the model before a run ends.
+
+## What the model can see
+
+| Source | Where |
+|---|---|
+| Shared evidence and results | the notebook's steps, `scimap_read_notebook`, the outline |
+| Execution history | the outline, the study card (`intelligence/context/cards.py`), what was tried |
+| Scientific knowledge | paper search, marker graph, SCIMAP Pro skills |
+| Persistent memory | the study record, lessons, `scimap_write_down` |
+| Open doubts | `noticed` (second look), `not_settled` (review points nobody settled) |
+
+## What code still decides, and why
+
+| Kept | Why it is not a judgment |
+|---|---|
+| A number must be in the evidence (unresolved, never blocks) | read off the result |
+| A direction told backwards (sent back) | read off the result |
+| Significance where nothing was tested (sent back) | whether a test ran is a fact |
+| A claim said to hold above its ceiling (sent back) | the ceiling is the owner's decision |
+| An open doubt about labels or gates keeps a claim at "Weak" | data integrity |
+| An untested premise keeps its conclusion at "Weak" | logic |
+| Too few samples per arm gives "Too little data" | the test cannot run |
+| A test counts only if written down before it ran | provenance |
+| Budgets, permissions, what needs a yes | safety and cost |
+
+The ceiling is one-way. The model may say less than the page's word, with a reason, and never more.
+
+## What changed, by rule
+
+| Before | Now |
+|---|---|
+| Code picked every move of a run and told the model what to do | The model leads; the agenda is information |
+| A run stopped when no claim's word moved, even with new steps | New steps count as progress; the model says when it is done |
+| "Mend this and only this. Run nothing new." | A contradiction is investigated before the answer is given again |
+| Regex rules for cause, comparison, under-claiming, missing warnings | Gone. The reviewer reads such drafts (`reach`) |
+| A critic with a fixed brief and a list of rivals | A reviewer with general questions; no checklist of what goes wrong |
+| Any untested rival capped a claim at "Weak" | A rival is named with the claim and lowers nothing |
+| 25 house rules mixing method, markers and past failures | `WORK` (how to work) and `TOOLS` (what the tools do) |
+| A script was refused until it named the closest analysis | It runs; the reply lists analyses that do the same |
+| "Open the answer with that", "Nothing can be concluded" | The fact is stated; the wording is the model's |
+| Adjusted p hidden under 6 samples, "a trend" forced | Shown, with how little stands behind it |
+| A hypothesis guessed from the words of a question | Only the model states a hypothesis, before a run |
+| Forced verdict agreement ("the answer agrees with them") | The verdict is the most the evidence carries |
+
+A test in `test_assistant.py` fails if `WORK` names a method, a marker or a way data goes wrong.
+
+## Extending it
+
+- **A new kind of analysis:** add the tool and its card. Do not add a rule about when to use it.
+- **A new way data goes wrong:** make a tool reply show the evidence (a count, a table, a noticed doubt). Do not
+  tell the model what to conclude.
+- **A new deterministic check:** only if the property is objectively testable. Decide whether it is `contradicted`
+  or `unresolved`. Contradicted needs proof in the results.
+- **A new scientific domain:** knowledge goes in skills, the marker graph or lessons. The loop does not change.
+
+## Not done
+
+- Route-level silent re-routing (`agentsteps._compares_parts`, `inside_images`) still rewrites some calls; it now says
+  so in `read_as`.
+- `headlines.py` wording for "too few to test" was not reviewed.
+- `intelligence/claims/gate.py` and `record/planner.py` look unused and were left in place.
+- The generalized stress test (unseen composed faults, reviewer on against off) is specified but not yet run.
+
+## Execution mode
+
+A setting of the assistant (Settings, per notebook; `assistant.WORK_MODES`), apart from how much it asks first
+(Auto, Co-working, Manual, Plan). Intelligence mode is the default and is everything above. In Execution mode the
+assistant works out the steps a request takes and runs them, and the person reads the results:
+
+- a finished analysis tells the model only that it is there (`assistant.made_only`), so no result is read back;
+- each message carries `JUST_RUN` in place of `BRIEFLY`: one line of reply, no `[next]`;
+- the answer is not checked, marked or read by the second scientist;
+- Ideas does not start after a turn, and the jobs in `jobs.AI_JOBS` are off.
+
+A step that fails is told whole, so it can be mended. A message that itself asks what a result shows is answered.
+What it saves has not been measured on real calls yet: no number goes on the page until it has.

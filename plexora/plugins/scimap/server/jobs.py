@@ -49,6 +49,8 @@ JOBS = (
     ("public", "Look for public data that could test a question", "Search is free", "Comes with public data"),
 )
 NAMES = {k: name for k, name, _c, _w in JOBS}
+#: The jobs in which the assistant works by itself: none runs in execution mode (`assistant.WORK_MODES`).
+AI_JOBS = ("pick_up", "open_questions", "papers")
 #: Whether jobs run before anybody switched one: the master switch and each job's own (the critic's is its own).
 ON_AT_FIRST = True
 LIMIT = 100
@@ -175,6 +177,10 @@ def month_left() -> float:
 
 def on(notebook_id, job) -> bool:
     """Whether `job` may run for this notebook's study: its switch and the master switch."""
+    from plexora.plugins.scimap.server import assistant
+
+    if job in AI_JOBS and assistant.executes(notebook_id):
+        return False  # execution mode: the assistant does what it is asked, and nothing by itself
     study_id = _study(notebook_id)
     if study_id is None:
         return job in ("keep_going", "pick_up")  # what a run did before there were switches

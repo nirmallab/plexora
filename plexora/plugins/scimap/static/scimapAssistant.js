@@ -1562,7 +1562,7 @@ window.ScimapAssistant = (function () {
             const item = ([id, label, , what]) => ({ label, icon: id === now ? "check" : null, current: id === now, title: what,
                 onSelect: () => this.configure({ mode: id }) });
             this.ws.menu(anchor, [{ label: "Before it asks you", heading: true }, ...MODES.slice(0, 3).map(item), { sep: true }, item(MODES[3]),
-                { sep: true }, { label: "Limits and instructions…", onSelect: () => this.settings() }]);
+                { sep: true }, { label: "Settings…", onSelect: () => this.settings() }]);
         }
 
         /** How to use it: one example, from the question to the answer. */
@@ -1612,9 +1612,24 @@ window.ScimapAssistant = (function () {
             const look = this.state.lookups || {};
             const online = h("input", { type: "checkbox", checked: look.on || null, disabled: look.can_change ? null : true });
             const commands = h("input", { type: "checkbox", checked: s.commands || null });
+            // How it works, apart from how much it asks first: it thinks about what it runs, or it only runs.
+            let work = s.work === "execution" ? "execution" : "intelligence";
+            const ways = [["intelligence", "brain", "Intelligence mode", "Runs, interprets, and critically evaluates results.", "Default"],
+                ["execution", "playCircle", "Execution mode", "Runs requested analyses without interpreting results. Uses fewer AI credits."]];
+            const picks = ways.map(([key, glyph, name, says, badge]) => h("button.sm-as-way", { type: "button", role: "radio", "data-way": key,
+                onclick: () => { work = key; mark(); } }, h("span.sm-as-way-icon", null, icon(glyph)),
+            h("span.sm-as-way-text", null, h("strong", null, name, badge ? h("span.sm-as-way-badge", null, badge) : null), h("small", null, says)),
+            h("span.sm-as-way-dot", { "aria-hidden": "true" })));
+            const mark = () => picks.forEach((node) => {
+                const on = node.dataset.way === work;
+                node.classList.toggle("is-on", on);
+                node.setAttribute("aria-checked", on ? "true" : "false");
+            });
+            mark();
             this.ws.dialog((close) => [
-                h("div.sm-dialog-head", null, h("div", null, h("h1", null, "Limits and instructions"), h("p", null, "For this notebook.")), iconButton("x", "Close", close)),
-                h("div.sm-dialog-body", null, h("strong.sm-as-set-title", null, "One message may use"),
+                h("div.sm-dialog-head", null, h("div", null, h("h1", null, "Settings"), h("p", null, "For this notebook.")), iconButton("x", "Close", close)),
+                h("div.sm-dialog-body", null, h("div.sm-as-ways", { role: "radiogroup", "aria-label": "How it works" }, picks),
+                    h("strong.sm-as-set-title", null, "One message may use"),
                     h("div.sm-as-limits", null, field("steps", "Steps"), field("plots", "Open plots"), field("minutes", "Time", "min"), field("credits", "Credits")),
                     h("strong.sm-as-set-title", null, "Always keep in mind"), words,
                     h("label.sm-as-online", null, online, h("span", null, h("strong", null, "Look things up online"),
@@ -1626,7 +1641,7 @@ window.ScimapAssistant = (function () {
                     const limits = {};
                     Object.entries(inputs).forEach(([k, node]) => { limits[k] = Number(node.value) || 0; });
                     close();
-                    await this.configure({ limits, instructions: words.value, commands: commands.checked, ...(online.checked !== Boolean(look.on) ? { lookups: online.checked } : {}) });
+                    await this.configure({ work, limits, instructions: words.value, commands: commands.checked, ...(online.checked !== Boolean(look.on) ? { lookups: online.checked } : {}) });
                 } })),
             ], { width: 520 });
         }

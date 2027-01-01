@@ -104,3 +104,9 @@ three seeds.
 Public data (find and get), the index across studies, the dossier and study export, usage counts and the trace
 switch, Data Library, private copies. Four background jobs are switches that say "comes with…": read new files,
 re-rate, lessons, public data.
+
+## 2026-12-31: the critic became a reviewer
+
+The critic (fixed brief, gates, list of rivals) is removed. A conclusion is now read by a second scientist before it is
+final, and the assistant leads its own runs. See `SCIENTIFIC_AGENT.md`. The reviewer uses the gateway task `chat.critic`.
+Mentions of the critic above describe what was built before that.

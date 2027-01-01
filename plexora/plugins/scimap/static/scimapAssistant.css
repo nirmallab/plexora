@@ -602,6 +602,20 @@ a.sm-as-cite.is-source:hover { background: #eef2f7; }
 
 /* -- limits and instructions ---------------------------------------------------------------------- */
 
+.sm-as-ways { border: 1px solid var(--border-color, #d9dee7); border-radius: 12px; margin-bottom: 18px; overflow: hidden; }
+.sm-as-way { align-items: center; background: none; border: 0; cursor: pointer; display: flex; font: inherit; gap: 14px; padding: 14px 16px; text-align: left; width: 100%; }
+.sm-as-way + .sm-as-way { border-top: 1px solid var(--border-color, #d9dee7); }
+.sm-as-way:hover { background: var(--sm-press, rgba(0, 0, 0, 0.03)); }
+.sm-as-way:focus-visible { outline: 2px solid var(--sm-primary, #2b324b); outline-offset: -2px; }
+.sm-as-way-icon { align-items: center; background: var(--sm-press, rgba(0, 0, 0, 0.05)); border-radius: 10px; color: var(--text-secondary); display: flex; flex: none; height: 38px; justify-content: center; width: 38px; }
+.sm-as-way-icon .sm-ic { height: 20px; width: 20px; }
+.sm-as-way.is-on .sm-as-way-icon { background: var(--sm-primary, #2b324b); color: #fff; }
+.sm-as-way-text { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+.sm-as-way-text strong { align-items: center; color: var(--sm-ink); display: flex; font-size: 13.5px; font-weight: 600; gap: 8px; }
+.sm-as-way-text small { color: var(--text-secondary); font-size: 12px; line-height: 17px; }
+.sm-as-way-badge { background: var(--sm-press, rgba(0, 0, 0, 0.06)); border-radius: 999px; color: var(--text-secondary); font-size: 10.5px; font-weight: 600; padding: 1px 8px; }
+.sm-as-way-dot { border: 1.5px solid #aab3c2; border-radius: 50%; flex: none; height: 16px; width: 16px; }
+.sm-as-way.is-on .sm-as-way-dot { border: 5px solid var(--sm-primary, #2b324b); }
 .sm-as-set-title { color: var(--sm-ink); display: block; font-size: 13px; font-weight: 600; margin: 4px 0 8px; }
 .sm-as-limits { display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 18px; }
 .sm-as-limit { color: var(--text-secondary); display: flex; flex-direction: column; font-size: 12px; gap: 5px; }

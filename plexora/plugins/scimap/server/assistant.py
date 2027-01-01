@@ -45,6 +45,36 @@ LIMITS = {"steps": 40, "plots": 6, "credits": 0, "minutes": 30}
 #: The most each limit can be set to; 0 credits is "no limit of its own" (the wallet's still holds).
 LIMIT_RANGE = {"steps": (1, 60), "plots": (0, 40), "credits": (0, 2000), "minutes": (1, 120)}
 MODES = ("auto", "cowork", "manual", "plan")
+#: What the assistant does with a request, apart from how much it asks first (`MODES`). Intelligence mode: it runs,
+#: reads, interprets and questions its results. Execution mode: it works out the steps and runs them, and the person reads
+#: the results; nothing is read back, explained, reviewed or done in the background, so a message costs little.
+WORK_MODES = ("intelligence", "execution")
+#: What a finished analysis tells the assistant in execution mode: that it is there, and what later steps name.
+MADE = ("status", "step", "cell_id", "tool", "name", "saved_as", "made", "reused", "not_tested", "read_as", "cells_named")
+#: Said with every message in execution mode, in place of `BRIEFLY`.
+JUST_RUN = ("[Execution mode. The person reads the results themselves: work out the steps this takes, run them, and reply "
+            "in one line with what was made (\"Done: steps 4 to 6.\"). A finished step tells you only that it is there. Do "
+            "not read, interpret or check results, offer nothing further and write no [next] line. Mend a step that fails. "
+            "Only when the message itself asks what a result shows, read that step and say it in a few sentences.]")
+
+
+def executes(notebook_id) -> bool:
+    """Whether this notebook's assistant only runs what it is asked (execution mode)."""
+    from plexora.plugins.scimap.server import store
+
+    return (store.get_meta(notebook_id, META_KEY, None) or {}).get("work") == "execution"
+
+
+def made_only(outcome):
+    """A tool's reply without what the analysis found, for execution mode. What did not finish is told whole."""
+    result = outcome.get("result") if isinstance(outcome, dict) and outcome.get("ok") else None
+    if not isinstance(result, dict) or result.get("status") != "done":
+        return outcome
+    kept = {k: result[k] for k in MADE if result.get(k) is not None}
+    beside = result.get("comparison")
+    if isinstance(beside, dict):
+        kept["comparison"] = {k: beside[k] for k in MADE if beside.get(k) is not None}
+    return {**outcome, "result": kept}
 CREDIT_MICRO = 10_000
 META_KEY = "assistant"
 #: What running a step writes, in place of the note the tools carry for other clients.
@@ -659,6 +689,8 @@ def _backend_class():
             there = self._there(tool)
             if there:
                 told = self.chat.turn(self.cid).again(tool, there.invoke(tool, arguments, policy=policy, approved=approved))
+                if tool == "scimap_analyze" and executes(self.chat.notebook_id):
+                    return made_only(told)
                 answercheck.given(self.chat.notebook_id, told)
                 return told
             try:
@@ -968,6 +1000,10 @@ def _store_class():
                 said = str(event.get("text") or "")
                 text, following = parted(said)
                 event = {**event, "text": text, **({"next": following} if following else {"goes_on": True} if NEXT.search(said) else {})}
+            if event.get("event") in ("error", "paused"):
+                from plexora.plugins.scimap.server import credits
+
+                event = credits.plainly(event)
             numbered = super().append_event(conversation_id, event)
             if self.heard is not None:
                 self.heard(conversation_id, numbered)
@@ -1019,7 +1055,7 @@ def _service_class():
 
             def held(text):
                 spent_up = any(turn.last and self.running(cid) for cid, turn in list(self._turns.items()))
-                return None if spent_up else check(text)
+                return None if spent_up or executes(self.notebook_id) else check(text)
 
             return dataclasses.replace(given, check_answer=held)
 
@@ -1125,7 +1161,7 @@ def _service_class():
                                           **({"about": about} if about else {}),
                                           **({"origin": origin} if origin else {}), **({"said": said} if said else {}),
                                           **({"question": question} if question else {})})
-            self.note(cid, runs.BRIEFLY if origin == runs.ORIGIN else BRIEFLY)
+            self.note(cid, runs.BRIEFLY if origin == runs.ORIGIN else JUST_RUN if executes(self.notebook_id) else BRIEFLY)
             sent = self.send(cid, text, images, policy=policy)
             if not alone:
                 self._remember(current=cid)
@@ -1251,7 +1287,8 @@ def _service_class():
             if event.get("event") in ("text", "done"):
                 self._cited(cid, event.get("text"))
             if event.get("event") == "done":
-                self._checked(cid, event.get("text"))
+                if not executes(self.notebook_id):
+                    self._checked(cid, event.get("text"))
             if event.get("event") == "revising" and not event.get("agent"):
                 # The first answer did not hold to its steps: the page sets it aside, saying why.
                 doubts = _DOUBTED.pop(self.notebook_id, [])
@@ -1281,7 +1318,8 @@ def _service_class():
                 self._looked(cid)
                 from plexora.plugins.scimap.server import ideas
 
-                ideas.after_turn(self.notebook_id)
+                if not executes(self.notebook_id):
+                    ideas.after_turn(self.notebook_id)
 
         def _asked(self, cid, event):
             """A task left for the person (`scimap_ask_person`): the conversation names it, so the page shows it there."""
@@ -1380,6 +1418,7 @@ def _service_class():
             return {"mode": kept.get("mode") if kept.get("mode") in MODES else usual,
                     "limits": {**LIMITS, **{k: v for k, v in (kept.get("limits") or {}).items() if k in LIMITS}},
                     "commands": kept.get("commands") is not False,
+                    "work": kept.get("work") if kept.get("work") in WORK_MODES else WORK_MODES[0],
                     "instructions": str(kept.get("instructions") or ""), "current": kept.get("current")}
 
         def _remember(self, **fields):
@@ -1393,6 +1432,10 @@ def _service_class():
                 if given["mode"] not in MODES:
                     raise RunError("invalid_input", f"The mode is one of {', '.join(MODES)}.")
                 fields["mode"] = given["mode"]
+            if "work" in given:
+                if given["work"] not in WORK_MODES:
+                    raise RunError("invalid_input", f"It works in {' or '.join(WORK_MODES)} mode.")
+                fields["work"] = given["work"]
             if "instructions" in given:
                 fields["instructions"] = str(given["instructions"] or "")[:4000]
             if "commands" in given:
