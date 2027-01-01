@@ -1459,6 +1459,8 @@ def _service_class():
             if event.get("event") in ("text", "done"):
                 self._cited(cid, event.get("text"))
             if event.get("event") == "done":
+                if not event.get("agent"):
+                    self._tested(cid, event.get("text"))
                 if not executes(self.notebook_id):
                     self._checked(cid, event.get("text"))
                 if not event.get("agent") and self.stopped(cid):
@@ -1552,6 +1554,26 @@ def _service_class():
             steps = {str(n): cells[n - 1]["id"] for n in sorted(numbers) if 1 <= n <= len(cells)}
             if steps:
                 self.store.append_event(cid, {"event": "cites", "steps": steps})
+
+        def _tested(self, cid, text):
+            """How each tested step behind the answer was tested, written by code (howtested.py) and kept under it:
+            the steps it cites, and in execution mode, where the closing line names steps without citing them, the
+            steps the turn made."""
+            from plexora.plugins.scimap.server import howtested, store
+
+            try:
+                cells = store.load(self.notebook_id)["cells"]
+                numbers = {int(n) for found in CITED.findall(str(text or "")) for n in re.findall(r"\d+", found)}
+                ids = [cells[n - 1]["id"] for n in sorted(numbers) if 1 <= n <= len(cells)]
+                held = self._turns.get(cid)
+                if executes(self.notebook_id) and held is not None:
+                    ids += [c for c in held.steps if c not in ids]
+                found = howtested.for_cells(self.notebook_id, ids)
+            except Exception:  # noqa: BLE001 -- an answer never fails for want of it
+                log.debug("how the steps were tested could not be read", exc_info=True)
+                return
+            if found:
+                self.store.append_event(cid, {"event": "tested", "steps": found})
 
         def _checked(self, cid, text):
             """The finished answer held to its steps (answercheck.py): what each sentence is, kept beside it, and what

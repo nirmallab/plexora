@@ -496,7 +496,7 @@ TOOLS = {
                    _f("pair", "Paired by", "column", None, role="samples", optional=True, placeholder="None",
                       group="advanced",
                       help="A column naming the pairs, such as a patient seen before and after. Two groups only."),
-                   _f("adjust", "Adjusted for", "columns", None, role="samples", group="advanced", placeholder="None",
+                   _f("adjust", "Adjusted for", "columns", None, role="covariates", group="advanced", placeholder="None",
                       noun="columns",
                       help="Holds these equal in one test, such as age, sex or batch: the difference between two samples "
                            "alike in them. Numbers are read as a scale, words as groups."),
@@ -572,7 +572,7 @@ TOOLS = {
                       show_if={"what": "result"}, show_if_chance="result", help=CHANCE_HELP),
                    _f("replicate", "Count each", "column", None, role="replicates", optional=True,
                       help=UNIT_HELP),
-                   _f("adjust", "Adjusted for", "columns", None, role="samples", group="advanced",
+                   _f("adjust", "Adjusted for", "columns", None, role="covariates", group="advanced",
                       show_if={"what": ["composition", "expression", "measure", "result"]},
                       placeholder="None", noun="columns",
                       help="Compares samples alike in these columns, such as age or stage. Numbers are read as a "
@@ -920,7 +920,7 @@ TOOLS = {
                    _f("patient", "Patient", "column", None, role="samples",
                       help="The sample column naming each image's patient. Each patient gets its own baseline, "
                            "and the p-value rests on the patients, not the images."),
-                   _f("covariate", "Adjusted for", "columns", None, role="samples", placeholder="None",
+                   _f("covariate", "Adjusted for", "columns", None, role="covariates", placeholder="None",
                       group="advanced", noun="columns",
                       help="Sample columns held constant in one model while the groups are compared, such as the "
                            "tissue site and the batch."),
@@ -1067,6 +1067,7 @@ for _spec in TOOLS.values():
 ROLE_WORDS = {"clusters": "clusters", "neighborhoods": "neighborhoods", "labels": "cell labels",
               "regions": "ROIs",
               "clusters_first": "clusters or neighborhoods", "samples": "a sample column with two groups or more",
+              "covariates": "a sample column",
               "replicates": "another sample column", "labels_states": "cell labels",
               "result": "a spatial step", "numbers": "a number column",
               "outcome": "a sample column with two values", "time": "a follow-up time column",
@@ -1833,6 +1834,10 @@ def _says_little(name, values) -> bool:
     return len(said) < 2 or said <= _YES_NO
 
 
+#: The role of a number column that holds one value per image.
+SAMPLE_NUMBER = "sample_numbers"
+
+
 def column_roles(document, work) -> dict:
     """`{column: role}` for every categorical column a step can read.
 
@@ -1857,6 +1862,9 @@ def column_roles(document, work) -> dict:
         if name != skip and name not in sampled and not is_field_of_view(name) and not name.endswith("_before_ROIs"):
             roles[name] = "traits" if _says_little(name, values[name]) else "labels"
     roles.update(dict.fromkeys(sampled, "samples"))
+    # A number each image holds once (an age, a follow-up time): never a grouping, and what a test can be adjusted for.
+    numbers = set(number_columns(work))
+    roles.update({name: SAMPLE_NUMBER for name in sample_columns(document) if name in numbers and name not in roles})
     # Regions already in the file: a viewer's Map to cells, QC regions, a
     # column named for regions. Grouped and compared like the step's own.
     try:
@@ -2005,6 +2013,15 @@ def join_copy(work, columns=None, images=None) -> set:
     return {"batch"} if images and held >= images else set()
 
 
+def _as_written(column):
+    """A column's values as text, a whole number without its ".0": 1 is "1" as the data's own categories say it."""
+    import pandas as pd
+
+    if pd.api.types.is_numeric_dtype(column) and not pd.api.types.is_bool_dtype(column):
+        return column.map(lambda v: "" if v != v else str(int(v)) if float(v).is_integer() else repr(float(v)))
+    return column.astype(str)
+
+
 def image_level_columns(document) -> dict:
     """`{column: {image: value}}`: the categorical columns that came with the data or a script made (no other step wrote
     them) holding one value per image and two values or more across the images -- a condition or patient the person brought
@@ -2055,6 +2072,9 @@ def image_level_columns(document) -> dict:
         names = [c["name"] for c in info.get("columns") or []
                  if c.get("kind") == "category" and c["name"] != image and c["name"] not in made | copied
                  and 2 <= int(c.get("n") or 0) <= max(n_images, 2)]
+        # A number each image holds once is a sample's too: an age, a follow-up time, an event as 0 and 1. Until
+        # 2027-01-01 only words were read, so "adjust for age" was refused and Survival found no follow-up times.
+        names += [c for c in number_columns({**work, "columns": info.get("columns")}) if c not in made | copied]
         if names and n_images >= 2:
             frame = working.obs_columns(path, [image, *names])
             if image in frame.columns:
@@ -2062,7 +2082,7 @@ def image_level_columns(document) -> dict:
                 for name in names:
                     if name not in frame.columns:
                         continue
-                    values = frame[name].astype(str).where(frame[name].notna(), "")
+                    values = _as_written(frame[name]).where(frame[name].notna(), "")
                     per = values.groupby(keys, observed=True).nunique()
                     if len(per) and int(per.max()) == 1:
                         first = values.groupby(keys, observed=True).first()
@@ -2155,6 +2175,9 @@ def columns_for(role, roles, work=None) -> list:
         # Two groups or more to compare.
         counts = {c["name"]: int(c.get("n") or 0) for c in (work or {}).get("columns") or []}
         return [c for c, r in roles.items() if r == "samples" and (work is None or counts.get(c, 0) >= 2)]
+    if role == "covariates":
+        # Adjusted for: the sample columns, then a number each sample holds once (an age).
+        return columns_for("samples", roles, work) + [c for c, r in roles.items() if r == SAMPLE_NUMBER]
     if role == "replicates":
         image = (work or {}).get("image_column") or "imageid"
         return [image] + [c for c, r in roles.items() if r == "samples"]
@@ -3878,6 +3901,21 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                     raise ValueError(f"Paired by compares two groups; {by} has {len(tally)}.")
                 kwargs["pairBy"] = pair
                 inputs["pair"] = pair
+            same = None
+            # The image named as the sample changes nothing: the step's confirmation fills it in by itself, and a
+            # patient in two groups is one patient whoever chose the unit (the assistant's comparison of 9 patients
+            # before and after ran unpaired over 18 images, 2027-01-01).
+            if not pair:
+                same = _one_group_each(document, work, roles, by, replicate, pair, tally)
+            if same:
+                # The same patients in both groups: each against themselves, a patient's images of a group together
+                # (as two places of the same images are compared, `_in_two_places`).
+                pair, replicate = same["unit"], same["unit"]
+                kwargs.update(pairBy=pair, replicateBy=f"{pair}::{by}")
+                if install_has("tl.compareGroups", "includeSamples"):
+                    kwargs["includeSamples"] = [f"{u}::{g}" for u in same["both"] for g in tally]
+                inputs["pair"] = pair
+                tally = {g: len(same["both"]) for g in tally}
             strata = _sample_field(p, "strata", roles, work, by, replicate)
             if strata:
                 if not install_has("tl.compareGroups", "strataBy"):
@@ -3903,6 +3941,8 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                 # stand among differences in share.
                 kwargs["method"] = "mannwhitney" if reference or len(tally) == 2 else "kruskal"
             display = {"what": what, "groups": tally, **read,
+                       # The pairing was code's, from the sample details: said with the result.
+                       **({"paired_by_code": same["said"]} if same else {}),
                        **({"without": [g for g in every if g not in tally]} if only else {}),
                        **({"adjust": adjust} if adjust else {})}
             left_out = leave_one_out(label, sum(tally.values()),
@@ -4787,7 +4827,10 @@ def _pseudobulk(p, roles, work, document, image, roi, target, reference, label, 
     Sets `inputs["labels"]` when the test runs within each cell type."""
     before = []
     replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
-    kwargs = {"roiColumn": roi, "target": target, "reference": reference, "replicateBy": replicate, "label": label}
+    kwargs = {"roiColumn": roi, "target": target, "reference": reference, "replicateBy": replicate, "label": label,
+              # The house minimum: a marker or cell type with fewer is left out of the test. With fewer in all, the
+              # arithmetic floor, so the table can describe; its p is never shown (`headlines.region_expression`).
+              "minReplicates": MIN_SAMPLES if replicate_count(document, work, replicate) >= MIN_SAMPLES else 2}
     # COMPUTATIONAL-07: a pseudobulk sums counts (spatial RNA); imaging compares the mean log
     # intensity of each region. Paired by image: each image's target against its own reference.
     if _named(call, "aggregate", "") == "aggregate":
@@ -5013,14 +5056,117 @@ def _nested_replicate(tallies, groupings):
     return None
 
 
+def known_unit(document, work, roles) -> str | None:
+    """The sample column that says which patient an image is from, where that is known and some patient has several
+    images: the one a person named (the study's profile), else (a default) one named for the unit and for nothing
+    else. Whether its patients sit inside the groups of another column is not asked: a patient is one whichever
+    groups their images are in."""
+    from plexora.plugins.scimap.server import designcheck
+
+    _c, tallies, groupings = _tallies(document, work, roles)
+
+    def repeats(column):
+        counts = tallies[column][0]
+        return bool(counts) and max(counts.values()) > 1
+
+    said = _declared_unit(document)
+    if said in tallies:
+        return said if repeats(said) else None
+    return next((c for c in groupings if _UNIT_NAME.search(str(c)) and not _TRAIT_NAME.search(str(c))
+                 and not designcheck.TECHNICAL.search(str(c)) and repeats(c)), None)
+
+
+def unit_said(document, work, roles) -> bool:
+    """Whether anything says which patient an image is from: a column a person named, or one named for the unit. Where
+    nothing does, images counted as samples are a guess nobody confirmed."""
+    from plexora.plugins.scimap.server import designcheck
+
+    _c, tallies, _g = _tallies(document, work, roles)
+    return _declared_unit(document) in tallies or any(
+        counts and _UNIT_NAME.search(str(c)) and not _TRAIT_NAME.search(str(c)) and not designcheck.TECHNICAL.search(str(c))
+        for c, (counts, _m) in tallies.items())
+
+
 def replicate_for(document, work, roles) -> str:
     """The replicate every tool with a replicate field starts from (Compare,
     Cell-cell interaction's cross-image test, Expression between regions):
-    compare_prefill's nested-patient rule, else the image column
-    (COMPUTATIONAL-R5-03). A choice in the step's settings wins."""
+    the patient a person named, else compare_prefill's nested-patient rule, else a column named for the patient
+    whichever groups its images are in, else the image column (COMPUTATIONAL-R5-03). A choice in the step's
+    settings wins."""
     image = (work or {}).get("image_column") or "imageid"
     _c, tallies, groupings = _tallies(document, work, roles)
-    return _nested_replicate(tallies, groupings) or image
+    unit = known_unit(document, work, roles)
+    if unit and unit == _declared_unit(document):
+        return unit
+    return _nested_replicate(tallies, groupings) or unit or image
+
+
+def _declared_unit(document):
+    from plexora.plugins.scimap.server import designcheck
+
+    held = (document or {}).get("id")
+    return str(designcheck.declared(held).get("unit") or "") or None if held else None
+
+
+def in_several_groups(document, work, by, unit, groups=None) -> dict:
+    """`{patient: [groups]}` for the values of `unit` whose images fall in more than one group of `by` (of `groups`,
+    when only some are compared), over the images the data has."""
+    rows = _sample_rows(document)
+    images = [str(i) for i in (work or {}).get("images") or () if str(i) in rows] or list(rows)
+    held = {}
+    for img in images:
+        row = rows.get(img) or {}
+        who, group = str(row.get(unit) or "").strip(), str(row.get(by) or "").strip()
+        if who and group and (groups is None or group in groups):
+            held.setdefault(who, set()).add(group)
+    return {who: sorted(g) for who, g in sorted(held.items()) if len(g) > 1}
+
+
+def _one_group_each(document, work, roles, by, replicate, pair, tally):
+    """What a comparison between groups does where the data say a patient has images in more than one of them: those
+    images are not separate samples, and the patient belongs to no one group. None where nobody does.
+
+    Two groups, and at least half the patients (MIN_SAMPLES or more) in both: the same patients twice, so the test is
+    paired, each patient against themselves; `{unit, both, left_out, said}`. A patient in one group only has no pair
+    and is left out, by name. Fewer in both, or three groups or more (no test here takes repeated visits): refused,
+    with who is in several groups."""
+    from plexora.plugins.scimap.server.adapter import RunError
+
+    image = (work or {}).get("image_column") or "imageid"
+    unit = known_unit(document, work, roles)
+    if not unit or unit in (by, pair) or replicate not in (image, unit):
+        return None
+    compared = set(tally) if tally else None
+    crossing = in_several_groups(document, work, by, unit, compared)
+    if not crossing:
+        return None
+    rows = _sample_rows(document)
+    everyone = sorted({who for r in rows.values() if (who := str((r or {}).get(unit) or "").strip())
+                       and (compared is None or str((r or {}).get(by) or "").strip() in compared)})
+    named = list(crossing)
+    groups = sorted({g for held in crossing.values() for g in held})
+    detail = {"reason": "unit_in_several_groups", "by": by, "unit": unit, "crossing": named[:20], "of": len(everyone)}
+    title = "One patient, several groups"
+    if len(tally or groups) > 2:
+        raise RunError("invalid_input",
+                       f"{len(named)} of {len(everyone)} values of {unit} have images in more than one group of {by}, so "
+                       "the groups are not separate samples, and no test here takes three or more visits of the same "
+                       f"patients. Compare two groups at a time (Groups): each {unit} is then compared with itself.",
+                       detail, title=title)
+    both = f"both {groups[0]} and {groups[1]}"
+    if len(named) >= max(MIN_SAMPLES, len(everyone) / 2) and install_has("tl.compareGroups", "pairBy"):
+        left = [who for who in everyone if who not in crossing]
+        said = (f"Paired by {unit} because {'all ' if not left else ''}{len(named)} "
+                f"{'' if not left else f'of {len(everyone)} '}have images in {both}: each is compared with itself."
+                + (f" Left out, in one group only: {_and(left[:5])}{f' and {len(left) - 5} more' if len(left) > 5 else ''}."
+                   if left else ""))
+        return {"unit": unit, "both": named, "left_out": left, "said": said}
+    said = _and(named[:3]) + (f" and {len(named) - 3} more" if len(named) > 3 else "")
+    one = len(named) == 1
+    raise RunError("invalid_input",
+                   f"{said} {'has' if one else 'have'} images in {both}, so images cannot be counted as separate "
+                   f"samples, and {unit} cannot be counted once. Leave {'its' if one else 'their'} images of one group "
+                   f"out, or correct {by} in Sample details.", detail, title=title)
 
 
 def replicate_count(document, work, replicate) -> int:
@@ -5043,7 +5189,8 @@ def compare_prefill(document, work, roles) -> dict:
     (`replicate_for`, the rule every tool with a replicate field shares)."""
     image = (work or {}).get("image_column") or "imageid"
     candidates, tallies, groupings = _tallies(document, work, roles)
-    replicate = _nested_replicate(tallies, groupings) or image
+    said = known_unit(document, work, roles)
+    replicate = (said if said and said == _declared_unit(document) else None) or _nested_replicate(tallies, groupings) or image
     # A column named for the unit (patient, donor, subject) is never proposed as the thing to compare (PR-6),
     # even when its values happen to group several images; the person can still pick it.
     ranked = sorted((c for c in groupings if c != replicate and not _UNIT_NAME.search(str(c))),
@@ -5532,10 +5679,10 @@ def _held_equal(p, roles, work, used, pair) -> list:
         return []
     if not install_has("tl.compareGroups", "covariates"):
         raise ValueError("Adjusted for needs a newer SCIMAP Pro (tl.compareGroups covariates).")
-    found = columns_for("samples", roles, work)
+    found = columns_for("covariates", roles, work)
     for column in chosen:
         if column not in found:
-            raise ValueError(gone(column, "samples", work))
+            raise ValueError(gone(column, "covariates", work))
         if column in used:
             raise ValueError(f"Adjusted for needs another column than {column}, which this step reads already.")
     if pair:
@@ -5876,10 +6023,10 @@ def _adjusted(p, roles, work, replicate, time, event) -> list:
         return []
     if not install.supports("sample_groups"):
         raise ValueError(install.why_not("sample_groups"))
-    found = columns_for("samples", roles, work)
+    found = columns_for("covariates", roles, work)
     for column in chosen:
         if column not in found:
-            raise ValueError(gone(column, "samples", work))
+            raise ValueError(gone(column, "covariates", work))
         if column in (replicate, time, event):
             raise ValueError(f"Adjusted for needs another column than {column}, which this step reads already.")
     return list(dict.fromkeys(chosen))
@@ -6239,8 +6386,8 @@ def _mixed_model(p, roles, work, document, source, label, image, inputs):
     asked = p.get("covariate") or []    # one column, as a step saved before several could be held equal has it, or a list
     covariates = list(dict.fromkeys(str(c).strip() for c in ([asked] if isinstance(asked, str) else asked) if str(c).strip()))
     for covariate in covariates:
-        if covariate not in samples:
-            raise ValueError(gone(covariate, "samples", work))
+        if covariate not in columns_for("covariates", roles, work):
+            raise ValueError(gone(covariate, "covariates", work))
         if covariate in (by, patient):
             raise ValueError("Adjusted for needs another column than the groups compared and the patient.")
     what = mixed_what(p)

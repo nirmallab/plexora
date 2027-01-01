@@ -67,7 +67,7 @@ _NO_NEIGHBORS = re.compile(r"No two labelled cells are neighbou?rs within a radi
 #: SCIMAP Pro's refusal to keep nothing: it prints the filter as code.
 _NO_CELLS_KEPT = re.compile(r"^No cell meets .*; nothing to keep", re.S)
 #: Two parts of the images compared, and no two images with enough cells of any one type in both.
-_ONE_SIDED = re.compile(r"No comparison had at least \d+ .* holding both")
+_ONE_SIDED = re.compile(r"No comparison had at least (\d+) .* holding both")
 _UNKNOWN_IMAGE = re.compile(r"names image\(s\)|not in obs\[|unknown image|no image named", re.I)
 _LOCKED = re.compile(r"resource temporarily unavailable|unable to lock file|file is already open|"
                      r"errno = 35|errno = 11", re.I)
@@ -178,10 +178,11 @@ def translate(exc: BaseException, *, log=True) -> RunError:
             "invalid_input",
             "No two cells are within this radius of each other, so there are no neighbors to count. "
             "Use a larger radius, or Nearest cells.", {"reason": "no_neighbors", "radius": float(radius)}))
-    if _ONE_SIDED.search(text):
+    if found := _ONE_SIDED.search(text):
         return with_title(RunError(
-            "invalid_input", "Fewer than two images have 10 cells of one cell type in both places. Widen the smaller place "
-                             "(a larger distance), or turn off Within each cell type if it is on.", {"reason": "one_sided", "raised": text}))
+            "invalid_input", f"Fewer than {found.group(1)} images have 10 cells of one cell type in both places. Widen the "
+                             "smaller place (a larger distance), or turn off Within each cell type if it is on.",
+            {"reason": "one_sided", "raised": text}))
     if _NO_CELLS_KEPT.search(text):
         return with_title(RunError(
             "invalid_input", "No cell meets this filter. Change a condition or take one out.",

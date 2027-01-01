@@ -260,8 +260,8 @@ def test_other_spatial_headlines_keep_their_caveats_as_notes():
     assert any("non-significant" in n["text"] for n in agg["notes"])
     grad = headlines.gradients([{"feature": "KI67", "image": "a", "rho": -0.2, "p": 0.001, "cells": 900}], "7",
                                column="leiden_r0p6")
-    assert grad["headline"]["strong"] == "KI67 falls with distance from cluster 7"
-    assert "Cells are not independent" not in grad["headline"]["rest"]
+    assert grad["headline"]["strong"] == "Largest trend with distance from cluster 7: KI67"
+    assert grad["headline"]["rest"].endswith("No test: cells of one image are not independent.")
     prox = headlines.proximity([{"image": "a", "volume": 0.1, "density": 0.2}], ["3", "7"], column="leiden_r0p6")
     assert "cluster 3 and cluster 7" in prox["headline"]["strong"] and headlines.NO_P not in prox["headline"]["rest"]
     fold = headlines.fold_change([{"sample": "B", "feature": "7", "ratio": 0.8, "share": 0.02, "reference": 0.025}],

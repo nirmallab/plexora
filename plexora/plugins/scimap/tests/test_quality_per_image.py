@@ -302,8 +302,9 @@ def test_computational_r4_03_the_headline_reads_p_across_images_only_as_a_gate()
     made = headlines.interaction(pairs, n_images=8, symmetric=True,
                                  across={"n": 8, "unit": "image", "min_p": 0.0078, "can_reach_alpha": True,
                                          "n_tested": 2})
-    rest = made["headline"]["rest"]
-    assert "Across 8 images, 1 pair differs from chance at an adjusted p below 0.05: A next to B" in rest
+    # Against shuffled labels the test across images is told below the headline, which leads with what was measured.
+    assert "Against shuffled labels" in made["headline"]["rest"]
+    assert any("Across 8 images, 1 pair differs from chance at an adjusted p below 0.05: A next to B" in n["text"] for n in made["notes"])
     assert made["contract"]["p_read"] is True and made["contract"]["across_images"]["tested"]
     small = headlines.interaction(pairs, n_images=3, symmetric=True,
                                   across={"n": 3, "unit": "patient", "min_p": 0.25, "can_reach_alpha": False,
@@ -341,7 +342,7 @@ def test_computational_r4_03_interaction_across_six_images_end_to_end(tmp_path):
     body = results.interaction(path, eff["label"], "phenotype", work)
     across = body["contract"]["across_images"]
     assert across["tested"] and across["n"] == 6 and across["can_reach_alpha"]
-    assert "Across 6 images" in body["headline"]["rest"]
+    assert any("Across 6 images" in n["text"] for n in body["notes"]), "told below the headline against shuffled labels"
     ab = next(p for p in body["pairs"] if {p["from"], p["to"]} == {"A", "B"})
     assert ab["log_ratio"] < 0 and ab["p_adjusted"] is not None
 

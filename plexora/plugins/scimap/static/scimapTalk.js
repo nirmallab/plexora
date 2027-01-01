@@ -199,6 +199,12 @@ window.ScimapTalk = (function () {
             if (said) { said.cites = Object.assign({}, e.steps); said.look = e.look_again || null; }
             break;
         }
+        case "tested": {
+            // How each tested step behind the answer was tested, written by the server's code (howtested.py).
+            const said = [...turn.items].reverse().find((i) => i.kind === "text");
+            if (said) said.tested = Object.assign({}, e.steps);
+            break;
+        }
         case "sources": {
             // The papers and pages the answer cites, by id, and the ones it names that no search returned.
             const said = [...turn.items].reverse().find((i) => i.kind === "text");

@@ -98,6 +98,8 @@ def of(notebook_id, cell_id=None, document=None, held=None, whole=False) -> list
     labels = agentsteps.labelled(notebook_id) if held is None else held
     cells = {c["id"]: c for c in document["cells"]}
     if cell_id:
+        if cell_id not in cells:  # a step since removed, a refused one among them: nothing behind it to doubt
+            return []
         if cells[cell_id]["tool"] in ("prepare", "quality"):
             return []
         columns, words = _behind(document, cell_id)

@@ -21,7 +21,10 @@ JUDGED = {"supported": "supported", "contradicted": "against", "insufficient rep
           "not tested": "unsettled"}
 #: A design reason a supported or against verdict is held back for, and the status it then reads.
 HELD = {"groups": "unsettled", "images": "unsettled", "design": "unsettled", "same_split": "unsettled",
-        "patients": "too_few"}
+        "patients": "too_few",
+        # Measured against a chance model that cannot tell a relation between two cell types from where each sits:
+        # together (`chance`) leans, apart (`chance_alone`) shows nothing.
+        "chance": "unsettled", "chance_alone": "unsettled"}
 #: Fewer images than this cannot be tested; when all go one way, the result leans that way.
 FEW_SAMPLES = 6
 #: Statuses of the work, not of what the data says.

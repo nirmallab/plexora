@@ -65,7 +65,9 @@ def step(notebook_id, between, cell_type) -> tuple | None:
         return None
     return functionstep.TOOL, {"function": FUNCTION, "arguments": {
         "groupBy": by, "reference": base, "target": next(g for g in groups if g != base), "cellType": cell_type,
-        "replicateBy": between.get("replicate") or tools.replicate_for(document, work, tools.column_roles(document, work))}}
+        "replicateBy": between.get("replicate") or tools.replicate_for(document, work, tools.column_roles(document, work)),
+        # The house minimum (SCIMAP Pro's own is 2): a cell type with fewer samples on a side is left out of the test.
+        "minReplicates": tools.MIN_SAMPLES}}
 
 
 def read(body, eff) -> None:

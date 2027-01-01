@@ -25,7 +25,7 @@ import re
 
 import numpy as np
 
-from plexora.plugins.scimap.server import resultpairs
+from plexora.plugins.scimap.server import howtested, resultpairs
 
 #: The most points sent to the page for a scatter. Above it a stratified sample
 #: is drawn and the page says so ("Showing 200,000 of 2,031,446").
@@ -1054,7 +1054,8 @@ def distance(path, label, source, work, floor=None, min_cells=None):
     across = _across_images(path, f"{label}_across", null, False, work) if null else None
     made = headlines.distance(null or pooled, unit=unit, null=bool(null), hand=_hand(work), kinds=kinds,
                               floor=floor, column=column or None, left_out=len(left_out), min_cells=min_cells,
-                              across=across, n_images=len(images))
+                              across=across, n_images=len(images),
+                              model=headlines.chance_model(params))
     apart = _apart(work, converted, scale)
     if apart and made.get("notes") is not None:
         made["notes"].append({"text": f"Distances are between cell centers: neighboring cells are about {apart:.0f} {unit} "
@@ -1179,7 +1180,7 @@ def interaction(path, label, source, work, floor=None):
     made = headlines.interaction(pairs, n_images=len(images), symmetric=symmetric, hand=_hand(work),
                                  across=across, kinds=kinds, floor=floor,
                                  column=str(params.get("phenotype") or source or "") or None,
-                                 pieces=pieces)
+                                 pieces=pieces, model=headlines.chance_model(params))
     perms = params.get("nPerms", params.get("permutation", "?"))
     return {**made, "categories": cats, "images": images, "matrices": per, "statistic": "log_ratio",
             "aggregate": INTERACTION_AGGREGATE,
@@ -1368,8 +1369,7 @@ def niche_name(suggested, source=None) -> str:
 
 def _niches(path, label, params, groups, source=None) -> dict | None:
     """Each neighborhood across images, from SCIMAP Pro's `sp.domainEnrichment(imageId=)`: its suggested
-    name, its defining types with the median per-image ratio and "enriched in k of n images" (and the
-    adjusted p from six images), the images it is present in, and which one holds the most of its cells. The
+    name, its defining types with the median per-image ratio and "enriched in k of n images", the images it is present in, and which one holds the most of its cells. The
     image is the unit throughout, or the patient when the run counted each (`replicateBy`); no cell-level test
     is read, since the neighborhoods were built from these very mixes. None when the run
     made no such tables (an older SCIMAP Pro)."""
@@ -1409,7 +1409,8 @@ def _niches(path, label, params, groups, source=None) -> dict | None:
                                         else None, 4),
                           "k": int(r.get("nEnriched") or 0),
                           "n": int(r.get("nReplicates" if by_unit else "nImages") or 0),
-                          "p": _num(r.get("p"), 4), "p_adj": _num(r.get("pAdj"), 4),
+                          # No p: the neighborhoods were made from these cell types, so a test of whether they
+                          # hold more of them is circular. How many images agree is a count, and is shown.
                           "pooled": median is None})
         rows.append({"id": gid, "name": niche_name(d.get("suggestedName") or gid, source),
                      "cells": int(d.get("nCells") or 0),
@@ -1422,12 +1423,9 @@ def _niches(path, label, params, groups, source=None) -> dict | None:
                      "near": [s.strip() for s in str(d.get("nearDuplicates") or "").split(",") if s.strip()]})
     if not rows:
         return None
+    # Whether a defining type comes back image after image is a count (`k` of `n`), read from `min_test` images on.
     testable = n_units >= min_test
-    reason = None if testable else (
-        "One image: whether a neighborhood recurs cannot be seen." if n_images < 2 else
-        f"No p-values: {n_units} images, and a test across images needs {min_test} or more."
-        if n_units == n_images else
-        f"No p-values: {n_images} images count as {n_units}, and a test needs {min_test} or more.")
+    reason = "One image: whether a neighborhood recurs cannot be seen." if n_images < 2 else None
     return {"rows": rows, "n_images": n_units, "replicate": str(params.get("replicateBy") or "") or None,
             "testable": testable, "no_test": reason,
             "min_cells": int(params.get("minCells") or 0), "presence": _num(params.get("presenceShare"), 3),
@@ -1465,8 +1463,8 @@ def cluster_stable(names, found) -> tuple[list, bool]:
 def niche_calls(niches, stability=None) -> dict | None:
     """`niches` with each neighborhood's stability call (`held`, `loose`, `between` from the stability check,
     `partly` between its cut-offs, None before it ran) and a verdict word only where the signals agree: "Holds up" when it is stable, in
-    most images (two images or more) and, where a test can run, its top defining type comes back image after
-    image (adjusted p <= 0.05 above 0); "Doubtful" when a reseed does not re-find it, it sits between
+    most images (two images or more) and, with enough images, its top defining type is above its share of the image
+    in most of them (a count: the types define the neighborhood, so no p is read); "Doubtful" when a reseed does not re-find it, it sits between
     others, it is in few images, or half its cells come from one. Otherwise no verdict. No composite score: the
     signals stay side by side."""
     if not isinstance(niches, dict) or not niches.get("rows"):
@@ -1483,7 +1481,7 @@ def niche_calls(niches, stability=None) -> dict | None:
         top = (row.get("types") or [None])[0]
         reproduces = True
         if niches.get("testable"):
-            reproduces = bool(top and top.get("p_adj") is not None and top["p_adj"] <= 0.05
+            reproduces = bool(top and top.get("n") and (top.get("k") or 0) / top["n"] >= MOST_IMAGES
                               and (top.get("log2") or 0) > 0)
         few = n >= 2 and share < FEW_IMAGES
         one = n >= ONE_MIN and ((row.get("top") or {}).get("share") or 0) >= ONE_SHARE
@@ -2549,6 +2547,9 @@ def compare_summary(path, label, work, eff=None):
                               f"left out: no more patterned than the control probes in {kept['least']} {sample}s or more. "
                               "Values tests the ones you name.", "kind": "caveat"})
     notes = [*_one_apart(path, label, params, [r["feature"] for r in records]), *notes]
+    chosen = ((eff or {}).get("display") or {}).get("paired_by_code")
+    if chosen:
+        notes.insert(0, {"text": chosen, "kind": "caveat"})
     lacking = int(_finite_num(params.get("nWithoutCovariates")) or 0)
     if lacking:
         one, many = headlines._replicate_word(params.get("replicateBy"), sample)  # noqa: SLF001
@@ -2589,7 +2590,7 @@ def compare_summary(path, label, work, eff=None):
                     + [_num(100 * v if percent and (v := _finite_num(row.get(m))) is not None else row.get(m),
                             2 if percent else 4) for m in means]
                     + [_num(row.get(m), 0) for m in counts]
-                    + [str(row.get("test") or "")]
+                    + [howtested.test_words(row.get("test"))]
                     + ([_follows(row)] if follows else [])
                     + ([_no_fold(row, groups, params, sample)] if floors else []))
     n = params.get("nReplicates")
@@ -2745,7 +2746,7 @@ def association_summary(path, label, work, eff):
              _num(r.get("auc_high"), 2)]
             + ([] if hand else [_num(r.get("pval_adj"), 4), _num(r.get("pval"), 4)])
             + [median(r.get("medianResponder")), median(r.get("medianNonResponder")),
-               _num(r.get("nResponder"), 0), _num(r.get("nNonResponder"), 0), str(r.get("test") or "")]
+               _num(r.get("nResponder"), 0), _num(r.get("nNonResponder"), 0), howtested.test_words(r.get("test"))]
             for r in order]
     columns = ([{"key": "feature", "label": _tested_word(what, pairs)},
                 {"key": "higher", "label": "Higher in"},
@@ -3825,7 +3826,7 @@ def gradients_top(path, label):
 def gradients_summary(path, label, work, eff):
     """Distance gradients: each marker's trend against the distance to the structure, over all cells and inside each
     cell type, tested across the patients (`tl.summarizeSamples`); with fewer than three images, each image's own
-    trends (Spearman, adjusted within the image). And the images left out (no structure there, or too few cells)."""
+    trends (Spearman), described and not tested. And the images left out (no structure there, or too few cells)."""
     from plexora.plugins.scimap.server import gradientfigs, headlines, units
 
     params = _uns_dict(path, f"{label}_params")
@@ -3874,13 +3875,13 @@ def gradients_summary(path, label, work, eff):
     place = {img: i for i, img in enumerate(measured)}
     typed = any(r["group"] != "all" for r in records)
     records.sort(key=lambda r: (order.get(r["feature"], len(order)), place.get(r["image"], 0)))
+    # No p: SCIMAP Pro's is over the cells of one image, which are not independent samples.
     rows = [[r["feature"], *([gradientfigs.said_cells(r["group"])] if typed else []), r["image"], _num(r["rho"], 3),
-             _sig(r["p"]) if r["p"] is not None else None, r["cells"]] for r in records]
+             r["cells"]] for r in records]
     columns = [{"key": "feature", "label": feature.capitalize()},
                *([{"key": "group", "label": "In cells"}] if typed else []),
                {"key": "image", "label": "Image"},
                {"key": "rho", "label": "Trend with distance (Spearman ρ)", "num": True},
-               {"key": "p", "label": "Adjusted p (within the image)", "num": True},
                {"key": "cells", "label": "Cells measured", "num": True}]
     return {**made, **base, "names": list(order),
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
@@ -4187,10 +4188,20 @@ def fold_change_summary(path, label, work, eff):
     inputs = (eff or {}).get("inputs") or {}
     image = (work or {}).get("image_column") or "imageid"
     by = k.get("imageId") or params.get("imageId") or image
+    tally = None
+    if by != image:
+        # How many images each group set side by side holds: whether a test across them could have run.
+        try:
+            held, images = obs_column(path, by).astype(str), obs_column(path, image).astype(str)
+            tally = {str(v): int(len(np.unique(images[held == str(v)])))
+                     for v in dict.fromkeys([*(params.get("fromGroup") or k.get("fromGroup") or ()),
+                                             *(str(r["sample"]) for r in records)])}
+        except KeyError:
+            tally = None
     made = headlines.fold_change(records, {**params, "fromGroup": params.get("fromGroup") or k.get("fromGroup"),
                                            "normalize": normalize, "imageId": by},
                                  pooled=by != image, sample_word=headlines._words(work).get("sample") or "image",  # noqa: SLF001
-                                 column=inputs.get("source"))
+                                 column=inputs.get("source"), tally=tally)
 
     def log2(ratio):
         if ratio is None or ratio <= 0 or ratio == math.inf:
@@ -4460,7 +4471,7 @@ def pooled_names(path, roi) -> dict:
 
 def region_table(path, label, effect, noun, rest, p=0.05, headline=None, ranks_only=False, words=None):
     """A region analysis' table (`uns[label]`, SCIMAP Pro's own columns), the
-    largest effects first. `headline(records, params)` writes the headline
+    largest effects first. `ranks_only`: its p counts cells, and is left out. `headline(records, params)` writes the headline
     (`headlines.region_*`); without it, how many pass an adjusted p below `p`. `words(params)`: the columns shown and
     how each is headed, in order; every column by its own name without it."""
     frame = _uns_frame(path, label)
@@ -4483,8 +4494,12 @@ def region_table(path, label, effect, noun, rest, p=0.05, headline=None, ranks_o
     if effect in frame.columns:
         frame = frame.iloc[(-frame[effect].abs()).argsort(kind="stable")]
     hits = int((frame[padj] < p).sum()) if padj else None
-    names = {"pval": RANKS_ONLY, "pval_adj": "Adjusted " + RANKS_ONLY} if ranks_only else {}
+    names = {}
     whole = frame
+    if ranks_only:
+        # A p with the cells of one image as its observations is no test of the tissue (clumped cell types alone
+        # pass it 66% of the time, 2027-01-01): the table holds the sizes, and no p.
+        frame = frame.drop(columns=[c for c in ("pval", "pval_adj", "padj", "fdr", "qval") if c in frame.columns])
     if words is not None:
         names = words(_uns_dict(path, f"{label}_params"))
         frame = frame[[c for c in names if c in frame.columns]]
@@ -4525,10 +4540,12 @@ def pseudobulk_table(path, label, kwargs, drawn=False) -> dict:
     def words(params):
         kinds, mean = str(params.get("cellType") or ""), str(params.get("aggregate") or "") == "mean"
         what = "Mean log intensity" if mean else "Mean log CPM"
+        few = (_finite_num(params.get("nReplicates")) or headlines.ACROSS_MIN) < headlines.ACROSS_MIN
         return {"feature": "Marker", **({kinds: "In cells"} if kinds else {}), "logFC": "Log difference",
                 "meanTarget": f"{what}, {target}", "meanReference": f"{what}, {reference}",
                 "nPairs": f"{(kwargs.get('replicateBy') or 'image').replace('imageid', 'image').capitalize()}s with both",
-                "pval": "p", "pval_adj": "Adjusted p"}
+                # No p under the house minimum: the step describes.
+                **({} if few else {"pval": "p", "pval_adj": "Adjusted p"})}
 
     return region_table(path, label, "logFC", "markers differ",
                         f"between {target} and {reference}, each "
@@ -5103,7 +5120,8 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE"
               or (tool_id in ("polarization", "boundary", "gradients", "svg", "markers", "composition") and (body.get("contract") or {}).get("p_read")
                   and (body.get("contract") or {}).get("across"))
-              or (tool_id == "function" and (body.get("contract") or {}).get("tested"))) and not described
+              or (tool_id == "function" and (body.get("contract") or {}).get("tested"))) and not described \
+        and not (eff.get("key") == "sp.roiPseudobulkDE" and (body.get("contract") or {}).get("tested") is False)
     read = body.pop("images_read", None)
     kept = tool_id == "mixed_model" and not described   # every image, each patient's together: both are said
     if kept and (body.get("contract") or {}).get("images"):

@@ -252,7 +252,7 @@ window.ScimapAssistant = (function () {
         /** What of the conversation is laid out: when it stays the same, only the words being written move. */
         shape() {
             return this.talk.turns.map((t) => [t.n, t.state, t.decided, t.last, t.shown, t.cells.length, t.items.map((i) => [i.kind, i.after, i.live, i.status,
-                i.calls && i.calls.map((c) => c.ok), i.cites, i.sources, i.unfounded, i.checks, i.live ? null : (i.text || "").length])]);
+                i.calls && i.calls.map((c) => c.ok), i.cites, i.tested, i.sources, i.unfounded, i.checks, i.live ? null : (i.text || "").length])]);
         }
 
         async readSteps() {
@@ -799,7 +799,7 @@ window.ScimapAssistant = (function () {
         }
 
         citeKey(item) {
-            return [item.cites ? Object.values(item.cites).map((id) => this.number(id)) : null, item.sources || null, item.unfounded || null, item.checks || null];
+            return [item.cites ? Object.values(item.cites).map((id) => this.number(id)) : null, item.sources || null, item.unfounded || null, item.checks || null, item.tested || null];
         }
 
         /** An answer's words as nodes; `[step 4]` leads to that step, numbered as it is now. */
@@ -855,6 +855,11 @@ window.ScimapAssistant = (function () {
                         h("tbody", null, b.rows.map((r) => h("tr", null, r.map((c) => h("td", null, parts(c))))))));
                 }
                 return h("p", null, parts(b.parts));
+            });
+            // How each tested step behind the answer was tested: the server's own sentence, numbered as the step is now.
+            Object.entries(item.tested || {}).forEach(([id, how]) => {
+                const n = this.cell(id) ? this.number(id) : null;
+                if (n && how && how.text) nodes.push(h("p.sm-as-tested", null, h("strong", null, "Step " + n + ". "), how.text));
             });
             if ((item.unfounded || []).length) nodes.push(h("p.sm-as-unfounded", null, "Not checked: this answer " + item.unfounded.join("; it ") + "."));
             // What the results show to be wrong, apart from what could not be settled (answercheck.py): only what is

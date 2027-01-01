@@ -1582,7 +1582,8 @@ def test_a_step_says_whether_it_tested_between_samples_whatever_was_asked(finer,
     """A fact of the step, not a reading of the question's words: which words mean "patients" is not code's to know."""
     hands, _column = finer  # noqa: F811
     alone = _done(hands("scimap_analyze", tool="composition", question=asked))
-    assert alone["tested_between_samples"] is False and "not_tested" not in alone
+    # Described by group with enough samples for a test: said as a fact of the step (2027-01-01).
+    assert alone["tested_between_samples"] is False and alone["not_tested"].endswith("can be tested; none was run.")
     told = _done(hands("scimap_analyze", tool="composition", question=asked, between={"by": "share of Macrophage"}))
     assert told["comparison"]["tested_between_samples"] is True and "not_tested" not in told
 
@@ -1729,7 +1730,8 @@ def test_a_hypothesis_sentence_is_never_read_for_cell_sets_or_reworded():
 def test_a_measure_is_named_without_the_place_and_a_hypothesis_may_hold_the_groups():
     from plexora.agent import registry as calls
 
-    assert headlines.in_pairs({"replicateBy": "imageid::half", "pairBy": "imageid"}) and not headlines.in_pairs({"replicateBy": "patient", "pairBy": "patient"})
+    assert headlines.in_pairs({"replicateBy": "imageid::half", "pairBy": "imageid"}) and headlines.in_pairs({"replicateBy": "patient", "pairBy": "patient"}) \
+        and not headlines.in_pairs({"replicateBy": "patient"})   # paired whenever a pairing is set (2027-01-01)
     assert headlines.without_place("T cell, by half", {"groupBy": "half"}) == "T cell"
     asked = {"text": "t", "row": ["T cell"], "expect": "more"}
     read = calls.get("scimap.analyze").input_model.model_validate({"notebook_id": "n", "tool": "composition", "hypotheses": [

@@ -2468,22 +2468,19 @@ def _own_trends(tool_id, view_id, body, opts, entry, mode):
     ref = _labels_namer(tool_id, body)(body.get("reference")) if body.get("reference") not in (None, "") \
         else "the structure"
     mine = [r for r in rows if str(r.get("feature")) == shown and _finite(r.get("rho")) is not None]
-    alpha = (body.get("contract") or {}).get("alpha") or 0.05
     facts = []
     if mine:
-        falls = [r for r in mine if r["rho"] < 0 and _finite(r.get("p")) is not None and r["p"] < alpha]
-        rises = [r for r in mine if r["rho"] > 0 and _finite(r.get("p")) is not None and r["p"] < alpha]
-        tip = "A rank trend of the cells' values against their distance, in each image on its own."
-        if not falls and not rises:
-            facts.append(_fact(f"{shown} shows no steady rise or fall with distance from {ref} in any "
-                               f"{w['sample']}.", tip=tip, group=shown))
-        else:
-            parts = ([f"falls with distance (higher near {ref}) in {_int(len(falls))}"] if falls else []) + \
-                    ([f"rises with distance in {_int(len(rises))}"] if rises else [])
-            facts.append(_fact(f"{shown} {' and '.join(parts)} of {_int(len(mine))} {w['sample']}s.", tip=tip,
-                               group=shown))
+        # Which way each image's trend points and how large it is: described, with no p over its cells.
+        tip = "A rank trend of the cells' values against their distance, in each image on its own. Not tested."
+        falls = [r for r in mine if r["rho"] < 0]
+        most, way = (falls, f"higher near {ref}") if 2 * len(falls) >= len(mine) else \
+            ([r for r in mine if r["rho"] > 0], f"lower near {ref}")
+        sizes = " and ".join(f"{r['rho']:+.2f}" for r in most) if len(most) <= 2 else \
+            f"{min(r['rho'] for r in most):+.2f} to {max(r['rho'] for r in most):+.2f}"
+        facts.append(_fact(f"{shown} is {way} in {_int(len(most))} of {_int(len(mine))} {w['sample']}s "
+                           f"(rank trend {sizes}).", tip=tip, group=shown))
         top = max(mine, key=lambda r: abs(r["rho"]))
-        if len(mine) > 1:
+        if len(mine) > 2:
             facts.append(_fact(f"It moves most in {top['image']} (rank trend {top['rho']:+.2f}).",
                                image=str(top["image"])))
     left = [str(i) for i in body.get("left_out") or []]

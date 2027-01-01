@@ -126,7 +126,10 @@ def test_in_short_says_the_mark_and_the_hypothesis_before_its_rival():
 
 
 def _step(number, rows, tested=True, shows=True):
-    return SimpleNamespace(number=number, name=f"Compare {number}", id=f"c_{number}", tested=tested, shows=shows, levels=lambda: rows)
+    step = SimpleNamespace(number=number, name=f"Compare {number}", id=f"c_{number}", tested=tested, shows=shows, levels=lambda: rows,
+                           numbers=lambda: sorted(v for r in rows for v in r), ratios=lambda loose: [])
+    step.from_test = lambda: step
+    return step
 
 
 def _stated(*values):
@@ -150,7 +153,8 @@ def test_two_numbers_side_by_side_are_found_in_the_row_that_holds_both():
         "one analysis in two steps"  # noqa: SLF001
     # The sentence is what the step its numbers came from is: a test that cannot reach significance shows nothing.
     assert answercheck._kind("It was 41% against 14%.", [lot], every=True) == "observed"  # noqa: SLF001
-    assert answercheck._kind("It was 37% against 15%.", [cited]) == "tested"  # noqa: SLF001
+    assert answercheck._kind("It was 37% against 15%.", [cited], stated=_stated(37, 15)) == "tested"  # noqa: SLF001
+    assert answercheck._kind("It was compared.", [cited]) == "observed", "no number of the test in it"  # noqa: SLF001
 
 
 def test_a_test_that_cannot_reach_significance_is_not_the_page_s_tested(world, monkeypatch):  # noqa: F811

@@ -145,33 +145,32 @@ def test_each_neighborhood_has_a_name_its_defining_types_across_images_and_its_p
     assert row["name"].startswith("Tumour") and row["present"] == 6 and row["n_images"] == 6
     top = row["types"][0]
     assert top["k"] == 6 and top["n"] == 6 and top["fold"] > 2 and top["share"] > 0.5
-    # Six images all above 0: the exact two-sided signed-rank floor, BH-adjusted over the pairs tested.
-    assert top["p"] == pytest.approx(2 / 2 ** 6, abs=1e-4) and top["p_adj"] is not None
+    # The types define the neighborhood: how many images agree is shown, and no p (a circular test, 2027-01-01).
+    assert "p" not in top and "p_adj" not in top
     # The two quadrants with one mix are near duplicates, each numbered rather than given one name.
     near = [r for r in niches["rows"] if r["near"]]
     assert len(near) == 2 and near[0]["name"] != near[1]["name"]
 
 
-def test_fewer_than_six_images_show_no_p_and_say_why(three):
+def test_no_p_is_shown_for_the_types_that_define_a_neighborhood(three):
     if not _newer():
         pytest.skip("SCIMAP Pro without sp.domainEnrichment(imageId=)")
     path, eff, work = three
     niches = results.summarize("neighborhoods", eff, path, work)["niches"]
-    assert not niches["testable"] and niches["no_test"] == (
-        "No p-values: 3 images, and a test across images needs 6 or more.")
-    assert all(t["p_adj"] is None for r in niches["rows"] for t in r["types"])
+    assert not niches["testable"] and niches["no_test"] is None
+    assert all("p_adj" not in t and "p" not in t for r in niches["rows"] for t in r["types"])
 
 
 # -- the verdicts --------------------------------------------------------------------------------------------
 
 
 def _niches(testable=True, n_images=8):
-    def row(gid, present, p_adj=0.01, log2=1.5):
+    def row(gid, present, agree=None, log2=1.5):
         return {"id": gid, "name": f"name {gid}", "cells": 100, "present": present, "counted": present,
                 "n_images": n_images, "near": [],
-                "types": [{"kind": "Tumour", "log2": log2, "fold": 2 ** log2, "share": 0.5, "k": present,
-                           "n": present, "p_adj": p_adj if testable else None, "pooled": False}]}
-    return {"rows": [row("domain_0", 8), row("domain_1", 8), row("domain_2", 3), row("domain_3", 8, p_adj=0.4),
+                "types": [{"kind": "Tumour", "log2": log2, "fold": 2 ** log2, "share": 0.5,
+                           "k": present if agree is None else agree, "n": present, "pooled": False}]}
+    return {"rows": [row("domain_0", 8), row("domain_1", 8), row("domain_2", 3), row("domain_3", 8, agree=4),
                      row("domain_4", 7)],
             "n_images": n_images, "testable": testable}
 

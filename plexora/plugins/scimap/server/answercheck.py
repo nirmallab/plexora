@@ -88,6 +88,9 @@ _NAME = re.compile(r"\b[A-Za-z][A-Za-z]*[-\u2011 ]?(?:alpha|beta)?-\d+\w*|\b[A-Z
 #: Images, patients or steps named by number: "images 01 and 11", "steps 2-4".
 _NAMED = re.compile(r"\b(?:images?|samples?|patients?|donors?|mice|mouse|slides?|steps?|clusters?|regions?|groups?|ROIs?)[ _#-]?\d+\b"
                     r"(?:(?:\s*[,&/\u2013-]\s*|,?\s+(?:and|or|to)\s+)#?\d+\b(?!\s*(?:%|percent|times|fold|cells|\.\d)))*", re.I)
+#: A p value as the app's own tables and headlines write it, "p 0.0035" and "adjusted p 0.04", which SCIMAP Pro's rule
+#: (a p beside "=", "<" or "of") does not read. The number is kept: a tested step behind the sentence has to hold it.
+_P_SAID = re.compile(r"\b[pq](?:[\s-]*values?)?\s*(?:=|:|of|is|was)?\s*(\d*\.\d+(?:e-?\d+)?|\d+e-\d+)", re.I)
 _CONFIDENCE = re.compile(r"\b9\d(?:\.\d+)?\s*% (?:confidence|interval|CI)\b", re.I)
 #: Rows and columns looked at for a ratio the writer worked out ("4 times"), and numbers read from one step.
 _RATIO_CELLS, _MOST = 40, 60_000
@@ -151,7 +154,7 @@ class _Step:
         #: these samples ("this describes") ran, and shows nothing.
         contract = self.body.get("contract") if isinstance(self.body.get("contract"), dict) else {}
         self.shows = bool(self.tested) and contract.get("can_reach_alpha") is not False
-        self._numbers = None
+        self._numbers = self._from_test = None
 
     def numbers(self) -> list:
         """What the step says and its tables hold. A grid of every pair in every image is left out: nobody is shown
@@ -170,6 +173,36 @@ class _Step:
             found += _rescaled(self)
             self._numbers = _sorted(found)
         return self._numbers
+
+    def from_test(self):
+        """The step as its tested rows alone hold it: the rows of its table that carry a p, the pairs tested across
+        images, and its headline. What the page's "tested" is read against: a share from a row no test reached, or a
+        count told under a step that also holds a test, was not tested. The step itself where no row can be told
+        apart from another."""
+        if self._from_test is None:
+            import copy
+
+            from plexora.plugins.scimap.server import howtested
+
+            columns = [c for c in self.table.get("columns") or [] if isinstance(c, dict)]
+            at = [i for i in (howtested._column(columns, ("p", "pval"), ("p",)),  # noqa: SLF001
+                              howtested._column(columns, ("padj", "pval_adj"), ("adjusted p",))) if i is not None]
+            pairs = self.body.get("pairs") if isinstance(self.body.get("pairs"), list) else []
+            tested = [q for q in pairs if isinstance(q, dict) and q.get("p_adjusted") is not None]
+            if not at and not tested:
+                self._from_test = self
+            else:
+                view = copy.copy(self)
+                rows = [r for r in self.table.get("rows") or [] if any(howtested._number(r, i) is not None for i in at)]  # noqa: SLF001
+                view.table = {**self.table, "rows": rows}
+                found: list = []
+                _walk(view.table, found)
+                _walk(tested, found)
+                _walk(self.body.get("headline"), found)
+                found += _rescaled(self)
+                view._numbers = _sorted(found)
+                self._from_test = view
+        return self._from_test
 
     def said(self) -> list:
         """The numbers of its headline alone."""
@@ -328,9 +361,11 @@ def _from_elsewhere(stated, steps, others) -> list:
     return out
 
 
-def _kind(sentence, steps, every=False) -> str | None:
+def _kind(sentence, steps, every=False, stated=()) -> str | None:
     """What the page calls a sentence. For display only: no check depends on a sentence's wording being careful.
-    `every`: the steps are the ones its numbers came from, and it is tested only where each of them is."""
+    `every`: the steps are the ones its numbers came from, and it is tested only where each of them is.
+    `stated`: its numbers. It is tested where one of them is a tested row's: citing a step that holds a test does not
+    make a count, or a share no test reached, tested."""
     if sentence.rstrip().endswith("?"):
         return None
     if _ASSUMED.search(sentence):
@@ -343,7 +378,9 @@ def _kind(sentence, steps, every=False) -> str | None:
         return None
     if not steps:
         return None
-    return "tested" if (all if every else any)(s.shows for s in steps) else "observed"
+    if not (all if every else any)(s.shows for s in steps):
+        return "observed"
+    return "tested" if any(_holds(s.from_test(), one) for s in steps if s.shows for one in stated) else "observed"
 
 
 def _name(text) -> str:
@@ -433,7 +470,7 @@ def check(notebook_id, text, facts=None) -> dict:
         moved = _from_elsewhere(stated, with_own, [
             (s, beside.get(n, ())) for n in cells if (s := step(n)) and s not in with_own]) if own and len(stated) > 1 else []
         kind = _kind(sentence, list(dict.fromkeys(s for _, s in moved)) if moved else steps or (behind if stated else []),
-                     every=bool(moved))
+                     every=bool(moved), stated=stated)
         out.append({"text": sentence[:400], "kind": kind, "steps": [s.id for s in steps]})
 
         def doubt(rule, why, sentence=sentence, **more):
@@ -469,11 +506,18 @@ def check(notebook_id, text, facts=None) -> dict:
         # Careful wording exempts nothing: "may be significant (p = 0.03)" reports a statistic all the same.
         if unread or not (steps or stated and behind) or sentence.rstrip().endswith("?"):
             continue
-        if _claims.hasStatistic(sentence) and not re.search(r"\bnot? (?:statistically )?significan", sentence, re.I) \
-                and not any(s.tested for s in behind):
+        said_p = [(float(m), len(m.partition(".")[2].partition("e")[0]) + int((m.lower().partition("e-")[2]) or 0), m)
+                  for m in _P_SAID.findall(sentence)]
+        tests = [s for s in behind if s.tested]
+        if (said_p or _claims.hasStatistic(sentence)) and not tests \
+                and not re.search(r"\bnot? (?:statistically )?significan", sentence, re.I):
             doubt("statistic", "It gives a script's p value as a test, and no test of that script was written down before "
                                "it ran." if any(s.script for s in behind) else
                   "It speaks of significance, and the step behind it tested nothing.")
+        elif said_p and not any(_near(v, d, s.numbers(), False) for v, d, _ in said_p for s in tests):
+            # A p a script printed, told beside a tested step: the test behind the sentence did not give it.
+            doubt("statistic", f"p {said_p[0][2]} is not a p of the test in step {_and([s.number for s in tests])}.",
+                  says=said_p[0][2], steps=[s.number for s in tests])
         own_groups = {_name(g) for s in behind for g in (s.body.get("contract") or {}).get("groups") or ()}
         grouped = any((s.body.get("contract") or {}).get("groups") for s in steps)
         if _claims.isCausal(sentence) or _compares(_CITE.sub("", sentence), groups | own_groups, grouped) \

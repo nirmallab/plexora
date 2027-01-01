@@ -45,7 +45,20 @@ HAND_NOTE = "Groups drawn by hand on this data – describes, does not test."
 #: The interaction null in words, and what it cannot tell apart (D8, R4-06).
 INTERACTION_NULL = ("Chance is the labels shuffled over the whole image, positions kept; tissue compartments "
                     "produce this too, and being neighbors does not show signalling.")
-DISTANCE_NULL = "Chance is the labels shuffled within each image, positions kept."
+DISTANCE_NULL = ("Chance is the labels shuffled within each image, positions kept; tissue compartments produce this "
+                 "too.")
+#: SCIMAP Pro's name (`nullModel`) for chance as shuffled labels. On tissue where cell types sit in clumps (all real
+#: tissue) unrelated pairs come out as neighbors less often and farther apart than it 19-90% of the time, and pairs that
+#: only share a compartment more often (simulation, 2027-01-01): a result under it is told as what was measured.
+LABEL_SHUFFLE = "randomLabels"
+#: Said with a result the test across samples passed under that model.
+SHUFFLE_SAID = ("Against shuffled labels: cell types in clumps, or sharing a compartment, give this by themselves.")
+
+
+def chance_model(params, measured=True) -> str | None:
+    """The chance model a result was measured against: the one its record names (`nullModel`), else shuffled labels,
+    the only one before SCIMAP Pro recorded it. None where nothing was set against chance."""
+    return str((params or {}).get("nullModel") or "") or (LABEL_SHUFFLE if measured else None)
 #: Labels that name no cell type: no line or map opens on them.
 NOT_A_TYPE = frozenset({"unknown", "other", "unassigned", "none", "nan", ""})
 
@@ -512,9 +525,9 @@ def without_place(feature, params) -> str:
 
 
 def in_pairs(params) -> bool:
-    """Whether a comparison is of two places of the same images."""
-    params = params or {}
-    return bool(params.get("pairBy")) and "::" in str(params.get("replicateBy") or "")
+    """Whether a comparison sets each patient (or image) against itself: two places of the same images, the same
+    patients before and after."""
+    return bool((params or {}).get("pairBy"))
 
 
 def fold_words(by, samples, references) -> dict:
@@ -1701,70 +1714,70 @@ def hotspots(rows, *, alpha=ALPHA, reach="", marker=False, sample_word="image", 
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": out_notes}
 
 
-def gradient_rank(records, alpha=ALPHA) -> list:
-    """Distance gradients' markers, the one that moves most first: the most images where it rises or falls at
-    `alpha` (adjusted within each image), then the largest median trend. `[(feature, [rows])]`, each row
-    `{feature, image, rho, p, cells}`."""
+#: Why a p over the cells of one image is never read, in the step's own words.
+CELLS_NOT_SAMPLES = "cells of one image are not independent"
+
+
+def not_tested(n_images, sample_word="image") -> str:
+    """What a step that measured inside each image says where no test across them ran."""
+    if 1 < int(n_images or 0) < ACROSS_MIN:
+        return f"No test: {CELLS_NOT_SAMPLES}, and a test across {sample_word}s needs {ACROSS_MIN}."
+    return f"No test: {CELLS_NOT_SAMPLES}."
+
+
+def gradient_rank(records) -> list:
+    """Distance gradients' markers, the largest median trend first. `[(feature, [rows])]`, each row
+    `{feature, image, rho, cells}`. A p over the cells of an image ranks nothing: with many cells it is small for a
+    trend of no size."""
     per = {}
     for r in records:
         per.setdefault(str(r["feature"]), []).append(r)
 
     def key(item):
-        rows = item[1]
-        rhos = [v for v in (_finite(r.get("rho")) for r in rows) if v is not None]
-        moving = sum(1 for r in rows if (_finite(r.get("p")) is not None and r["p"] < alpha))
-        return (-moving, -abs(_median(rhos)) if rhos else 0.0, item[0])
+        rhos = [v for v in (_finite(r.get("rho")) for r in item[1]) if v is not None]
+        return (-abs(_median(rhos)) if rhos else 0.0, item[0])
 
     return sorted(per.items(), key=key)
 
 
-def gradients(records, reference, *, alpha=ALPHA, far="", left_out=(), min_cells=None, sample_word="image",
+def gradients(records, reference, *, far="", left_out=(), min_cells=None, sample_word="image",
               feature_word="marker", column=None) -> dict:
-    """Distance gradients: the marker that rises or falls most steadily with distance from the structure (a
-    Spearman trend per image, adjusted within it), in how many images, and the next ones. SCIMAP Pro scores a
-    monotone trend only, and cells are not independent, so the caveat says both. `records`:
-    `[{feature, image, rho, p, cells}]`; `left_out`: the images with no result."""
-    ranked = gradient_rank(records, alpha)
+    """Distance gradients with no test across patients (fewer than three images): the marker whose trend with distance
+    from the structure is largest (a Spearman trend per image), and the next ones. It describes: cells are not
+    independent samples, so no p is read. `records`: `[{feature, image, rho, cells}]`; `left_out`: the images with no
+    result."""
+    ranked = gradient_rank(records)
     images = sorted({str(r["image"]) for r in records})
     ref = feature_name(reference, column) if reference not in (None, "") else "the structure"
-    contract = {"reference": reference, "alpha": alpha, "p_read": True, "unit": "cell", "test": "spearman",
-                "names": [f for f, _ in ranked], "n_images": len(images), "left_out": list(left_out)}
-    notes = [f"Spearman trend in each {sample_word} on its own, at a false discovery rate of {alpha:g} within "
-             f"it{far}.",
-             f"Steady rise or fall only: a {feature_word} that peaks partway out scores near zero (see the profile). "
-             "Cells are not independent, so p-values get small long before a trend is large."]
+    contract = {"reference": reference, "p_read": False, "describes": True, "tested": False, "unit": "cell",
+                "test": None, "names": [f for f, _ in ranked], "n_images": len(images), "left_out": list(left_out)}
+    notes = [f"Spearman trend in each {sample_word} on its own{far}.",
+             f"Steady rise or fall only: a {feature_word} that peaks partway out scores near zero (see the profile)."]
     gone = ""
     if left_out:
         why = f"too few {ref} cells" + (f", or fewer than {int(min_cells):,} others" if min_cells else "")
         gone = f" Left out: {_and(list(left_out)[:4])}{' and more' if len(left_out) > 4 else ''} ({why})."
-    moving = [(f, rows) for f, rows in ranked
-              if any(_finite(r.get("p")) is not None and r["p"] < alpha for r in rows)]
     out_notes = [{"text": t, "kind": "caveat"} for t in notes]
-    if not moving:
-        n = len(ranked)
-        return {"headline": {"strong": f"No {feature_word} rises or falls steadily with distance from {ref}",
-                             "rest": f" ({count(n, feature_word)}, {count(len(images), sample_word)})." + gone},
-                "contract": contract, "notes": out_notes}
+    untested = " " + not_tested(len(images), sample_word)
 
-    def way(rows):
+    def middle(rows):
         rhos = [v for v in (_finite(r.get("rho")) for r in rows) if v is not None]
-        med = _median(rhos) if rhos else 0.0
-        return med, ("falls" if med < 0 else "rises")
+        return _median(rhos) if rhos else 0.0
 
-    name, rows = moving[0]
-    med, said = way(rows)
-    agree = [r for r in rows if _finite(r.get("p")) is not None and r["p"] < alpha
-             and (_finite(r.get("rho")) or 0.0) * med > 0]
-    strong = f"{name} {said} with distance from {ref}"
-    if len(images) > 1:
-        strong += f" in {len(agree)} of {len(images)} {sample_word}s"
+    if not ranked:
+        return {"headline": {"strong": f"No trend measured with distance from {ref}", "rest": "." + gone},
+                "contract": contract, "notes": out_notes}
+    name, rows = ranked[0]
+    med = middle(rows)
     near = "higher near it" if med < 0 else "lower near it"
-    rest = f" ({near}; Spearman ρ {med:+.2f}{', the median' if len(rows) > 1 else ''})."
-    more = [f"{f} {way(rws)[1]}" for f, rws in moving[1:3]]
+    over = f", the median of {count(len(rows), sample_word)}" if len(rows) > 1 else ""
+    rest = f" (Spearman ρ {med:+.2f}{over}; {near})."
+    more = [f"{f} ({middle(rws):+.2f})" for f, rws in ranked[1:3]]
     if more:
         rest += f" Then {', '.join(more)}."
-    contract.update(lead=name, rho=med, agree=len(agree))
-    return {"headline": {"strong": strong, "rest": rest + gone}, "contract": contract, "notes": out_notes}
+    contract.update(lead=name, rho=med)
+    return {"headline": {"strong": f"Largest trend with distance from {ref}: {name}", "rest": rest + untested + gone},
+            "contract": contract, "notes": out_notes}
 
 
 def trend_rank(trends, alpha=ALPHA) -> list:
@@ -2124,7 +2137,15 @@ def _mixed_notes(fitted, notes, contract, column, one, sample_word) -> list:
     return [{"text": t, "kind": "caveat"} for t in notes]
 
 
-def fold_change(rows, params, *, pooled=False, sample_word="image", column=None) -> dict:
+def untested(by, tally) -> dict:
+    """The fact of groups of samples set side by side with no test between them: the column, how many samples each
+    group holds, and whether a test across them could run (`ACROSS_MIN` a group). The headline says it, and the
+    assistant is told it as it stands."""
+    tally = {str(g): int(n) for g, n in (tally or {}).items()}
+    return {"by": by, "groups": tally, "testable": len(tally) >= 2 and min(tally.values()) >= ACROSS_MIN}
+
+
+def fold_change(rows, params, *, pooled=False, sample_word="image", column=None, tally=None) -> dict:
     """Fold change: the largest ratio of shares among cell types common enough to read (KIND_FLOOR's share in both
     the sample and the reference, when shares are known), which way and by how much, with the two shares; the
     next two; the cell types absent from the reference (no ratio); and that it is one against another, no test.
@@ -2175,6 +2196,10 @@ def fold_change(rows, params, *, pooled=False, sample_word="image", column=None)
     if bits:
         rest += "; then " + ", ".join(bits)
     rest += "."
+    # In the sentence itself: a ratio between two groups reads as a finding unless it says no test was made.
+    rest += f" Not tested: {'the cells of each group are pooled' if pooled else f'one {sample_word} against another'}."
+    if pooled and tally:
+        contract["not_tested"] = untested(params.get("imageId"), tally)
     if absent:
         rest += (f" Absent from the reference, so no ratio: {_and(absent[:4])}"
                  + (f" and {len(absent) - 4} more" if len(absent) > 4 else "") + ".")
@@ -2426,7 +2451,7 @@ def _pair_name(a, b):
 
 
 def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=None, floor=None,
-                column=None, pieces=False) -> dict:
+                column=None, pieces=False, model=LABEL_SHUFFLE) -> dict:
     """Cell-cell interaction: the most enriched and most avoided pairs by
     observed over expected, pairs under the count floor left unread, the
     null said plainly, and with several images the per-image agreement
@@ -2476,7 +2501,7 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
                                   {"n": n_images, "min_p": 2.0 / 2 ** n_images if n_images else None,
                                    "can_reach_alpha": bool(n_images and 2.0 / 2 ** n_images <= ALPHA),
                                    "tested": False}),
-                "null": INTERACTION_NULL, "drawn_by_hand": bool(hand)}
+                "null": INTERACTION_NULL, "chance_model": model, "drawn_by_hand": bool(hand)}
     if across and across.get("n_tested"):
         # p is read only across replicates, never over pairs within an image.
         contract["p_read"] = bool(across.get("can_reach_alpha"))
@@ -2533,7 +2558,12 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
     # say more, what is left unread and what chance means go to the fold under it, as notes.
     notes = []
     across_said = _across_line(readable, across, n_images, column).strip()
-    if _across_hits(readable, across):
+    if _across_hits(readable, across) and model == LABEL_SHUFFLE:
+        # What was measured, and what makes it without any relation between the two types: the pairs that pass
+        # are in the notes, never the finding.
+        rest += " " + SHUFFLE_SAID
+        notes.append(across_said)
+    elif _across_hits(readable, across):
         rest += " " + across_said
     elif lead is not None and contract["p_read"]:
         # Tested, and nothing holds: that is the finding, the strongest pair only what was seen.
@@ -2657,7 +2687,7 @@ def _distance_words(value) -> str:
 
 
 def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=None, left_out=0,
-             min_cells=DISTANCE_MIN_CELLS, across=None, n_images=1) -> dict:
+             min_cells=DISTANCE_MIN_CELLS, across=None, n_images=1, model=LABEL_SHUFFLE) -> dict:
     """Spatial distance. With the label-shuffle null: each pair against the
     distance expected by chance (BEGINNER-09, COMPUTATIONAL-14). Without it:
     the closest and farthest medians, and that rare types look far partly
@@ -2690,8 +2720,8 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
         return f"{name} ({count(int(cells), 'cell')})" if isinstance(cells, (int, float)) else name
 
     contract = {"effect": "log2 observed/expected distance" if null else "distance", "unit": unit,
-                "null": DISTANCE_NULL if null else None, "p_read": False, "describes": True,
-                "drawn_by_hand": bool(hand)}
+                "null": DISTANCE_NULL if null else None, "chance_model": model if null else None, "p_read": False,
+                "describes": True, "drawn_by_hand": bool(hand)}
     if null:
         contract["across_images"] = (
             {"n": across["n"], "unit": across["unit"], "min_p": across["min_p"],
@@ -2764,7 +2794,10 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
         else:
             rest = (f"{agree(near)}; farthest against chance: {kind(far['from'])} to {nearest(far)}, "
                     f"{times(far['log_ratio'])}{agree(far)}.")
-        if hits:
+        shuffled = hits and model == LABEL_SHUFFLE
+        if shuffled:
+            rest += " " + SHUFFLE_SAID
+        elif hits:
             rest += " " + across_said
         elif (across or {}).get("n_tested") and across.get("can_reach_alpha"):
             # Tested, and nothing holds: that leads, as in Cell-cell interaction.
@@ -2773,7 +2806,7 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
             strong = f"No pair differs from chance across {n} {plural(n, str(across.get('unit') or 'image'))}"
         extreme = max(measured, key=lambda p: abs(p["log_ratio"]))
         return out(strong, rest, ([under] if few or not large(extreme) else [])
-                   + ([across_said] if across_said and not hits else []) + [DISTANCE_NULL])
+                   + ([across_said] if across_said and (shuffled or not hits) else []) + [DISTANCE_NULL])
     rated = [p for p in measured if p["from"] != p["to"]] or measured
     pool = [p for p in rated if large(p)]
     small_out = bool(pool) and bool(small)
@@ -2919,7 +2952,12 @@ def region_expression(rows, target, reference, params, *, hand=False) -> dict:
     contract["within"] = kinds or None
     if not ranked:
         return {"headline": {"strong": "No marker measured", "rest": "."}, "contract": contract}
-    read = not g["drawn_by_hand"] and g["note"] is None and any(_finite(r.get("pval_adj")) is not None for r in ranked)
+    # Under the house minimum no test is read, whatever ran: two patients give a p, and it rests on nothing.
+    n = _finite(params.get("nReplicates"))
+    few = n is not None and n < ACROSS_MIN
+    read = (not g["drawn_by_hand"] and g["note"] is None and not few
+            and any(_finite(r.get("pval_adj")) is not None for r in ranked))
+    contract.update(p_read=read, describes=not read)
     hits = [r for r in ranked if (_finite(r.get("pval_adj")) if _finite(r.get("pval_adj")) is not None else 1.0)
             < g["alpha"]] if read else []
     if read and not hits:
@@ -2935,11 +2973,13 @@ def region_expression(rows, target, reference, params, *, hand=False) -> dict:
     strong = (f"{lead.get('feature')}{within}: {times(float(lead['logFC']) / math.log(2))}{what} in {target} "
               f"vs {reference}")
     rest = "."
-    if g["note"]:
+    unit = _replicate_word(params.get("unitOfReplication"), "image")[0]
+    if few and not g["drawn_by_hand"]:
+        rest += f" Not tested: {count(int(n), unit)}, and a test across them needs {ACROSS_MIN}."
+        contract["tested"] = False
+    elif g["note"]:
         rest += " " + g["note"]
     elif read:
-        n = _finite(params.get("nReplicates"))
-        unit = _replicate_word(params.get("unitOfReplication"), "image")[0]
         of = "marker and cell type pairs" if kinds else "markers"
         rest += (f" {len(hits)} of {len(rows)} {of} {plural(len(hits), 'differs', 'differ')} (adjusted p < "
                  f"{g['alpha']:g})" + (f" across {count(int(n), unit)}" if n else "") + ".")
@@ -3327,6 +3367,7 @@ def composition(body, sample_word="image", column=None) -> dict:
         said = " vs ".join(f"{n} {g}" for g, n in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0])))
         rest += f" No test: {said} {plural(sum(tally.values()), sample_word)} (describes only)."
         contract["by"] = body.get("by")
+        contract["not_tested"] = untested(body.get("by"), tally)
     density = body.get("density") or {}
     every = [row[0] for row in density.get("per_mm2") or [] if row and row[0] is not None]
     if every:
@@ -3456,7 +3497,7 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None, lost=None, d
             "notes": [{"text": t, "kind": "caveat"} for t in notes]}
 
 
-__all__ = ["ALPHA", "COUNT_FLOOR", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "association",
+__all__ = ["ALPHA", "untested", "COUNT_FLOOR", "LABEL_SHUFFLE", "SHUFFLE_SAID", "chance_model", "not_tested", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "association",
            "compare", "compare_described", "composition", "feature_name", "floored", "rank_compare", "step_words", "survival", "survival_groups",
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",
