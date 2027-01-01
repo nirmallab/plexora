@@ -109,8 +109,11 @@ def test_an_answer_about_what_the_study_was_thought_to_be_is_out_of_date(world):
     assert q[told]["status"] == "answered" and not q[told]["answer"].get("past")
 
 
-def test_what_was_settled_leads_however_old_it_is(world, scripts):  # noqa: F811
+def test_what_was_settled_leads_however_old_it_is(world, scripts, monkeypatch):  # noqa: F811
     from plexora.plugins.scimap.server import notebooks
+
+    # The order of the ledger is what is tested here, not what a test against shuffled labels can settle.
+    monkeypatch.setattr(questions, "_by_chance_alone", lambda row: None)
 
     step, _ = demo_cohort.step(world.id, "interaction")
     clear = min(notebooks.summary(world.id, step)["pairs"], key=lambda p: 1 if p.get("p") is None else p["p"])

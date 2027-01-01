@@ -90,10 +90,17 @@ def test_a_paired_comparison_reads_as_one():
     assert not headlines.in_pairs({"replicateBy": "patient"})
 
 
-def test_a_person_who_names_the_image_as_the_sample_is_taken_at_their_word(monkeypatch):
+def test_naming_the_image_as_the_sample_does_not_make_a_patient_two(monkeypatch):
+    """The step's confirmation writes the image in by itself: the same patients in both groups are still paired, and
+    one patient in both is still refused."""
     document, work = _world(monkeypatch, _cohort())
-    eff = tools.effective("compare", {**COMPARE, "replicate": "imageid"}, work, document, "c1")
-    assert eff["kwargs"]["replicateBy"] == "imageid"
+    with pytest.raises(adapter.RunError) as refused:
+        tools.effective("compare", {**COMPARE, "replicate": "imageid"}, work, document, "c1")
+    assert refused.value.detail["reason"] == "unit_in_several_groups"
+    rows = {f"P{k}_{arm}": {"patient": f"P{k}", "arm": arm} for k in range(9) for arm in "AB"}
+    document, work = _world(monkeypatch, rows)
+    k = tools.effective("compare", {**COMPARE, "replicate": "imageid", "confirmed": True}, work, document, "c1")["kwargs"]
+    assert (k["pairBy"], k["replicateBy"]) == ("patient", "patient::arm")
 
 
 def test_a_column_nobody_called_the_patient_refuses_nothing(monkeypatch):

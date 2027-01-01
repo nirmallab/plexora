@@ -1729,7 +1729,8 @@ def test_a_hypothesis_sentence_is_never_read_for_cell_sets_or_reworded():
 def test_a_measure_is_named_without_the_place_and_a_hypothesis_may_hold_the_groups():
     from plexora.agent import registry as calls
 
-    assert headlines.in_pairs({"replicateBy": "imageid::half", "pairBy": "imageid"}) and not headlines.in_pairs({"replicateBy": "patient", "pairBy": "patient"})
+    assert headlines.in_pairs({"replicateBy": "imageid::half", "pairBy": "imageid"}) and headlines.in_pairs({"replicateBy": "patient", "pairBy": "patient"}) \
+        and not headlines.in_pairs({"replicateBy": "patient"})   # paired whenever a pairing is set (2027-01-01)
     assert headlines.without_place("T cell, by half", {"groupBy": "half"}) == "T cell"
     asked = {"text": "t", "row": ["T cell"], "expect": "more"}
     read = calls.get("scimap.analyze").input_model.model_validate({"notebook_id": "n", "tool": "composition", "hypotheses": [

@@ -3879,7 +3879,10 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                 kwargs["pairBy"] = pair
                 inputs["pair"] = pair
             same = None
-            if not pair and not (p.get("replicate") and replicate == image):  # naming the image is taken at one's word
+            # The image named as the sample changes nothing: the step's confirmation fills it in by itself, and a
+            # patient in two groups is one patient whoever chose the unit (the assistant's comparison of 9 patients
+            # before and after ran unpaired over 18 images, 2027-01-01).
+            if not pair:
                 same = _one_group_each(document, work, roles, by, replicate, pair, tally)
             if same:
                 # The same patients in both groups: each against themselves, a patient's images of a group together
