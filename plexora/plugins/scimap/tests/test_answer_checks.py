@@ -75,6 +75,12 @@ def test_what_the_steps_do_not_hold_is_doubted(steps, text, rule, words):
     assert words.format(**steps[1]) in said["doubts"][0]["why"], said
 
 
+def test_a_number_its_step_does_not_show_comes_with_its_parts_for_the_page(steps):
+    """The page says it as a sentence of its own: the number and the steps held against it, apart from the words."""
+    doubt = steps[0]("Tumor cells are 61.3% of cells [step {composition}].")["doubts"][0]
+    assert (doubt["says"], doubt["steps"]) == ("61.3%", [steps[1]["composition"]]), doubt
+
+
 @pytest.mark.parametrize("text, step", [
     ("Macrophages are lower in responders than in non-responders [step {composition}].", "composition"),
     ("Macrophages drive the difference in response [step {shares}].", "shares")])
