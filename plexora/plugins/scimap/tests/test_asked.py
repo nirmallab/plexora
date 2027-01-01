@@ -135,6 +135,15 @@ def test_the_question_on_record_is_the_one_the_model_passed_in_any_language_or_m
     assert q["text"] == question and q["answer"]["text"] == "Se agrupan."
 
 
+def test_a_move_s_button_is_never_read_as_a_question_of_the_person_s(world, scripts):  # noqa: F811
+    """The page sends a move's title and the fact it rests on: the question inside it is one that is already there."""
+    scripts(r"Choose a test", lambda body, state: demo_assistant.call("", ("scimap_analyze", {"tool": "interaction"}))
+            if state == 0 else "Done [step 2].")
+    world.settled(world.ask("Choose a test: Do they sit together? No hypothesis is recorded for this question: Do they sit together?",
+                            origin="next"))
+    assert _ledger(world)["questions"] == []
+
+
 def test_findings_need_no_assistant(world):  # noqa: F811
     mine, job = demo_cohort.step(world.id, "interaction")
     assert job["status"] == "done"

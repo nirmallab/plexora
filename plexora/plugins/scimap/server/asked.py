@@ -24,8 +24,9 @@ log = logging.getLogger("plexora.scimap.asked")
 
 #: The last event read of each conversation.
 READ_KEY = "asked_turns"
-#: Messages the page sends for the person (a run's move, an opportunity's quick check): never read as a question.
-MADE_BY_PAGE = ("run", "check")
+#: Messages the page sends for the person (a run's move, an opportunity's quick check, a move's button): never read
+#: as a question.
+MADE_BY_PAGE = ("run", "check", "next")
 #: Steps that get the data ready: an answer rests on others.
 SETUP = frozenset({"prepare", "quality", "subset", "gate", "gating", "normalize", "pca", "batch", "umap", "regions",
                    "name_groups"})
