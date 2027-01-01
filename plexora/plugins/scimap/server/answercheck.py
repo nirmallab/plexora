@@ -88,6 +88,9 @@ _NAME = re.compile(r"\b[A-Za-z][A-Za-z]*[-\u2011 ]?(?:alpha|beta)?-\d+\w*|\b[A-Z
 #: Images, patients or steps named by number: "images 01 and 11", "steps 2-4".
 _NAMED = re.compile(r"\b(?:images?|samples?|patients?|donors?|mice|mouse|slides?|steps?|clusters?|regions?|groups?|ROIs?)[ _#-]?\d+\b"
                     r"(?:(?:\s*[,&/\u2013-]\s*|,?\s+(?:and|or|to)\s+)#?\d+\b(?!\s*(?:%|percent|times|fold|cells|\.\d)))*", re.I)
+#: A p value as the app's own tables and headlines write it, "p 0.0035" and "adjusted p 0.04", which SCIMAP Pro's rule
+#: (a p beside "=", "<" or "of") does not read. The number is kept: a tested step behind the sentence has to hold it.
+_P_SAID = re.compile(r"\b[pq](?:[\s-]*values?)?\s*(?:=|:|of|is|was)?\s*(\d*\.\d+(?:e-?\d+)?|\d+e-\d+)", re.I)
 _CONFIDENCE = re.compile(r"\b9\d(?:\.\d+)?\s*% (?:confidence|interval|CI)\b", re.I)
 #: Rows and columns looked at for a ratio the writer worked out ("4 times"), and numbers read from one step.
 _RATIO_CELLS, _MOST = 40, 60_000
@@ -469,11 +472,18 @@ def check(notebook_id, text, facts=None) -> dict:
         # Careful wording exempts nothing: "may be significant (p = 0.03)" reports a statistic all the same.
         if unread or not (steps or stated and behind) or sentence.rstrip().endswith("?"):
             continue
-        if _claims.hasStatistic(sentence) and not re.search(r"\bnot? (?:statistically )?significan", sentence, re.I) \
-                and not any(s.tested for s in behind):
+        said_p = [(float(m), len(m.partition(".")[2].partition("e")[0]) + int((m.lower().partition("e-")[2]) or 0), m)
+                  for m in _P_SAID.findall(sentence)]
+        tests = [s for s in behind if s.tested]
+        if (said_p or _claims.hasStatistic(sentence)) and not tests \
+                and not re.search(r"\bnot? (?:statistically )?significan", sentence, re.I):
             doubt("statistic", "It gives a script's p value as a test, and no test of that script was written down before "
                                "it ran." if any(s.script for s in behind) else
                   "It speaks of significance, and the step behind it tested nothing.")
+        elif said_p and not any(_near(v, d, s.numbers(), False) for v, d, _ in said_p for s in tests):
+            # A p a script printed, told beside a tested step: the test behind the sentence did not give it.
+            doubt("statistic", f"p {said_p[0][2]} is not a p of the test in step {_and([s.number for s in tests])}.",
+                  says=said_p[0][2], steps=[s.number for s in tests])
         own_groups = {_name(g) for s in behind for g in (s.body.get("contract") or {}).get("groups") or ()}
         grouped = any((s.body.get("contract") or {}).get("groups") for s in steps)
         if _claims.isCausal(sentence) or _compares(_CITE.sub("", sentence), groups | own_groups, grouped) \
