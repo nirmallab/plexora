@@ -125,6 +125,54 @@ def own_path(results_dir, context_name, title) -> str:
     return str(candidate)
 
 
+def free_path(path) -> str:
+    """`path`, or the next name beside it (`cohort-2.h5ad`) that no file has."""
+    path = Path(path)
+    candidate, i = path, 2
+    while candidate.exists():
+        candidate, i = path.with_name(f"{path.stem}-{i}{path.suffix}"), i + 1
+    return str(candidate)
+
+
+def made_by(path) -> dict | None:
+    """`{prepared_at, library}` of the Prepare that made the file, as the file itself says; None when it says nothing
+    (or cannot be read). Read without SCIMAP Pro: the page asks it for the Output card."""
+    import json
+
+    from plexora.plugins.scimap.server import working
+
+    try:
+        import h5py
+
+        with working.read_turn(path), h5py.File(str(path), "r") as root:
+            for key in working.RECORD_KEYS:
+                node = root.get(f"uns/{key}")
+                if isinstance(node, h5py.Dataset):
+                    value = node[()]
+                    held = json.loads(value.decode() if isinstance(value, bytes) else value)
+                    return {"prepared_at": held.get("prepared_at"), "library": held.get("library")}
+    except Exception:  # noqa: BLE001 -- not one of ours, or not readable now
+        pass
+    return None
+
+
+def ours(path) -> bool:
+    """Whether the file is the one a notebook of this library prepared: the notebook's record and the file name the
+    same Prepare. A path alone does not say it. Two libraries on tables in one folder name their files alike, and one's
+    Prepare wrote over the other's results (2026-12-31)."""
+    kept = [(u["document"].get("working") or {}) for u in users(path)]
+    times = {w["prepared_at"] for w in kept if w.get("prepared_at") and _real(w.get("path")) == _real(path)}
+    made = made_by(path)
+    return bool(times) and (made is None or made["prepared_at"] in times)
+
+
+def from_here(path) -> bool:
+    """Whether this library made the file, a notebook still on it or not: a new notebook on the data may open on it."""
+    from plexora.plugins.scimap.server import store
+
+    return (made_by(path) or {}).get("library") == store.library_id() or ours(path)
+
+
 def size_of(path) -> int:
     try:
         return int(os.stat(path).st_size)

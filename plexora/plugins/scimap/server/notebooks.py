@@ -89,7 +89,8 @@ def attach_working(document, data=None) -> None:
     context, folder = document["context"], document["results_dir"]
     path, _mode = working.target(context, folder)
     users = []
-    if path and Path(path).is_file():
+    if path and Path(path).is_file() and (_mode == "in_place" or sharing.from_here(path)):
+        # Never a file another library prepared in the same folder: every step here would write into it.
         document["working"] = {"path": path, "file": Path(path).name,
                                "results_dir": folder, "mode": _mode, "reused": True}
         users = sharing.users(path, context_id=context["id"])
@@ -3007,6 +3008,8 @@ def prepare_options(document, params) -> dict:
                 document["context"]["projects"], own),
             "file": params.get("file"),
             "path": own.get("path") if own.get("copied_from") else None,
+            # Prepared under another name, since the data's own was taken by someone else's file.
+            "beside": own.get("path") if own.get("beside") else None,
             "metadata": _sample_metadata(document)}
 
 
@@ -4129,10 +4132,13 @@ def _owned_files(document) -> list:
     its working file (never a table read in place -- that is the person's own
     file) and the subsets someone saved. Unsaved subsets are Plexora's cache
     and go with the notebook whatever is chosen."""
+    from plexora.plugins.scimap.server import sharing
+
     out = []
     work = document.get("working") or {}
     path = work.get("path")
-    if path and work.get("mode") != "in_place" and os.path.isfile(path):
+    if path and work.get("mode") != "in_place" and os.path.isfile(path) \
+            and (sharing.made_by(path) is None or sharing.from_here(path)):
         out.append({"kind": "working", "name": os.path.basename(path), "path": path, "size": os.path.getsize(path)})
     for obj in data_list(document):
         if obj.get("kind") != "subset" or not obj.get("saved"):

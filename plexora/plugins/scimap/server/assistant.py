@@ -327,9 +327,16 @@ def _card_of(notebook_id):
     """What stands in for the dropped turns: the study's card (the objective, the question in hand with its
     hypotheses and words, what was tried, what waits on the person), so no question is lost to compaction."""
     def made(dropped):
+        from plexora.plugins.scimap.server import notes
         from plexora.plugins.scimap.server import profile as study_profile
 
-        return study_profile.card(notebook_id, budget=CARD_CHARS)
+        said = [study_profile.card(notebook_id, budget=CARD_CHARS)]
+        # Told once, in turns that may be among the dropped ones.
+        for head, held in (("What this person told you about this study's data:", notes.data_index(notebook_id)),
+                           ("What this person asked you to remember, in every notebook:", notes.person_index())):
+            if held:
+                said.append(f"{head}\n{held}")
+        return "\n\n".join(s for s in said if s)
 
     return made
 
@@ -1053,6 +1060,11 @@ def _service_class():
                 self.note(cid, f"[What this person asked you to remember, in every notebook:\n{people}]" if people
                           else "[The notes about this person were removed.]")
                 facts["told_people"] = people
+            known = notes.data_index(self.notebook_id)
+            if known != (record.get("told_data") or ""):
+                self.note(cid, f"[What this person told you about this study's data. They know these samples; it is not "
+                               f"a result:\n{known}]" if known else "[The notes about this study's data were removed.]")
+                facts["told_data"] = known
             if facts:
                 self._telling[cid] = {**self._telling.get(cid, {}), **facts}
 

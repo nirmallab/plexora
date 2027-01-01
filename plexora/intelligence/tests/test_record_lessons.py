@@ -73,7 +73,8 @@ def test_a_doubt_settled_by_a_person_teaches_where_it_applies(store):
     kept = lessons.harvest(store, profile=_profile())
     node = store.node(kept[0]["id"])
     assert kept[0]["signal"] == "doubt_settled" and "did not apply here" in node["text"]
-    assert node["props"]["scope"] == "data_kind" and node["props"]["applies"] == "multiplexed imaging; skin; melanoma"
+    # About these samples: another study's are not theirs.
+    assert node["props"]["scope"] == "study" and node["props"]["applies"] == "multiplexed imaging; skin; melanoma"
 
 
 def test_a_corrected_profile_teaches_what_was_misread(store):
@@ -88,6 +89,32 @@ def test_a_corrected_profile_teaches_what_was_misread(store):
     lessons.harvest(store, profile=_profile())
     texts = [n["text"] for n in store.nodes("lesson")]
     assert sum("tissue was read as colon" in t for t in texts) == 1 and any("disease" in t for t in texts)
+
+
+def test_a_field_corrected_again_keeps_only_what_was_said_last(store):
+    """Live run: the tissue was said to be colorectal cancer, then normal colon, and both were told as lessons."""
+    profiles.set_field(store, "tissue", "colorectal cancer", by="person")
+    lessons.harvest(store, profile=_profile())
+    profiles.set_field(store, "disease", "melanoma", by="person")
+    profiles.set_field(store, "tissue", "normal colon", by="person")
+    lessons.harvest(store, profile=_profile())
+    tissue = [n["text"] for n in store.nodes("lesson") if "its tissue" in n["text"]]
+    assert len(tissue) == 1 and "normal colon" in tissue[0]
+    profiles.set_field(store, "tissue", "colorectal cancer", by="person")
+    lessons.harvest(store, profile=_profile())
+    tissue, = [n["text"] for n in store.nodes("lesson") if "its tissue" in n["text"]]
+    assert "colorectal cancer" in tissue and any("disease" in n["text"] for n in store.nodes("lesson"))
+
+
+@pytest.mark.parametrize("signal", ["profile_corrected", "doubt_settled"])
+def test_what_a_person_said_about_their_samples_never_reaches_another_study_by_itself(pool, signal):
+    lesson = {"id": "le_1", "text": "What the study is: its tissue is colon, as a person said.", "kind": "corrected",
+              "props": {"signal": signal, "scope": "data_kind"}}
+    for name in ("st_a", "st_b", "st_c"):
+        entry = pool.observe(name, lesson)
+    assert pool.shared(besides="st_d") == [] and not pool.listing()[0]["holds"]
+    pool.promote(entry["id"])
+    assert len(pool.shared(besides="st_d")) == 1
 
 
 def test_a_claim_that_did_not_hold_against_its_objection_teaches(store):

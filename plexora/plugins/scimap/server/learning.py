@@ -378,11 +378,16 @@ def listing(notebook_id) -> list:
     from plexora.intelligence.lessons import Pool
     from plexora.intelligence.record import lookagain
 
-    from plexora.plugins.scimap.server import research
+    from plexora.plugins.scimap.server import notes, research
 
     harvest(notebook_id)
     held, study_id = _held(notebook_id)
     shared = pool()
+    # What the person told the assistant to keep: here so they can see how far each note reaches, and change it.
+    told = [{"id": n["id"], "text": n["text"], "from": "You told the assistant", "at": research._at(n.get("created_at")),  # noqa: SLF001
+             "scope": SCOPE_WORDS[reach], "can_widen": reach == "study", "look_again": None}
+            for reach, held_notes in (("study", notes.about_data(notebook_id)), ("everywhere", notes.people()))
+            for n in held_notes]
     entries = shared._read()  # noqa: SLF001 -- the page needs the entries' own studies and promotions
     out, matched = [], set()
     for node in (held.nodes("lesson") if held is not None else []):
@@ -403,13 +408,17 @@ def listing(notebook_id) -> list:
         out.append({"id": row["id"], "text": row["text"], "from": f"Kept in {n} studies" if n > 1 else "From another study",
                     "at": None, "scope": SCOPE_WORDS.get(row["props"].get("scope"), SCOPE_WORDS["data_kind"]),
                     "can_widen": False, "look_again": None})
-    return out
+    return told + out
 
 
 def widen(notebook_id, lesson_id, scope="data_kind") -> dict:
     """A person says one of this study's lessons holds beyond it: it is observed across studies first if it was not."""
     from plexora.plugins.scimap.server.adapter import RunError
 
+    if lesson_id.startswith("mem_"):
+        from plexora.plugins.scimap.server import notes
+
+        return notes.widen(notebook_id, lesson_id)
     held, study_id = _held(notebook_id)
     shared = pool()
     entry = _entry_of(shared._read(), lesson_id)  # noqa: SLF001
@@ -424,6 +433,10 @@ def widen(notebook_id, lesson_id, scope="data_kind") -> dict:
 
 def drop(notebook_id, lesson_id) -> bool:
     """A person takes a lesson away: from this study's record and from across studies."""
+    if lesson_id.startswith("mem_"):
+        from plexora.plugins.scimap.server import notes
+
+        return bool(notes._forget(notebook_id, lesson_id))  # noqa: SLF001
     held, _ = _held(notebook_id)
     shared = pool()
     entry = _entry_of(shared._read(), lesson_id)  # noqa: SLF001

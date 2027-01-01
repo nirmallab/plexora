@@ -6,7 +6,7 @@
     POST /api/notebooks/<id>/study          one thing a person says: {do, ...}
                                               objective {text, why, success} | name {text} | join {study}
                                               decide {text, why, instead} | reverse {id, why} | learn {text, applies}
-                                              remember {text, title, why} | forget {id}
+                                              remember {text, title, why, about: data | work} | forget {id}
                                               patients {notebook, patients: same | some | different | sections}
     GET  /api/notebooks/<id>/home           the study's home (research.home)
     GET  /api/notebooks/<id>/changed        what moved in this notebook, newest first
@@ -32,7 +32,7 @@ from plexora.plugins.scimap.server import notes, store, study
 from plexora.plugins.scimap.server.adapter import RunError
 from plexora.plugins.scimap.server.routes import _body, _guarded, _ok, scimap_bp
 
-_GIVEN = ("text", "why", "instead", "id", "applies", "notebook", "patients", "title")
+_GIVEN = ("text", "why", "instead", "id", "applies", "notebook", "patients", "title", "about")
 
 
 @scimap_bp.route("/api/studies", methods=["GET"])
