@@ -179,21 +179,49 @@ class Expected:
                     "group": one.get("group"), "row": as_named(notebook_id, one.get("row") or []),
                     "than": as_named(notebook_id, one.get("than") or [])}
             try:
-                self.ids.append(self._declare(questions, one, test, by))
+                self.ids.append(self._declare(questions, one, test, by, self._own_question(questions, one, test, by)))
             except RunError as exc:
                 self.refused.append(f"“{one.get('text')}” was not written down: {exc.message}")
         self.ids = [i for i in self.ids if i]
 
-    def _declare(self, questions, one, test, by):
+    def _own_question(self, questions, one, test, by) -> str:
+        """The question a hypothesis is filed under: a follow-up about other cell types than the question's main
+        hypothesis ("Does the same hold for CD4 T cells?") asks a question of its own, so the earlier answer stays and
+        it is never filed as that question's rival. One named a rival is kept where it was asked."""
+        row = {str(r).casefold() for r in test.get("row") or []}
+        if one.get("role") == "rival" or not row:
+            return self.question
+        book = questions.load(self.notebook_id)
+        q = next((q for q in book["questions"] if q["id"] == self.question), None) or {}
+        mains = [{str(r).casefold() for r in (book["hypotheses"][h].get("test") or {}).get("row") or []}
+                 for h in q.get("hypotheses") or [] if (book["hypotheses"].get(h) or {}).get("role") == "main"]
+        mains = [m for m in mains if m]
+        if not mains or row in mains:
+            return self.question
+        text = " ".join(str(one.get("text") or "").split())
+        same = next((h for h in book["hypotheses"].values() if h["text"].casefold() == text.casefold()), None)
+        if same:
+            return same["question"]
+        turn = [by.get("conversation"), by.get("turn")]
+        made = questions.record(self.notebook_id, "question", text=text, by={**by, "kind": "person"})["question"]
+        if turn[0]:
+            questions.in_turn(self.notebook_id, made, turn)
+            asked_then = (q.get("by") or {}).get("conversation") == turn[0] and (q.get("by") or {}).get("turn") == turn[1]
+            if not asked_then:
+                questions.out_of_turn(self.notebook_id, self.question, turn)
+        return made
+
+    def _declare(self, questions, one, test, by, question=None):
+        question = question or self.question
         text = " ".join(str(one.get("text") or "").split())
         held = questions.load(self.notebook_id)["hypotheses"].values()
-        same = next((h for h in held if h["question"] == self.question and h["text"].casefold() == text.casefold()), None)
+        same = next((h for h in held if h["question"] == question and h["text"].casefold() == text.casefold()), None)
         if same and same.get("test"):
             return None  # judged by its own test already
         if same:
             questions.record(self.notebook_id, "test", hypothesis=same["id"], test=test, by=by)
             return same["id"]
-        return questions.record(self.notebook_id, "hypothesis", question=self.question, text=text,
+        return questions.record(self.notebook_id, "hypothesis", question=question, text=text,
                                 role=one.get("role"), test=test, by=by)["hypothesis"]
 
     def heard(self, then=None):
@@ -225,12 +253,41 @@ class Expected:
             log.warning("the critic was not asked", exc_info=True)
             return {}
 
+    def _second_look(self, questions) -> None:
+        """A doubt the second look raised about the labels or gates a hypothesis rests on (secondlook.py) is an open
+        objection to it, written by code: it holds the hypothesis's word down as any objection does, until somebody
+        deals with it."""
+        from plexora.plugins.scimap.server import secondlook
+
+        if not self.ids or not self.cells:
+            return
+        try:
+            doubts = {d["id"]: d for c in dict.fromkeys(self.cells) for d in secondlook.of(self.notebook_id, c)}
+        except Exception:  # noqa: BLE001 -- a doubt that cannot be read holds nothing down
+            log.warning("the second look was not read", exc_info=True)
+            return
+        if not doubts:
+            return
+        book = questions.load(self.notebook_id)
+        raised = {(c["hypothesis"], c["text"]) for c in book["critiques"]}
+        for one in self.ids:
+            names = [str(r) for r in ((book["hypotheses"].get(one) or {}).get("test") or {}).get("row") or []]
+            for d in doubts.values():
+                seen = " ".join(str(d.get("seen") or "").split())
+                if not any(re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", seen, re.I) for n in names):
+                    continue
+                text = f"Second look: {seen}"[:480]
+                if (one, text) not in raised:
+                    questions.record(self.notebook_id, "critique", hypothesis=one, text=text, by={"kind": "system"})
+                    raised.add((one, text))
+
     def ended(self, said) -> dict:
         """What the run says about them, for the assistant: `{question, hypotheses, not_written}`."""
         from plexora.plugins.scimap.server import questions
 
         for one in self.ids:
             questions.ended(self.notebook_id, one, said)
+        self._second_look(questions)
         rows = {}
         if self.ids:
             rows = {h["id"]: h for q in questions.ledger(self.notebook_id)["questions"] for h in q["hypotheses"]}

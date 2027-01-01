@@ -107,9 +107,17 @@ def of(notebook_id, cell_id=None, document=None, held=None) -> list:
             found += _labels(work, column, document)
     done = settled(document)
     found = [d for d in found if d["id"] not in done]
+    if found and not _can_look(document, work):     # a cell table alone: nothing to look at, only numbers to read
+        found = [{**d, "look": None} if re.search(r"scimap_show_cells|render_region", str(d.get("look"))) else d for d in found]
     found.sort(key=lambda d: -d["weight"])
     told = ("id", "seen", "look") if held is None else ("id", "seen", "short", "marker")    # the page has fewer words
     return [{k: d[k] for k in told if d.get(k)} for d in found[:MOST]]
+
+
+def _can_look(document, work) -> bool:
+    from plexora.plugins.scimap.server import showcells
+
+    return showcells.can_show(document, work)
 
 
 def everywhere(notebook_id) -> dict:
@@ -361,7 +369,7 @@ def _gates_read(path, prepared, stamp, image) -> tuple:
                 continue
             out.append({"id": _mark("gate", name, where, round(float(gate[i, m]), 3)), "marker": name, "weight": weight, "seen": seen,
                         "short": f"{where}: the {name} gate may be too {way}. {_pct(share[i, m])} positive, usually {_pct(usual)}.",
-                        "look": f"render_region of {where} with {name}, or scimap_show_cells of {name}+ cells there"})
+                        "look": f'render_region of {where} with {name}, or scimap_show_cells with group "brightest {name}", image "{where}"'})
     return tuple(out)
 
 
@@ -457,7 +465,7 @@ def _labels_read(path, prepared, column, stamp, image, markers, layer, species) 
             weight = r.share
         out.append({"id": _mark("label", column, kind, where if r.odd != "every image" else "", other, round(weight, 1)), "marker": "",
                     "weight": weight, "seen": f"{column}: {seen}", "short": short,
-                    "look": f"scimap_show_cells of {kind}" + (f" in {where}" if r.odd != "every image" else "")})
+                    "look": f'scimap_show_cells with group "{kind}"' + (f', image "{where}"' if r.odd != "every image" else "")})
     # A cell type every other image has and this one lacks.
     share = held / np.maximum(held.sum(axis=0, keepdims=True), 1)
     if len(images) > 3:

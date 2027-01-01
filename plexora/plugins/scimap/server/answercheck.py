@@ -115,6 +115,10 @@ class _Step:
         pairs = self.body.get("pairs")
         across = isinstance(pairs, list) and any(isinstance(p, dict) and p.get("p_adjusted") is not None for p in pairs)
         self.tested = self.between or (across and not self.few)
+        #: A script's numbers describe, unless a test of it was written down before it ran.
+        self.script = cell.get("tool") == "python"
+        if self.script:
+            self.between = self.tested = cell["id"] in _declared_scripts(notebook_id)
         self._numbers = None
 
     def numbers(self) -> list:
@@ -316,8 +320,8 @@ def check(notebook_id, text, facts=None) -> dict:
             other = next((s for n in cells if (s := step(n)) and s not in behind
                           and _near(one[0], one[1], s.said(), one[4])), None)
             if other is not None:
-                doubt("number", f"{one[3]} is not in step {_and(own or everywhere)}; step {other.number} "
-                                f"({other.name}) says it.")
+                if own:  # a sentence citing no step of its own is held by the step that says it
+                    doubt("number", f"{one[3]} is not in step {_and(own)}; step {other.number} ({other.name}) says it.")
             elif behind:
                 doubt("number", f"{one[3]} is not in step {_and(own or everywhere)}.")
             break
@@ -326,14 +330,68 @@ def check(notebook_id, text, facts=None) -> dict:
         few = next((s for s in behind if s.few), None)
         if _claims.hasStatistic(sentence) and not re.search(r"\bnot? (?:statistically )?significan", sentence, re.I) \
                 and not any(s.tested for s in behind):
-            doubt("statistic", "It speaks of significance, and " + ("too few samples stand behind that step for a test."
-                                                                    if few else "the step behind it tested nothing."))
+            script = any(s.script for s in behind)
+            doubt("statistic", "It gives a script's p value as a test, and no test of that script was written down before "
+                               "it ran. Say it as a description." if script else "It speaks of significance, and " + (
+                                   "too few samples stand behind that step for a test." if few else
+                                   "the step behind it tested nothing."))
         elif not limited and _compares(_CITE.sub("", sentence), terms) and not any(s.between for s in behind):
             doubt("comparison", "It compares groups of samples, and no step it cites tested that between samples. Say how "
                                 "many patients stand behind it, or run the comparison.")
         if _claims.isCausal(sentence) and not limited and not re.search(r"\bbecause\b", sentence, re.I):
             doubt("cause", "It says why, and a step measures only what. Say it as your reading.")
+    doubts += _verdicts(notebook_id, parts)
     return {"sentences": out, "doubts": doubts}
+
+
+#: Words that say a claim does not hold, or holds only as a trend; and words that say it holds.
+_HOLDS_NOT = re.compile(r"\b(?:(?:only )?a trend|trends?|weak(?:ly)?|no longer holds?|does(?:n't| not) hold|"
+                        r"not (?:statistically )?significant|no (?:clear |real )?difference|no evidence|not supported|"
+                        r"(?:could|can)(?:n't| ?not) (?:show|confirm|say|tell))\b", re.I)
+_HOLDS = re.compile(r"\b(?:holds|supported|confirmed|significant(?:ly)?)\b", re.I)
+#: The page's words of a claim that holds, and of one that does not (yet).
+_UP, _DOWN = ("supported", "one_cohort"), ("weak", "too_little", "against", "mixed", "untested")
+
+
+def _verdicts(notebook_id, parts) -> list:
+    """A sentence about a claim the page shows a word for, that says otherwise: the answer agrees with the page."""
+    from plexora.plugins.scimap.server import questions
+
+    try:
+        claims = [h for q in questions.ledger(notebook_id)["questions"] for h in q["hypotheses"]
+                  if h.get("shown") in (*_UP, *_DOWN) and (h.get("test") or {}).get("row")]
+    except Exception:  # noqa: BLE001 -- an answer is never held back for want of the page's words
+        return []
+    out = []
+    for sentence in parts:
+        plain = _SOURCE.sub("", _CITE.sub("", sentence)).strip()
+        low = plain.casefold()
+        named = [h for h in claims if all(str(r).casefold() in low for r in h["test"]["row"])] \
+            or [h for h in claims if str(h["test"]["row"][0]).casefold() in low]
+        if not named or len({h["shown"] in _UP for h in named}) > 1:
+            continue
+        h = named[0]
+        if h["shown"] in _UP and _HOLDS_NOT.search(plain):
+            why = (f"The page shows “{h['word']}” for “{h['text']}”, and this says it does not hold. A test written down "
+                   "before it ran is read by its own p value, not the table's adjusted one. Say what the page shows.")
+        elif h["shown"] in _DOWN and _HOLDS.search(plain) and not _HOLDS_NOT.search(plain):
+            why = f"The page shows “{h['word']}” for “{h['text']}”, and this says it holds. Say what the page shows."
+        else:
+            continue
+        out.append({"text": plain[:300], "rule": "verdict", "why": why})
+    return out
+
+
+def _declared_scripts(notebook_id) -> set:
+    """The script steps a test was written down for before they ran."""
+    from plexora.plugins.scimap.server import questions
+
+    try:
+        held = questions.load(notebook_id)["hypotheses"].values()
+    except Exception:  # noqa: BLE001
+        return set()
+    return {c for h in held if (h.get("test") or {}).get("tool") == "python" and h.get("ran")
+            for c in (h["ran"].get("cell"), h["ran"].get("answer")) if c}
 
 
 def _and(numbers) -> str:

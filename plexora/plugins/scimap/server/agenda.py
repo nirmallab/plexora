@@ -23,6 +23,9 @@ MARKS = ("pin", "unpin", "dismiss", "restore")
 #: Most moves the page is sent besides "Next".
 LISTED = 30
 
+#: The heading over a refusal of a move: never the one meant for a setting.
+MOVE_REFUSED = "That move can't be made"
+
 
 def _marks(notebook_id) -> dict:
     from plexora.plugins.scimap.server import store
@@ -149,10 +152,10 @@ def mark(notebook_id, do, move_id) -> dict:
     from plexora.plugins.scimap.server import store
 
     if do not in MARKS:
-        raise RunError("invalid_input", "A move can be pinned, unpinned, dismissed or restored.")
+        raise RunError("invalid_input", "A move can be pinned, unpinned, dismissed or restored.", title=MOVE_REFUSED)
     move_id = str(move_id or "").strip()
     if not move_id.startswith("mv_"):
-        raise RunError("invalid_input", "Say which move.")
+        raise RunError("invalid_input", "Say which move.", title=MOVE_REFUSED)
 
     def change(held):
         held = {"pinned": list((held or {}).get("pinned") or ()), "dismissed": list((held or {}).get("dismissed") or ())}
@@ -223,7 +226,7 @@ def act(notebook_id, move, *, by=None) -> dict:
     from plexora.plugins.scimap.server import agentsteps, questions
 
     if move.get("by") != "code" or not move.get("do"):
-        raise RunError("invalid_input", "Only a step can be made without the assistant.")
+        raise RunError("invalid_input", "Only a step can be made without the assistant.", title=MOVE_REFUSED)
     do, made = move["do"], []
     by = by or {"kind": "agent", "name": "run"}
 

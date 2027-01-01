@@ -482,6 +482,15 @@ def in_turn(notebook_id, question_id, turn) -> None:
     _change(notebook_id, work)
 
 
+def out_of_turn(notebook_id, question_id, turn) -> None:
+    """A turn that turned out to be about another question: it no longer answers this one."""
+    def work(book):
+        q = _question(book, question_id)
+        q["turns"] = [t for t in q.get("turns") or [] if list(t) != list(turn)]
+
+    _change(notebook_id, work)
+
+
 def answered(notebook_id, question_id, answer) -> None:
     """What the conversation answered to a question: `{text, steps, conversation, turn, at}`, the latest one."""
     _change(notebook_id, lambda book: _question(book, question_id).update(answer=dict(answer)))
@@ -619,8 +628,24 @@ def tested_rows(tool, body) -> list:
     return out
 
 
+#: What joins the parts of a declared row's name: "PD-L1 in Macrophage" is "PD-L1" and "Macrophage".
+_JOINS = re.compile(r",\s*|\s+(?:in|of|on|for|within|among|vs\.?|versus|against)\s+", re.IGNORECASE)
+
+
+def name_parts(names) -> list[str]:
+    """The parts of each name, as a label may word them apart ("PD-L1, mean in Macrophage")."""
+    return list(dict.fromkeys(p.strip() for n in names for p in _JOINS.split(str(n)) if p.strip()))
+
+
 def find_row(rows, names) -> dict | None:
-    """The row about `names`: every one is in its label, in order where it can be, with the least left over."""
+    """The row about `names`: every one is in its label, in order where it can be, with the least left over. A name
+    no label holds whole is looked for by its parts."""
+    found = _find_row(rows, names)
+    parts = name_parts(names)
+    return found if found is not None or parts == list(names) else _find_row(rows, parts)
+
+
+def _find_row(rows, names) -> dict | None:
     best = None
     for row in rows:
         left, order, ok = row["label"], [], True
@@ -647,11 +672,29 @@ def _no_row(body, names) -> str:
     from plexora.plugins.scimap.server import agentsteps
 
     held = agentsteps.found_rows(body, names)
+    if not held["rows"] and name_parts(names) != list(names):
+        held = agentsteps.found_rows(body, name_parts(names))
     said = " and ".join(names)
     if not held["rows"]:
         return f"The result has no row for {said}."
-    row = "; ".join(f"{c}: {v}" for c, v in zip(held["columns"], held["rows"][0]) if v not in (None, ""))
-    return f"{said} is in the result and was not tested: too few samples have a value for it. Its row: {row[:400]}."
+    first = dict(zip(held["columns"], held["rows"][0]))
+    row = "; ".join(f"{c}: {v}" for c, v in first.items() if v not in (None, ""))
+    if _tested(first):
+        return f"{said} is in the result and was tested, but its row could not be matched to the declared test. Its row: {row[:400]}."
+    if _short(first):
+        return f"{said} is in the result and was not tested: too few samples have a value for it. Its row: {row[:400]}."
+    return f"{said} is in the result and was not tested. Its row: {row[:400]}."
+
+
+def _tested(row: dict) -> bool:
+    """Whether a row carries a p value."""
+    return any(isinstance(v, (int, float)) for c, v in row.items() if re.fullmatch(r"p|p[ _-]?value|q", str(c).strip(), re.I))
+
+
+def _short(row: dict) -> bool:
+    """Whether a row's counts show fewer than two samples on a side."""
+    counts = [v for c, v in row.items() if re.match(r"n(?:[ _]|$)", str(c).strip(), re.I)]
+    return any(not isinstance(v, (int, float)) or v < 2 for v in counts)
 
 
 def _verdicts(notebook_id, book, cells) -> dict:

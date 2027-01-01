@@ -69,6 +69,17 @@ def brightest(group, known) -> str | None:
     return naming.one_of(said[1], known) if said else None
 
 
+def can_show(document, work) -> bool:
+    """Whether the data has an image to show its cells on: its cells linked to images that have channels."""
+    from plexora.plugins.scimap.server import regions
+
+    try:
+        return bool(_id_column(work)) and any(e.get("project") and _has_image(e["project"])
+                                               for e in regions.images_of(document, work))
+    except Exception:  # noqa: BLE001 -- unreadable: offer nothing that would be refused
+        return False
+
+
 def _id_column(work) -> str | None:
     """The column that holds each cell's number in the image's segmentation."""
     from plexora.plugins.scimap.server import embedding

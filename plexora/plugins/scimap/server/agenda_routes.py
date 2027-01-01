@@ -40,6 +40,6 @@ def act_agenda(notebook_id):
     wanted = str(_body().get("move") or "")
     move = next((m for m in agenda.compute(notebook_id)["moves"] if m["id"] == wanted), None)
     if move is None:
-        raise RunError("invalid_input", "That move is no longer open.")
+        raise RunError("invalid_input", "That move is no longer open.", title=agenda.MOVE_REFUSED)
     did = agenda.act(notebook_id, move, by={"kind": "person"})
     return _ok(did=did, agenda=agenda.view(notebook_id))
