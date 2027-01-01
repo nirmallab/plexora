@@ -65,3 +65,14 @@ def test_a_p_over_two_units_is_never_read_whatever_the_call_passed():
 def test_too_few_with_both_places_says_how_many_are_needed():
     said = errors.translate(ValueError("No comparison had at least 3 imageids holding both regions. Check `roiColumn`."), log=False)
     assert said.message.startswith("Fewer than 3 images have 10 cells")
+
+
+def test_every_cell_type_at_once_is_tested_at_the_house_minimum(monkeypatch):
+    from plexora.plugins.scimap.server import acrosstypes, agentsteps, notebooks
+
+    monkeypatch.setattr(agentsteps, "_document", lambda _id: {"cells": []})
+    monkeypatch.setattr(notebooks, "work_of", lambda *_a, **_k: {})
+    monkeypatch.setattr(tools, "replicate_for", lambda *_a, **_k: "imageid")
+    monkeypatch.setattr(tools, "column_roles", lambda *_a, **_k: {})
+    _tool, params = acrosstypes.step("n", {"by": "arm", "groups": ["a", "b"], "reference": "a"}, "ct")
+    assert params["arguments"]["minReplicates"] == tools.MIN_SAMPLES == 3
