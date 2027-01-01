@@ -93,7 +93,7 @@ def test_the_cohorts_disagree_and_the_assistant_is_told(notebook, monkeypatch):
 
     strata._KEPT.clear()
     store.put_meta(notebook, strata.META_KEY, {})
-    assert (again()["status"], again()["shown"]) == ("unsettled", "too_little")
+    assert (again()["status"], again()["shown"]) == ("unsettled", "not_shown")
 
 
 def test_the_same_effect_in_both_cohorts_stays_as_it_was(notebook):

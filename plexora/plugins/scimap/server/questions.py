@@ -15,6 +15,8 @@ rerun changes the answer and a removed step takes it away:
                      correction for the hypotheses of the question tested with it
     against          the same, the other way
     unsettled        tested, and neither can be said
+                     (a hypothesis of no difference, `expect: same`, is against when a difference passes either way,
+                     and unsettled otherwise: never supported)
     too_few          fewer than three samples or patients to a group
     seen_first       the row was on the page before the test was declared: an
                      observation, which cannot be its own test
@@ -22,7 +24,13 @@ rerun changes the answer and a removed step takes it away:
     untested, running, failed, gone
 
 An open objection (`critique`) keeps a supported hypothesis from being called
-settled until somebody marks it addressed, as the record rules.
+settled until somebody marks it addressed, as the record rules. What the second
+look noticed in what a hypothesis rests on lowers nothing: it is shown beside a
+word that holds (`mark`) until somebody records an objection or looks at it.
+
+The ledger lists a question that carries a hypothesis, or that somebody wrote
+down on purpose (`_listed`); every reader of a hypothesis's word reads the
+ledger's.
 """
 
 from __future__ import annotations
@@ -48,6 +56,11 @@ ROLES = ("main", "rival")
 MORE, LESS = ("more", "higher", "closer_together"), ("less", "lower", "farther_apart")
 #: No direction was supposed: the test passes whichever way the row goes, and is never against for its direction.
 EITHER = "different"
+#: No difference was supposed: a difference that passes, either way, is against it, and none that passes leaves it not
+#: shown. It is never supported: a test that finds nothing shows nothing.
+SAME = "same"
+#: Expectations that name no group and no way.
+NO_WAY = (EITHER, SAME)
 
 
 def _new(kind) -> str:
@@ -155,8 +168,8 @@ def _declared(notebook_id, given) -> dict | None:
         raise RunError("invalid_input", "Name the row this is about: the cell type, the pair of cell types or the "
                                         "marker.")
     expect = str(given.get("expect") or "")
-    if expect not in (*MORE, *LESS, EITHER):
-        raise RunError("invalid_input", f"The expectation is one of {', '.join((*MORE, *LESS, EITHER))}.")
+    if expect not in (*MORE, *LESS, *NO_WAY):
+        raise RunError("invalid_input", f"The expectation is one of {', '.join((*MORE, *LESS, *NO_WAY))}.")
     between = given.get("between") if isinstance(given.get("between"), dict) and given["between"].get("by") else None
     if between:    # places in the same images: that tool's own paired test
         tool, params, between = agentsteps._compares_parts(notebook_id, tool, params, between)  # noqa: SLF001
@@ -169,12 +182,12 @@ def _declared(notebook_id, given) -> dict | None:
                 "row": row[:3], "than": than, "expect": expect, "group": None,
                 "why": " ".join(str(given.get("why") or "").split())[:300] or None}
     places = not between and _in_places(tool, params)
-    if places and not given.get("group") and expect != EITHER:
+    if places and not given.get("group") and expect not in NO_WAY:
         raise RunError("invalid_input", "Name the place that should be higher or lower, as `group`.")
     of = None
     if tool == "python" and between:    # its own test, between the groups named: it is read from the table it leaves
         of, between = {"by_column": between["by"]}, None
-    if tool == "python" and not between and not given.get("group") and expect != EITHER:
+    if tool == "python" and not between and not given.get("group") and expect not in NO_WAY:
         raise RunError("invalid_input", "Name the group of the script's table that should be higher or lower, as `group`.")
     # A Python step tests only through the table it leaves (`pystep.test_of`); until it runs, that is its declaration.
     if not between and not places and not _tests_alone(tool) and tool != "python":
@@ -186,16 +199,16 @@ def _declared(notebook_id, given) -> dict | None:
         raise RunError("invalid_input", f"The result of {registry.record(tool)['name']} is not compared between "
                                         "groups.")
     group = str(given.get("group") or "") or None
-    if between and not group and expect != EITHER and _tests_alone(tool):
+    if between and not group and expect not in NO_WAY and _tests_alone(tool):
         between = None    # said of the result itself ("next to each other more than by chance"), which this step tests
     if between and bynumber.follows(notebook_id, between["by"]):
         # A number of each patient has no groups: more of it goes with more of the row, or with less.
-        if (group or "").casefold().startswith("low") and expect != EITHER:
+        if (group or "").casefold().startswith("low") and expect not in NO_WAY:
             expect = {**dict(zip(MORE, LESS)), **dict(zip(LESS, MORE))}[expect]
         return {"tool": tool, "params": params, "between": between, "number": True, "row": row[:3], "expect": expect, "group": None,
                 **({"only": given["only"]} if isinstance(given.get("only"), dict) and given["only"] else {}),
                 "why": " ".join(str(given.get("why") or "").split())[:300] or None}
-    if between and not group and expect != EITHER:
+    if between and not group and expect not in NO_WAY:
         raise RunError("invalid_input", "Name the group that should be higher or lower.")
     only = given.get("only") if isinstance(given.get("only"), dict) and given["only"] else None
     return {"tool": tool, "params": params, "between": between, **(of or {}), **({"only": only} if only else {}),
@@ -299,6 +312,15 @@ def expectation(test) -> str | None:
         what += " in " + ", ".join(v for values in test["only"].values() for v in values)
     way = {"more": "more", "less": "less", "higher": "higher", "lower": "lower", "closer_together": "closer together",
            "farther_apart": "farther apart"}.get(test["expect"])
+    if test["expect"] == SAME:
+        by = registry.record(test["tool"])["name"].lower()
+        if test.get("than"):
+            return f"{what}: no different from {' and '.join(test['than'])} in the same images, by {by}"
+        if test.get("number"):
+            return f"{what}: does not go with {test['between']['by']}, by {by}"
+        if test.get("between"):
+            return f"{what}: no difference between {test['between']['by']} groups, by {by}"
+        return f"{what}: no difference, by " + ("the script's own test" if test["tool"] == "python" else by)
     if way is None:    # no direction supposed
         by = registry.record(test["tool"])["name"].lower()
         if test.get("than"):
@@ -477,7 +499,7 @@ def ran(notebook_id, hypothesis_ids, cells, params) -> None:
         for one in hypothesis_ids:
             held = book["hypotheses"].get(one)
             if held is not None:
-                held.update(error=None, short=False, without=None, ran={"cell": cells[0], "answer": cells[-1], "at": time.time(),
+                held.update(error=None, short=False, without=None, noticed=None, ran={"cell": cells[0], "answer": cells[-1], "at": time.time(),
                                                           "params": dict(params or {})})
 
     _change(notebook_id, work)
@@ -494,9 +516,10 @@ def ended(notebook_id, hypothesis_id, said) -> None:
         failed(notebook_id, hypothesis_id, over.get("error") or over.get("question") or "The step did not finish.")
 
 
-def without(notebook_id, hypothesis_id, said) -> None:
-    """What its test gives on the images nothing is doubted in, told with its verdict until it is run again."""
-    _change(notebook_id, lambda book: _hypothesis(book, hypothesis_id).update(without=said))
+def without(notebook_id, hypothesis_id, said, noticed=None) -> None:
+    """What its test gives on the images nothing is doubted in, and what the second look noticed in what it rests on
+    (`[{id, text}]`): told with its verdict until it is run again."""
+    _change(notebook_id, lambda book: _hypothesis(book, hypothesis_id).update(without=said, noticed=noticed))
 
 
 def in_turn(notebook_id, question_id, turn) -> None:
@@ -814,12 +837,14 @@ def _verdicts(notebook_id, book, cells) -> dict:
             sign = -sign  # closer is less of it; neighbors, or a share within reach, are more
         if declared.get("group") and row.get("of") and declared["group"] != row["of"]:
             sign = -sign
-        if declared["expect"] == EITHER:
+        if declared["expect"] in NO_WAY:
             # No direction was supposed: the way the row went is the way looked for, so direction alone is never against.
             sign = -1 if (row.get("effect") or 0) < 0 else 1
         said.update(row=row, sign=sign, state=found["state"], why=found["why"], tool=found["cell"]["tool"],
                     seen=bool(declared.get("seen_in") or found["started_at"] and found["started_at"] < declared["declared_at"]),
                     changed=_changed(found, h, notebook_id))
+        if declared["expect"] == SAME:
+            said["same"] = True
         judged[h["id"]] = {**said, "question": h["question"], "populations": declared["row"],
                          "supposed": bool(declared.get("supposed"))}
 
@@ -1078,8 +1103,11 @@ def ledger(notebook_id, shown=None) -> dict:
     past = profile.told_then(notebook_id)
     record_of.keep_verdicts(notebook_id, verdicts)
     kept, held = record_of.marks(notebook_id), record_of._held(notebook_id)
+    looked_at = _looked_at(notebook_id)
     out = []
     for q in book["questions"]:
+        if not _listed(q):
+            continue
         rows = []
         for hid in q["hypotheses"]:
             h, v = book["hypotheses"][hid], verdicts[hid]
@@ -1093,9 +1121,18 @@ def ledger(notebook_id, shown=None) -> dict:
             without = h.get("without") if v["status"] == "supported" else None
             # One word for every reader: the record's (set aside by a person, or as it was when they froze it).
             word = shown_word(held, hid) if held is not None else "untested"
+            # A word that holds never stands alone above what was noticed in what it rests on: until somebody records
+            # an objection (theirs to judge), the numbers are shown beside it. They lower nothing.
+            beside = [n["text"] for n in h.get("noticed") or () if n["id"] not in looked_at] \
+                if word in ("supported", "one_cohort") and not objections else []
+            last = (mark.get("words") or [None])[-1]
             rows.append({
                 "id": hid, "text": h["text"], "role": h["role"], "by": h.get("by"), "status": v["status"],
                 **words.badge(word), "reason": words.why(word, v, mark.get("assessment"), held=bool(open_ones)),
+                "mark": words.noticed(beside),
+                # When it came to read as it does now: what was written of it before then may say otherwise.
+                "since": None if word not in words.FINDINGS or word == "untested" and not last
+                else last["at"] if last and last["shown"] == word else time.time(),
                 "pinned": bool(mark.get("pinned")), "frozen": bool(mark.get("frozen")),
                 "kind": words.kind(word, v, mark.get("kind")), "tried": mark.get("tried"),
                 "held": bool(open_ones and v["status"] == "supported"), "trend": bool(leans),
@@ -1138,6 +1175,25 @@ def ledger(notebook_id, shown=None) -> dict:
         log.warning("the comparisons of %s were not counted", notebook_id, exc_info=True)
         tried = None
     return {"questions": out, "counts": counts, "why": why, "tried": tried, **_order(out, book)}
+
+
+def _looked_at(notebook_id) -> dict:
+    """What was noticed and somebody has since looked at (`secondlook.settled`): no longer shown beside a word."""
+    from plexora.plugins.scimap.server import secondlook, store
+
+    try:
+        return secondlook.settled(store.load(notebook_id))
+    except Exception:  # noqa: BLE001 -- shown as it was noticed
+        return {}
+
+
+def _listed(q) -> bool:
+    """Whether the Research page lists a question: it carries a hypothesis, or somebody put it there on purpose (a person
+    on the page or with a run, the assistant with its own tool). What a conversation only passed along as the purpose of
+    a step or took from a message's words (kept by earlier versions, under the person's name with the turn it came from)
+    is not a research question."""
+    by = q.get("by") or {}
+    return bool(q["hypotheses"]) or not (by.get("kind") == "person" and by.get("conversation"))
 
 
 def _order(out, book) -> dict:
@@ -1261,8 +1317,10 @@ def graph(notebook_id, shown=None, asked=None, found=None, thinking=None) -> dic
                 used.append(step["cell_id"])
                 edges.append({"from": q["id"], "to": step["cell_id"], "kind": "about"})
         for h in q["hypotheses"]:
+            mark = h.get("mark")
             nodes.append({"id": h["id"], "column": "hypothesis", "text": h["text"], "status": h["status"],
-                          "word": h["word"], "tone": h["tone"]})
+                          "word": h["word"] + (f" \u00b7 {mark['word']}" if mark else ""),
+                          "tone": mark["tone"] if mark else h["tone"], "said": mark["text"] if mark else None})
             edges.append({"from": q["id"], "to": h["id"], "kind": "holds"})
             kind = {"supported": "supports", "against": "against"}.get(h["status"], "about")
             for step in h["steps"][-1:]:
@@ -1383,10 +1441,11 @@ def findings(notebook_id, shown=None, asked=None) -> list:
         for h in q["hypotheses"]:
             for s in h["steps"][-1:]:
                 steps.add(s["cell_id"])
-                claims.setdefault(s["cell_id"], []).append({k: h[k] for k in ("id", "text", "word", "tone")})
+                claims.setdefault(s["cell_id"], []).append({k: h[k] for k in ("id", "text", "word", "tone", "mark")})
         for s in steps:
             about.setdefault(s, []).append({"id": q["id"], "text": q["text"]})
     out = []
+    document = store.load(notebook_id)
     for number, cell in enumerate(shown["notebook"]["cells"], 1):
         by = cell.get("by") or {}
         run = notebooks._shown_run(cell) or {}  # noqa: SLF001
@@ -1414,8 +1473,24 @@ def findings(notebook_id, shown=None, asked=None) -> list:
                        if tested and contract.get("passing") == 0 else {}),
                     "over": f"{n} {name}{'' if n == 1 else 's'}" if n else None, "outdated": cell["state"] == "outdated",
                     "by": by.get("kind") or "person", "questions": about.get(cell["id"], []),
-                    "hypotheses": claims.get(cell["id"], [])})
+                    "hypotheses": claims.get(cell["id"], []), "on": _part(document, cell["id"])})
     return out
+
+
+def _part(document, cell_id) -> str | None:
+    """Which part of the cells a step was computed on, where that is a subset: its name and how many cells of how many."""
+    from plexora.plugins.scimap.server import notebooks
+
+    try:
+        held = notebooks.data_object(document, notebooks.data_id_of(document, cell_id)) or {}
+        if held.get("kind") == "main" or not held.get("name"):
+            return None
+        whole = (notebooks.data_object(document, None) or {}).get("n_cells")
+    except Exception:  # noqa: BLE001 -- said without it
+        return None
+    n = held.get("n_cells")
+    count = f": {n:,} of {whole:,} cells" if isinstance(n, int) and isinstance(whole, int) and whole else ""
+    return f"On the subset {held['name']}{count}."
 
 
 def verdict_of(notebook_id, hypothesis_id) -> dict:
@@ -1490,10 +1565,11 @@ def forms(notebook_id, shown=None) -> dict:
     typed.sort(key=lambda c: roles.get(c["name"]) != "labels")
     shapes = []
     either = [EITHER, "different, either way"]    # no direction supposed: it names no group
-    between = [["higher", "higher in"], ["lower", "lower in"], either]
+    same = [SAME, "no difference"]
+    between = [["higher", "higher in"], ["lower", "lower in"], either, same]
     if typed:
         shapes.append({"id": "neighbors", "name": "Two cell types are neighbors", "tool": "interaction", "pair": True,
-                       "ways": [["more", "more than chance"], ["less", "less than chance"], either]})
+                       "ways": [["more", "more than chance"], ["less", "less than chance"], either, same]})
         if groups:
             shapes += [{"id": "neighbors_between", "name": "Two cell types are neighbors more in one group",
                         "tool": "interaction", "pair": True, "between": True, "ways": between},
@@ -1521,5 +1597,5 @@ def from_form(notebook_id, given) -> dict:
              "expect": given.get("way"), "why": given.get("why")}
     if shape.get("between"):
         test_["between"] = {k: v for k, v in (("by", given.get("by")), ("replicate", given.get("replicate"))) if v}
-        test_["group"] = None if given.get("way") == EITHER else given.get("group")
+        test_["group"] = None if given.get("way") in NO_WAY else given.get("group")
     return test_

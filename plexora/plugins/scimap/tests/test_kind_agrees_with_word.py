@@ -17,6 +17,11 @@ def test_the_record_kind_stands_where_it_agrees():
     assert words.kind("weak", {"status": "supported"}, "reading") == "reading"
 
 
+def test_a_test_that_found_nothing_is_still_a_test():
+    assert words.kind("not_shown", {"status": "unsettled"}, "assumed") == "tested"
+    assert words.kind("too_little", {"status": "too_few"}, "assumed") == "assumed"
+
+
 def test_nothing_tested_is_assumed():
     assert words.kind("untested", {"status": "untested"}, None) == "assumed"
     assert words.kind("running", {"status": "untested"}, None) is None

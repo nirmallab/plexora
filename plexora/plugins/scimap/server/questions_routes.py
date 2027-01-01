@@ -36,7 +36,11 @@ def _say(notebook_id, forms=False, graph=False, findings=False, ideas=False):
         thinking = thought.state(notebook_id, shown, found, out)
         out["ideas"] = thinking
         if findings:
-            written = thinking["summary"]
+            # Written before a hypothesis's word changed, a summary may say what the page no longer does: the steps' own
+            # lines stand in until it is written again.
+            since = (thinking.get("made") or {}).get("at") or 0
+            moved = any((h.get("since") or 0) > since for q in out["questions"] for h in q["hypotheses"])
+            written = None if moved else thinking["summary"]
             out["findings"] = {"highlights": story.leading(found, len(found)), "themes": [list(t) for t in story.THEMES],
                                "short": {"text": written, "by": "assistant", "note": " ".join(filter(None, (
                                    thinking.get("summary_note"), (story.in_short(found) or {}).get("note")))) or None}

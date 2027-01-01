@@ -1,12 +1,13 @@
 """The words a finding is shown with, in one place, for the page, the assistant and the study's other notebooks.
 
-A hypothesis carries one of seven words, each with a meaning a person can hold it to (`MEANS`):
+A hypothesis carries one of eight words, each with a meaning a person can hold it to (`MEANS`):
 
     supported    holds in patients from more than one cohort
     one_cohort   tested across patients, not yet repeated in others
     weak         points that way, but not enough
     mixed        results disagree
     against      a test that could have shown it did not
+    not_shown    a test ran and did not show it; it is not ruled out
     too_little   the data cannot say, for example fewer than 3 patients in an arm
     untested     no step has looked at it
 
@@ -21,7 +22,8 @@ from __future__ import annotations
 #: id -> (word, tone). Tones: good, bad, plain, warn, run.
 SHOWN = {
     "supported": ("Supported", "good"), "one_cohort": ("Supported in one cohort", "good"), "weak": ("Weak", "plain"),
-    "mixed": ("Mixed", "plain"), "against": ("Against", "bad"), "too_little": ("Too little data", "plain"),
+    "mixed": ("Mixed", "plain"), "against": ("Against", "bad"), "not_shown": ("Not shown", "plain"),
+    "too_little": ("Too little data", "plain"),
     "untested": ("Not tested", "plain"),
     "running": ("Testing now", "run"), "outdated": ("Out of date", "warn"), "failed": ("Did not run", "warn"),
     "gone": ("Step removed", "warn"), "rejected": ("Rejected", "plain"),
@@ -30,13 +32,16 @@ MEANS = {
     "supported": "Holds in patients from more than one cohort", "one_cohort": "Tested across patients, not yet repeated in others",
     "weak": "Points that way, but not enough", "mixed": "Results disagree",
     "against": "A test that could have shown it did not",
+    "not_shown": "A test ran and did not show it. It is not ruled out",
     "too_little": "The data cannot say, for example with fewer than 3 patients in an arm",
     "untested": "No step has looked at it", "rejected": "Set aside by a person",
 }
 #: What the data says, as opposed to what a step is doing.
-FINDINGS = ("supported", "one_cohort", "weak", "mixed", "against", "too_little", "untested")
+FINDINGS = ("supported", "one_cohort", "weak", "mixed", "against", "not_shown", "too_little", "untested")
+#: The mark beside a word that holds, when something was noticed in what it rests on and nobody has judged it.
+NOTICED = ("Worth checking", "warn")
 #: Strongest first: a question reads as the strongest of its main hypotheses.
-ORDER = ("supported", "one_cohort", "mixed", "weak", "against", "too_little", "untested")
+ORDER = ("supported", "one_cohort", "mixed", "weak", "against", "not_shown", "too_little", "untested")
 #: How a sentence came to be, said after it.
 KINDS = {"observed": "Observed", "tested": "Tested", "repeated": "Repeated", "reading": "Reading", "assumed": "Assumed",
          "known": "Known"}
@@ -72,6 +77,8 @@ def why(shown, verdict, record=None, *, held=False) -> str:
     if shown == "one_cohort":
         return "It was tested across samples and holds. No other cohort has repeated it."
     if shown == "against":
+        if verdict.get("same"):
+            return "It supposes no difference, and a test found one."
         return "A test that could have shown it went the other way."
     if shown == "mixed":
         return verdict["turns"]["text"] if verdict.get("turns") else "Results disagree."
@@ -87,12 +94,12 @@ def why(shown, verdict, record=None, *, held=False) -> str:
         if verdict["status"] == "unsettled" and q is not None and q > .05:
             return f"It points that way, but the {word} is {q:.2g}, above 0.05, and this is one cohort."
         return "It points that way, but there is not enough behind it."
+    if shown == "not_shown":
+        return "A test ran and did not show it. It is not ruled out."
     if shown == "too_little":
-        if verdict["status"] == "too_few":
-            return "Too few samples to test it."
         if (verdict.get("short") or [None])[0] == "design":
             return verdict["short"][1]
-        return "Tested, and the result settles neither side. That is not evidence of no effect."
+        return "Too few samples to test it."
     if shown == "untested":
         if verdict["status"] == "seen_first":
             return "It was seen before a test was declared, so the same samples cannot test it."
@@ -101,7 +108,7 @@ def why(shown, verdict, record=None, *, held=False) -> str:
 
 
 #: Words that say a step has looked at the statement and what it found.
-_FOUND = ("supported", "one_cohort", "mixed", "weak", "against")
+_FOUND = ("supported", "one_cohort", "mixed", "weak", "against", "not_shown")
 
 
 def kind(shown, verdict, record_kind=None) -> str | None:
@@ -116,6 +123,11 @@ def kind(shown, verdict, record_kind=None) -> str | None:
     if shown == "untested" and record_kind is None:
         return "assumed"
     return record_kind
+
+
+def noticed(texts) -> dict | None:
+    """The mark beside a word that holds, for what was noticed in what it rests on: numbers, which lower nothing."""
+    return {"word": NOTICED[0], "tone": NOTICED[1], "text": " ".join(texts)} if texts else None
 
 
 def badge(shown) -> dict:

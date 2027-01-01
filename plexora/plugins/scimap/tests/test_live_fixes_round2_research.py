@@ -48,10 +48,12 @@ def test_the_same_question_in_other_words_is_one_question(world, scripts):  # no
     world.settled(world.ask(f"Is it established that {a} sit apart from {b}?"))
     assert [x["id"] for x in _ledger(world)["questions"]] == [q["id"]]
 
-    # Other cell types, read from the same step: another question, though its answer names the first pair too.
+    # Other cell types, read from the same step: not this question, though its answer names the first pair too. With
+    # nothing supposed about them it is no research question either (2027-01-01).
     scripts(r"helpers", _cites(world, f"Not clearly. I took the helpers to be {c}. It was stronger for {a} and {b}"))
     world.settled(world.ask("Do the helpers stay away from their targets?"))
-    assert len(_ledger(world)["questions"]) == 2
+    now, = _ledger(world)["questions"]
+    assert now["id"] == q["id"] and now["answer"]["text"] == "They do."
 
 
 def test_the_same_test_declared_for_other_words_is_one_question(world, scripts):  # noqa: F811

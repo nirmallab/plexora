@@ -147,7 +147,7 @@ def why(notebook_id, hypothesis_id) -> dict:
            "rivals": [], "decisions": [], "history": [], "stale": 0}
     own = h["steps"][-1]["cell_id"] if h["steps"] else None
     if h["effect"] and own and h["status"] not in ("outdated", "failed", "gone", "running"):
-        side = "against" if h["status"] == "against" else "for" if h["shown"] != "too_little" and h["shown"] != "untested" \
+        side = "against" if h["status"] == "against" else "for" if h["shown"] not in ("not_shown", "too_little", "untested") \
             else "neither"
         out[side].append({"text": h["said"].rstrip("."), "kind": "observed" if h["status"] == "seen_first" else "tested",
                           "cell_id": own, "number": h["steps"][-1]["number"], "own": True})
@@ -309,6 +309,7 @@ def home(notebook_id) -> dict:
             for h in settled:
                 established.append({"text": h["text"], "detail": h["said"], "notebook": one, "hypothesis": h["id"],
                                     "pinned": h["pinned"], "badge": {k: h[k] for k in ("shown", "word", "tone")},
+                                    "mark": h.get("mark"),
                                     "kind": kinds.WORDS.get(h.get("kind"))})
             if q["badge"] is None or q["state"] == "closed" or (settled and q["status"] == "answered"):
                 continue

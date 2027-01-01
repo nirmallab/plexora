@@ -324,7 +324,7 @@ window.ScimapQuestions = (function () {
                         h("span.sm-f-foot", null, badge(word, tone), f.over ? h("span", null, f.over) : null, h("span", null, "Step " + f.number),
                             f.outdated ? badge("Out of date", "warn") : null))),
                 f.hypotheses.map((x) => h("button.sm-q-found-claim", { type: "button", onclick: () => this.show("questions", x.id) },
-                    h("span", null, x.text), badge(x.word, x.tone))));
+                    h("span", null, x.text), badge(x.word, x.tone), x.mark ? badge(x.mark.word, x.mark.tone) : null)));
         }
 
         // -- what to try next ------------------------------------------------------------------
@@ -486,13 +486,14 @@ window.ScimapQuestions = (function () {
         row(x) {
             const seen = x.status === "seen_first" || Boolean(x.test && x.test.seen_in);
             // The result is the one line under it; a prediction is on hover, and the tag says it was seen first.
-            const detail = x.status === "untested" ? null : String(x.said || "").replace(/ It was seen before the test was declared[^.]*\./, "") || null;
+            // What was noticed in what a word that holds rests on is said with its result, under a second chip.
+            const detail = x.status === "untested" ? null : [String(x.said || "").replace(/ It was seen before the test was declared[^.]*\./, ""), x.mark ? x.mark.text : null].filter(Boolean).join(" ") || null;
             return h("button.sm-q-row", { type: "button", onclick: () => this.show("questions", x.id),
                 "data-tooltip": x.status === "untested" && x.expects ? "Predicts " + x.expects : null },
                 h("span.sm-q-row-text", null, h("span", null, x.text, x.role === "rival" ? h("span.sm-q-role", null, "Rival") : null),
                     detail ? h("small", null, detail) : null),
                 seen ? h("span.sm-n-seen", { "data-tooltip": "Chosen after its result was on the page" }, "Seen first") : null,
-                badge(x.word, x.tone));
+                badge(x.word, x.tone), x.mark ? badge(x.mark.word, x.mark.tone) : null);
         }
 
         // -- what to do next (server/agenda.py) -------------------------------------------------
@@ -759,7 +760,7 @@ window.ScimapQuestions = (function () {
             else line.append(pick("a", "Cell type", types));
             if (shape.pair) line.append("next to", pick("b", "Cell type", types));
             line.append(pick("way", "Expect", shape.ways));
-            if (shape.between && form.way !== "different") {    // either way names no group
+            if (shape.between && !["different", "same"].includes(form.way)) {    // either way, or no difference, names no group
                 const group = f.groups.find((g) => g.name === form.by) || f.groups[0];
                 line.append(pick("group", "Group", group ? group.values : []));
             }
@@ -812,7 +813,8 @@ window.ScimapQuestions = (function () {
                             { label: "Edit", icon: "rename", onSelect: () => this.edit({ hypothesis: x.id }, x.text, "Hypothesis") },
                             { label: "Remove", icon: "trash", danger: true, onSelect: () => { this.claim = null; this.say({ kind: "remove", hypothesis: x.id }); } }])))),
                 h("section.sm-q-card", null,
-                    h("div.sm-w-reason", null, badge(x.word, x.tone), h("span", null, x.reason || x.said),
+                    h("div.sm-w-reason", null, badge(x.word, x.tone),
+                        h("span", null, [x.reason || x.said, x.mark ? x.mark.text : null].filter(Boolean).join(" ")), x.mark ? badge(x.mark.word, x.mark.tone) : null,
                         x.test && ["untested", "outdated"].includes(x.status) && !set ? [h("span.sm-spacer"), button(x.status === "outdated" ? "Test again" : "Test this",
                             { kind: "primary", class: "sm-btn-sm", onclick: () => this.test(x.id) })] : null),
                     declare && !set ? h("div.sm-q-declare", null, x.status !== "untested" ? h("p.sm-q-said", null, x.said) : null, this.testForm(form.form, () => this.paint()), form.form.shape ? h("div.sm-as-actions", null,
