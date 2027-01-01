@@ -4787,7 +4787,10 @@ def _pseudobulk(p, roles, work, document, image, roi, target, reference, label, 
     Sets `inputs["labels"]` when the test runs within each cell type."""
     before = []
     replicate = _replicate(p, roles, work, replicate_for(document, work, roles))
-    kwargs = {"roiColumn": roi, "target": target, "reference": reference, "replicateBy": replicate, "label": label}
+    kwargs = {"roiColumn": roi, "target": target, "reference": reference, "replicateBy": replicate, "label": label,
+              # The house minimum: a marker or cell type with fewer is left out of the test. With fewer in all, the
+              # arithmetic floor, so the table can describe; its p is never shown (`headlines.region_expression`).
+              "minReplicates": MIN_SAMPLES if replicate_count(document, work, replicate) >= MIN_SAMPLES else 2}
     # COMPUTATIONAL-07: a pseudobulk sums counts (spatial RNA); imaging compares the mean log
     # intensity of each region. Paired by image: each image's target against its own reference.
     if _named(call, "aggregate", "") == "aggregate":

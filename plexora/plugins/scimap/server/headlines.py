@@ -2919,7 +2919,12 @@ def region_expression(rows, target, reference, params, *, hand=False) -> dict:
     contract["within"] = kinds or None
     if not ranked:
         return {"headline": {"strong": "No marker measured", "rest": "."}, "contract": contract}
-    read = not g["drawn_by_hand"] and g["note"] is None and any(_finite(r.get("pval_adj")) is not None for r in ranked)
+    # Under the house minimum no test is read, whatever ran: two patients give a p, and it rests on nothing.
+    n = _finite(params.get("nReplicates"))
+    few = n is not None and n < ACROSS_MIN
+    read = (not g["drawn_by_hand"] and g["note"] is None and not few
+            and any(_finite(r.get("pval_adj")) is not None for r in ranked))
+    contract.update(p_read=read, describes=not read)
     hits = [r for r in ranked if (_finite(r.get("pval_adj")) if _finite(r.get("pval_adj")) is not None else 1.0)
             < g["alpha"]] if read else []
     if read and not hits:
@@ -2935,11 +2940,13 @@ def region_expression(rows, target, reference, params, *, hand=False) -> dict:
     strong = (f"{lead.get('feature')}{within}: {times(float(lead['logFC']) / math.log(2))}{what} in {target} "
               f"vs {reference}")
     rest = "."
-    if g["note"]:
+    unit = _replicate_word(params.get("unitOfReplication"), "image")[0]
+    if few and not g["drawn_by_hand"]:
+        rest += f" Not tested: {count(int(n), unit)}, and a test across them needs {ACROSS_MIN}."
+        contract["tested"] = False
+    elif g["note"]:
         rest += " " + g["note"]
     elif read:
-        n = _finite(params.get("nReplicates"))
-        unit = _replicate_word(params.get("unitOfReplication"), "image")[0]
         of = "marker and cell type pairs" if kinds else "markers"
         rest += (f" {len(hits)} of {len(rows)} {of} {plural(len(hits), 'differs', 'differ')} (adjusted p < "
                  f"{g['alpha']:g})" + (f" across {count(int(n), unit)}" if n else "") + ".")

@@ -4525,10 +4525,12 @@ def pseudobulk_table(path, label, kwargs, drawn=False) -> dict:
     def words(params):
         kinds, mean = str(params.get("cellType") or ""), str(params.get("aggregate") or "") == "mean"
         what = "Mean log intensity" if mean else "Mean log CPM"
+        few = (_finite_num(params.get("nReplicates")) or headlines.ACROSS_MIN) < headlines.ACROSS_MIN
         return {"feature": "Marker", **({kinds: "In cells"} if kinds else {}), "logFC": "Log difference",
                 "meanTarget": f"{what}, {target}", "meanReference": f"{what}, {reference}",
                 "nPairs": f"{(kwargs.get('replicateBy') or 'image').replace('imageid', 'image').capitalize()}s with both",
-                "pval": "p", "pval_adj": "Adjusted p"}
+                # No p under the house minimum: the step describes.
+                **({} if few else {"pval": "p", "pval_adj": "Adjusted p"})}
 
     return region_table(path, label, "logFC", "markers differ",
                         f"between {target} and {reference}, each "
@@ -5103,7 +5105,8 @@ def summarize(tool_id, eff, path, work, hand=()) -> dict:
     tested = (tool_id in TESTED or eff.get("key") == "sp.roiPseudobulkDE"
               or (tool_id in ("polarization", "boundary", "gradients", "svg", "markers", "composition") and (body.get("contract") or {}).get("p_read")
                   and (body.get("contract") or {}).get("across"))
-              or (tool_id == "function" and (body.get("contract") or {}).get("tested"))) and not described
+              or (tool_id == "function" and (body.get("contract") or {}).get("tested"))) and not described \
+        and not (eff.get("key") == "sp.roiPseudobulkDE" and (body.get("contract") or {}).get("tested") is False)
     read = body.pop("images_read", None)
     kept = tool_id == "mixed_model" and not described   # every image, each patient's together: both are said
     if kept and (body.get("contract") or {}).get("images"):
