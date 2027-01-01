@@ -18,7 +18,8 @@ from dataclasses import dataclass
 from typing import Callable
 
 CREDIT_MICRO = 10_000
-#: How long one reading of the balance is served again.
+#: How long one reading of the balance is served again. The usage history is not read on this clock: it is asked
+#: for with the first reading and after a run (`refresh`), as it only changes when something was charged.
 FRESH_S = 60.0
 #: Fewer questions' worth than this is "running low".
 LOW_QUESTIONS = 4
@@ -113,7 +114,13 @@ def gateway():
 # -- the balance --------------------------------------------------------------------
 
 _lock = threading.Lock()
-_read = {"at": 0.0, "body": None}
+_read = {"at": 0.0, "body": None, "stale": False}
+
+
+def charged() -> None:
+    """A model call was made: the usage history held is out of date, and the next reading asks for it again."""
+    with _lock:
+        _read["stale"] = True
 
 
 def forget() -> None:
@@ -162,7 +169,8 @@ def _refusal(name, retry_after=None, message=None) -> dict:
     return body
 
 
-def _fetch(client) -> dict:
+def _fetch(client, held=None) -> dict:
+    """The balance, and the usage history: read again, or `held`'s when a reading that has one is given."""
     from biocognia.gateway import GatewayError
 
     try:
@@ -171,6 +179,8 @@ def _fetch(client) -> dict:
         return _refusal(CODES.get(exc.code, "offline"), exc.retry_after, str(exc))
     except Exception as exc:  # noqa: BLE001 -- no network, no balance
         return {"refused": "offline", "message": str(exc)}
+    if held is not None and "rows" in held:
+        return {"account": dict(account), "rows": held["rows"], "org_rows": held.get("org_rows") or []}
     return {"account": dict(account), "rows": _usage(client, "mine"), "org_rows": _usage(client, "org")}
 
 
@@ -204,19 +214,19 @@ def standing(client_factory, *, refresh=False, turns=(), say=None) -> dict:
     are credits for. `say`: the caller's own `say`."""
     say = say or _say
     with _lock:
-        body, at = _read["body"], _read["at"]
+        body, at, stale = _read["body"], _read["at"], _read.get("stale")
     cleared = body is not None and body.get("until") is not None and time.time() >= body["until"]
     if refresh or body is None or cleared or time.monotonic() - at > FRESH_S:
         if body is not None and body.get("until") is not None and not cleared:
             pass        # a limit that has not cleared: asking again would only count against it
         else:
             try:
-                body = _fetch(client_factory())
+                body = _fetch(client_factory(), None if refresh or stale else body)
             except Exception as exc:  # noqa: BLE001 -- a licence that went while the page was open
                 body = _refusal(CODES.get(getattr(exc, "code", None), "offline"), getattr(exc, "retry_after", None),
                                 str(exc))
             with _lock:
-                _read.update(at=time.monotonic(), body=body)
+                _read.update(at=time.monotonic(), body=body, stale=False)
     if body.get("refused"):
         said = say(body["refused"])
         return {**said, "message": body["said"]} if body.get("said") else said

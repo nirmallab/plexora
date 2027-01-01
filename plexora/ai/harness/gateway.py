@@ -181,6 +181,8 @@ class GatewayClient(_agent.GatewayClient):
         on_retry = _not_for_long(on_retry)
         # `on_event` (a stop heard on any stream event) only where the package takes it.
         more = {"on_event": on_event} if on_event is not None else {}
+        from plexora.ai import credits
+
         try:
             return super().messages(request, idempotency_key=idempotency_key, on_delta=on_delta,
                                     on_retry=on_retry, **more)
@@ -192,3 +194,5 @@ class GatewayClient(_agent.GatewayClient):
                         "for in words from now on", request.task or "a call", str(exc)[:200])
             return super().messages(schema.in_words(request), idempotency_key=f"{idempotency_key}.words",
                                     on_delta=on_delta, on_retry=on_retry, **more)
+        finally:
+            credits.charged()       # whatever the call ended as, the usage history is read again when next shown
