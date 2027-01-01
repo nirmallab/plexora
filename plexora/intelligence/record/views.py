@@ -53,22 +53,14 @@ def line(reader, questions=None, states=None, statuses=None) -> str:
     open_ = sum(1 for s in states.values() if s == "open")
     claims = sum(statuses.values())
     shown = ", ".join(f"{n} {s}" for s, n in sorted(statuses.items(), key=lambda kv: -kv[1])[:3])
-    nxt = ""
-    for question in reversed(questions):
-        found = reader.proposals(question["id"], state="open")
-        if found:
-            nxt = f"; next: {(found[0].get('proposal') or {}).get('function')}"
-            break
     return f"{len(questions)} question{'s' * (len(questions) != 1)} ({open_} open), {claims} claim" \
-           f"{'s' * (claims != 1)}" + (f" ({shown})" if shown else "") + nxt
+           f"{'s' * (claims != 1)}" + (f" ({shown})" if shown else "")
 
 
 def ledgerRow(reader, question_id: str) -> dict:
     node = reader.node(question_id)
     kept = reader.summary(question_id)
     made = kept["summary"] if kept else propagate.questionSummary(reader, question_id)["summary"]
-    proposals = reader.proposals(question_id, state="open")
-    nxt = (proposals[0].get("proposal") if proposals else None)
     props = node.get("props") or {}
     review = props.get("review")
     required = bool(props.get("review_required")) or (made["state"] == "resolved_with_sufficient_evidence" and
@@ -90,8 +82,7 @@ def ledgerRow(reader, question_id: str) -> dict:
             "claims": [{"id": c["id"], "title": c["title"], "status": c["status"], "word": _word(reader, c["id"]),
                         "kind": c.get("kind")}
                        for c in claims],
-            "next": nxt, "stop": stop, "revision": (kept or {}).get("revision"), "modality": cohort,
-            "notes": list(props.get("planner_notes") or []),
+            "stop": stop, "revision": (kept or {}).get("revision"), "modality": cohort,
             "contextual": made.get("contextual") or 0,
             "review": {"required": required, "reviewed_at": (review or {}).get("reviewed_at"),
                        "reviewed_by": (review or {}).get("reviewed_by"), "stale": stale} if (required or review)
@@ -169,16 +160,9 @@ def nodeCard(reader, node_id: str) -> dict:
                                   for r in reader.rulesFor(claim["id"])],
                      "predictions": [{"id": e["dst"], "text": (reader.node(e["dst"]) or {}).get("text")}
                                      for e in reader.edgesFrom(claim["id"], "predicts")]})
-        next_ = []
-        for question in reader.questionsOf(claim["id"]):
-            next_ += [p.get("proposal") for p in reader.proposals(question, state="open")
-                      if claim["id"] in ((p.get("proposal") or {}).get("targets") or [])]
-        card["next"] = next_[:3]
     elif node["node_type"] == "question":
         card.update(ledgerRow(reader, node["id"]))
         card["type"] = "question"
-        card["proposals"] = [p.get("proposal") for p in reader.proposals(node["id"], state="open")]
-        card["identifiability"] = reader.identifiability(node["id"])
     else:
         card["about"] = [{"id": e["dst"], "title": (reader.node(e["dst"]) or {}).get("title")}
                          for e in reader.edgesFrom(node["id"])]
@@ -188,7 +172,7 @@ def nodeCard(reader, node_id: str) -> dict:
 
 
 def _publicProps(props) -> dict:
-    return {k: v for k, v in (props or {}).items() if k not in ("planned_source", "groups_seen")}
+    return dict(props or {})
 
 
 def evidenceCard(reader, evidence: dict) -> dict:
@@ -300,14 +284,6 @@ def subgraph(reader, *, focus=None, depth: int = 1, filters=None, limit: int = S
                                  else ("tests" if link["role"] == "tests" else "supports"),
                                  "contextual": transfer != "native" or link["role"].startswith("contextual"),
                                  "propagates": transfer == "native" and not link["role"].startswith("contextual")}
-    for question in [n for n, v in nodes.items() if v["type"] == "question"]:
-        for proposal in reader.proposals(question, state="open")[:3]:
-            item = proposal.get("proposal") or {}
-            pid = proposal["id"]
-            nodes[pid] = {"id": pid, "type": "proposal", "title": item.get("function") or "measure",
-                          "status": "proposed", "kind": "proposal", "by": {"kind": "system", "name": "planner"},
-                          "pinned": False, "frozen": False}
-            edges[f"rec_{pid}"] = {"id": f"rec_{pid}", "src": question, "dst": pid, "relation": "recommends"}
     kept = {k: v for k, v in nodes.items() if _passes(v, filters)}
     if filters.get("search"):
         wanted = set(words(filters["search"]))
@@ -390,15 +366,6 @@ def diff(reader, *, since: int, until: int | None = None, node_id: str | None = 
     return {"since": since, "until": until, "claims": claims, "questions": questions, "because": because,
             "material": material, "revisions": [{"revision": r["revision"], "types": r["types"][:8],
                                                  "actor": r["actor"], "at": r["at"]} for r in revisions[-20:]]}
-
-
-def proposals(reader, question_id: str | None = None) -> dict:
-    from . import planner
-
-    rows = reader.proposals(question_id, state="open") if question_id else [
-        p for q in reader.nodes("question") for p in reader.proposals(q["id"], state="open")]
-    return {"revision": reader.revision(), "proposals": [planner.view({**(r.get("proposal") or {}), "id": r["id"],
-                                                                      "state": r["state"]}) for r in rows]}
 
 
 #: The statuses at which a shared claim agrees with one an incognito chat reached on its own.

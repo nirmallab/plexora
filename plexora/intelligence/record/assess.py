@@ -32,11 +32,11 @@ The rules, first that applies (R0 .. R11), then the caps:
     R11 only contextual support (another cohort or
         modality)                                    weak          contextual_only
 
-    caps: a premise untested or insufficient, an open assumption, a rival
-    explanation not yet contradicted, a unit other than the claim's -> at
-    most weak. A conclusion is kept only once the explanations competing
-    with it have been ruled out by a run (strong inference). A stale result, a contextual
-    challenge and a narrower claim's result add reasons, never a status.
+    caps: a premise untested or insufficient, an open assumption, a unit
+    other than the claim's -> at most weak. A rival explanation not yet
+    contradicted is named (`rival_standing:<id>`) and never lowers the
+    status. A stale result, a contextual challenge and a narrower claim's
+    result add reasons, never a status.
 
 Only native links (`supports`, `challenges`, `tests`) enter R3-R10, one per
 independence group and role (the best powered one; the rest are named

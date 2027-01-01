@@ -102,7 +102,15 @@ A test in `test_assistant.py` fails if `WORK` names a method, a marker or a way 
 - Route-level silent re-routing (`agentsteps._compares_parts`, `inside_images`) still rewrites some calls; it now says
   so in `read_as`.
 - `headlines.py` wording for "too few to test" was not reviewed.
-- `intelligence/claims/gate.py` and `record/planner.py` look unused and were left in place.
+- Removed as unused (no importer outside tests), with their tests:
+  - `intelligence/claims/` (`gate.py`, `sentences.py`): the live answer check is `scimap/server/answercheck.py`.
+  - `intelligence/record/planner.py`: nothing called `compute`, so no proposal or planner stop was ever written.
+  - `intelligence/record/identify.py`: called only by the planner.
+  - `intelligence/record/dossier.py`, `investigations.py`, `packets.py` and `intelligence/host.py`.
+  - The reads of proposals, identifiability and planner stops in `views`, `compile`, `propagate`, `journal`, `actions`.
+- `record/store.py` still has the `proposals` and `identifiability` tables, their readers and event handlers: nothing
+  writes them. `record/graph.py` still names a `proposal` node and a `recommends` edge. `record/synthetic.py` has no
+  importer outside tests.
 - The generalized stress test (unseen composed faults, reviewer on against off) is specified but not yet run.
 
 ## Execution mode

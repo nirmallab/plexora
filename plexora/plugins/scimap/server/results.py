@@ -2218,7 +2218,7 @@ def cycle_panel(path, label, work, checks) -> dict | None:
 
 
 #: A marker whose brightest cells (the 99th percentile) are under this many times its dimmest (the 1st) in an image:
-#: fewer than 1 cell in 100 stands out there, so the stain is weak or its cells are rare.
+#: fewer than 1 cell in 100 stands out there.
 FLAT_RANGE = 1.5
 
 
@@ -2226,8 +2226,6 @@ def stain_check(path, checks) -> dict | None:
     """How each marker's staining reads, image by image: `{table, notes}` from the per-marker table and the flags
     SCIMAP Pro's `pp.imageQcMetrics` writes with the fold check. None when that check did not run."""
     import pandas as pd
-
-    from plexora.plugins.scimap.server.gatestep import _names
 
     column = ((checks or {}).get("artifacts") or {}).get("column")
     if not column:
@@ -2258,16 +2256,17 @@ def stain_check(path, checks) -> dict | None:
         reach = part.set_index("image")["dynamicRange"].astype(float).dropna()
         weak = [str(i) for i in reach.index[reach < FLAT_RANGE]]
         if len(weak) * 2 > len(reach):
-            flat.append(str(marker))
+            flat.append((str(marker), len(weak), len(reach)))
         rows.append([str(marker), _num(reach.median(), 2) if len(reach) else None, len(weak), len(reach),
                      "; ".join(odd.get(str(marker), []))])
-    rows.sort(key=lambda r: (r[0] not in flat, not r[4], r[1] if r[1] is not None else float("inf")))
+    low = {m for m, _, _ in flat}
+    rows.sort(key=lambda r: (r[0] not in low, not r[4], r[1] if r[1] is not None else float("inf")))
     notes = []
     if odd:
         notes.append("Stained unlike the other images: " + "; ".join(f"{m} in {', '.join(v)}" for m, v in brief.items()) + ".")
     if flat:
-        notes.append(f"{_names(flat)} hardly {'rises' if len(flat) == 1 else 'rise'} above background in most images: a weak "
-                     "stain, or rare cells. Look at the tissue to tell which.")
+        notes.append(f"Bright cells under {FLAT_RANGE:g} times the dim ones: "
+                     + "; ".join(f"{m} in {k} of {n} images" for m, k, n in flat) + ".")
     return {"notes": notes,
             "table": {"name": "Stains", "rows": rows,
                       "columns": [{"key": "marker", "label": "Marker"},

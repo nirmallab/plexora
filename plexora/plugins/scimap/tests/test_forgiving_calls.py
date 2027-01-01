@@ -407,7 +407,8 @@ def test_a_quality_check_says_which_stains_look_wrong(tmp_path):
     said = results.stain_check(path, {"artifacts": {"column": "q_panel"}})
     assert [r[0] for r in said["table"]["rows"]] == ["CD20", "CK", "CD3"], "what looks wrong comes first"
     assert said["table"]["rows"][1][-1] == "b: the typical cell is 6.5 times the other images'"
-    assert said["notes"][0] == "Stained unlike the other images: CK in b (6.5 times as bright)." and "CD20 hardly rises" in said["notes"][1]
+    assert said["notes"][0] == "Stained unlike the other images: CK in b (6.5 times as bright)."
+    assert said["notes"][1] == "Bright cells under 1.5 times the dim ones: CD20 in 3 of 3 images.", "the numbers, no reading of them"
     assert results.stain_check(path, {}) is None and results.stain_check(path, {"artifacts": {"column": "none"}}) is None
 
 

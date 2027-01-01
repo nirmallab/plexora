@@ -11,7 +11,7 @@ Inside one transaction:
    or the status moved -- per scope, so one cohort never overwrites
    another;
 3. every question that asks about a changed claim is summarised once, with
-   its stop state (`stopState`), and its open proposals go stale;
+   its stop state (`stopState`);
 4. the change is told as one `inquiry.revision` with a diff of what moved and
    why (`finish`).
 
@@ -39,12 +39,12 @@ STATE_WORDS = {
     "awaiting_human_judgment_or_data": "Waiting for a person's judgement or new data",
     "paused_by_user_or_budget": "Paused",
 }
-#: States a person sets (the planner's own stops live in the question's props).
+#: States a person sets.
 PERSON_STOPS = ("paused_by_user_or_budget", "resolved_with_sufficient_evidence", "further_analysis_not_worth_cost",
                 "not_identifiable_with_available_data")
 AT_LEAST_WEAK = ("weak", "supported", "mixed")
 #: A question's props that record the investigation's own bookkeeping, not its state.
-BOOKKEEPING = frozenset({"planned_source", "groups_seen", "intake", "dataset", "from", "planner_notes"})
+BOOKKEEPING = frozenset({"intake", "dataset", "from"})
 
 
 # -- registering and linking ------------------------------------------------------------------------------
@@ -117,7 +117,7 @@ def linkTo(tx, record: dict, claim: dict, *, aliases=(), force: bool = False) ->
 
 def registerEvidence(tx, record: dict, *, force=(), aliasesFor=None) -> dict:
     """Keep `record` (once) and link it to every claim a readout is about --
-    and to `force` (the targets of the proposal that ran it) even outside the
+    and to `force` (the claims its caller names) even outside the
     claim's comparison; `{evidence, links, duplicate_of}`."""
     existing = tx.evidenceByRef(record["execution_ref"])
     if existing is not None:
@@ -319,13 +319,6 @@ def stopState(reader, question_id: str, claims: list | None = None) -> tuple[str
                    n["id"], "about"))]
     if waiting:
         return "awaiting_human_judgment_or_data", waiting[0]["title"], []
-    verdict = reader.identifiability(question_id)
-    if verdict and verdict["verdict"] == "not_identifiable":
-        return ("not_identifiable_with_available_data", "the panel cannot tell the explanations apart",
-                list((verdict.get("detail") or {}).get("missing") or ()))
-    planned = props.get("planner_stop")
-    if planned in STOP_STATES:
-        return planned, props.get("planner_reason") or "", list(props.get("missing") or ())
     # What a run computed describes the data; it answers no question, so it never settles one.
     claims = [c for c in claims if not c.get("descriptive")]
     if not claims:
@@ -354,49 +347,15 @@ def summariseFor(tx, claim_ids, *, because=None) -> list:
 def summariseQuestions(tx, question_ids, *, because=None) -> list:
     changed = []
     for question_id in question_ids:
-        _reopenOnNewGroup(tx, question_id, because)
         made = questionSummary(tx, question_id)
         before = tx.summary(question_id)
         if before and before["source_hash"] == made["source_hash"]:
             continue
         tx.emit("question.summarised", {"question_id": question_id, **made})
-        if tx.proposals(question_id, state="open"):
-            tx.emit("proposals.stale", {"question_id": question_id})
         node = tx.node(question_id) or {}
         changed.append({"id": question_id, "text": node.get("text"),
                         "before": before["state"] if before else "open", "after": made["state"]})
     return changed
-
-
-def _samePeople(tx, evidence: dict, seen: set) -> bool:
-    """Whether `evidence` rests on patients a result of a group in `seen` already rested on. A leave-one-out rerun
-    has a group of its own (one patient fewer) and is no new evidence (`evidence.overlapping`)."""
-    if not seen or not (evidence.get("record") or {}).get("individuals"):
-        return False
-    earlier = [e for e in tx.evidenceList() if e["independence_group"] in seen and e["id"] != evidence["id"]]
-    if not earlier:
-        return False
-    joined = _evidence.overlapping([*earlier, evidence])
-    return any(joined.get(e["id"]) == joined.get(evidence["id"]) for e in earlier)
-
-
-def _reopenOnNewGroup(tx, question_id: str, because) -> None:
-    """A planner's stop ends when evidence from an independence group the
-    question has not seen arrives."""
-    node = tx.node(question_id) or {}
-    props = node.get("props") or {}
-    if not props.get("planner_stop") or not because or not because.get("evidence_id"):
-        return
-    evidence = tx.evidence(because["evidence_id"])
-    if evidence is None or evidence["validity"] != "valid":
-        return
-    seen = set(props.get("groups_seen") or ())
-    if evidence["independence_group"] in seen or _samePeople(tx, evidence, seen):
-        return
-    tx.emit("node.updated", {"id": question_id, "fields": {"drop_props": ["planner_stop", "planner_reason",
-                                                                          "missing"]}})
-    tx.emit("question.reopened", {"question_id": question_id, "why": "new_independent_evidence",
-                                  "evidence": evidence["execution_ref"]})
 
 
 # -- telling ------------------------------------------------------------------------------------------------

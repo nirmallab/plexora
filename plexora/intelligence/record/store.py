@@ -1438,7 +1438,7 @@ _APPLY = {
     "proposals.computed": _proposalsComputed, "proposal.state": _proposalState, "proposals.stale": _proposalsStale,
     "finding.linked": _findingLinked, "rules.reassessed": _marker, "question.stopped": _marker,
     "question.reopened": _marker, "question.review_required": _marker, "question.reviewed": _marker,
-    "dossier.exported": _marker, "feedback.recorded": _marker, "claim.bounded": _marker,
+    "feedback.recorded": _marker, "claim.bounded": _marker,
     "mapping.added": _mappingAdded, "mapping.retired": _mappingRetired, "cohort.registered": _cohortRegistered,
     "cohort.related": _cohortRelated, "cohort.proposed": _cohortProposed,
     "cohort.proposal_decided": _cohortProposalDecided, "consult.raised": _consultRaised,
