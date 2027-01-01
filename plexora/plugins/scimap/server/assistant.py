@@ -549,6 +549,21 @@ def plainly(text) -> str | None:
 
 
 #: What a background job hears of a call that needs the person's yes.
+#: What the model is told of Manual, in place of the runtime's note ("Every call ... waits for the user's approval.
+#: Propose one step at a time"): that read as an order to ask in words, and the card then asked a second time (live,
+#: 2027-01-01). What the page does with a call is a fact; the card is the question.
+MANUAL = ("Manual mode. A call that changes or computes something does not run at once: the page shows it to the person on a "
+          "card, and it runs when they agree there. The card is the question, so make the call; asked in words "
+          "first, they confirm twice. A call they turn down comes back as declined.")
+
+
+def mode_note(policy) -> str:
+    """How much the conversation does before the person is asked, as a note before their message."""
+    from spatialagents.policy import autonomy_note
+
+    return MANUAL if policy.autonomy == "manual" and not policy.plan_mode else autonomy_note(policy)
+
+
 NOBODY = ("This needs the person's yes, and nobody is here to give it. Go on without it, or leave it for them with "
           "scimap_ask_person. They have not said no: do not write that they did.")
 
@@ -1329,8 +1344,6 @@ def _service_class():
         def _catch_up(self, cid, policy):
             """The notebook in outline when it changed since this conversation last looked, and how much the
             conversation may do when that changed: notes the model reads before the message."""
-            from spatialagents.policy import autonomy_note
-
             from plexora.plugins.scimap.server import agentsteps, notes
 
             record = self.store.load(cid)
@@ -1351,7 +1364,7 @@ def _service_class():
                 self.note(cid, "[Your last answer, held to the steps: " + " ".join(record["doubts"]) + " If one is wrong and "
                                "matters to what is asked now, correct it in a sentence; otherwise leave it unsaid.]")
                 facts["doubts"] = None
-            mode = autonomy_note(policy)
+            mode = mode_note(policy)
             if mode != record.get("told_mode"):
                 self.note(cid, f"[{mode}]")
                 facts["told_mode"] = mode

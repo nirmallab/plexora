@@ -189,6 +189,24 @@ def test_manual_mode_runs_nothing_until_the_person_says_so(world):
     assert "composition" in [c["tool"] for c in world.cells()]
 
 
+def test_in_manual_mode_the_card_is_the_question(world):
+    """Live, 2027-01-01: told "every call waits for the user's approval. Propose one step at a time", the model asked in
+    words ("so I'm asking first"), the person said yes, and the card then asked again. It is told what the page does
+    with a call, and a call that waits still reaches the card."""
+    world.client.patch(world.base + "/assistant", json={"mode": "manual"})
+    cid = world.ask("Show the composition")
+    assert world.settled(cid)["pending"]
+    sent = json.dumps(assistant.service(world.id).store.load_messages(cid))
+    assert assistant.MANUAL in sent and "Propose" not in sent and "Autonomy: manual" not in sent
+    low = assistant.MANUAL.casefold()
+    assert "card" in low and "make the call" in low and len(assistant.MANUAL) < 330
+    # The other modes are the runtime's own notes.
+    from spatialagents.policy import NOTES
+
+    world.client.patch(world.base + "/assistant", json={"mode": "auto"})
+    assert assistant.mode_note(assistant.service(world.id).policy()) == NOTES["auto"]
+
+
 def test_a_turn_stops_adding_steps_at_its_limit(world):
     world.client.patch(world.base + "/assistant", json={"limits": {**assistant.LIMITS, "steps": 2}})
     said = world.settled(world.ask("Investigate what separates the arms"))
