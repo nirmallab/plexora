@@ -122,10 +122,10 @@ def test_what_was_in_the_data_is_never_changed(world):
 
 
 @pytest.mark.parametrize("code, says", [
-    ("x = 1", "nothing was left"),
+    ("x = 1", "Nothing was left"),
     ('adata.obs["c"] = None', "blank for every cell"),
     ('adata.obs["c"] = ["c" + str(i) for i in range(len(adata))]', "different texts"),
-    ('print("so far")\n\nadata.obs["c"] = cells["nope"]', "Line 3"),
+    ('print("so far")\n\nadata.obs["c"] = cells["nope"]', "line 3"),
     ('print("so far")\nraise ValueError("no")', "so far"),
     ('adata.obs["a/b"] = 1', "cannot be a name"),
     ("import notthere_at_all", "packages")])

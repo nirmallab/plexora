@@ -1711,7 +1711,7 @@ def migrate(document) -> dict:
 
     for cell in document.get("cells") or []:
         if cell.get("tool") == "compare" and isinstance(cell.get("params"), dict) \
-                and cell["params"].get("what") in COMPARE_WHAT_OLD:
+                and isinstance(cell["params"].get("what"), str) and cell["params"]["what"] in COMPARE_WHAT_OLD:
             # Compare groups' What was "shares" before Statistics: the same call, the new name.
             cell["params"] = {**cell["params"], "what": COMPARE_WHAT_OLD[cell["params"]["what"]]}
         advanced = (cell.get("params") or {}).get("advanced") if isinstance(cell.get("params"), dict) else None
@@ -4356,7 +4356,12 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                     folded = _unique("roiEnrichment", taken)
             # The confirmed condition column orders and labels the images; never a QC column or a column the
             # sample table does not hold (PRINCIPLES-08, BIOLOGIST-R5-11).
-            grouping = compare_prefill(document, work, roles)["by"] if not split else None
+            # A step made for a comparison stands its images by that comparison's column (`by`, set with the call),
+            # or by none where the images cannot be grouped by it: never by another column (2027-01-01).
+            _c, _t, groupings = _tallies(document, work, roles)
+            asked = str(p.get("by") or "").strip()
+            grouping = None if split else (asked if asked in groupings else None) if asked \
+                else compare_prefill(document, work, roles)["by"]
             if grouping:
                 inputs["by"] = grouping
                 named = _name_column(document, work, roles, grouping)
@@ -4387,7 +4392,6 @@ def effective(tool_id, params, work, document, cell_id) -> dict:
                                    + ": set it in Prepare.")})
             # The columns the images may be grouped by: the sample table's groupings, the condition first
             # (PRINCIPLES-08). Never a QC column, never a column such as "batch" the sample table does not hold.
-            _c, _t, groupings = _tallies(document, work, roles)
             display["splits"] = ([grouping] if grouping else []) + [g for g in groupings if g != grouping]
             if folded:
                 # Cells per mm² stays per image; the enrichment is SCIMAP Pro's table under its own name.

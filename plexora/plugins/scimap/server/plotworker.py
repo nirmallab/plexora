@@ -166,13 +166,25 @@ def line_of(problem):
     return line
 
 
+def public(names) -> list:
+    """The data's own columns: without the ones Plexora keeps for itself (a piece of tissue found by Prepare)."""
+    return [n for n in names if not str(n).startswith("plexora_")]
+
+
+def missing(problem) -> str:
+    """A KeyError in words: the name that was not found, or the sentence the library raised with."""
+    if not problem.args:
+        return "a name was not found"
+    key = problem.args[0]
+    return key.strip() if isinstance(key, str) and " " in key.strip() else f"there is no {key!r}"
+
+
 def words(problem, names):
     said = str(problem).strip() or type(problem).__name__
     if isinstance(problem, PermissionError):
         return said
     if isinstance(problem, KeyError):
-        said = f"there is no {problem.args[0]!r}" if problem.args else "a name was not found"
-        return f"{said}. cells holds: {', '.join(names[:40])}"
+        return f"{missing(problem)}. cells holds: {', '.join(public(names)[:40])}"
     return f"{type(problem).__name__}: {said}"[:800]
 
 

@@ -361,6 +361,8 @@ def words(problem, names):
                 "installed for this step")
     if isinstance(problem, MemoryError):
         return "this computer has too little free memory for it. Work in parts: for start, stop, values in blocks()"
+    if isinstance(problem, KeyError):
+        return plots.missing(problem)    # what cells holds is told beside it (`holds`), not in the same sentence
     return plots.words(problem, names)
 
 
@@ -436,8 +438,8 @@ def main(folder):
             raise Wrong(" ".join(["nothing was left: put a new column on adata.obs, a table in numbers, draw a figure, or print",
                                   *out["notes"]]))
     except BaseException as problem:  # noqa: BLE001 -- said on the step, with its line
-        line = plots.line_of(problem)
-        out = {"error": (f"Line {line}: " if line else "") + words(problem, names)}
+        out = {"error": words(problem, names), "line": plots.line_of(problem),
+               **({"holds": plots.public(names)} if isinstance(problem, KeyError) else {})}
     out["printed"] = printed.getvalue()[:PRINTED]
     with open(os.path.join(folder, "made.json"), "w", encoding="utf-8") as f:
         json.dump(out, f)

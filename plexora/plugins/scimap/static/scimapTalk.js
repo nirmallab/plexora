@@ -269,7 +269,7 @@ window.ScimapTalk = (function () {
             // Not done yet: the card asks, and the line about it waits for the answer.
             const waits = turn.items.flatMap((i) => i.kind === "work" ? i.calls : []).reverse().find((c) => c.tool === e.tool && c.ok === null);
             if (waits) waits.held = "asked";
-            add({ kind: "approval", approval: e.approval_id, tool: e.tool, purpose: e.purpose || "", args: e.arguments || {}, status: "pending" });
+            add({ kind: "approval", approval: e.approval_id, tool: e.tool, purpose: e.purpose || "", args: e.arguments || {}, asks: e.asks || null, status: "pending" });
             break;
         }
         case "approval_decided":
@@ -428,13 +428,14 @@ window.ScimapTalk = (function () {
         return (/^.+?[.!?](?=\s+[A-Z0-9]|$)/.exec(said) || [said])[0];
     }
 
-    /** Runs of steps made as checks (`by.role`), which the page folds: `[{key, cells}]`. */
+    /** Runs of steps made as checks (`by.role`), which the page folds: `[{key, cells}]`. A step an analysis reads
+     *  (`by.input`: a measure, a column of places) checks nothing and stands by itself. */
     function checks(cells) {
         const out = [];
         let run = null;
         (cells || []).forEach((c) => {
             const by = c.by || {};
-            if (by.kind === "assistant" && by.role === "check") {
+            if (by.kind === "assistant" && by.role === "check" && !by.input) {
                 if (!run) { run = { key: c.id, cells: [] }; out.push(run); }
                 run.cells.push(c.id);
             } else run = null;
