@@ -154,7 +154,7 @@ class _Step:
         #: these samples ("this describes") ran, and shows nothing.
         contract = self.body.get("contract") if isinstance(self.body.get("contract"), dict) else {}
         self.shows = bool(self.tested) and contract.get("can_reach_alpha") is not False
-        self._numbers = None
+        self._numbers = self._from_test = None
 
     def numbers(self) -> list:
         """What the step says and its tables hold. A grid of every pair in every image is left out: nobody is shown
@@ -173,6 +173,36 @@ class _Step:
             found += _rescaled(self)
             self._numbers = _sorted(found)
         return self._numbers
+
+    def from_test(self):
+        """The step as its tested rows alone hold it: the rows of its table that carry a p, the pairs tested across
+        images, and its headline. What the page's "tested" is read against: a share from a row no test reached, or a
+        count told under a step that also holds a test, was not tested. The step itself where no row can be told
+        apart from another."""
+        if self._from_test is None:
+            import copy
+
+            from plexora.plugins.scimap.server import howtested
+
+            columns = [c for c in self.table.get("columns") or [] if isinstance(c, dict)]
+            at = [i for i in (howtested._column(columns, ("p", "pval"), ("p",)),  # noqa: SLF001
+                              howtested._column(columns, ("padj", "pval_adj"), ("adjusted p",))) if i is not None]
+            pairs = self.body.get("pairs") if isinstance(self.body.get("pairs"), list) else []
+            tested = [q for q in pairs if isinstance(q, dict) and q.get("p_adjusted") is not None]
+            if not at and not tested:
+                self._from_test = self
+            else:
+                view = copy.copy(self)
+                rows = [r for r in self.table.get("rows") or [] if any(howtested._number(r, i) is not None for i in at)]  # noqa: SLF001
+                view.table = {**self.table, "rows": rows}
+                found: list = []
+                _walk(view.table, found)
+                _walk(tested, found)
+                _walk(self.body.get("headline"), found)
+                found += _rescaled(self)
+                view._numbers = _sorted(found)
+                self._from_test = view
+        return self._from_test
 
     def said(self) -> list:
         """The numbers of its headline alone."""
@@ -331,9 +361,11 @@ def _from_elsewhere(stated, steps, others) -> list:
     return out
 
 
-def _kind(sentence, steps, every=False) -> str | None:
+def _kind(sentence, steps, every=False, stated=()) -> str | None:
     """What the page calls a sentence. For display only: no check depends on a sentence's wording being careful.
-    `every`: the steps are the ones its numbers came from, and it is tested only where each of them is."""
+    `every`: the steps are the ones its numbers came from, and it is tested only where each of them is.
+    `stated`: its numbers. It is tested where one of them is a tested row's: citing a step that holds a test does not
+    make a count, or a share no test reached, tested."""
     if sentence.rstrip().endswith("?"):
         return None
     if _ASSUMED.search(sentence):
@@ -346,7 +378,9 @@ def _kind(sentence, steps, every=False) -> str | None:
         return None
     if not steps:
         return None
-    return "tested" if (all if every else any)(s.shows for s in steps) else "observed"
+    if not (all if every else any)(s.shows for s in steps):
+        return "observed"
+    return "tested" if any(_holds(s.from_test(), one) for s in steps if s.shows for one in stated) else "observed"
 
 
 def _name(text) -> str:
@@ -436,7 +470,7 @@ def check(notebook_id, text, facts=None) -> dict:
         moved = _from_elsewhere(stated, with_own, [
             (s, beside.get(n, ())) for n in cells if (s := step(n)) and s not in with_own]) if own and len(stated) > 1 else []
         kind = _kind(sentence, list(dict.fromkeys(s for _, s in moved)) if moved else steps or (behind if stated else []),
-                     every=bool(moved))
+                     every=bool(moved), stated=stated)
         out.append({"text": sentence[:400], "kind": kind, "steps": [s.id for s in steps]})
 
         def doubt(rule, why, sentence=sentence, **more):
