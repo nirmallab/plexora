@@ -98,6 +98,8 @@ IN_STEPS = ("scimap.analyze", "scimap.step.look", "scimap.step.change", "scimap.
 GATE = "scimap_gate"
 #: Deletes ROIs, a person's own among them: asked first in every mode.
 EDIT = "scimap_edit_data"
+#: Calls that take more than their class says: a question removed for good, a removed step's columns dropped.
+RECORD, CHANGE = "scimap_record_question", "scimap_change_step"
 #: Plexora's tools that help read a notebook's images. Reads only: what changes gates, ROIs or QC is the viewer's.
 FROM_PLEXORA = ("inspect_project", "list_channels", "render_region", "get_all_gates", "list_rois", "get_qc_results")
 
@@ -615,6 +617,10 @@ def _backend_class():
             if paid or (tool == EDIT and any(r.get("delete") for r in dict(arguments or {}).get("rois") or []
                                              if isinstance(r, dict))):
                 return "destructive"
+            if tool == RECORD and dict(arguments or {}).get("kind") == "remove":
+                return "destructive"    # a question and what was written under it, gone for good
+            if tool == CHANGE and dict(arguments or {}).get("drop_data"):
+                said = "source_file_write"    # columns go from the working file, as a step's run writes them
             if said == "source_file_write" and self.chat.own_copy():
                 return "reversible_write"
             return said
@@ -692,6 +698,7 @@ def _backend_class():
                                                    "retryable": False}}
             there = self._there(tool)
             if there:
+                self.chat.turn(self.cid).files.clear()
                 told = self.chat.turn(self.cid).again(tool, there.invoke(tool, arguments, policy=policy, approved=approved))
                 if tool == "scimap_analyze" and executes(self.chat.notebook_id):
                     return made_only(told)
@@ -732,6 +739,8 @@ def _backend_class():
             if "confirm" in fields:  # it reached here: the runner has asked where it had to
                 arguments["confirm"] = True
             turn = self.chat.turn(self.cid)
+            if cap.permission != "read" and cap.name != "scimap.file.save":
+                turn.files.clear()    # what a file is made from may have changed: the same call makes a new one
             if cap.name in ("scimap.analyze", "scimap.gate", "scimap.questions.test", "scimap.regions.draw", "scimap.data.edit"):
                 refused = turn.refusal()
                 if refused:
@@ -743,6 +752,7 @@ def _backend_class():
                                             "on_step": turn.made, "on_look": turn.watched,
                                             "on_show": turn.showed, "on_file": turn.saved, "on_viewer": turn.viewed, "typed": not turn.scripted,
                                             "said": lambda: self.chat.said(self.cid),
+                                            "files": turn.files, "spent": lambda: self.chat.spent(self.cid),
                                             # A gating call nobody was told a price of must not start spending.
                                             "credits_left": agreed if agreed is not None else
                                             0 if tool == GATE else turn.credits_left()})
@@ -830,6 +840,7 @@ class Turn:
         self.budget = None  # what the whole turn may cost, in micro-USD, counted before each call (`within`)
         self.last = False  # whether the budget pays for no call after the one being made
         self.alone = False  # a background job's: nobody is here to agree to anything
+        self.files = {}  # {a scimap_save_file call's arguments: what it made}, until something else is changed
 
     def within(self, request):
         """The model call about to be made, held to the turn's budget: what it can cost is counted first, and one the
@@ -1269,6 +1280,22 @@ def _service_class():
                 number = int(self.store.load(cid).get("turns") or 0)
                 held = self._turns[cid] = Turn(self, cid, number, None, self.settings()["limits"])
             return held
+
+        def spent(self, cid) -> dict:
+            """AI credits used by the message being answered and by the whole conversation so far, and what is left
+            where the last answer told it. Numbers only: the assistant is asked what the work cost."""
+            from plexora.plugins.scimap.server import credits
+
+            turn = self.turn(cid)
+            try:
+                whole = int((self.runner(cid).record or {}).get("charged_micro") or 0)
+            except Exception:  # noqa: BLE001 -- a conversation with no call yet
+                whole = 0
+            account = (credits._read.get("body") or {}).get("account") or {}  # noqa: SLF001
+            left = account.get("available_micro")
+            return {"this_message": round(turn.charged / CREDIT_MICRO, 1),
+                    "this_conversation": round(max(whole, turn.charged) / CREDIT_MICRO, 1),
+                    **({"balance": round(int(left) / CREDIT_MICRO, 1)} if left is not None else {})}
 
         def _heard(self, cid, event):
             from plexora.plugins.scimap.server import credits

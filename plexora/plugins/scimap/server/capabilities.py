@@ -19,6 +19,7 @@ person never run two SCIMAP Pro analyses at once.
 
 from __future__ import annotations
 
+import json
 from typing import Any, Literal
 
 from plexora.plugins.scimap.server import catalog, lexicon
@@ -534,7 +535,8 @@ def assistant_specs(Base, common):
         text: str = Field(description="One plain sentence.")
         row: list[str] = Field(description="What it is about, as named in the data: a cell type, a marker, or the two "
                                            "cell types of a pair.")
-        expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart"]
+        expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart", "different"] = Field(
+            description="different: no direction supposed, either way counts.")
         group: str | None = Field(None, description="With `between`: the group that should be higher or lower.")
         than: list[str] | None = Field(None, description="Another row of the same result to hold `row` against, inside each "
                                                          "sample: [\"PD-1- CD8 T cell\", \"Macrophage\"], or the "
@@ -811,6 +813,10 @@ def assistant_specs(Base, common):
         data: str | None = Field(None, description="For action data: a subset's name, or All cells.")
         groups: list[str] | None = Field(None, description="For action viewer. Left out: all of them.")
         image: str | None = Field(None, description="For action viewer: the image to open.")
+        cell_ids: list[str] | None = Field(None, max_length=200, description="For remove and restore: several steps in one call.")
+        made_by: Literal["assistant"] | None = Field(None, description="For remove and restore: every step the assistant added.")
+        drop_data: bool = Field(False, description="For remove: the columns the step wrote (a script's too) go from the data "
+                                                   "as well, unless something else reads them.")
 
         @model_validator(mode="before")
         @classmethod
@@ -877,7 +883,8 @@ def assistant_specs(Base, common):
                                                           "tests by itself (interaction: against chance).")
         row: list[str] = Field(description="What the hypothesis is about, as named in the data: one cell type or "
                                            "marker, or the two cell types of a pair.")
-        expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart"]
+        expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart", "different"] = Field(
+            description="different: no direction supposed, either way counts.")
         group: str | None = Field(None, description="With `between`: the group that should be higher or lower.")
         than: list[str] | None = Field(None, description="Another row of the same result to hold `row` against, inside each "
                                                          "sample.")
@@ -885,7 +892,9 @@ def assistant_specs(Base, common):
 
     class RecordInput(Base):
         notebook_id: str
-        kind: Literal["question", "hypothesis", "test", "critique", "addressed", "edit", "close", "reopen"]
+        kind: Literal["question", "hypothesis", "test", "critique", "addressed", "edit", "close", "reopen", "remove"] = Field(
+            description="close: a question that is settled or dropped, kept with a `note`. remove: a question with its "
+                        "hypotheses, or one hypothesis, for good.")
         text: str | None = None
         question: str | None = Field(None, description="A question id. A hypothesis needs one: record its "
                                                              "question first.")
@@ -1040,7 +1049,18 @@ def assistant_specs(Base, common):
         if isinstance(out, dict) and tool == "python" and not data.get("cell_id") and author(call)["kind"] == "assistant":
             other = registry.also_does(" ".join(str(s or "") for s in ((data.get("params") or {}).get("title"), data.get("question"))))
             out = {**out, **({"analyses_like_this": other} if other else {})}
+        if isinstance(out, dict) and not data.get("cell_id") and _one_type_at_a_time(data, tool, between):
+            out = {**out, "every_cell_type": registry.EVERY_TYPE}
         return {**({"read_as": read} if read else {}), **({"cells_named": sets} if sets else {}), **out} if isinstance(out, dict) else out
+
+    def _one_type_at_a_time(data, tool, between) -> bool:
+        """Whether a marker was compared between groups of samples inside one cell type alone: on `only` one type, or on a
+        subset of the cells. The same for each type in turn was 27 steps for one question (2026-12-31)."""
+        if tool == "expression" and between:
+            held = agentsteps.labelled(data["notebook_id"])
+            return any(column in held for column in data.get("only") or ())
+        on = store.load(data["notebook_id"]).get("data_current") or notebooks.MAIN
+        return tool == "compare" and (data.get("params") or {}).get("what") == "expression" and on != notebooks.MAIN
 
     def _seen_along(out, asked_rows) -> str | None:
         """The strongest row of a screen that nobody asked about, when it stands out by itself: worth one sentence in
@@ -1145,6 +1165,11 @@ def assistant_specs(Base, common):
         from plexora.plugins.scimap.server import handson
 
         data = _data(inp)
+        who = getattr(getattr(call, "session", None), "conversation", None) or {}
+        kept, key = who.get("files"), json.dumps(data, sort_keys=True, default=str)
+        if kept is not None and key in kept and handson.has_file(data["notebook_id"], kept[key]["file"]):
+            # The same call twice in a turn made `name` and `name-2`, two files with the same content (2026-12-31).
+            return {**kept[key], "saved_before": "The same call earlier in this turn made this file. No second one was made."}
         made = handson.save_file(data["notebook_id"], data["what"], cell_id=data.get("cell_id"), name=data.get("name"),
                                  columns=data.get("columns"), fmt=data.get("format"), filename=data.get("filename"),
                                  settings=data.get("settings"), rows=data.get("rows"), text=data.get("text"),
@@ -1153,6 +1178,8 @@ def assistant_specs(Base, common):
         told = (getattr(getattr(call, "session", None), "conversation", None) or {}).get("on_file")
         if told:
             told(made["file"], made["size"], **({"figure": made["figure"]} if made.get("figure") else {}))
+        if kept is not None:
+            kept[key] = made
         return made
 
     def cells(call, inp):
@@ -1228,10 +1255,16 @@ def assistant_specs(Base, common):
     def change(call, inp):
         data = _data(inp)
         who = getattr(getattr(call, "session", None), "conversation", None) or {}
+        if data.get("drop_data") and who.get("kind") != "assistant":
+            # Dropping columns writes into the data: the notebook's assistant asks the person where that needs a yes.
+            raise _error("invalid_input", "drop_data is the notebook's assistant's. From outside, remove the step on the page.")
+        if data.get("cell_ids"):
+            data["cell_ids"] = [_numbered(i, data["notebook_id"]) for i in data["cell_ids"]]
         return agentsteps.change(data["notebook_id"], data.get("cell_id"), data["action"],
                                  on_show=who.get("on_show"), **{k: data.get(k) for k in (
                                      "views", "position", "colors", "column", "version", "title",
-                                     "data", "groups", "image")}, on_viewer=who.get("on_viewer"))
+                                     "data", "groups", "image", "cell_ids", "made_by")},
+                                 drop_data=bool(data.get("drop_data")), on_viewer=who.get("on_viewer"))
 
     def look(call, inp):
         data = _data(inp)
@@ -1258,7 +1291,8 @@ def assistant_specs(Base, common):
             return {"table": {"columns": whole["columns"], "rows": whole["rows"][at:at + rows], "of": len(whole["rows"]),
                               **({"from": at} if at else {})}}
         if not data.get("cell_id"):
-            return agentsteps.outline(data["notebook_id"])
+            spent = (getattr(getattr(call, "session", None), "conversation", None) or {}).get("spent")
+            return {**agentsteps.outline(data["notebook_id"]), **({"ai_credits": spent()} if spent else {})}
         if data.get("plot"):
             opts = agentsteps.settings_of(data["notebook_id"], data["cell_id"], data["plot"], data.get("settings"))
             return {"cell_id": data["cell_id"], **agentsteps.plot_numbers(
@@ -1353,7 +1387,8 @@ def assistant_specs(Base, common):
         {**common, "name": "scimap.step.change", "tool_name": "scimap_change_step",
          "purpose": "Work the page as the person does: go to a step, change which plots it shows and how they look "
                     "(settings, order, color maps, colors of groups), put back an earlier version, fold, move, "
-                    "remove, restore or stop a step, rename the notebook. Nothing is computed again.",
+                    "remove (one step, several, or all the assistant added; with the columns they wrote), restore or stop "
+                    "a step, rename the notebook. Nothing is computed again.",
          "permission": "reversible_write", "persistent": True, "input_model": ChangeInput, "handler": change},
         {**common, "name": "scimap.questions.read", "tool_name": "scimap_read_questions",
          "purpose": "The notebook's questions: each hypothesis, its declared test, what the data says about it now, "
@@ -1362,7 +1397,7 @@ def assistant_specs(Base, common):
          "handler": read_questions},
         {**common, "name": "scimap.questions.record", "tool_name": "scimap_record_question",
          "purpose": "Write down a question, a hypothesis or a rival one, the test that would show it (before it is "
-                    "run), or an objection to a hypothesis.",
+                    "run), or an objection to a hypothesis; close or remove one.",
          "permission": "reversible_write", "persistent": True, "input_model": RecordInput, "handler": ask},
         {**common, "name": "scimap.questions.test", "tool_name": "scimap_test_question",
          "purpose": "Run a hypothesis's declared test as notebook steps and return the verdict, over samples and "

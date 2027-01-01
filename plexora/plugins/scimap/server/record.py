@@ -578,7 +578,7 @@ def _fields(h, facts) -> dict:
     the way it should go), else from its words with the notebook's own names."""
     from plexora.intelligence.record import identity
 
-    from plexora.plugins.scimap.server.questions import MORE
+    from plexora.plugins.scimap.server.questions import EITHER, MORE
 
     test = h.get("test")
     vocabulary = {"markers": facts["markers"], "populations": facts["populations"], "levels": facts["levels"],
@@ -590,9 +590,12 @@ def _fields(h, facts) -> dict:
     up = test["expect"] in MORE
     if test["expect"] in ("closer_together", "farther_apart") and test["tool"] == "distance":
         up = not up  # closer is less of it
-    fields = {"subject": row[0], "object": row[1] if len(row) > 1 else "", "direction": "up" if up else "down",
+    either = test["expect"] == EITHER
+    fields = {"subject": row[0], "object": row[1] if len(row) > 1 else "", "direction": "unknown" if either else "up" if up else "down",
               "relation": "difference" if between else "proximity", "scope": scope}
-    if between:
+    if between and either:
+        scope.update(comparator=between["by"], unit=between.get("replicate") or facts["patient_column"] or facts["unit"])
+    elif between:
         others = [v for v in facts["levels"].get(between["by"]) or () if v != test["group"]]
         scope.update(comparator=between["by"], unit=between.get("replicate") or facts["patient_column"] or facts["unit"],
                      contrast={"higher": test["group"], **({"lower": others[0]} if len(others) == 1 else {})})

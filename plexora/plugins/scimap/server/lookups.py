@@ -278,9 +278,11 @@ def unfounded(notebook_id, text) -> list:
 def specs(Base, common) -> list:
     from typing import Literal
 
-    from pydantic import Field
+    from pydantic import ConfigDict, Field
 
     class SearchInput(Base):
+        #: A setting it does not have (`web: true`) is left out and named in the reply, not refused.
+        model_config = ConfigDict(extra="allow")
         notebook_id: str
         query: str = Field(description="A few biology words: cell types, markers, tissue, disease. Never a sample, "
                                        "patient, file or column name.")
@@ -305,12 +307,17 @@ def specs(Base, common) -> list:
         said = (getattr(getattr(call, "session", None), "conversation", None) or {}).get("said")
         return tuple(said()) if callable(said) else ()
 
+    def searched(call, inp):
+        found = search(inp.notebook_id, inp.query, where=inp.where, limit=inp.limit, since=inp.since)
+        extra = sorted(inp.model_extra or {})
+        return {**found, "ignored": f"{', '.join(extra)}: no setting of this search, which takes query, where, limit "
+                                    "and since."} if extra and isinstance(found, dict) else found
+
     common = {**common, "tags": ("scimap", "notebook"), "permission": "read", "cacheable": False}
     return [
         {**common, "name": "scimap.lookup.search", "tool_name": "scimap_search_papers",
          "purpose": "Search papers, or the web when no paper covers it, for what is known outside the data. Free.",
-         "input_model": SearchInput, "handler": lambda call, inp: search(
-             inp.notebook_id, inp.query, where=inp.where, limit=inp.limit, since=inp.since)},
+         "input_model": SearchInput, "handler": searched},
         {**common, "name": "scimap.lookup.marker", "tool_name": "scimap_look_up_marker",
          "purpose": "What a marker is: which cells its stain marks and what to beware of (BioCognia's marker graph), the "
                     "protein's function and the papers behind it (UniProt). Free.",
