@@ -260,3 +260,41 @@ def test_replies_carry_no_orders():
     for order in ("say so in the answer", "say_first", "Never judge", "never one as the other", "Until then describe",
                   "can hardly come out"):
         assert order not in source, order
+
+
+def _interval(world, number):
+    """A compared row's interval as its table holds it (not the row the headline tells), with the row's name: `(name, low, high)`, on the table's scale."""
+    table = notebooks.summary(world.id, world.cells()[number - 1]["id"])["table"]
+    at = {c["key"]: i for i, c in enumerate(table["columns"])}
+    row = table["rows"][1]  # the first row's interval is in the headline, as times
+    return row[0], row[at["lo"]], row[at["hi"]]
+
+
+def test_an_interval_told_as_times_is_found_in_the_log2_the_table_holds(steps, made):  # noqa: F811
+    """Live, 2027-01-01: "0.87 to 1.14" was doubted. The table held the interval as log2 (-0.2 to 0.19) under columns
+    named "95% low" and "95% high": the scale is the row's (`questions.tested_rows`), not a word in a column's name."""
+    check, at = steps
+    name, low, high = _interval(made[0], at["shares"])
+    said = check(f"{name}: the interval of the ratio runs from {2 ** low:.2f} to {2 ** high:.2f} [step {{shares}}].")
+    assert said["doubts"] == [], said
+    # The reverse: the same bounds in another logarithm.
+    import math
+
+    said = check(f"{name}: the log10 interval runs from {low * math.log10(2):.3f} to {high * math.log10(2):.3f} [step {{shares}}].")
+    assert said["doubts"] == [], said
+
+
+@pytest.mark.parametrize("name, value, held", [
+    ("log2 ratio", 3.0, 8.0), ("Difference (log10)", 2.0, 100.0), ("ln fold", 1.0, 2.718281828), ("logFC", 1.0, 2.0),
+    ("logFC", 1.0, 10.0), ("catalog size", 3.0, None)])
+def test_a_column_is_read_on_the_scale_its_name_states(name, value, held):
+    """log2, log10 and ln are each undone with their own base; a logged column that names no base may be any of them; a
+    name that only holds the letters is no logarithm."""
+    found: list = []
+    answercheck._walk({"columns": [{"key": "k", "label": name}], "rows": [[value]]}, found)  # noqa: SLF001
+    numbers = answercheck._sorted(found)  # noqa: SLF001
+    if held is None:
+        assert numbers == [1.0, 3.0], numbers
+    else:
+        assert answercheck._near(held, 3, numbers, False), numbers  # noqa: SLF001
+        assert name == "logFC" or not answercheck._near({8.0: 1000.0, 100.0: 4.0, 2.718281828: 2.0}[held], 3, numbers, False), numbers  # noqa: SLF001

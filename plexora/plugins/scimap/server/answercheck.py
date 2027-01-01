@@ -47,6 +47,7 @@ more trust than a missed one.
 from __future__ import annotations
 
 import logging
+import math
 import re
 
 log = logging.getLogger("plexora.scimap.answercheck")
@@ -76,7 +77,12 @@ _LEVEL = re.compile(r"mean|median|average|%|share|cells|count|distance|density",
 #: Words that compare, beside SCIMAP Pro's own, and the ones there that name a group instead.
 _COMPARES = {"fewer", "rarer", "commoner", "larger", "smaller", "closer", "farther", "than", "against", "twice", "half",
              "times", "rare", "gone", "absent"}
-_LOG = re.compile(r"log", re.I)
+#: A name that states a logarithm, with its base where it states one: "Share ratio (log2)", "log_ratio", "logFC", "ln fold".
+#: The letters inside another word ("catalog") are none.
+_LOG = re.compile(r"(?<![A-Za-z])(?:(?:[Ll]og|LOG)(?:ged|_?(2|10|e)(?!\d))?|(ln))(?![a-z])")
+_BASES = {"2": (2.0,), "10": (10.0,), "e": (math.e,)}
+#: The scales a tested row's effect and interval are told on, beside log2 (`_rescaled`).
+_LN2, _LOG10_2 = math.log(2), math.log10(2)
 #: A name with a number in it is no measurement: Ki-67, PD-L1, IL-17A, CD8.
 _NAME = re.compile(r"\b[A-Za-z][A-Za-z]*[-\u2011 ]?(?:alpha|beta)?-\d+\w*|\b[A-Za-z]+\d+\w*")
 #: Images, patients or steps named by number: "images 01 and 11", "steps 2-4".
@@ -161,6 +167,7 @@ class _Step:
                     found += held
             _walk(self.table, found)
             _walk((self.run.get("effective") or {}).get("kwargs") or self.run.get("params") or {}, found)
+            found += _rescaled(self)
             self._numbers = _sorted(found)
         return self._numbers
 
@@ -197,13 +204,44 @@ def _sorted(found) -> list:
     return sorted({round(abs(float(v)), 12) for v in found if v == v})
 
 
-def _walk(value, found, log2=False):
+def _bases(name) -> tuple:
+    """The bases a column or a key may be a logarithm in, by its name: the one it states, each of 2, e and 10 where it
+    states none ("logFC"), and none where it is no logarithm."""
+    said = _LOG.search(str(name))
+    if not said:
+        return ()
+    return (math.e,) if said.group(2) else _BASES.get(said.group(1)) or (2.0, math.e, 10.0)
+
+
+def _rescaled(step) -> list:
+    """A tested row's effect and interval as a writer may tell them: as times, as a share more or less, and in the other
+    logarithms. The row states its own scale (`questions.tested_rows`): an interval held as log2 under "95% low" was
+    taken for missing when told as times (live, 2027-01-01). Where a table holds a ratio itself (a hazard ratio), this
+    is the reverse."""
+    from plexora.plugins.scimap.server import questions
+
+    try:
+        rows = questions.tested_rows(step.tool, step.body)
+    except Exception:  # noqa: BLE001 -- a result in no form this reads: its numbers stand as they are
+        return []
+    out = []
+    for row in rows[:_GRID]:
+        if row.get("scale") != "log2":
+            continue
+        for v in (row.get("effect"), row.get("lo"), row.get("hi")):
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) < 30:
+                out += [2.0 ** v, 2.0 ** -v, 2.0 ** v - 1, v * _LN2, v * _LOG10_2]
+    return out
+
+
+def _walk(value, found, bases=()):
+    """`bases`: the value is a logarithm in one of these, and what it is the logarithm of is held too."""
     if len(found) >= _MOST or value is None or isinstance(value, bool):
         return
     if isinstance(value, (int, float)):
         found.append(value)
-        if log2 and abs(value) < 30:
-            found += [2.0 ** value, 2.0 ** -value]
+        if abs(value) < 30:
+            found += [b ** v for b in bases for v in (value, -value)]
     elif isinstance(value, str):
         found += [float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", value[:2000])
                   if n.replace(",", "").replace(".", "", 1).isdigit()]
@@ -213,12 +251,12 @@ def _walk(value, found, log2=False):
             names = [str(c.get("label") or c.get("key") if isinstance(c, dict) else c) for c in columns]
             for row in rows[:5000]:
                 for i, cell in enumerate(row):
-                    _walk(cell, found, i < len(names) and bool(_LOG.search(names[i])))
+                    _walk(cell, found, _bases(names[i]) if i < len(names) else ())
             found.append(len(rows))
             return
         # A contract names what its effect is measured in, for the numbers beside it.
         for key, held in value.items():
-            _walk(held, found, log2 or bool(_LOG.search(str(key))))
+            _walk(held, found, bases or _bases(key))
     elif isinstance(value, (list, tuple)):
         if len(value) > _PER_CELL and all(isinstance(v, (int, float)) for v in value[:20]):
             import statistics
@@ -228,7 +266,7 @@ def _walk(value, found, log2=False):
             return
         found.append(len(value))
         for held in value:
-            _walk(held, found, log2)
+            _walk(held, found, bases)
 
 
 def _near(value, decimals, held, rough) -> bool:
