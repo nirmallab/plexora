@@ -218,7 +218,7 @@
 .sm-nbs-card:has(input:checked) { border-color: var(--sm-primary); box-shadow: inset 0 0 0 1px var(--sm-primary); }
 .sm-nbs-card:has(input:focus-visible) { outline: 2px solid var(--sm-primary); outline-offset: 2px; }
 .sm-nbs-card-text { align-items: flex-start; display: flex; gap: 8px; padding-top: 9px; }
-.sm-nbs-card-text input { accent-color: var(--sm-primary); flex: none; margin: 3px 0 0; }
+.sm-nbs-card-text input[type="radio"] { accent-color: var(--sm-primary); flex: none; margin: 3px 0 0; }
 .sm-nbs-card-text strong { color: var(--sm-ink); display: block; font-size: 13px; font-weight: 600; line-height: 19px; }
 .sm-nbs-card-text small { color: var(--text-secondary); display: block; font-size: 12px; line-height: 16px; }
 .sm-nbs-thumb { background: #dfe3ea; border-radius: 6px; display: flex; gap: 5px; height: 72px; overflow: hidden; }
