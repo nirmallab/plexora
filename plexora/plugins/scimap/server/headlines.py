@@ -76,8 +76,8 @@ def none_pass(n, noun="") -> str:
 
 
 def some_pass(hits, n, noun="", alpha=0.05) -> str:
-    """" 3 of 7 pairs pass an adjusted p below 0.05.", or of one " It passes a p below 0.05."."""
-    return f" It passes a p below {alpha:g}." if n == 1 else \
+    """" 3 of 7 pairs pass an adjusted p below 0.05.", or of one " Its p is below 0.05."."""
+    return f" Its p is below {alpha:g}." if n == 1 else \
         " " + " ".join([f"{hits:,} of {n:,}", *([noun] if noun else []), f"pass an adjusted p below {alpha:g}."])
 
 

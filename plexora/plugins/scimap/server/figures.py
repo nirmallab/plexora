@@ -839,7 +839,7 @@ def _drawn_interval(fig) -> None:
     for name, axis in (fig.get("layout") or {}).items():
         title = axis.get("title") if re.fullmatch(r"xaxis\d*", name) and isinstance(axis, dict) else None
         if isinstance(title, dict) and title.get("text"):
-            title["text"] = str(title["text"]).replace(" (95% CI)", "")
+            title["text"] = re.sub(r" \((\d+% )?CI\)", "", str(title["text"]))
 
 
 def _feature_words(fig, note, c):

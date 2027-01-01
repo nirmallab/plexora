@@ -523,7 +523,7 @@ tools:
       - {when: {images: {max: 1}}, reason: One image cannot be compared, instead: composition}
 
   association:
-    ask: Do these shares relate to the outcome?
+    ask: Do these shares tell two groups of samples apart?
     calls: [cl.responseAssociation, tl.cellDensity]
     needs:
       - id: images

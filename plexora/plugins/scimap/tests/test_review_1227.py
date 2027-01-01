@@ -143,7 +143,7 @@ def test_what_it_is_doing_reads_as_words():
         ("expression", {}), ("compare", {"by": "treatment"}), ("subset", {"where": {"phenotype": ["Macrophage"]}}))]
     assert said == ["First, I'll measure the markers.",
                     "First, I'll compare the treatment groups, each patient or image counted once.",
-                    "I'll set these cells apart: Macrophage."]
+                    "I'll set apart the cells where phenotype is Macrophage."]
 
 
 def test_a_comparison_in_which_nothing_passed_is_not_a_finding_to_lead_with(notebook):

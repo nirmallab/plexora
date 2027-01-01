@@ -345,6 +345,8 @@ def gate(notebook_id, markers, method=None, *, again=False, after=None, by=None,
     session = getattr(session, "_session", session) or _session()
     way = route(notebook_id, markers, method, again=again, credits_left=credits_left, session=session)
     first = agentsteps.clean_first(notebook_id, by=by, after=after, on_step=on_step) if clean else None
+    if not clean:
+        agentsteps.past_quality(notebook_id)
     if first:
         after = first["after"]
         way = route(notebook_id, markers, method, again=again, credits_left=credits_left, session=session)

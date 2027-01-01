@@ -237,7 +237,7 @@ def test_quality_gates_types_and_a_trend(world):  # noqa: F811
     passed = checked["passed_quality"]
     step = next(c for c in world.cells() if c["tool"] == "quality")
     assert step["params"]["strict"] == "lenient" and step["params"]["edge"] is False
-    assert passed["left_out"] + passed["kept"] == passed["of"] and passed["left_out"] < 0.05 * passed["of"]
+    assert 0 <= passed["left_out"] < 0.05 * passed["of"] and bool(passed["left_out"]) == ("go_on" in passed)
     gated = autogates.gate(world.id, ["CD3", "CD20"], by=BY)
     typed = agentsteps.analyze(world.id, "celltypes", {"rules": [{"name": "T cells", "rule": "CD3+, CD20-"},
                                                                 {"name": "B cells", "rule": "CD20+, CD3-"}]},
@@ -414,7 +414,7 @@ def test_the_page_is_told_what_was_found_and_what_comes_next(world, monkeypatch)
     line = narration.between(world.id, typed, gated)
     monkeypatch.setattr("plexora.plugins.scimap.server.notebooks.summary",
                         lambda *a, **k: {"flagged": 0, "n_cells": 100})
-    assert narration.between(world.id, gated, checked).startswith("Quality looks good: every cell stays.")
+    assert narration.between(world.id, gated, checked).startswith("No cell is flagged. Every cell stays.")
     assert "CD3" in line and line.endswith("Next, I'll name the cells by those gates: T cells and B cells.")
 
 

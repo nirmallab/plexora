@@ -94,8 +94,16 @@ window.ScimapQc = (function () {
         const status = cell.review_status || { state: "open" };
         const total = body.n_cells || 0;
         const flagged = body.flagged || 0;
-        const head = h("p.sm-qr-card-count", null, h("strong", null, n(flagged) + " of " + n(total) + " cells flagged"),
-            h("span.sm-muted", null, " · " + share(flagged, total) + " · nothing deleted"));
+        // Once a review is applied the head counts what it leaves out of the next steps and what goes on: the
+        // flags alone read as "4.8%" over a step that had left 79% of the cells out (2027-01-01).
+        const gone = status.state === "applied" && status.excluded ? status : null;
+        const why = gone ? (gone.reasons || []).map((r) => r[0] + " " + n(r[1])).join(", ") : "";
+        const on = gone ? n(gone.kept) + " cells" + (gone.images > 1 ? " in " + n(gone.images_kept) + " of " + n(gone.images) + " images" : "") + " go on" : "";
+        const head = gone
+            ? h("p.sm-qr-card-count", null, h("strong", null, n(gone.excluded) + " of " + n(gone.n) + " cells left out"),
+                h("span.sm-muted", null, (why ? " · " + why : "") + " · " + on + " · nothing deleted"))
+            : h("p.sm-qr-card-count", null, h("strong", null, n(flagged) + " of " + n(total) + " cells flagged"),
+                h("span.sm-muted", null, " · " + share(flagged, total) + " · nothing deleted"));
         let line, label, kind = "primary";
         if (status.state === "applied") {
             const out = status.out || 0, kept = status.kept_findings || 0;

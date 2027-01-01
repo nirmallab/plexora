@@ -724,7 +724,7 @@ def outline(notebook_id) -> dict:
                                                   + (f" ({e['why']})" if e.get("why") else "") for e in gone]}
                         if (gone := left_out(_document(notebook_id))) else {}),
                      "markers": markers[:60] + (["…"] if len(markers) > 60 else []), "n_markers": len(markers),
-                     "groupings": groupings[:40], **_facts(notebook_id, work),
+                     "groupings": groupings[:40], **_facts(notebook_id, work, shown),
                      **({"samples": held} if (held := _design(notebook_id)) else {}),
                      **({"design": wrong} if (wrong := _design_warnings(notebook_id)) else {}), "number_columns": numbers[:30], "prepared": bool(work.get("exists"))},
             "steps": lines, "ready": ready, "blocked": blocked,
@@ -779,12 +779,21 @@ def _workings_of(names) -> set:
     return out
 
 
-def _facts(notebook_id, work) -> dict:
-    """What the page shows around the steps and a question can turn on: how large a pixel is, the ROIs that are drawn,
-    the markers with gates and the templates of cell types saved."""
+def _facts(notebook_id, work, shown=None) -> dict:
+    """What the page shows around the steps and a question can turn on: what was measured, whether there is a picture of
+    the tissue under the cells, how large a pixel is, the ROIs that are drawn, the markers with gates and the templates of
+    cell types saved."""
     from plexora.plugins.scimap.server import gates, handson, phenostep, units
 
     out = {}
+    kind = (shown or {}).get("data_type") or {}
+    if kind.get("chip"):
+        out["measured"] = kind["chip"]
+    without, images = len((shown or {}).get("images_missing") or ()), len(work.get("images") or ())
+    if shown is not None and without:
+        # A table of cells with no picture under them: nothing can be looked at, gated or checked on an image.
+        out["pictures"] = "none: a table of cells and their positions, with no image of the tissue" if without >= images \
+            else f"{images - without} of {images} images have one"
     per = units.per_px(work)
     sizes = {v for v in (work.get("pixel_size") or {}).values() if v} if isinstance(work.get("pixel_size"), dict) else set()
     out["lengths"] = f"µm (a pixel is {per:g} µm)" if per else "µm, each image by its own pixel size" if len(sizes) > 1 \
@@ -814,6 +823,8 @@ def _facts(notebook_id, work) -> dict:
             continue
         if held:
             out[name] = held
+    if shown is not None and kind.get("mode") == "imaging" and not out.get("gated"):
+        out["gated"] = "no marker"
     return out
 
 
@@ -1098,8 +1109,8 @@ def clean_first(notebook_id, *, by, after=None, wait=WAIT_SECONDS, on_step=None)
                 status=ran["status"])
     passed = ran.get("passed_quality") or {}
     said = {"step": ran.get("step"),
-            **({"taken_over_from": ran["taken_over_from"]} if ran.get("taken_over_from") else {}), **{k: passed[k] for k in ("left_out", "of", "markers_left_out", "whole_images")
-                                        if k in passed}}
+            **({"taken_over_from": ran["taken_over_from"]} if ran.get("taken_over_from") else {}),
+            **{k: passed[k] for k in ("left_out", "of", *_LEFT_OUT_SAID, "markers_left_out", "whole_images") if k in passed}}
     return {"said": said, "after": passed.get("cell_id") or ran["cell_id"]}
 
 
@@ -1117,7 +1128,8 @@ def _passed(notebook_id, cell_id, *, by, wait, on_step, review=None) -> dict | N
     kept_whole = {"images": {"choice": "keep", "by": "suggestion"}, qcfindings.CYCLES: {"out": []}}
     done = qcreview.apply(notebook_id, cell_id, review or kept_whole, use_suggestions=True, run=False, by=by)
     impact, made = done["impact"], done["subset"]
-    out = {"left_out": impact["excluded"], "of": impact["n"], "kept": impact["kept"]}
+    applied = (notebooks._find(_document(notebook_id), cell_id).get("review") or {}).get("applied") or {}  # noqa: SLF001
+    out = {"left_out": impact["excluded"], "of": impact["n"], **_left_out_said(applied)}
     if impact["markers"]["dropped"]:
         out["markers_left_out"] = impact["markers"]["dropped"]
     odd = ((impact.get("findings") or {}).get("images") or {}).get("flagged")
@@ -1130,8 +1142,73 @@ def _passed(notebook_id, cell_id, *, by, wait, on_step, review=None) -> dict | N
     ran = _run(notebook_id, made, confirm=True, wait=wait, by="assistant")
     if on_step:
         on_step(made, ran["status"])
-    return {**out, "cell_id": made, "step": _number(_document(notebook_id), made), **ran,
-            "note": "Steps added from now on use the cells that passed. The person can change which are left out."}
+    return {**out, "cell_id": made, "step": _number(_document(notebook_id), made), **ran}
+
+
+#: What a quality check's reply says of the cells it left out, beside their count.
+_LEFT_OUT_SAID = ("by_reason", "rules", "go_on", "images_left_out_whole", "to_keep_them")
+
+
+def _left_out_said(applied) -> dict:
+    """The cells an applied review leaves out of later steps, as counts: each reason with its cells and its rule, what
+    goes on, the images that went whole with the size of an image here, and the call that keeps them."""
+    if not applied.get("excluded"):
+        return {}
+    reasons = applied.get("reasons") or []
+    whole = (applied.get("images") or 0) - (applied.get("images_kept") or 0)
+    sizes = applied.get("per_image")
+    return {"by_reason": {title: n for title, n, _rule in reasons},
+            "rules": {title: rule for title, _n, rule in reasons if rule},
+            "go_on": f"{applied['kept']:,} cells in {applied.get('images_kept') or 0:,} of {applied.get('images') or 0:,} images",
+            **({"images_left_out_whole": f"{whole:,} of {applied['images']:,}"
+                + (f"; an image here holds {sizes[0]:,} to {sizes[1]:,} cells" if sizes else "")} if whole else {}),
+            "to_keep_them": "skip_quality: true on a step runs it, and the steps after, on all cells."}
+
+
+def past_quality(notebook_id) -> str | None:
+    """New steps start on all the cells a quality check read again, where they started on the cells its automatic
+    review kept (or on cells cut from those): a call's `skip_quality`. A review a person made stands. Where new steps
+    start now, None where nothing moved."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    moved = []
+
+    def change(doc):
+        made = {notebooks.subsetstep_data_id(c["id"]): c for c in doc["cells"] if c.get("tool") == "subset"
+                and (c.get("params") or {}).get("review") and (c.get("by") or {}).get("kind") == "assistant"}
+        at = doc.get("data_current") or notebooks.MAIN
+        while at != notebooks.MAIN and at not in made:
+            at = (notebooks.data_object(doc, at) or {}).get("source") or notebooks.MAIN
+        if at in made:
+            doc["data_current"] = (notebooks.data_object(doc, at) or {}).get("source") or notebooks.MAIN
+            moved.append(at)
+
+    store.mutate(notebook_id, change)
+    return (_new_steps_on(notebook_id) or "all cells") if moved else None
+
+
+def _off_removed(notebook_id) -> str | None:
+    """New steps moved off the cells a removed Subset step kept, to the cells it was cut from: where they start now,
+    None where nothing moved."""
+    from plexora.plugins.scimap.server import notebooks, store
+
+    moved = []
+
+    def change(doc):
+        there = {c["id"] for c in doc["cells"]}
+        at, to = doc.get("data_current") or notebooks.MAIN, None
+        while at != notebooks.MAIN:
+            held = notebooks.data_object(doc, at) or {}
+            source = held.get("source") or notebooks.MAIN
+            if held.get("cell_id") and held["cell_id"] not in there:
+                to = source
+            at = source
+        if to:
+            doc["data_current"] = to
+            moved.append(to)
+
+    store.mutate(notebook_id, change)
+    return (_new_steps_on(notebook_id) or "all cells") if moved else None
 
 
 def _made_ready(notebook_id, cell_id, tool, params=None, *, wait, by, ran_first) -> dict:
@@ -2199,6 +2276,10 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
             on_step(made, ran["status"])
     out = {"cell_id": made, **ran, **({"quality_first": first["said"]} if first else {}),
            **({"only": cut["words"]} if cut else {}), **(_on(notebook_id, made) if not cut and tool != "subset" else {})}
+    if ran["status"] == "failed" and tool == "python":
+        from plexora.plugins.scimap.server import pystep
+
+        out.update(pystep.failed(ran.get("error")))
     if ran["status"] != "done":
         return out
     if no_plot:
@@ -2919,6 +3000,7 @@ def change(notebook_id, cell_id, action, *, views=None, position=None, colors=No
         notebooks.apply_ops(notebook_id, [{"op": "remove_cell", "id": c, **({"drop_column": True} if drop_data else {})}
                                           for c in (*checks, cell_id)])
         return {"cell_id": cell_id, "done": action, "undo": "restore", **({"removed_with_it": checks} if checks else {}),
+                **({"new_steps_on": on} if (on := _off_removed(notebook_id)) else {}),
                 **({"columns_it_wrote": wrote, "dropped": "those no other step or notebook reads"} if wrote else {})}
     op = {"move": {"op": "move_cell", "id": cell_id, "to": max(0, int(position or 1) - 1)},
           "keep": {"op": "keep", "id": cell_id},
@@ -2941,7 +3023,7 @@ def _several(notebook_id, action, cell_ids, made_by, drop_data) -> dict:
     if not cell_ids:
         _refuse(f"The {made_by} added no step that is {'in the notebook' if action == 'remove' else 'kept to restore'}.")
     names = {c["id"]: f"{i}. {step_name(c)} [{c['id']}]" for i, c in enumerate(cells, 1)}
-    done, left, wrote = [], [], []
+    done, left, wrote, on = [], [], [], None
     # Last first: a step goes before the one it reads.
     for cell_id in sorted(cell_ids, key=lambda i: -list(names).index(i) if i in names else 0):
         if action == "remove" and cell_id in done:
@@ -2953,11 +3035,13 @@ def _several(notebook_id, action, cell_ids, made_by, drop_data) -> dict:
             continue
         done += [*(said.get("removed_with_it") or ()), cell_id]
         wrote += said.get("columns_it_wrote") or ()
+        on = said.get("new_steps_on") or on
     after = _document(notebook_id)
     kept = len(after.get("deleted") or ())
     names = {**{c["id"]: f"{i}. {step_name(c)} [{c['id']}]" for i, c in enumerate(after["cells"], 1)}, **names}
     return {"done": action, ("removed" if action == "remove" else "restored"): [names.get(i, i) for i in reversed(done)],
             **({"not_removed" if action == "remove" else "not_restored": left} if left else {}),
+            **({"new_steps_on": on} if on else {}),
             **({"columns_they_wrote": sorted(set(wrote)), "dropped": "those no other step or notebook reads"} if wrote else {}),
             **({"undo": f"restore, with cell_ids; the last {kept} removed steps are kept"} if action == "remove" and done else {})}
 

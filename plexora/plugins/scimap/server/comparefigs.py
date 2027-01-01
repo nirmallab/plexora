@@ -67,6 +67,8 @@ def describe(c, kind, feature=None) -> dict:
            "order": [str(f) for f in c.features]}
     tests = getattr(c, "tests", None)
     out["tested"] = not getattr(c, "hand", False)
+    if (tests or {}).get("level") is not None:
+        out["level"] = tests["level"]
     if tests and kind == "samples":
         rows = tests["rows"]
         name = str(feature) if feature is not None else next(iter(c.pair_keys or c.features), None)
@@ -124,7 +126,20 @@ def short(name, most=24) -> str:
     return name if len(name) <= most else name[:most - 1].rstrip() + "…"
 
 
+def interval_words(text, compare):
+    """`text` with the interval called by the coverage it reached: "(97% CI)" where the test of 5 against 6 samples
+    reaches 97%, "(CI)" where the rows differ. The step's own sentence says the same (`headlines`)."""
+    level = (compare or {}).get("level")
+    if level in (None, 95) or not isinstance(text, str):
+        return text
+    return text.replace("95% CI", f"{level}% CI" if level else "CI")
+
+
 def effect_axis(title, compare, pairs=None, line=None) -> str | None:
+    return interval_words(_effect_axis(title, compare, pairs, line), compare)
+
+
+def _effect_axis(title, compare, pairs=None, line=None) -> str | None:
     """The effect axis' title: SCIMAP Pro's, plain, between the two directions; with three or more groups, with the
     baseline every row is read against, on a line of its own when `line` (a break) is given."""
     ends, base = compare.get("ends"), compare.get("baseline")
@@ -317,6 +332,8 @@ def _forest(data, layout, compare, pairs) -> None:
             trace["y"] = names
         if compare.get("measured"):
             _hovered_points(trace)
+        if trace.get("hovertemplate"):
+            trace["hovertemplate"] = interval_words(trace["hovertemplate"], compare)
         beside += zip(names, _hovered_p(trace))
         for name, at in zip(names, _values(trace.get("x"))):
             empty[name] = empty.get(name, True) and (at is None or at != at)

@@ -2091,9 +2091,14 @@ window.ScimapCells = (function () {
                 ? Object.fromEntries(rows.map((r) => [String(r.id), r.stability ? { call: r.stability } : null])) : null;
             hooks.related = (args) => window.ScimapRelated.render(Object.assign({ cell, ctx, colorOf, nameOf, stable }, args));
         }
+        // What a script printed is its result where it left no table, and stands under the table where it left one.
+        const printed = typeof body.printed === "string" && body.printed.trim()
+            ? () => h("pre.sm-details.sm-printed", { "aria-label": "Printed by the script", tabindex: "0" }, body.printed) : null;
         if (tool === "composition") hooks.table = () => compositionTable(cell, ctx, body);
         else if (body.table) hooks.table = () => plainTable(cell, ctx, body.table);
+        else if (printed) hooks.table = printed;
         const out = [window.ScimapViews.grid(cell, ctx, run, figs, hooks)];
+        if (printed && body.table) out.push(printed());
         if (tool === "neighborhoods" && body.niches && (body.niches.rows || []).length) out.push(nicheTable(cell, ctx, body.niches));
         if (tool === "cluster" && (body.names || []).length) out.push(namesTable(cell, ctx, body));
         if (body.mapping && body.groups) out.push(mappingTable(cell, ctx, body));

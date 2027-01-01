@@ -2077,6 +2077,9 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
     white-space: pre-wrap;
 }
 
+/* what a script printed: its result where it left no table; scrolls past 12 lines */
+.sm-printed { color: var(--sm-ink); margin: 0; max-height: 236px; }
+
 /* outdated: a compact amber strip, as the other notes in a step */
 .sm-stale {
     align-items: center;
