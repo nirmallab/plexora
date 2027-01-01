@@ -6,7 +6,7 @@ since replaced count too, so a rerun with other settings does not start the
 count again.
 
     of(reader, claims)   the attempts, oldest first
-    tally(attempts)      {tried, passed, against, null, declared, found}
+    tally(attempts)      {tried, passed, against, null, declared, found, comparisons, comparisons_passed}
     adjust(attempts)     {execution ref: p adjusted across every attempt}
 """
 
@@ -112,9 +112,14 @@ def tally(attempts) -> dict:
     declared test confirms it in patients that did not suggest it."""
     attempts = list(attempts)
     count = lambda outcome: sum(1 for a in attempts if a["outcome"] == outcome)  # noqa: E731
+    # A hypothesis and its rival read off one row of one result are two hypotheses on one comparison: the comparison is
+    # counted once, and passed where it held for one of them.
+    row = lambda a: (a["ref"], a.get("p"), a.get("effect")) if a.get("p") is not None else (a["ref"], a["claim"])  # noqa: E731
     return {"tried": len(attempts), "passed": count("passed"), "against": count("against"), "null": count("null"),
             "declared": sum(1 for a in attempts if a["declared"]),
-            "found": sum(1 for a in attempts if a["outcome"] == "passed" and not a["declared"])}
+            "found": sum(1 for a in attempts if a["outcome"] == "passed" and not a["declared"]),
+            "comparisons": len({row(a) for a in attempts}),
+            "comparisons_passed": len({row(a) for a in attempts if a["outcome"] == "passed"})}
 
 
 def adjust(attempts) -> dict:
@@ -126,8 +131,9 @@ def adjust(attempts) -> dict:
 
 
 def sentence(counts: dict) -> str:
-    """`3 of 41 comparisons passed.`"""
-    tried = int(counts.get("tried") or 0)
+    """`3 of 41 comparisons passed.` Comparisons are counted, not the hypotheses read off them (`tally`)."""
+    tried = int(counts.get("comparisons", counts.get("tried")) or 0)
     if not tried:
         return ""
-    return f"{int(counts.get('passed') or 0)} of {tried} comparison{'' if tried == 1 else 's'} passed."
+    passed = int(counts.get("comparisons_passed", counts.get("passed")) or 0)
+    return f"{passed} of {tried} comparison{'' if tried == 1 else 's'} passed."

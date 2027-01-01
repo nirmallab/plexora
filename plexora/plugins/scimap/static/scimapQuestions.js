@@ -214,7 +214,7 @@ window.ScimapQuestions = (function () {
             const out = [];
             this.all().forEach((q) => q.hypotheses.forEach((x) => {
                 if (["supported", "against"].includes(x.status) && x.role === "main") {
-                    out.push({ text: x.text, word: x.word, cells: (x.steps || []).slice(-1).map((s) => s.cell_id), go: () => this.show("questions", x.id) });
+                    out.push({ text: x.text, word: x.word + (x.mark ? " \u00b7 " + x.mark.word : ""), cells: (x.steps || []).slice(-1).map((s) => s.cell_id), go: () => this.show("questions", x.id) });
                 }
             }));
             return out.slice(0, 3);
@@ -278,7 +278,7 @@ window.ScimapQuestions = (function () {
             const ideas = this.ledger.ideas.ideas.filter((i) => !i.tested && !i.step).length;
             // How many comparisons passed, said once: in the first card with a tested hypothesis.
             const tried = this.ledger.tried;
-            const counted = tried && tried.tried > 1
+            const counted = tried && tried.tried > 1 && (tried.comparisons === undefined || tried.comparisons > 1)
                 ? (shown.find((q) => q.hypotheses.some((x) => x.steps && x.steps.length)) || {}).id : null;
             return [head,
                 this.ledger.why ? h("p.sm-q-none", null, this.ledger.why) : null,
@@ -472,6 +472,7 @@ window.ScimapQuestions = (function () {
             const inNext = q.next && this.nextShown().some((m) => m.id === q.next.id);
             return h("section.sm-q-card", { "data-question": q.id },
                 h("div.sm-q-card-head", null, h("h3", null, q.text), q.badge ? badge(q.badge.word, q.badge.tone) : null,
+                    q.badge && q.mark ? badge(q.mark.word, q.mark.tone) : null,
                     iconButton("dots", "Question menu", (e) => this.questionMenu(e.currentTarget, q))),
                 this.answer(q),
                 tried ? h("p.sm-n-tried", { "data-part": "tried", "data-tooltip": "Every comparison run in this study counts, replaced ones too." }, tried.text) : null,
@@ -952,7 +953,7 @@ window.ScimapQuestions = (function () {
             // A node keeps a width its words fit in: a narrow page scrolls the map sideways instead of squeezing it.
             return [h("div.sm-q-scroll", null, h("div.sm-q-map", { style: "--cols:" + columns.length }, this.lines,
                 columns.map((col) => h("div.sm-q-col", null, h("span.sm-q-col-name", null, title(col)), col.map(node))))),
-            h("div.sm-q-key", null, h("span.is-dot.is-good", null, "Tested, or supported"), h("span.is-dot.is-warn", null, "Trend"), h("span.is-dot.is-bad", null, "Against"),
+            h("div.sm-q-key", null, h("span.is-dot.is-good", null, "Tested, or supported"), h("span.is-dot.is-warn", null, "Trend, or worth checking"), h("span.is-dot.is-bad", null, "Against"),
                 h("span.is-dot.is-plain", null, "Seen, or nothing clear"), h("span.is-dot.is-idea", null, "Idea"), h("span.is-open", null, "Not tested yet"))];
         }
 

@@ -32,7 +32,7 @@ META_KEY = "questions"
 WORDS_KEPT = 30
 #: Each part's own fields, kept as props of its node. The record's own props of these nodes are not the book's.
 FIELDS = {
-    "question": ("by", "at", "state", "note", "answer", "turns"),
+    "question": ("by", "at", "state", "note", "answer", "turns", "stopped"),
     "claim": ("question", "role", "by", "at", "test", "ran", "error", "short", "earlier", "from_samples", "without", "noticed"),
     "assumption": ("hypothesis", "by", "at", "state", "note", "addressed_by", "addressed_at"),
 }

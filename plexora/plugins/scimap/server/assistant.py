@@ -317,17 +317,19 @@ def _at_hand() -> str:
 
 
 #: What SCIMAP Pro's interpretation guide says a result can support ("Statistical unit", "Interpretation boundaries"), in
-#: few words: it goes with every call. The rest of the guide is a template for a written report.
+#: few words: it goes with every call. The rest of the guide is a template for a written report. Last, the owner's rule
+#: for the page's word: code sets its ceiling, and a lower reading is the model's to record.
 CLAIMS = (
-    "What a result can support. How to say it is under HOW TO ANSWER.\n"
-    "- Statistical unit: a p-value you do give comes with what it is about and its unit (\"within this image, against a random "
-    "arrangement\", \"7 against 6 patients\"). One over cells or neighbor pairs only ranks. A small number of samples is said "
-    "in the same sentence as the result. Never combine the p-values of images yourself: the step across samples does that.\n"
-    "- Interpretation boundaries: correlation is not cause, and a tissue section shows no direction. Significant is not "
+    "What a result can support.\n"
+    "- A p-value you give comes with what it is about and its unit (\"within this image, against a random "
+    "arrangement\", \"7 against 6 patients\"). One over cells or neighbor pairs only ranks. Few samples are said in the "
+    "result's own sentence. Never combine images' p-values yourself: the step across samples does.\n"
+    "- Correlation is not cause, and a tissue section shows no direction. Significant is not "
     "important, and not significant is not absent. A marker is evidence "
     "for an identity, not proof. Near is not interacting; expressed together is not signaling. A cluster or neighborhood is "
-    "a computed group until its markers say what it is, and its name is your reading. One cohort is one cohort. Never "
-    "claim that something is new.")
+    "a computed group; its name is your reading. Never claim that something is new.\n"
+    "- An answer that holds a hypothesis lower than its page word (outline `questions`) records that in the same turn "
+    "(scimap_record_question, kind critique): page and answer agree.")
 
 
 def _limits_of_claims() -> str:
@@ -426,7 +428,7 @@ def _answer_problem(notebook_id):
     def check(text):
         from plexora.plugins.scimap.server import agentsteps, answercheck
 
-        turn = _at_work(notebook_id)[1]
+        cid, turn = _at_work(notebook_id)
         if turn is not None and turn.sent_back >= SENT_BACK:
             return None
         try:
@@ -437,6 +439,14 @@ def _answer_problem(notebook_id):
         # Only what the results show to be wrong is sent back; what could not be settled is told beside the answer.
         doubts = [d for d in (found or {}).get("doubts") or [] if d.get("outcome") == "contradicted"]
         if not doubts:
+            # The page's word for what the answer rests on, where something was noticed beside it and nobody has recorded a
+            # reading: told once, and whether the answer holds it lower is the writer's to record. No word is lowered here.
+            told = answercheck.page_word(notebook_id, text, (cid, getattr(turn, "number", None))) if turn is not None and not executes(notebook_id) else None
+            if told:
+                turn.sent_back += 1
+                _DOUBTED[notebook_id] = [{"text": "", "why": f"The page reads \u201c{told['word']}\u201d for what it rests on.",
+                                          "rule": "page_word"}]
+                return told["note"]
             note = _read_by_another(notebook_id, text, found or {})
             if note:
                 turn.sent_back += 1

@@ -85,7 +85,7 @@ def test_what_was_noticed_stands_beside_a_word_that_holds_until_somebody_judges_
     now = _everywhere(world, hid)
     mark = {"word": "Worth checking", "tone": "warn", "text": DOUBT["short"]}
     assert now["row"]["shown"] == "one_cohort" and now["row"]["mark"] == mark
-    assert now["established"][0]["mark"] == mark and now["claim"]["mark"] == mark
+    assert now["established"] == [] and now["claim"]["mark"] == mark, "a marked claim is not listed as established"
     assert now["node"] == {**now["node"], "word": "Supported in one cohort \u00b7 Worth checking", "tone": "warn", "said": DOUBT["short"]}
     assert f"noticed: {DOUBT['short']}" in now["digest"] and DOUBT["short"] in now["short"]["note"]
     # An objection is somebody's judgment of it: the word says so, and the mark has done its work.
@@ -243,5 +243,5 @@ def test_the_lines_in_short_never_say_more_than_the_page_s_word():
     assert story.in_short([{**finding, "hypotheses": [weak]}])["note"] == "Treated patients have fewer tumor cells: weak."
     marked = {**weak, "word": "Supported in one cohort", "tone": "good", "mark": words.noticed(["42% of Tumor look like Fibroblast."])}
     assert story.in_short([{**finding, "hypotheses": [marked]}])["note"] == \
-        "Treated patients have fewer tumor cells: supported in one cohort. 42% of Tumor look like Fibroblast."
+        "Treated patients have fewer tumor cells: supported in one cohort, worth checking. 42% of Tumor look like Fibroblast."
     assert story.in_short([{**finding, "hypotheses": [{**weak, "word": "Supported in one cohort", "tone": "good"}]}])["note"] is None

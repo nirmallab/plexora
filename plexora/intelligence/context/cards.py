@@ -207,8 +207,9 @@ def _decided(reader, claim_id, found) -> str:
     if p is None:
         return _result(found["evidence"][0]) if found["evidence"] else ""
     said = [f"effect {_number(row['effect'])}"] if row.get("effect") is not None else []
-    many = f" for the {verdict['family']} tested together" if (verdict.get("family") or 1) > 1 else ""
-    said.append(f"adjusted p {_number(p)} over the whole table" if verdict.get("whole") else f"p {_number(p)}{many}")
+    many = (verdict.get("family") or 1) > 1 and verdict.get("q") is not None
+    said.append(f"adjusted p {_number(p)} over the whole table" if verdict.get("whole")
+                else f"adjusted p {_number(p)} ({verdict['family']} tests)" if many else f"p {_number(p)}")
     if row.get("n") is not None:
         said.append(f"n {row['n']}" + (f" ({row['unit']})" if row.get("unit") else ""))
     without = ((reader.node(claim_id) or {}).get("props") or {}).get("without") if verdict["status"] == "supported" else None

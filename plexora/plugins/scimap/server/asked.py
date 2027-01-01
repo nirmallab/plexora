@@ -403,7 +403,7 @@ def turns(events) -> list:
         elif kind == "stopped":
             now["stopped"] = True
         elif kind == "turn_finished":
-            if now.pop("stopped", False):
+            if now.get("stopped"):
                 now["answer"] = ""  # what it was saying when it was stopped answers nothing
             out.append({**now, "seq": e.get("seq") or 0})
             now = None
@@ -482,6 +482,10 @@ def _keep(notebook_id, turn, cells) -> None:
             or q["id"] == turn.get("question")]
     if not held and turn.get("origin") in MADE_BY_PAGE:
         return  # what a run or a quick check was told is the page's message, never a question of the person's
+    if turn.get("stopped"):
+        for q in held:
+            questions.stopped_in(notebook_id, q["id"], mine)
+        return
     # One the turn itself wrote down with no test, as good as new.
     bare = held[0] if len(held) == 1 and not held[0]["hypotheses"] and not held[0].get("answer") \
         and [(held[0].get("by") or {}).get("conversation"), (held[0].get("by") or {}).get("turn")] == mine else None

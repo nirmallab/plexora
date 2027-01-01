@@ -110,7 +110,8 @@ window.ScimapStudy = (function () {
             };
             return h("button.sm-s-row", { type: "button", onclick: go }, r.kind ? h("span.sm-s-kind", null, r.kind) : null, h("span.sm-s-text", null, r.text,
                 r.detail || r.mark || other ? h("small", null, [r.detail, r.mark ? r.mark.text : null, other ? "In " + this.said.titles[r.notebook] : null].filter(Boolean).join(" ")) : null),
-            badge(r.badge), r.mark ? badge(r.mark) : null);
+            // Two chips stand one under the other: side by side they leave the words a column too narrow to read.
+            r.mark ? h("span.sm-s-badges", null, badge(r.badge), badge(r.mark)) : badge(r.badge));
         }
 
         // -- what this study is ------------------------------------------------------------

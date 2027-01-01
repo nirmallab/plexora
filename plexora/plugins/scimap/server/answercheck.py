@@ -2,6 +2,8 @@
 
     check(notebook_id, text)   `{"sentences": [{text, kind, steps}], "doubts": [{text, rule, why, outcome}], "reach": [...]}`
     given(notebook_id, *what)  what the writer was told in the conversation: a number in it is never taken for made up
+    page_word(notebook_id, text, turn)  the page's word for a hypothesis the answer rests on, where something was noticed
+                               beside it and nobody recorded a reading: told once a turn, and it lowers nothing
 
 This is an auditor of evidence, not a judge of science (owner, 2026-12-31). A sentence nothing is said of is held by what
 was given. A doubt has one of two outcomes:
@@ -22,7 +24,9 @@ Each sentence is one of the kinds the page tells apart:
 
 and None for a sentence that states nothing (a next step, a question). What is doubted:
 
-    number      a number nothing the writer was given holds, or that is in a step far from the one cited
+    number      a number nothing the writer was given holds, or that is in a step far from the one cited; two numbers told
+                side by side that one row of another step holds and no row of the cited one does (the sentence is then
+                what that step is, tested or not)
     statistic   significance claimed on a step that ran no test. How many samples stand behind a test that ran is a
                 fact the step's reply states; what it is worth is the writer's to judge
     direction   a difference told the wrong way round, where the row says which way its number runs
@@ -137,6 +141,10 @@ class _Step:
         self.script = cell.get("tool") == "python"
         if self.script:
             self.between = self.tested = cell["id"] in _declared_scripts(notebook_id)
+        #: What the page's word for a sentence reads: a test that by its own account cannot reach significance on
+        #: these samples ("this describes") ran, and shows nothing.
+        contract = self.body.get("contract") if isinstance(self.body.get("contract"), dict) else {}
+        self.shows = bool(self.tested) and contract.get("can_reach_alpha") is not False
         self._numbers = None
 
     def numbers(self) -> list:
@@ -161,6 +169,15 @@ class _Step:
         found: list = []
         _walk(self.body.get("headline"), found)
         return _sorted(found)
+
+    def levels(self) -> list:
+        """Each row's levels: what its table holds for each group (a mean, a median, a share), for two numbers told
+        side by side ("41% against 14%")."""
+        names = [str(c) for c in self.table.get("columns") or []]
+        at = [i for i, name in enumerate(names) if _LEVEL.search(name) and not _LOG.search(name)]
+        rows = [[r[i] for i in at if i < len(r) and isinstance(r[i], (int, float)) and not isinstance(r[i], bool) and r[i] == r[i]]
+                for r in (self.table.get("rows") or [])]
+        return [r for r in rows if len(r) > 1]
 
     def ratios(self, loose) -> list:
         """What the levels of two groups in one row make: a writer's own "4 times" or "40% fewer". `loose` (a number
@@ -244,8 +261,38 @@ def _holds(step, stated) -> bool:
             or (ratio and _near(value, decimals, step.ratios(not decimals), rough)))
 
 
-def _kind(sentence, steps) -> str | None:
-    """What the page calls a sentence. For display only: no check depends on a sentence's wording being careful."""
+def _side_by_side(stated) -> list:
+    """The numbers a sentence sets side by side: two in a row, both a percentage or neither, neither a ratio."""
+    return [(a, b) for a, b in zip(stated, stated[1:]) if a[2] == b[2] and not (a[5] or b[5])]
+
+
+def _in_one(pair, lines) -> bool:
+    """Whether one line of numbers holds both of a pair."""
+    def near(one, held):
+        value, decimals, percent, _written, rough, _ratio = one
+        return _near(value, decimals, held, rough) or (percent and _near(value / 100, decimals + 2, held, rough))
+
+    return any(all(near(one, _sorted(line)) for one in pair) for line in lines)
+
+
+def _from_elsewhere(stated, steps, others) -> list:
+    """`[(pair, step)]`: two numbers told side by side under a citation, which no row or column of the cited steps holds
+    together and one row of exactly one other analysis does. A number alone is found in any long table, so only a pair in
+    one row says where it came from; when two analyses hold it, nothing is said. `others`: `[(step, steps of its
+    analysis)]`."""
+    out = []
+    for pair in _side_by_side(stated):
+        if any(_in_one(pair, [*rows, *map(list, zip(*rows))]) for s in steps if (rows := s.levels())):
+            continue
+        found = [(s, same) for s, same in others if _in_one(pair, s.levels())]
+        if found and all(s.number in (found[-1][0].number, *found[-1][1]) for s, _ in found):
+            out.append((pair, found[-1][0]))
+    return out
+
+
+def _kind(sentence, steps, every=False) -> str | None:
+    """What the page calls a sentence. For display only: no check depends on a sentence's wording being careful.
+    `every`: the steps are the ones its numbers came from, and it is tested only where each of them is."""
     if sentence.rstrip().endswith("?"):
         return None
     if _ASSUMED.search(sentence):
@@ -258,7 +305,7 @@ def _kind(sentence, steps) -> str | None:
         return None
     if not steps:
         return None
-    return "tested" if any(s.tested for s in steps) else "observed"
+    return "tested" if (all if every else any)(s.shows for s in steps) else "observed"
 
 
 def _name(text) -> str:
@@ -341,13 +388,22 @@ def check(notebook_id, text, facts=None) -> dict:
         behind = steps or [s for n in everywhere if (s := step(n))]
         unread = _SOURCE.search(sentence) or _ASSUMED.search(sentence) or _NEXT.search(sentence)
         stated = [] if unread else _stated(sentence)
-        kind = _kind(sentence, steps or (behind if stated else []))
+        # Numbers told side by side under a citation that another step's row holds, and the cited one does not: the
+        # sentence is what that step is (tested or not), whatever the cited one is.
+        with_own = [*steps, *(s for b in steps for n in beside.get(b.number, ()) if (s := step(n)))]
+        moved = _from_elsewhere(stated, with_own, [
+            (s, beside.get(n, ())) for n in cells if (s := step(n)) and s not in with_own]) if own and len(stated) > 1 else []
+        kind = _kind(sentence, list(dict.fromkeys(s for _, s in moved)) if moved else steps or (behind if stated else []),
+                     every=bool(moved))
         out.append({"text": sentence[:400], "kind": kind, "steps": [s.id for s in steps]})
 
         def doubt(rule, why, sentence=sentence, **more):
             doubts.append({"text": _SOURCE.sub("", _CITE.sub("", sentence)).strip()[:300], "rule": rule, "why": why, **more})
 
-        for one in stated:
+        for (a, b), other in moved:
+            doubt("number", f"{a[3]} and {b[3]} are in step {other.number} ({other.name}), not step {_and(own)}.",
+                  steps=list(own), other={"number": other.number, "name": other.name})
+        for one in () if moved else stated:
             if _near(one[0], one[1], known, one[4]) or any(_holds(s, one) for s in behind):
                 continue
             # One analysis makes two steps (the shares, then their comparison), and its numbers come back together.
@@ -359,7 +415,7 @@ def check(notebook_id, text, facts=None) -> dict:
             if other is not None:
                 if own:  # a sentence citing no step of its own is held by the step that says it
                     # The number, and the steps held against it, apart: the page says them in its own sentence.
-                    doubt("number", f"{one[3]} is not in step {_and(own)}; step {other.number} ({other.name}) says it.",
+                    doubt("number", f"{one[3]} is in step {other.number} ({other.name}), not step {_and(own)}.",
                           says=one[3], steps=list(own), other={"number": other.number, "name": other.name})
             elif behind:
                 doubt("number", f"{one[3]} is not in step {_and(own or everywhere)}.", says=one[3], steps=list(own or everywhere))
@@ -574,6 +630,45 @@ def _declared_scripts(notebook_id) -> set:
 def _and(numbers) -> str:
     said = [str(n) for n in numbers]
     return " and ".join([", ".join(said[:-1]), said[-1]]) if len(said) > 1 else "".join(said)
+
+
+#: The hypotheses each turn was told the page's word of (`page_word`), by notebook: `(turn, {hypothesis})`, the last turn's.
+_WORD_TOLD: dict = {}
+
+
+def page_word(notebook_id, text, turn=None) -> dict | None:
+    """The page's word for a hypothesis an answer rests on, where the word holds, something was noticed in what it rests on
+    and nobody has recorded a reading of it: `{hypothesis, word, note}`, once a turn for each hypothesis (`turn`: any key
+    of the turn). Nothing of the answer's words is read: it cites a step behind the hypothesis (its test's steps, or a
+    check made in the turn that asked its question), and whether it holds the hypothesis lower is the writer's to say."""
+    from plexora.plugins.scimap.server import questions, store
+
+    numbers = cited(" ".join(sentences(text)))
+    if not numbers:
+        return None
+    try:
+        cells = store.load(notebook_id)["cells"]
+        asked = questions.ledger(notebook_id)["questions"]
+        turns = {q["id"]: [list(t) for t in q.get("turns") or ()] for q in questions.load(notebook_id)["questions"]}
+    except Exception:  # noqa: BLE001 -- an answer is never held back for want of the page's words
+        log.debug("the questions were not read", exc_info=True)
+        return None
+    own = {cells[n - 1]["id"] for n in numbers if 1 <= n <= len(cells)}
+    told = _WORD_TOLD.get(notebook_id)
+    told = told[1] if told and told[0] == turn else set()
+    for q in asked:
+        checks = {c["id"] for c in cells if (c.get("by") or {}).get("role") == "check"
+                  and [c["by"].get("conversation"), c["by"].get("turn")] in turns.get(q["id"], ())}
+        for h in q["hypotheses"]:
+            if not h.get("mark") or h["id"] in told or not own & ({s["cell_id"] for s in h["steps"]} | checks):
+                continue
+            _WORD_TOLD[notebook_id] = (turn, told | {h["id"]})
+            return {"hypothesis": h["id"], "word": h["word"], "note": (
+                f"[Before this answer is shown: the page reads \u201c{h['word']}\u201d for [{h['id']}] \u201c{h['text'].rstrip('.')}\u201d. "
+                f"Noticed in what it rests on: {h['mark']['text']} If this answer holds it lower than the page does, record "
+                "that with its reason (scimap_record_question, kind critique, that id); if not, record nothing. Then give "
+                "the whole answer again. Nobody has seen this draft, so do not speak of it.]")}
+    return None
 
 
 def after_answer(notebook_id, text, facts=None) -> dict | None:

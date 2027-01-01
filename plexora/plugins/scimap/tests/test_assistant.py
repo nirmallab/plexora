@@ -477,8 +477,10 @@ def test_it_works_on_its_own_and_is_told_to_answer_briefly(world):
         assert word not in (assistant.ANSWERS + assistant.BRIEFLY + assistant.CLAIMS).casefold(), word
     assert "under ten samples" not in assistant.CLAIMS
     # SCIMAP Pro's guide is a template for a written report: only its rules on what a result supports are taken.
-    assert "Statistical unit" in system and "Interpretation boundaries" in system and "five" not in \
+    assert "what it is about and its unit" in system and "Correlation is not cause" in system and "five" not in \
         assistant._limits_of_claims().lower()[:200]
+    # A reading lower than the page's word is recorded in the turn that gives it (live test, 2027-01-01).
+    assert "lower than its page word" in assistant.CLAIMS and "kind critique" in assistant.CLAIMS
     conversation = world.ask("what is in here?")
     world.settled(conversation)
     sent = json.dumps(assistant.service(world.id).store.load_messages(conversation))
