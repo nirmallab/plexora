@@ -26,11 +26,15 @@ def fresh(world):  # noqa: F811
     path = jobs._path(study.ensure(world.id))  # noqa: SLF001
     path.unlink(missing_ok=True)
     jobs._seen.pop(world.id, None)  # noqa: SLF001
+    jobs._purse_path().unlink(missing_ok=True)  # noqa: SLF001
     ideas.act(world.id, "", "auto", True)
+    was, world.gateway.markup = world.gateway.markup, 1.0  # what calls really cost: a budget is counted against it
     yield world
+    world.gateway.markup = was
     _over(world)
     store.put_meta(world.id, runs.KEY, None)
     path.unlink(missing_ok=True)
+    jobs._purse_path().unlink(missing_ok=True)  # noqa: SLF001
     jobs._seen.pop(world.id, None)  # noqa: SLF001
 
 
@@ -84,7 +88,7 @@ def test_an_open_question_gets_a_short_run_within_the_month(fresh):
     jobs.configure(fresh.id, {"limit": 100})
     assert ("open_questions", q) in jobs.tick()
     done = _over(fresh)
-    assert done["budget"] == jobs.JOB_BUDGET and done["moves"]
+    assert jobs.JOB_BUDGET <= done["budget"] <= jobs.JOB_MOST and done["moves"] and done["used"] <= done["budget"]
     assert fresh.get("/study").json["objective"] is None  # a job never writes the objective
     kept = jobs.state(fresh.id)
     assert kept["used"] == pytest.approx(sum(m["credits"] for m in done["moves"]), abs=.05)
@@ -111,6 +115,7 @@ def test_with_its_switches_off_a_run_stops_when_its_page_closes_and_waits_after_
     store.put_meta(fresh.id, runs.KEY, {**runs._load(fresh.id), "state": "waiting", "ended": "tasks"})  # noqa: SLF001
     tasks.answer(fresh.id, made_["task"], "answer", "None")
     assert runs.state(fresh.id)["state"] == "waiting"  # it waits to be told to go on
+    fresh.post("/here")  # the page is open, or it would pause again at once
     assert fresh.post("/assistant/run", do="resume").json["run"]["state"] in ("working", "finished")
 
 

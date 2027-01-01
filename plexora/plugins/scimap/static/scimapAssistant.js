@@ -70,8 +70,8 @@ window.ScimapAssistant = (function () {
         cell(id) { return this.cells().find((c) => c.id === id) || null; }
         number(id) { return this.cells().findIndex((c) => c.id === id) + 1; }
         usable() { return Boolean(this.state && this.state.available); }
-        /** Whether a run (scimapRun.js) is on. */
-        running_() { return Boolean(this.run && this.run.active()); }
+        /** Whether a run (scimapRun.js) is on that takes what is typed. */
+        running_() { return Boolean(this.run && this.run.steers()); }
         canSend() { return !this.credits || this.credits.can_send; }
         /** No message can be sent (no credits, a limit reached, AI off): the box says so and there is nothing to type in. */
         locked() { return this.usable() && !this.canSend() && !this.running; }
@@ -739,7 +739,7 @@ window.ScimapAssistant = (function () {
             const c = this.credits || {};
             const ready = this.canSend();
             const money = !item.reason || c.state !== "ok" || /credit|payment|limit|ai_|licen/.test(item.reason);
-            const text = !p.last ? "Paused here." : ready ? "Paused here. The steps above are kept and it can go on."
+            const text = !p.last ? "Paused here. " + (item.why ? item.why + "." : item.text) : ready ? "Paused here. The steps above are kept and it can go on."
                 : "Paused. " + (c.message || item.text) + (p.turn.cells.length ? " The " + (p.turn.cells.length === 1 ? "step" : p.turn.cells.length + " steps")
                     + " above are kept." : "");
             return { sig: JSON.stringify([text, ready, p.last, this.running]), draw: () => h("section.sm-as-card", null,

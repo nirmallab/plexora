@@ -13,12 +13,14 @@
 Three more are listed and cannot be switched on yet, with why: reading new files, re-rating opportunities (worked out
 each time they are shown), and looking for public data. They come with the parts they need.
 
-A job never does what needs a yes: that waits in For you. Everything a job did is kept in the study's ledger, which
+A job never does what needs a yes: that waits in For you, and a question is not taken up where the notebook asks before
+each step. A paid run is started only when what it can cost fits the month and `JOB_MOST`, keeps to its budget before
+each call (spending.py), and ends when the person writes a message. Everything a job did is kept in the study's ledger, which
 "While you were away" reads (`away`). Jobs run only while Plexora is open; a notebook whose page is open is left to
 the person. A page behind other tabs says so: it counts as open for an hour after it was last looked at.
 
-Kept per study in `jobs.json` in its folder: switches, the limit, the hours, the ledger, and when the person was last
-here.
+Kept per study in `jobs.json` in its folder: switches, the hours, the ledger, and when the person was last here. The
+limit, and what was spent this month, are one for all studies (`purse.json` beside them): one wallet pays.
 """
 
 from __future__ import annotations
@@ -47,6 +49,8 @@ JOBS = (
     ("public", "Look for public data that could test a question", "Search is free", "Comes with public data"),
 )
 NAMES = {k: name for k, name, _c, _w in JOBS}
+#: Whether jobs run before anybody switched one: the master switch and each job's own (the critic's is its own).
+ON_AT_FIRST = True
 LIMIT = 100
 LIMITS = (1, 5000)
 #: The hours a paid job may run: any time, or nights (8 PM to 7 AM, this computer's time).
@@ -56,8 +60,9 @@ AWAY_S = 300
 #: A page that is open behind other tabs is left to the person this long after they last looked at it; a page counts
 #: as open this long after it last said so (a browser lets a hidden page speak once a minute).
 HIDDEN_S, OPEN_S = 3600, 150
-#: A paid run a job starts: at most this, and not below the smallest.
-JOB_BUDGET, JOB_MIN = 10, 3
+#: A paid run a job starts, in credits: what it usually gets, the most it may get where a move costs more than that,
+#: and the least worth starting.
+JOB_BUDGET, JOB_MOST, JOB_MIN = 10, 20, 3
 #: A question a job worked on is not worked on again by a job for this long.
 AGAIN_S = 24 * 3600
 TICK_S = 30
@@ -86,7 +91,7 @@ def _read(study_id) -> dict:
         kept = json.loads(_path(study_id).read_text())
     except (OSError, ValueError):
         kept = {}
-    return {"on": kept.get("on", True), "jobs": kept.get("jobs") or {}, "limit": kept.get("limit") or LIMIT,
+    return {"on": kept.get("on", ON_AT_FIRST), "jobs": kept.get("jobs") or {},
             "hours": kept.get("hours") if kept.get("hours") in HOURS else "any", "ledger": kept.get("ledger") or [],
             "last": kept.get("last"), "away_from": kept.get("away_from"), "tried": kept.get("tried") or {},
             "move_cost": float(kept.get("move_cost") or 0)}
@@ -105,6 +110,69 @@ def _change(study_id, fn) -> dict:
         return kept
 
 
+# -- the month, for all studies -------------------------------------------------------------------
+
+
+def _purse_path():
+    from plexora.plugins.scimap.server import study
+
+    return study.root() / "purse.json"
+
+
+def _purse() -> dict:
+    """`{limit, month, spent}`: what paid jobs may spend each month and have spent this one, whichever study it was
+    for. The first reading adds up what each study kept by itself, under the lowest limit one of them had."""
+    month = _dt.datetime.now().strftime("%Y-%m")
+    try:
+        kept = json.loads(_purse_path().read_text())
+    except (OSError, ValueError):
+        kept = _from_studies()
+    if kept.get("month") != month:
+        kept.update(month=month, spent=0.0)
+    return {"limit": int(kept.get("limit") or LIMIT), "month": month, "spent": float(kept.get("spent") or 0)}
+
+
+def _from_studies() -> dict:
+    now = _dt.datetime.now()
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+    spent, limits = 0.0, []
+    for path in _purse_path().parent.glob("*/jobs.json"):
+        try:
+            kept = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        spent += sum(float(e.get("credits") or 0) for e in kept.get("ledger") or () if (e.get("at") or 0) >= start)
+        if kept.get("limit"):
+            limits.append(int(kept["limit"]))
+    return {"limit": min(limits, default=LIMIT), "month": now.strftime("%Y-%m"), "spent": spent}
+
+
+def _purse_change(fn) -> None:
+    with _lock:
+        kept = _purse()
+        fn(kept)
+        path = _purse_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(kept))
+        tmp.replace(path)
+
+
+def charge(study_id, entry) -> None:
+    """A line of a study's ledger; what it cost counts toward the month."""
+    spent = float(entry.get("credits") or 0)
+    if spent:  # before the line is in the ledger, which a first reading adds up
+        _purse_change(lambda k: k.update(spent=round(k["spent"] + spent, 2)))
+    _change(study_id, lambda k: k["ledger"].append(entry))
+
+
+def month_left() -> float:
+    """What paid jobs may still spend this month, over all studies."""
+    with _lock:
+        kept = _purse()
+    return kept["limit"] - kept["spent"]
+
+
 def on(notebook_id, job) -> bool:
     """Whether `job` may run for this notebook's study: its switch and the master switch."""
     study_id = _study(notebook_id)
@@ -114,13 +182,8 @@ def on(notebook_id, job) -> bool:
     if job == "papers":
         from plexora.plugins.scimap.server import ideas
 
-        return bool(kept["on"]) and bool(ideas.load(notebook_id).get("auto", True))
-    return bool(kept["on"]) and bool(kept["jobs"].get(job, True))
-
-
-def _month(kept, now=None) -> float:
-    start = _dt.datetime.fromtimestamp(now or time.time()).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    return round(sum(float(e.get("credits") or 0) for e in kept["ledger"] if (e.get("at") or 0) >= start.timestamp()), 2)
+        return bool(kept["on"]) and bool(ideas.load(notebook_id).get("auto", ideas.AUTO_AT_FIRST))
+    return bool(kept["on"]) and bool(kept["jobs"].get(job, ON_AT_FIRST))
 
 
 def _in_hours(kept, now=None) -> bool:
@@ -141,11 +204,25 @@ def state(notebook_id) -> dict:
 
     rows = []
     for key, name, cost, why in JOBS:
-        value = bool(ideas.load(notebook_id).get("auto", True)) if key == "papers" else bool(kept["jobs"].get(key, True))
+        value = bool(ideas.load(notebook_id).get("auto", ideas.AUTO_AT_FIRST)) if key == "papers" \
+            else bool(kept["jobs"].get(key, ON_AT_FIRST))
+        waits = ASKS_FIRST if key == "open_questions" and _asks_first(notebook_id) else None
         rows.append({"key": key, "name": name, "cost": cost, "on": value if why is None else key == "rerate",
-                     "can": why is None, "why": why})
-    return {"available": True, "on": kept["on"], "limit": kept["limit"], "used": _month(kept), "hours": kept["hours"],
-            "jobs": rows}
+                     "can": why is None, "why": why or waits})
+    purse = _purse()
+    return {"available": True, "on": kept["on"], "limit": purse["limit"], "used": round(purse["spent"], 2),
+            "hours": kept["hours"], "jobs": rows}
+
+
+#: Why open questions are left alone in a notebook whose steps wait for a yes.
+ASKS_FIRST = "Waits while this notebook asks before each step"
+
+
+def _asks_first(notebook_id) -> bool:
+    """Whether a step would wait for the person's yes in this notebook (runs.asks_first)."""
+    from plexora.plugins.scimap.server import assistant, runs
+
+    return assistant.available()[0] and runs.asks_first(assistant.service(notebook_id))
 
 
 def configure(notebook_id, given) -> dict:
@@ -153,18 +230,18 @@ def configure(notebook_id, given) -> dict:
     if study_id is None:
         raise RunError("not_available", "This SCIMAP Pro keeps no study record.")
     can = {k for k, _n, _c, why in JOBS if why is None}
+    limit = None
+    if "limit" in given:
+        try:
+            limit = int(given["limit"])
+        except (TypeError, ValueError):
+            raise RunError("invalid_input", "The limit is a whole number of credits.") from None
+        if not LIMITS[0] <= limit <= LIMITS[1]:
+            raise RunError("invalid_input", f"The limit is between {LIMITS[0]} and {LIMITS[1]:,} credits a month.")
 
     def change(kept):
         if "on" in given:
             kept["on"] = bool(given["on"])
-        if "limit" in given:
-            try:
-                limit = int(given["limit"])
-            except (TypeError, ValueError):
-                raise RunError("invalid_input", "The limit is a whole number of credits.") from None
-            if not LIMITS[0] <= limit <= LIMITS[1]:
-                raise RunError("invalid_input", f"The limit is between {LIMITS[0]} and {LIMITS[1]:,} credits a month.")
-            kept["limit"] = limit
         if "hours" in given:
             if given["hours"] not in HOURS:
                 raise RunError("invalid_input", "The hours are any or nights.")
@@ -176,6 +253,8 @@ def configure(notebook_id, given) -> dict:
                 kept["jobs"][key] = bool(value)
 
     _change(study_id, change)
+    if limit is not None:
+        _purse_change(lambda k: k.update(limit=limit))
     if "papers" in (given.get("jobs") or {}):
         from plexora.plugins.scimap.server import ideas, study
 
@@ -241,7 +320,7 @@ def note(notebook_id, job, text, *, detail=None, badge=None, credits=0.0, go=Non
         return
     entry = {"at": time.time(), "job": job, "notebook": notebook_id, "text": str(text)[:240], "detail": detail,
              "badge": badge, "credits": round(float(credits or 0), 2), "go": go}
-    _change(study_id, lambda k: k["ledger"].append(entry))
+    charge(study_id, entry)
 
 
 def away(notebook_id) -> dict | None:
@@ -302,12 +381,14 @@ def _tick_one(notebook_id, now=None) -> list:
     run = runs.state(notebook_id)
     if run and run["state"] in ("working", "waiting") and run["alive"]:
         return []
+    if run and run["job"] and run["state"] == "working":
+        runs.carry_on(notebook_id)  # Plexora closed in the middle of it: what it spent is kept, and it is over
     out = []
-    if kept["jobs"].get("lessons", True):
+    if kept["jobs"].get("lessons", ON_AT_FIRST):
         out += _lessons(notebook_id)
-    if kept["jobs"].get("rerun", True):
+    if kept["jobs"].get("rerun", ON_AT_FIRST):
         out += _rerun(notebook_id)
-    if not out and kept["jobs"].get("open_questions", True) and _in_hours(kept, now):
+    if not out and kept["jobs"].get("open_questions", ON_AT_FIRST) and _in_hours(kept, now):
         out += _open_question(notebook_id, kept)
     return out
 
@@ -344,11 +425,15 @@ def _rerun(notebook_id) -> list:
 
 def _open_question(notebook_id, kept) -> list:
     """The first open question nobody is working on, a short run within what is left of the month."""
-    from plexora.plugins.scimap.server import assistant, credits, notes, runs, tasks
+    from plexora.plugins.scimap.server import assistant, credits, notes, runs, spending, tasks
 
-    left = kept["limit"] - _month(kept)
-    cost = kept["move_cost"]
-    if left < max(JOB_MIN, cost) or not credits.state(assistant._GATEWAY)["can_send"]:  # noqa: SLF001
+    chat = assistant.service(notebook_id)
+    if runs.asks_first(chat):
+        return []  # its first step would wait for a yes nobody is here to give
+    most = min(int(month_left()), JOB_MOST)
+    # What one move can cost, in a conversation the provider does not hold yet: one that does not fit is not started.
+    need = max(spending.a_move(spending.rows_of(chat)) / credits.CREDIT_MICRO, kept["move_cost"])
+    if most < max(JOB_MIN, need) or not credits.state(assistant._GATEWAY)["can_send"]:  # noqa: SLF001
         return []
     held = tasks.blocked(notebook_id)
     now = time.time()
@@ -359,11 +444,15 @@ def _open_question(notebook_id, kept) -> list:
         return []
     q = open_[0]
     objective = (notes.card(notebook_id).get("objective") or {}).get("text") or "Work on the open questions"
-    # Room for two moves at what job moves have cost, never past the month.
-    budget = min(int(left), max(JOB_BUDGET, math.ceil(2 * cost)))
+    budget = min(most, max(JOB_BUDGET, math.ceil(need)))
     runs.start(notebook_id, objective, [q["id"]], budget, job="open_questions")
     _change(_study(notebook_id), lambda k: k["tried"].update({q["id"]: now}))
     return [("open_questions", q["id"])]
+
+
+#: Why a job's run ended, where somebody or something cut it short.
+OVER = {"by_person": "you stopped it", "gave_way": "stopped for your message", "budget": "stopped at its budget",
+        "closed": "Plexora closed", "asks_first": "this notebook now asks before each step"}
 
 
 def after_run(notebook_id, run) -> None:
@@ -376,13 +465,17 @@ def after_run(notebook_id, run) -> None:
     if cost:
         _change(_study(notebook_id), lambda k: k.update(move_cost=round(cost, 2)))
     words = {q["id"]: (q.get("badge") or {}).get("word") for q in questions.ledger(notebook_id)["questions"]}
-    for m in run.get("moves") or []:
+    moves, over = run.get("moves") or [], OVER.get(run.get("ended"))
+    if over and run["ended"] == "budget":
+        over = f"stopped at its budget of {run['budget']} credits"
+    for m in moves:
         word = words.get(m.get("question"))
         asked = m["text"].replace("Working on: ", "")
         said = "is now" if m.get("changed") else "still"
         text = f"\u201c{asked}\u201d {said} {word.lower()}" if word and m.get("question") else asked
-        note(notebook_id, run["job"], text, detail=f"{m['steps']} new step{'s' if m['steps'] != 1 else ''}"
-             if m.get("steps") else None, badge="Changed" if m.get("changed") else None, credits=m.get("credits") or 0,
+        detail = [f"{m['steps']} new step{'s' if m['steps'] != 1 else ''}" if m.get("steps") else None,
+                  over if m is moves[-1] else None]
+        note(notebook_id, run["job"], text, detail=", ".join(d for d in detail if d) or None, badge="Changed" if m.get("changed") else None, credits=m.get("credits") or 0,
              go={"question": m.get("question")} if m.get("question") else None)
     if run.get("ended") == "tasks":
         note(notebook_id, run["job"], "Stopped: what is left needs your answer", go={"tasks": True})

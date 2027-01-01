@@ -12,6 +12,10 @@ window.ScimapRun = (function () {
     const ADD = 10;
     const SEEN = "scimap.run.seen";
 
+    // How a background job was cut short.
+    const ENDED = { by_person: "you stopped it", gave_way: "stopped for your message", closed: "stopped when Plexora closed",
+        asks_first: "stopped, this notebook now asks before each step" };
+
     const n = (v) => Math.round(Number(v) || 0).toLocaleString("en-US");
     const many = (k, one, more) => k + " " + (k === 1 ? one : more || one + "s");
 
@@ -34,11 +38,13 @@ window.ScimapRun = (function () {
             this.bar.remove();
         }
 
-        /** On: what is typed steers it. */
         active() { return Boolean(this.run && ["working", "waiting", "paused"].includes(this.run.state)); }
 
+        /** What is typed steers it. A background job is not steered: a message ends it and is answered. */
+        steers() { return this.active() && !this.run.job; }
+
         /** The box's empty words while a run is on. */
-        hint() { return this.active() ? "Steer it: say what to do next" : null; }
+        hint() { return this.steers() ? "Steer it: say what to do next" : null; }
 
         async read() {
             clearTimeout(this.timer);
@@ -56,7 +62,8 @@ window.ScimapRun = (function () {
             const r = this.run;
             if (r && window.ScimapTasks) window.ScimapTasks.paintChip(this.ws, r.tasks || 0);
             // The moves are turns of the run's own conversation: the page shows it, and follows each move as it starts.
-            if (r && r.conversation && (this.active() || this.started === r.id)) {
+            // A background job's stays out of the person's way.
+            if (r && !r.job && r.conversation && (this.active() || this.started === r.id)) {
                 if (this.a.conversation !== r.conversation) this.a.followOn(r.conversation);
                 else if (r.move && !this.a.running) { this.a.setRunning(true); this.a.follow(r.conversation, this.a.after || 0); }
             }
@@ -92,6 +99,7 @@ window.ScimapRun = (function () {
             if (r.state === "paused") return ["idle", r.alive ? "Pausing after this move" : r.steer ? "Paused. Next: " + r.steer.text : "Paused" + (open ? ". " + many(open, "question") + " still open" : "")];
             if (r.state === "spent" && r.job) return ["idle", "Background job: budget used" + (open ? ". " + many(open, "question") + " open" : "")];
             if (r.state === "spent") return ["idle", "Stopped at the budget. " + (open ? many(open, "question") + " still open" : "Every question settled")];
+            if (r.job && ENDED[r.ended]) return ["idle", "Background job: " + ENDED[r.ended]];
             if (r.ended === "error") return ["warn", "Stopped: " + (r.error || "something went wrong")];
             const tail = r.settled ? many(r.settled, "question") + " settled" + (open ? ", " + open + " open" : "") : open ? "nothing settled yet, " + open + " open" : "";
             if (r.ended === "no_progress") return ["done", "Stopped: nothing new in the last moves" + (open ? ". " + many(open, "question") + " open" : "")];
@@ -102,7 +110,8 @@ window.ScimapRun = (function () {
             const r = this.run;
             const out = [];
             if (["working", "paused"].includes(r.state) && r.steer) out.push(button("Undo", { kind: "quiet", onclick: () => this.say({ do: "undo" }) }));
-            if (r.state === "working" || (r.state === "waiting")) out.push(button("Pause", { icon: "pause", onclick: () => this.say({ do: "pause" }) }));
+            if (r.job && r.state === "working") out.push(button("Stop", { icon: "stop", onclick: () => this.say({ do: "finish" }) }));
+            else if (r.state === "working" || (r.state === "waiting")) out.push(button("Pause", { icon: "pause", onclick: () => this.say({ do: "pause" }) }));
             if (r.state === "waiting" && r.ended === "tasks" && !r.tasks) out.push(button("Go on", { kind: "primary", onclick: () => this.say({ do: "resume" }) }));
             else if (r.state === "waiting" && r.ended === "tasks") out.unshift(button("See " + many(r.tasks || 0, "task"), { kind: "primary", onclick: () => window.ScimapTasks && window.ScimapTasks.open(this.ws) }));
             else if (r.state === "waiting") out.unshift(button("See what it asks", { kind: "primary", onclick: () => this.a.toAsk() }));

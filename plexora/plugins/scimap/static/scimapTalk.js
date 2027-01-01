@@ -264,7 +264,7 @@ window.ScimapTalk = (function () {
             break;
         case "paused":
             turn.state = "paused";
-            add({ kind: "paused", reason: e.reason || null, text: e.message || "" });
+            add({ kind: "paused", reason: e.reason || null, why: e.why || null, text: e.message || "" });
             break;
         case "stopped":
             turn.state = "stopped";

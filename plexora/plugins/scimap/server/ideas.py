@@ -158,9 +158,13 @@ WRITE_SCHEMA = {"type": "object", "properties": {
 # -- what is kept ----------------------------------------------------------------------------
 
 
+#: Whether ideas are written, and papers read, after an answer before anybody switched that.
+AUTO_AT_FIRST = True
+
+
 def _empty() -> dict:
     return {"ideas": [], "sources": {}, "papers": [], "queries": [], "summary": None, "made": None,
-            "dismissed": [], "started": {}, "past": {}, "auto": True, "problem": None}
+            "dismissed": [], "started": {}, "past": {}, "auto": AUTO_AT_FIRST, "problem": None}
 
 
 def _content(text) -> frozenset:

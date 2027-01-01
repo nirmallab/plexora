@@ -23,8 +23,10 @@ def fresh(world, monkeypatch):  # noqa: F811
 
     # The scripted answers pick their line of work by the words of the message; the guide's words would steer them.
     monkeypatch.setattr(agenda, "guide", lambda *a, **k: "")
+    was, world.gateway.markup = world.gateway.markup, 1.0  # what calls really cost: a budget is counted against it
     store.put_meta(world.id, runs.KEY, None)
     yield world
+    world.gateway.markup = was
     run = runs._load(world.id)  # noqa: SLF001
     if run and run["state"] in ("working", "waiting"):
         runs.control(world.id, "finish")
@@ -161,6 +163,8 @@ def test_a_question_typed_twice_is_one_question_and_an_interrupted_move_stays_pa
     for words in ("Investigate if macrophages avoid the tumor", "find out if macrophages avoid the tumor"):
         run = _run(fresh, objective="Macrophages", questions=[], new=[words], budget=10)
         assert [q["text"] for q in run["questions"]] == ["Do macrophages avoid the tumor?"]
+        while not (runs.state(fresh.id)["conversation"] or runs.state(fresh.id)["state"] != "working"):
+            time.sleep(0.02)  # its first move's conversation has begun
         runs.control(fresh.id, "finish")
         conversations.append(_over(fresh)["conversation"])
     chat = assistant.service(fresh.id)
