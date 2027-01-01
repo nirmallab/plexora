@@ -344,8 +344,8 @@ def check(notebook_id, text, facts=None) -> dict:
         kind = _kind(sentence, steps or (behind if stated else []))
         out.append({"text": sentence[:400], "kind": kind, "steps": [s.id for s in steps]})
 
-        def doubt(rule, why, sentence=sentence):
-            doubts.append({"text": _SOURCE.sub("", _CITE.sub("", sentence)).strip()[:300], "rule": rule, "why": why})
+        def doubt(rule, why, sentence=sentence, **more):
+            doubts.append({"text": _SOURCE.sub("", _CITE.sub("", sentence)).strip()[:300], "rule": rule, "why": why, **more})
 
         for one in stated:
             if _near(one[0], one[1], known, one[4]) or any(_holds(s, one) for s in behind):
@@ -358,9 +358,11 @@ def check(notebook_id, text, facts=None) -> dict:
                           and _near(one[0], one[1], s.said(), one[4])), None)
             if other is not None:
                 if own:  # a sentence citing no step of its own is held by the step that says it
-                    doubt("number", f"{one[3]} is not in step {_and(own)}; step {other.number} ({other.name}) says it.")
+                    # The number, and the steps held against it, apart: the page says them in its own sentence.
+                    doubt("number", f"{one[3]} is not in step {_and(own)}; step {other.number} ({other.name}) says it.",
+                          says=one[3], steps=list(own), other={"number": other.number, "name": other.name})
             elif behind:
-                doubt("number", f"{one[3]} is not in step {_and(own or everywhere)}.")
+                doubt("number", f"{one[3]} is not in step {_and(own or everywhere)}.", says=one[3], steps=list(own or everywhere))
             break
         # Careful wording exempts nothing: "may be significant (p = 0.03)" reports a statistic all the same.
         if unread or not (steps or stated and behind) or sentence.rstrip().endswith("?"):

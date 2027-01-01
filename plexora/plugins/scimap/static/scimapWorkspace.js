@@ -1022,7 +1022,17 @@ window.ScimapWorkspace = (function () {
             this.bodyNode.classList.add("has-inspector");
             this.reflow();
             if (!this.onResize) {
-                this.onResize = () => this.layoutInspector();
+                this.onResize = () => {
+                    const was = this.narrow;
+                    this.layoutInspector();
+                    // The window was made narrow with the sidebar open: as a sheet it would cover the steps and the
+                    // message box, so it folds, and comes back with the room. Its button opens it meanwhile.
+                    if (this.narrow && !was && this.inspectorOpen) {
+                        this.closeInspector({ forWidth: true });
+                    } else if (!this.narrow && was && this.foldedForWidth && !this.inspectorOpen) {
+                        this.openInspector();
+                    }
+                };
                 window.addEventListener("resize", this.onResize);
             }
             this.layoutInspector();
@@ -1031,7 +1041,8 @@ window.ScimapWorkspace = (function () {
         // Under 1180 px the sidebar opens over the steps, as a sheet.
         layoutInspector() {
             if (!this.bodyNode) return;
-            this.bodyNode.classList.toggle("is-narrow", window.innerWidth < 1180);
+            this.narrow = window.innerWidth < 1180;
+            this.bodyNode.classList.toggle("is-narrow", this.narrow);
         }
 
         // The steps' column changed width (a sidebar opened or closed): plotly
@@ -1048,6 +1059,7 @@ window.ScimapWorkspace = (function () {
         }
 
         openInspector(section) {
+            this.foldedForWidth = false;
             this.inspectorOpen = true;
             store(INSPECTOR_KEY, "open");
             window.ScimapViews.setPicking(true);
@@ -1056,9 +1068,11 @@ window.ScimapWorkspace = (function () {
             if (section && this.inspector) this.inspector.openSection(section);
         }
 
-        closeInspector() {
+        closeInspector(how) {
             this.inspectorOpen = false;
-            store(INSPECTOR_KEY, "closed");
+            // Folded for the window's width, it is still the person's choice to have it open.
+            this.foldedForWidth = Boolean(how && how.forWidth);
+            if (!this.foldedForWidth) store(INSPECTOR_KEY, "closed");
             window.ScimapViews.setPicking(false);
             if (this.inspector) {
                 this.inspector.destroy();
@@ -1470,17 +1484,16 @@ window.ScimapWorkspace = (function () {
                 this.titleInput = h("input.sm-title-input", { "aria-label": "Notebook title", value: nb.title, maxlength: "120", spellcheck: "false" });
                 this.titleInput.addEventListener("change", () => this.op({ op: "set_title", title: this.titleInput.value }));
                 this.titleInput.addEventListener("keydown", (e) => { if (e.key === "Enter") this.titleInput.blur(); });
-                this.titleMeta = h("span.sm-title-meta");
                 this.titleActions = h("div.sm-title-actions");
                 this.titleRow = h("div.sm-titlebar", null,
-                    h("div.sm-titlebar-text", null, this.titleInput, this.titleMeta), this.titleActions);
+                    h("div.sm-titlebar-text", null, this.titleInput), this.titleActions);
             }
             if (document.activeElement !== this.titleInput) this.titleInput.value = nb.title;
             const w = this.view.working || {};
             const folder = nb.results_dir || (w.results_dir || "");
-            this.titleMeta.innerHTML = "";
-            this.titleMeta.append((nb.cells.length ? nb.cells.length + (nb.cells.length === 1 ? " step" : " steps") : "No steps yet") +
-                " · results in ", h("span.sm-mono", null, tildePath(folder)));
+            // Where its results are kept: on asking, not a line under every title.
+            if (folder) this.titleInput.setAttribute("data-tooltip", "Results in " + tildePath(folder));
+            else this.titleInput.removeAttribute("data-tooltip");
             this.titleActions.innerHTML = "";
             const runnable = nb.cells.some((c) => ["idle", "failed", "outdated", "cancelled"].includes(c.state));
             // Results an older Plexora made: one action runs them all again
@@ -1845,7 +1858,17 @@ window.ScimapWorkspace = (function () {
                 // Hypotheses the data settled, for Found so far (scimapQuestions.js).
                 claims: () => (this.questions ? this.questions.found() : []),
                 // Beside Research and the Map: what moved, in place of the plot's settings.
-                moved: () => (this.questions && ["research", "map"].includes(this.questions.mode) ? this.questions.changedRows() : null),
+                // Each row with what it is (an idea, a decision, or the word a hypothesis came to), from the change it
+                // was made of: the rows stand in the order of `moved`.
+                moved: () => {
+                    const q = this.questions;
+                    if (!q || !["research", "map"].includes(q.mode)) return null;
+                    const what = { idea: { word: "Idea" }, decision: { word: "Decision" }, lesson: { word: "Lesson" } };
+                    return q.changedRows().map((row, i) => {
+                        const c = (q.moved || [])[i] || {};
+                        return Object.assign({ mark: c.kind === "word" ? c.now : what[c.kind] || null }, row);
+                    });
+                },
                 goNext: (next) => {
                     if (next.kind === "stage" && Flow) Flow.open(this, next.id);
                     else if (next.kind === "tool") this.addTool(next.tool, next.params || {}, next.after);

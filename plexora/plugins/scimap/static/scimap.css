@@ -1299,15 +1299,6 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
     outline: none;
 }
 
-.sm-title-meta {
-    color: var(--text-muted);
-    font-size: 12px;
-    max-width: 760px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .sm-title-actions {
     display: flex;
     gap: 6px;
@@ -1532,11 +1523,6 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
     color: var(--sm-ink);
     font-size: 13px;
     margin: 0;
-}
-
-.sm-headline p.sm-unit {
-    color: var(--text-muted);
-    font-size: 12px;
 }
 
 /* A test grouped by labels drawn by hand: the unit line says it describes. */

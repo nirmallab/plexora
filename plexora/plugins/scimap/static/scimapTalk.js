@@ -4,7 +4,8 @@
 // them into turns: one message from the person, what was said and done about
 // it, and the steps it added. `placed` says where each part stands between
 // the notebook's steps: the message after the step it was asked at, a
-// sentence after the last step made before it was said. Both are plain
+// sentence after the last step made before it was said, and above the step
+// it led to wherever that step stands. Both are plain
 // functions of their arguments, so the page can be drawn again from the
 // events alone, and tests drive them with node.
 window.ScimapTalk = (function () {
@@ -115,14 +116,20 @@ window.ScimapTalk = (function () {
         const turn = state.turns[state.turns.length - 1];
         if (e.event === "anchor") {
             state.turns.push({ n: e.turn, after: e.after || null, about: e.about || null, origin: e.origin || null, said: e.said || null, text: "",
-                at: e.at || null, state: "running", items: [], cells: [], last: null, decided: null });
+                at: e.at || null, state: "running", items: [], cells: [], made: [], last: null, decided: null });
             return;
         }
         if (!turn) return;
         // The service did not answer and is asked again: said for as long as nothing else has happened.
         turn.retrying = e.event === "retrying" ? { until: (e.at || Date.now() / 1000) + (e.wait_s || 0) } : null;
         const last = turn.items[turn.items.length - 1];
-        const add = (item) => { item.after = turn.last; item.id = turn.n + "." + turn.items.length; turn.items.push(item); return item; };
+        const add = (item) => {
+            item.after = turn.last;
+            item.made = turn.made.length;
+            item.id = turn.n + "." + turn.items.length;
+            turn.items.push(item);
+            return item;
+        };
         switch (e.event) {
         case "user_message":
             turn.text = e.text || "";
@@ -227,6 +234,7 @@ window.ScimapTalk = (function () {
                 break;
             }
             if (!turn.cells.includes(e.cell_id)) turn.cells.push(e.cell_id);
+            if (!turn.made.includes(e.cell_id)) turn.made.push(e.cell_id);
             turn.last = e.cell_id;
             turn.doing = e.stage === "started" ? e.cell_id : null;
             break;
@@ -298,26 +306,41 @@ window.ScimapTalk = (function () {
      * The conversation's parts in reading order, each with the step it stands
      * after (null: before the first step). A step that is gone hands its place
      * to the part before it, so removing a step never loses what was said.
+     * The notebook's order is not the order things happened in (a step can be
+     * put between earlier ones), so a message, and a sentence that led to a
+     * step, stand above that step and never under it.
      */
     function placed(state, cellIds) {
         const have = new Set(cellIds);
+        const index = new Map(cellIds.map((id, i) => [id, i]));
+        // `at`, or the step before `cell` where `cell` stands at or before `at`.
+        const above = (at, cell) => {
+            if (at === null || !have.has(cell) || index.get(at) < index.get(cell)) return at;
+            return index.get(cell) ? cellIds[index.get(cell) - 1] : null;
+        };
         const out = [];
         let at = null;
         state.turns.forEach((turn, k) => {
             const home = turn.shown && !turn.cells.length && have.has(turn.shown) ? turn.shown : turn.after;
             if (home && have.has(home)) at = home;
-            const push = (kind, item, key) => out.push({ kind, item, turn, key: turn.n + ":" + key, after: at,
-                last: k === state.turns.length - 1 });
+            const cells = turn.cells.filter((c) => have.has(c));
+            at = above(at, cellIds.find((id) => cells.includes(id)));
+            const push = (kind, item, key, more) => out.push(Object.assign({ kind, item, turn, key: turn.n + ":" + key, after: at,
+                last: k === state.turns.length - 1 }, more));
             push("asked", null, "asked");
+            // Every answer set aside, as one line where the last of them stood.
+            const drafts = turn.items.filter((i) => i.kind === "text" && i.aside);
             turn.items.forEach((item) => {
                 if (item.after && have.has(item.after)) at = item.after;
+                // The step made next, when it was put before where this was said.
+                at = above(at, item.made === undefined ? null : turn.made.slice(item.made).find((c) => cells.includes(c)));
                 if (item.kind === "work" && !workWords(item)) return;
                 if (item.kind === "live" && !item.open) return;
-                push(item.kind, item, item.id);
+                if (item.aside && item !== drafts[drafts.length - 1]) return;
+                push(item.kind, item, item.id, item.aside ? { drafts } : null);
             });
             // What it adds still running: a step stands after everything said before it, so nothing follows here.
-            const cells = turn.cells.filter((c) => have.has(c));
-            if (cells.length) at = lastOf(cells, cellIds) || at;
+            if (cells.length) at = have.has(turn.last) ? turn.last : lastOf(cells, cellIds) || at;
             if (turn.state !== "running") push("end", null, "end");
             if (home && home === turn.shown && !turn.cells.length) beside(out, turn, home, cellIds);
         });
@@ -464,6 +487,53 @@ window.ScimapTalk = (function () {
     const KINDS = { observed: "Observed", tested: "Tested", reading: "Reading", assumed: "Assumed", known: "Known" };
     const plain = (text) => String(text || "").replace(/\[(?:steps?|src)[^\]]*\]/gi, "").replace(/[*`_]/g, "").replace(/\s+/g, " ").trim();
 
+    const bare = (text) => plain(text).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').toLowerCase();
+
+    /** A note cut short by the server, ended at its last whole sentence (or word). */
+    function whole(text) {
+        const said = String(text || "").replace(/\s+/g, " ").trim();
+        if (!said || /[.!?)\]"'\u201d\u2019\u2026]$/.test(said)) return said;
+        const ends = /^.*[.!?](?=\s)/.exec(said);
+        return ends ? ends[0] : said.replace(/\s+\S*$/, "") + "\u2026";
+    }
+
+    // A full stop after these ends no sentence.
+    const SHORTENED = /(?:\b(?:e\.g|i\.e|vs|etc|cf|approx|Fig|al)|\b[A-Z])\.$/;
+
+    /** The first sentences of a long note, at most `most` characters; null when all of it fits. */
+    function brief(text, most) {
+        if (text.length <= most) return null;
+        let end = 0;
+        const re = /[.!?](?=\s)/g;
+        let m;
+        while ((m = re.exec(text)) && m.index < most) if (!SHORTENED.test(text.slice(0, m.index + 1))) end = m.index + 1;
+        return end >= 40 ? text.slice(0, end) : text.slice(0, most).replace(/\s+\S*$/, "") + "\u2026";
+    }
+
+    /**
+     * What is doubted in the answer as it stands, for the page: `[{settled, why, short, quote}]` (`short`: its first
+     * sentences, when it is long). A point made about words that are no longer in the answer (an earlier draft's) is
+     * left out; one that quotes nothing stays. A number that its steps do not show is said as a sentence.
+     */
+    function doubts(item) {
+        const answer = bare(item && item.text);
+        return (((item || {}).checks || {}).doubts || []).filter((d) => {
+            const parts = bare(d.text).split(/\s*(?:\.{3}|\u2026)\s*/).filter((part) => part.length > 2);
+            return parts.every((part) => answer.includes(part));
+        }).map((d) => {
+            let why = whole(d.why);
+            const steps = d.steps || [];
+            if (d.rule === "number" && d.says && steps.length) {
+                const few = steps.length > 1;
+                why = "The answer says " + d.says + "; " + (few ? "steps " : "step ") + list(steps) + (few ? " do" : " does") + " not show that number."
+                    + (d.other ? " Step " + d.other.number + (d.other.name ? " (" + d.other.name + ")" : "") + " does." : "");
+            }
+            return { settled: d.outcome !== "unresolved", why, short: brief(why, 170), quote: String(d.text || "") };
+        }).filter((d) => d.why);
+    }
+
+    const list = (all) => (all.length > 1 ? all.slice(0, -1).join(", ") + " and " + all[all.length - 1] : String(all[0]));
+
     /**
      * A reader of an answer's checked sentences, for drawing it in order: `at(cell)` is the kind of the next sentence
      * that stands on that step, said once per sentence; `cut(text)` splits a stretch of text after each sentence that
@@ -495,5 +565,5 @@ window.ScimapTalk = (function () {
         };
     }
 
-    return { blank, reduce, size, onComputer, cut, placed, closing, lead, plans, checks, words, workWords, blocks, inline, statements };
+    return { blank, reduce, size, onComputer, cut, placed, closing, lead, plans, checks, words, workWords, blocks, inline, statements, doubts };
 })();
