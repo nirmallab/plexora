@@ -55,7 +55,8 @@ MADE = ("status", "step", "cell_id", "tool", "name", "saved_as", "made", "reused
 JUST_RUN = ("[Execution mode. The person reads the results themselves: work out the steps this takes, run them, and reply "
             "in one line with what was made (\"Done: steps 4 to 6.\"). A finished step tells you only that it is there. Do "
             "not read, interpret or check results, offer nothing further and write no [next] line. Mend a step that fails. "
-            "Only when the message itself asks what a result shows, read that step and say it in a few sentences.]")
+            "Only when the message itself asks what a result shows, read that one step and say it in a few sentences, "
+            "with what limits it; run nothing more for it.]")
 
 
 def executes(notebook_id) -> bool:

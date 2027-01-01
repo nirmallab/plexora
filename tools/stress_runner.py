@@ -300,7 +300,11 @@ def one(scenario, save, review=True, model="sonnet", review_model=None, minutes=
             out["work"] = ways.get("work", "intelligence")
             page.patch(base + "/assistant", json={"mode": "auto", "limits": limits, **ways})
             said, asked, conversation = None, 0, None
-            text = question
+            # STRESS_SCRIPT: a JSON list of messages sent one after another in one conversation, in place of the
+            # scenario's question: a person who goes on, changes their mind or asks for what cannot be done.
+            script = json.loads(Path(os.environ["STRESS_SCRIPT"]).read_text()) if os.environ.get("STRESS_SCRIPT") else [question]
+            out["turns"] = []
+            text = script[0]
             while True:
                 sent = page.post(base + "/assistant/messages",
                                  json={"text": text, **({"conversation": conversation} if conversation else {})})
@@ -312,6 +316,13 @@ def one(scenario, save, review=True, model="sonnet", review_model=None, minutes=
                 with app.app_context():
                     steps = [c for c in notebooks.view(notebook)["notebook"]["cells"] if c["tool"] != "prepare"]
                 # A turn that ran nothing and ends on a question is a question to the person: answered as the tasks say.
+                out["turns"].append({"text": text, "answer": answer, "events": _events(said), "steps": len(steps),
+                                     "finished": "turn_finished" in [e["event"] for e in said["events"]]})
+                if len(script) > 1:
+                    if len(out["turns"]) >= len(script) or time.monotonic() > started + minutes * 60:
+                        break
+                    text = script[len(out["turns"])]
+                    continue
                 if steps or asked >= 2 or not answer.rstrip().endswith("?"):
                     break
                 asked, text = asked + 1, DECIDE
@@ -382,7 +393,8 @@ def _events(said) -> list:
 
 def arm(review, model, review_model=None) -> str:
     return f"review-{'on' if review else 'off'}_{model}" + (f"_{review_model}" if review_model and review_model != model else "") \
-        + (f"_{os.environ['STRESS_WORK']}" if os.environ.get("STRESS_WORK") else "")
+        + (f"_{os.environ['STRESS_WORK']}" if os.environ.get("STRESS_WORK") else "") \
+        + (f"_{Path(os.environ['STRESS_SCRIPT']).stem}" if os.environ.get("STRESS_SCRIPT") else "")
 
 
 def run(out, ids=None, review=True, model="sonnet", review_model=None, minutes=25., workers=2) -> list:
