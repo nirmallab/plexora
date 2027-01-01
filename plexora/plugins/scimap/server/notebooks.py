@@ -1700,7 +1700,8 @@ def review_status(document, cell) -> dict | None:
     out = {"state": "open", "reviewed": len(decided) if review.get("run_id") == run["run_id"] else 0}
     if applied:
         out.update(excluded=applied.get("excluded"), kept=applied.get("kept"), n=applied.get("n"),
-                   subset=applied.get("subset"),
+                   subset=applied.get("subset"), reasons=[r[:2] for r in applied.get("reasons") or []],
+                   images_kept=applied.get("images_kept"), images=applied.get("images"),
                    out=sum(1 for v in (applied.get("decisions") or {}).values() if v.get("choice") == "exclude"),
                    kept_findings=sum(1 for v in (applied.get("decisions") or {}).values()
                                      if v.get("choice") == "keep"))

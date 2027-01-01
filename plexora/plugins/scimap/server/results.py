@@ -2404,7 +2404,11 @@ def compare_tests(path, label) -> dict | None:
     for r in records:
         group = str(r.get("effect_group") if omnibus else r.get("group") or "")
         rows.setdefault(r["feature"], {})[group] = _finite_num(r.get("pval_adj"))
+    # The coverage each row's interval reached (`ci_level`: 5 against 6 samples reach 97%, never 95): what the plots'
+    # axis calls it. 0 where the rows differ.
+    levels = {round(100 * v) for r in records if (v := _finite_num(r.get("ci_level"))) is not None}
     return {"baseline": baseline, "omnibus": omnibus, "rows": rows,
+            **({"level": levels.pop() if len(levels) == 1 else 0} if levels else {}),
             "pairs": compare_pairs(path, label) if params.get("pairwise") else {}}
 
 

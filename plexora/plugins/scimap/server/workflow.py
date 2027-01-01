@@ -188,12 +188,11 @@ def check_line(tool, body, document=None, cell=None) -> dict | None:
 
             status = notebooks.review_status(document, cell) or {}
             if status.get("state") == "applied" and status.get("n"):
-                out_pct = 100.0 * (status.get("excluded") or 0) / max(int(status["n"]), 1)
-                kept = status.get("kept")
                 if not status.get("excluded"):
                     return {"tone": "ok", "text": "Reviewed: every finding kept." + uses}
-                return {"tone": "ok", "text": f"Reviewed: {status['excluded']:,} cells left out ({out_pct:.1f}%), "
-                                              f"{kept:,} stay in Passed quality." + uses}
+                from plexora.plugins.scimap.server import qcreview
+
+                return {"tone": "ok", "text": f"Reviewed: {qcreview.said(status)}." + uses}
             if notebooks.flags_ignored(document, cell):
                 return {"tone": "ok", "text": "Flags ignored." + uses}
         slide = body.get("slide_effect") or {}

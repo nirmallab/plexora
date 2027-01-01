@@ -576,7 +576,8 @@ def assistant_specs(Base, common):
         agreed: bool = Field(False, description="Only after the person agreed to a needs_answer reply.")
         confirm: bool = Field(False, description="True: the person asked for this analysis.")
         on_clash: Literal["overwrite", "keep_both"] | None = None
-        skip_quality: bool = Field(False, description="True only when the person said to leave the quality check out.")
+        skip_quality: bool = Field(False, description="True: no quality check first, and this step and those after run on "
+                                                      "all cells, also the ones a quality check left out.")
 
         @model_validator(mode="before")
         @classmethod
@@ -606,8 +607,8 @@ def assistant_specs(Base, common):
         again: bool = Field(False, description="True only when the person asked to check or set again the gates "
                                                "that were fitted automatically: it replaces them, in every notebook on "
                                                "this data. One a person set is never changed.")
-        skip_quality: bool = Field(False, description="True only when the person said to leave the quality check out: "
-                                                      "it runs before the first step that says what the cells are.")
+        skip_quality: bool = Field(False, description="True: no quality check first, and the gates are set on all cells, "
+                                                      "also the ones a quality check left out.")
         after: str | None = Field(None, description="Put a new step after this cell_id. Left out: at the end.")
         confirm: bool = Field(False, description="True: the person asked for these gates, which are kept in the "
                                                  "viewer and in the notebook's working file.")
@@ -977,11 +978,14 @@ def assistant_specs(Base, common):
                                         on_step=_heard(call))
             if not data.get("tool") and not data.get("cell_id"):
                 return left
+        # `skip_quality`: on all cells again, where an automatic quality review had left some out. Before `now` is read.
+        past = agentsteps.past_quality(data["notebook_id"]) if data.get("skip_quality") and not data.get("cell_id") else None
         now = store.load(data["notebook_id"]).get("data_current") or notebooks.MAIN
         if not data.get("cell_id"):
             data = agentsteps.inside_images(data["notebook_id"], data)
         try:
             out = _asked_on(call, data)
+            out = {"new_steps_on": past, **out} if past and isinstance(out, dict) and "new_steps_on" not in out else out
             return {"left_out": left["left_out"], **out} if left and isinstance(out, dict) else out
         finally:
             # A spatial step asked for on one cell type ran on the cells around it too: new steps start where they did.
@@ -1004,7 +1008,9 @@ def assistant_specs(Base, common):
         expected = based = None
         tool = data.get("tool") or next((c["tool"] for c in store.load(data["notebook_id"])["cells"]
                                          if c["id"] == data.get("cell_id")), None)
+        whole = data.pop("read_as", None) or {}    # what `cellsets.read` took a phrase for
         data, read = agentsteps.named(data["notebook_id"], tool, {**data, "between": between})
+        read = {**whole, **(read or {})}
         between = data["between"]
         if not data.get("cell_id"):
             data["params"], between = agentsteps._compares_samples(data["notebook_id"], tool, data.get("params"), between)  # noqa: SLF001

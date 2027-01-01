@@ -295,9 +295,43 @@ def compile_where(ledger, decisions):
     return ({"all": parts} if parts else None), markers
 
 
-def words(ledger, decisions) -> str:
-    """The Subset step's settings line: what the review left out."""
-    out = [f["title"] for f in ledger["findings"] if qcledger.choice(decisions, f) == "exclude"]
+def left_out(ledger, impact, decisions) -> dict:
+    """What the decisions leave out of later steps, counted: `{reasons: [[title, cells, rule]], images_kept, images,
+    per_image: [fewest cells, most]}`. A cell two findings leave out counts under both. `per_image` only where an
+    image is left out whole."""
+    stats = impact.get("findings") or {}
+
+    def gone(finding):    # lost across cycles leaves cells out by its own three settings: counted where it did
+        if finding["id"] == qcfindings.CYCLES:
+            return sum(int(s["n"]) for s in impact.get("sets") or [] if qcfindings.CYCLES in s["ids"])
+        return int(stats[finding["id"]]["added"] + stats[finding["id"]]["already"])
+
+    reasons = [[f["title"], gone(f), f.get("rule") or ""] for f in ledger["findings"]
+               if f["id"] in stats and qcledger.choice(decisions, f) == "exclude" and gone(f)]
+    held = [i for i in impact.get("images") or [] if i["n"]]
+    out = {"reasons": sorted(reasons, key=lambda r: -r[1]), "images_kept": sum(1 for i in held if i["kept"]),
+           "images": len(held)}
+    if held and out["images_kept"] < len(held):
+        out["per_image"] = [min(i["n"] for i in held), max(i["n"] for i in held)]
+    return out
+
+
+def said(applied) -> str:
+    """An applied review in one line of counts: "1,621 of 2,064 cells left out (Tissue fragments 1,621); 443 cells in
+    2 of 11 images go on". Empty where nothing is left out."""
+    if not (applied or {}).get("excluded"):
+        return ""
+    why = ", ".join(f"{title} {n:,}" for title, n, *_rule in applied.get("reasons") or [])
+    images = f" in {applied['images_kept']:,} of {applied['images']:,} images" if applied.get("images", 0) > 1 else ""
+    return (f"{applied['excluded']:,} of {applied['n']:,} cells left out" + (f" ({why})" if why else "")
+            + f"; {applied['kept']:,} cells{images} go on")
+
+
+def words(ledger, decisions, impact=None) -> str:
+    """The Subset step's settings line: what the review left out, with `impact` how many cells each."""
+    gone = {title: n for title, n, _rule in left_out(ledger, impact, decisions)["reasons"]} if impact else {}
+    out = [f["title"] + (f" ({gone[f['title']]:,} cells)" if f["title"] in gone else "")
+           for f in ledger["findings"] if qcledger.choice(decisions, f) == "exclude"]
     kept = [f["title"] for f in ledger["findings"] if qcledger.choice(decisions, f) == "keep"]
     if not out:
         return "QC review: every finding kept"
@@ -474,7 +508,7 @@ def apply(notebook_id, cell_id, decisions, *, use_suggestions=False, run=True, s
     seen = {fid: s["flagged"] for fid, s in qcledger.impact(ledger, {})["findings"].items()}
     record = {"run_id": shown.get("run_id"), "decisions": decisions, "excluded": impact["excluded"],
               "kept": impact["kept"], "n": impact["n"], "at": time.time(),
-              "markers_dropped": impact["markers"]["dropped"]}
+              "markers_dropped": impact["markers"]["dropped"], **left_out(ledger, impact, decisions)}
     if where is None:
         if existing is not None and ((existing.get("params") or {}).get("review") or {}).get("cell") == cell_id:
             raise RunError("invalid_input", "Every finding is kept now. To use every cell again, delete the "
@@ -494,7 +528,7 @@ def apply(notebook_id, cell_id, decisions, *, use_suggestions=False, run=True, s
         raise RunError("conflict", f"The review counts {impact['kept']:,} cells kept but SCIMAP Pro counts "
                                    f"{counted:,}. The data changed since Check quality ran: run it again.")
     params = {"where": where, "name": SUBSET_NAME,
-              "review": {"cell": cell_id, "run_id": shown.get("run_id"), "words": words(ledger, decisions)}}
+              "review": {"cell": cell_id, "run_id": shown.get("run_id"), "words": words(ledger, decisions, impact)}}
     if markers is not None:
         params["markers"] = markers
     made = {}

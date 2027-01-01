@@ -12,8 +12,6 @@ _log = logging.getLogger(__name__)
 
 #: Longest finding of a step with no words of its own here.
 _LONG = 140
-#: Fewer flagged cells than this share and the check is said to look good.
-_FINE = 0.05
 
 
 #: What a step does, in the words after "Next, I'll".
@@ -45,7 +43,7 @@ def between(notebook_id, cell_id, previous=None) -> str:
 
     document = store.load(notebook_id)
     cell = notebooks._find(document, cell_id)  # noqa: SLF001
-    ahead = _next(cell, first=previous is None)
+    ahead = _next(cell, first=previous is None, document=document)
     if not ahead:
         return ""
     found = ""
@@ -57,7 +55,28 @@ def between(notebook_id, cell_id, previous=None) -> str:
     return " ".join(x for x in (found, ahead) if x)
 
 
-def _next(cell, *, first) -> str:
+def _set_apart(where) -> str:
+    """The cells a Subset step keeps, in words: "phenotype is Macrophage", "Area at least 50"."""
+    from plexora.plugins.scimap.server import subsetstep
+
+    said = [f"{column} is {_and(rule[:4])}" if isinstance(rule, (list, tuple)) and rule else "; ".join(subsetstep.describe({column: rule}))
+            for column, rule in (where or {}).items() if column not in ("all", "any", "not")]
+    return _and([w for w in said if w][:3])
+
+
+def _left_out(document, cell) -> str:
+    """What the quality review this Subset step came from leaves out and what goes on, as it counted them."""
+    from plexora.plugins.scimap.server import notebooks, qcreview
+
+    source = ((cell.get("params") or {}).get("review") or {}).get("cell")
+    try:
+        applied = (notebooks._find(document, source).get("review") or {}).get("applied") or {}  # noqa: SLF001
+    except Exception:  # noqa: BLE001 -- the check is gone: said without its counts
+        applied = {}
+    return qcreview.said(applied)
+
+
+def _next(cell, *, first, document=None) -> str:
     from plexora.plugins.scimap.server import agentsteps
 
     tool, params = cell.get("tool"), cell.get("params") or {}
@@ -70,10 +89,11 @@ def _next(cell, *, first) -> str:
     if tool == "quality":
         return f"{lead} check the quality of the cells."
     if tool == "subset" and not params.get("review"):
-        kept = [v for rule in (params.get("where") or {}).values() if isinstance(rule, (list, tuple)) for v in rule]
-        return f"I'll set these cells apart: {_and(kept[:4])}." if kept else ""
+        kept = _set_apart(params.get("where"))
+        return f"I'll set apart the cells where {kept}." if kept else ""
     if tool == "subset":
-        return "I'll leave out the clear failures and go on with the rest."
+        counted = _left_out(document, cell) if document else ""
+        return f"{counted}." if counted else "The cells that did not pass are left out of the next steps."
     if tool == "gate":
         return f"{lead} set the gates that tell the cell types apart."
     if tool == "celltypes":
@@ -97,7 +117,8 @@ def _next(cell, *, first) -> str:
     if tool == "custom_plot":
         return f"{lead} draw this plot: {agentsteps.step_name(cell)}."
     if tool == "python":
-        return f"{lead} run a script for this: {agentsteps.step_name(cell)}."
+        title = str(params.get("title") or "").strip()
+        return f"{lead} run a script: {title.rstrip('.')}." if title else f"{lead} run a script."
     name = _lower(agentsteps.step_name(cell))
     return f"I'll run {name} as a check." if check else f"{lead} run {name}."
 
@@ -122,11 +143,9 @@ def _found(notebook_id, document, cell, ahead) -> str:
     if tool == "quality":
         flagged, of = body.get("flagged"), body.get("n_cells") or body.get("total")
         if isinstance(flagged, int) and of:
-            if not flagged:
-                return "Quality looks good: every cell stays."
-            looks = "Quality looks good: only " if flagged < _FINE * of else ""
-            stay = "" if (ahead or {}).get("tool") == "subset" else " None is a clear failure, so every cell stays."
-            return f"{looks}{flagged:,} of {of:,} cells are flagged.{stay}"
+            # Counts only: what is left out of the next steps is said by the Subset step that follows (`_left_out`).
+            stay = "" if (ahead or {}).get("tool") == "subset" else " Every cell stays."
+            return (f"{flagged:,} of {of:,} cells are flagged." if flagged else "No cell is flagged.") + stay
     if tool == "celltypes":
         rows = (agentsteps.main_table(body) or {}).get("rows") or []
         named = [f"{r[2]:.0f}% are {_lower(r[0])}" if r[2] >= 1 else f"under 1% are {_lower(r[0])}"

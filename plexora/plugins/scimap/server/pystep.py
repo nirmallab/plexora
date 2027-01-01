@@ -144,6 +144,18 @@ def _sets(document, cell_id=None) -> list:
             and d.get("name") and d.get("path") and os.path.exists(d["path"])]
 
 
+#: Between a failed script's error and what it had printed by then.
+BEFORE = "\nPrinted before that:\n"
+
+
+def failed(error) -> dict:
+    """A failed script's reply: that it failed and where, and what it had printed by then, marked as partial."""
+    why, _, printed = str(error or "").partition(BEFORE)
+    return {"error": f"The script failed. {why}".strip(),
+            **({"printed_before_it_failed": printed,
+                "partial": "Printed before the error only. The script did not finish, and its step is marked failed."} if printed else {})}
+
+
 def title(params) -> str:
     return re.sub(r"\s+", " ", str((params or {}).get("title") or "")).strip()[:90] or "Python"
 
@@ -269,7 +281,7 @@ def _work_out(notebook_id, eff, work, given, colors, unit, held, into, job, note
         if made.get("error"):
             # What it printed before it stopped is how whoever wrote it finds out why.
             said = made.get("printed", "").strip()
-            raise ValueError(made["error"][:1200] + (f"\nPrinted before that:\n{said[-1500:]}" if said else ""))
+            raise ValueError(made["error"][:1200] + (f"{BEFORE}{said[-1500:]}" if said else ""))
         made["notes"] = [*(made.get("notes") or []), *notes]
         into.mkdir(parents=True, exist_ok=True)
         for name in ("made.h5", *(plotstep.FILES.values() if made.get("drew") else ())):
@@ -479,9 +491,11 @@ def summarize(eff, path, work) -> dict:
         tables.append(table)
     if lead is None:
         others = made_words(eff)
+        lines = len((made.get("printed") or "").strip().splitlines())
         lead = {"strong": f"Made {', '.join(others[:4])}", "rest": "."} if others else \
             {"strong": f"{tables[0]['total']:,} row{'s' if tables[0]['total'] != 1 else ''} in {tables[0]['name']}", "rest": "."} \
-            if tables else {"strong": "Drawn by the script in this step" if eff.get("drew") else "The script ran", "rest": "."}
+            if tables else {"strong": "Drawn by the script in this step" if eff.get("drew") else
+                            f"The script printed {lines:,} line{'' if lines == 1 else 's'}", "rest": "."}
     body = {"headline": {**lead, "plain": True},
             "notes": [{"kind": "caveat", "text": "Worked out by the script in this step. SCIMAP Pro did not check it."},
                       *({"kind": "caveat", "text": t} for t in made.get("notes") or ())],

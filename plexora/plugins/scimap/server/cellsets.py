@@ -227,6 +227,43 @@ def _region(work, said) -> tuple:
     return None, []
 
 
+#: "share of each cell type", "density of every cluster": every value of the labels at once.
+_EVERY = re.compile(rf"(?:the\s+)?(?P<how>{_SHARE}|density|composition)(?:\s+(?:of|for|across|by))?\s+(?:each|every|all)"
+                    rf"(?:\s+of)?(?:\s+the)?\s+(?P<of>.+?){_PER}", re.I)
+#: What the values of a labels column are called when the column is not named.
+_EVERY_OF = ("cell type", "celltype", "type", "cluster", "label", "phenotype", "population", "cell population")
+
+
+def _every_type(notebook_id, tool, params) -> tuple:
+    """`(params, read_as)`: a measure that names every cell type at once ("share of each cell type") is the composition
+    across the labels, which Composition and Compare groups measure by themselves: their own setting, and what was read.
+    A labels column named in it ("share of each leiden cluster") is the one read."""
+    from plexora.plugins.scimap.server import agentsteps
+
+    if tool not in ("composition", "compare"):
+        return params, {}
+    key = next((k for k in ("measure", "what") if isinstance(params.get(k), str) and _EVERY.fullmatch(params[k].strip())), None)
+    if not key:
+        return params, {}
+    said = _EVERY.fullmatch(params[key].strip())
+    of = re.sub(r"s$", "", re.sub(r"\s+", " ", said["of"].strip().casefold()))
+    held = {c.casefold(): c for c in agentsteps.labelled(notebook_id)}
+    column = next((c for name, c in held.items() if of in (name, re.sub(r"s$", "", name), f"{name} cluster", f"{name} type")), None)
+    if not column and of not in _EVERY_OF:
+        return params, {}
+    dense = said["how"].casefold() == "density"
+    out = {k: v for k, v in params.items() if k != key}
+    if tool == "compare":
+        out["what"] = "density" if dense else "composition"
+    elif dense:
+        out["measure"] = "density"
+    if column:
+        out["source"] = column
+    labels = out.get("source")
+    return out, {params[key]: ("cells per mm² of" if dense else "the share of") + " every "
+                 + (f"value of {labels}" if labels else "cell type") + (", compared between the groups" if tool == "compare" else "")}
+
+
 def _those(notebook_id, document, work, names, phrase, source) -> tuple:
     """`(what to call them, [a line of Python that is True for them])` of cells named in words: a cell type, several, the
     positive cells of a marker, both, or a region drawn before ("tumor_nest": every cell inside one)."""
@@ -1219,6 +1256,10 @@ def read(notebook_id, tool, given, by=None, on_step=None) -> tuple:
         return found
 
     fields = (tools.TOOLS.get(tool) or {}).get("fields") or ()
+    params, whole_of = _every_type(notebook_id, tool, params)
+    if whole_of:
+        given = {**given, "read_as": {**(given.get("read_as") or {}), **whole_of}}
+        source = params.get("source")
     if any(f["name"] == "measure" and f["kind"] == "column" for f in fields) and any(f["name"] == "what" for f in fields):
         # "Is the share of T cells near a tumor higher in responders": the number of each sample is what is compared.
         kinds = {c[0] for f in fields if f["name"] == "what" for c in f.get("choices") or ()}

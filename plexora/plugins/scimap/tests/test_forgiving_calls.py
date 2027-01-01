@@ -1807,7 +1807,7 @@ def test_a_number_in_a_place_asked_as_a_comparison_is_one(finer):
 def test_one_test_is_not_counted_and_a_number_per_image_is_called_that(tmp_path, monkeypatch):
     from plexora.plugins.scimap.server import functionstep, pystep, reading
 
-    assert headlines.some_pass(1, 1) == " It passes a p below 0.05." and headlines.some_pass(3, 7, "pairs") == " 3 of 7 pairs pass an adjusted p below 0.05."
+    assert headlines.some_pass(1, 1) == " Its p is below 0.05." and headlines.some_pass(3, 7, "pairs") == " 3 of 7 pairs pass an adjusted p below 0.05."
     assert reading._passes(0, 1) == "It does not pass" and reading._passes(2, 4) == "2 of 4 pass an adjusted p below 0.05."
     columns = {"score": np.repeat([0.5, 1.25, 2.0], 4), "imageid": np.repeat(["a", "b", "c"], 4), "size": np.arange(12.0)}
     monkeypatch.setattr(results, "obs_column", lambda _path, name: columns[name])
