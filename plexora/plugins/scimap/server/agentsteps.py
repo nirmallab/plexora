@@ -2697,9 +2697,8 @@ def _caution(notebook_id, settings) -> str | None:
     if not found:
         return None
     other = next((c for c in found[0]["columns"] if c != column), "the other column").replace("_", " ")
-    return (f"{found[0]['text']} {column} and {other} cannot be told apart here: a difference between the {column} groups may "
-            f"be the {other}, and correcting for the {other} takes both away. Samples of both groups in one {other} would "
-            "settle it.")
+    return (f"{found[0]['text']} Correcting for the {other} takes both away. Samples of both {column} groups in one "
+            f"{other} would tell them apart.")
 
 
 def _compared(notebook_id, test, settings, *, after, by, wait, on_step, about=None) -> dict:

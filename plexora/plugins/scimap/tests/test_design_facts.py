@@ -1,0 +1,145 @@
+"""The samples' design read off the values, whatever a column is called (server/designcheck.py, questions.py): what
+lines up with the groups, what the images of a group share, and the patient a person named."""
+
+from __future__ import annotations
+
+import pytest
+
+from plexora.plugins.scimap.server import agentsteps, designcheck, profile, questions, store
+from plexora.plugins.scimap.tests.test_assistant import _compared, made, world  # noqa: F401
+
+
+def _rows(n, **columns):
+    return {f"i{k}": {c: held(k) for c, held in columns.items()} for k in range(n)}
+
+
+def _said(rows, said=None):
+    return [(w["id"], w["level"], w["columns"]) for w in designcheck.warnings(rows, said)]
+
+
+def _patient(k):
+    return f"P{k}"
+
+
+# -- what lines up --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("batch", ["Charge", "ロット", "lote_de_tinción", "x7"])
+def test_a_column_that_splits_the_samples_as_the_groups_do_is_seen_whatever_it_is_called(batch):
+    rows = _rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], **{batch: lambda k: ("L1", "L2")[k % 2]})
+    found = designcheck.warnings(rows)
+    assert [(w["id"], w["level"], w["columns"]) for w in found] == [("lined_up", "high", ["arm", batch])]
+    assert batch.replace("_", " ") in found[0]["text"]
+
+
+def test_a_column_named_like_a_batch_that_sits_inside_the_groups_lowers_nothing():
+    """Two images a TMA core, every core in one arm: what the images share, not a batch each group is alone in."""
+    rows = _rows(12, tma_core=lambda k: f"c{k // 2}", arm=lambda k: "ab"[k // 6])
+    found = designcheck.warnings(rows)
+    assert [(w["id"], w["level"], w["columns"]) for w in found] == [("lined_up", "medium", ["arm", "tma_core"])]
+    assert "12 images share 6 values of tma core" in found[0]["text"]
+    rows = _rows(12, patient=lambda k: _patient(k // 2), slide=lambda k: f"s{k // 2}", arm=lambda k: "ab"[k // 6])
+    assert _said(rows) == [], "one slide a patient is the patient under another name"
+
+
+def test_the_same_values_under_another_spelling_are_one_column():
+    rows = _rows(12, patient=_patient, arm=lambda k: ("Treated", "Control")[k % 2],
+                 arm_label=lambda k: ("treated", "CONTROL ")[k % 2])
+    assert _said(rows) == [("same_split", "low", ["arm", "arm_label"])]
+
+
+def test_the_batches_a_person_listed_are_the_ones_that_hold_a_comparison_down():
+    rows = _rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], response=lambda k: "yn"[k % 2],
+                 block=lambda k: "uv"[k % 2])
+    assert {tuple(c) for _, level, c in _said(rows) if level == "high"} >= {("arm", "response"), ("arm", "block")}
+    said = _said(rows, {"batches": ["block"]})
+    assert ("lined_up", "high", ["arm", "block"]) in said and ("same_split", "low", ["arm", "response"]) in said
+    assert all(level != "high" for _, level, _c in _said(rows, {"batches": []}))
+
+
+# -- what the images share ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("unit", ["MRN", "Proband", "患者", "block"])
+def test_images_that_share_a_value_inside_a_group_are_counted_whatever_the_column_is_called(unit):
+    rows = _rows(12, **{unit: lambda k: f"m{k // 3}"}, arm=lambda k: "ab"[k // 6])
+    assert designcheck.nested(rows, "arm") == [(unit, 4, 12)]
+    found = designcheck.warnings(rows)
+    assert [(w["id"], w["level"]) for w in found] == [("lined_up", "medium")] and f"4 values of {unit}" in found[0]["text"]
+    # Named by a person, it is the patient: the groups are counted by it.
+    found = designcheck.warnings(rows, {"unit": unit})
+    assert [(w["id"], w["level"]) for w in found] == [("few_patients", "high")] and "a has 2" in found[0]["text"]
+
+
+def test_a_column_that_spans_two_groups_or_holds_one_image_a_value_is_not_shared():
+    rows = _rows(12, site=lambda k: f"s{k % 4}", slide=lambda k: f"x{k}", arm=lambda k: "ab"[k // 6])
+    assert designcheck.nested(rows, "arm") == []
+
+
+def _verdict(monkeypatch, samples, said=None):
+    body = _compared([["beta", "early", 3., 2., 4., 7.5, .0003, .001]], ("late", "early"))
+    monkeypatch.setattr(questions, "_answer", lambda *a, **k: {
+        "cell": {"tool": "compare"}, "body": body, "started_at": 2., "state": "done", "why": None})
+    monkeypatch.setattr(questions, "_changed", lambda *a: False)
+    monkeypatch.setattr(store, "load", lambda notebook: {})
+    monkeypatch.setattr("plexora.plugins.scimap.server.tools._sample_rows", lambda document: samples)
+    monkeypatch.setattr(designcheck, "declared", lambda notebook: dict(said or {}))
+    held = {"id": "h", "question": "q", "ran": {"cell": "a", "answer": "b"}, "test": {
+        "tool": "composition", "params": {}, "row": ["beta"], "expect": "less", "group": "late", "declared_at": 1.,
+        "between": {"by": "stage", "replicate": "imageid"}}}
+    v = questions._verdicts("n", {"hypotheses": {"h": held}}, {})["h"]  # noqa: SLF001
+    return v["status"], questions._said(held, v)  # noqa: SLF001
+
+
+def _tissue(column, each):
+    return {f"{g}{i}": {"stage": g, column: f"{g}{i // each}"} for g in ("late", "early") for i in range(8)}
+
+
+@pytest.mark.parametrize("column", ["MRN", "Proband", "患者"])
+def test_a_test_that_counted_images_says_what_they_share_under_any_name(monkeypatch, column):
+    status, said = _verdict(monkeypatch, _tissue(column, 2))
+    assert status == "supported", "a count holds nothing down by itself"
+    assert f"16 images share 8 values of {column}" in said, said
+    # One image a value: nothing is shared, nothing is said.
+    assert "share" not in _verdict(monkeypatch, _tissue(column, 1))[1]
+
+
+@pytest.mark.parametrize("column", ["MRN", "患者"])
+def test_the_patient_a_person_named_is_the_sample_under_any_name(monkeypatch, column):
+    status, said = _verdict(monkeypatch, _tissue(column, 2), {"unit": column})
+    assert status == "unsettled" and "patient as the sample" in said, said
+    status, said = _verdict(monkeypatch, _tissue(column, 8), {"unit": column})
+    assert status == "too_few" and "come from 1 patient" in said, said
+
+
+@pytest.mark.parametrize("batch", ["Charge", "ロット"])
+def test_groups_that_are_another_column_hold_the_verdict_and_name_it(monkeypatch, batch):
+    samples = {f"{g}{i}": {"stage": g, batch: f"lot {g}", "patient": f"{g}{i}"} for g in ("late", "early") for i in range(8)}
+    status, said = _verdict(monkeypatch, samples)
+    assert status == "unsettled" and f"its own {batch}" in said, said
+    # Inside the groups, two images a value: no hold.
+    samples = {i: {**r, batch: f"{r['stage']}{k // 2}"} for k, (i, r) in enumerate(samples.items())}
+    assert _verdict(monkeypatch, samples)[0] == "supported"
+
+
+# -- through a notebook ---------------------------------------------------------------------------
+
+
+def test_what_a_person_said_of_the_design_is_read_from_the_profile(world, monkeypatch):  # noqa: F811
+    from plexora.plugins.scimap.server import tools
+
+    from plexora.plugins.scimap.server import study
+
+    if not study.available():
+        pytest.skip("no study record without SCIMAP Pro")
+    study.ensure(world.id)
+    rows = _rows(12, MRN=lambda k: f"m{k // 3}", arm=lambda k: "ab"[k // 6], Charge=lambda k: "uv"[k // 6])
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: rows)
+    assert designcheck.declared(world.id) == {}
+    caution = agentsteps._caution(world.id, {"by": "arm"})  # noqa: SLF001
+    assert caution and "Charge" in caution
+    profile.of(world.id)
+    profile.correct(world.id, "design", {"unit": "MRN", "batches": []})
+    assert designcheck.declared(world.id) == {"unit": "MRN", "batches": []}
+    assert agentsteps._caution(world.id, {"by": "arm"}) is None  # noqa: SLF001
+    assert {w["id"] for w in designcheck.of(world.id) if w["level"] == "high"} == {"few_patients"}

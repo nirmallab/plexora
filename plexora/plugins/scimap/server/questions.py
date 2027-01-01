@@ -832,6 +832,10 @@ def _verdicts(notebook_id, book, cells) -> dict:
 
     for hid, said in rules.settle(judged, short=short, turned=turned).items():
         out[hid] = {k: v for k, v in said.items() if k not in ("question", "populations", "supposed")}
+        if said["status"] in ("supported", "against") and not said.get("short"):
+            shared = _shared(notebook_id, book["hypotheses"][hid]["test"], said["row"])
+            if shared:
+                out[hid]["shared"] = shared
     return out
 
 
@@ -882,21 +886,48 @@ def _described(found, names) -> str:
 
 def _patients(notebook_id, declared, row) -> dict | None:
     """`{group: patients}` when a test between groups counted images though the data say which patient each came
-    from, several to a patient; else None."""
-    from plexora.plugins.scimap.server import store, tools
+    from, several to a patient; else None. The patient is the column a person named (the study's profile), else one
+    named like a patient."""
+    from plexora.plugins.scimap.server import designcheck, store, tools
 
     by = _groups_by(declared)
     if not by or row.get("unit") != "image" or not row.get("against"):
         return None
     held = [r for r in tools._sample_rows(store.load(notebook_id)).values() if r and r.get(by)]  # noqa: SLF001
-    unit = next((c for c in (held[0] if held else ()) if c != by and tools._UNIT_NAME.search(str(c))  # noqa: SLF001
-                 and 0 < len({r.get(c) for r in held}) < len(held)), None)
+
+    def several(c):
+        return 0 < len({r.get(c) for r in held}) < len(held)
+
+    said = designcheck.declared(notebook_id).get("unit")
+    unit = str(said) if said and str(said) != by and held and said in held[0] and several(said) else None
+    if unit is None:
+        unit = next((c for c in (held[0] if held else ()) if c != by and tools._UNIT_NAME.search(str(c))  # noqa: SLF001
+                     and several(c)), None)
     if unit is None:
         return None
     out: dict = {}
     for r in held:
         out.setdefault(str(r[by]), set()).add(str(r.get(unit)))
     return {g: len(v) for g, v in out.items()}
+
+
+def _shared(notebook_id, declared, row) -> str | None:
+    """What the images of each group share, where a test counted images and no patient was found by what a person
+    said or by a column's name: a count, whatever the column is called. It holds nothing down."""
+    from plexora.plugins.scimap.server import designcheck, store, tools
+
+    by = _groups_by(declared)
+    if not by or row.get("unit") != "image" or not row.get("against"):
+        return None
+    try:
+        found = designcheck.nested(tools._sample_rows(store.load(notebook_id)), by)  # noqa: SLF001
+    except Exception:  # noqa: BLE001 -- judged without it
+        return None
+    if not found:
+        return None
+    column, values, images = found[0]
+    return (f"Images were counted as separate samples: {images} images share {values} values of {column}, each inside "
+            f"one {by} group.")
 
 
 def _lined_up(notebook_id, declared) -> list | None:
@@ -967,6 +998,8 @@ def _said(h, v) -> str:
         line += " It was seen before the test was declared, so it counts as an observation."
     elif v.get("short") and status != "outdated":
         line += " " + v["short"][1]
+    elif v.get("shared"):
+        line += " " + v["shared"]
     elif status == "too_few":
         line += " No test ran: a group has fewer than three samples."
     elif status == "outdated":
