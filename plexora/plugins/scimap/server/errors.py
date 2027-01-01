@@ -75,6 +75,21 @@ _NO_FILE = re.compile(r"no such file|unable to (synchronously )?open file|file s
                       r"is not a valid|permission denied", re.I)
 
 
+#: SCIMAP Pro refusing to hold sample columns equal (`covariates` of a comparison or an association with outcome).
+_HELD = re.compile(r"held equal|Adjusting for|covariate")
+_HELD_WORDS = (("`covariates`", "Columns adjusted for"), ("covariates", "columns"), ("covariate", "column"),
+               ("model term(s)", "model terms"), ("sample(s)", "samples"), ("the response's", "the outcome's"),
+               ("the response itself", "the outcome itself"), ("the arms", "the groups"))
+
+
+def held_words(text) -> str:
+    """SCIMAP Pro's refusal to adjust for a column, in the page's words: columns and the outcome, not covariates and
+    the response."""
+    for theirs, ours in _HELD_WORDS:
+        text = text.replace(theirs, ours)
+    return text
+
+
 def _first_line(exc) -> str:
     text = str(exc.args[0]) if isinstance(exc, KeyError) and exc.args else str(exc)
     text = text.strip() or type(exc).__name__
@@ -187,6 +202,8 @@ def translate(exc: BaseException, *, log=True) -> RunError:
         return with_title(RunError(
             "invalid_input", "No cell meets this filter. Change a condition or take one out.",
             {"reason": "no_cells", "raised": text}))
+    if isinstance(exc, ValueError) and _HELD.search(text):
+        return with_title(RunError("invalid_input", held_words(text), {"reason": "cannot_adjust", "raised": text}))
     if isinstance(exc, (KeyError, ValueError, TypeError, IndexError)):
         return with_title(RunError("invalid_input", text, {}))
 

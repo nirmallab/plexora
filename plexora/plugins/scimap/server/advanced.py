@@ -55,7 +55,7 @@ FIELD_ARGS = {
                 "layer": "layer", "minReplicates": None},
     "association": {"response": "outcome", "features": "source", "responder": "responder",
                     "replicateBy": "replicate", "label": "label", "minReplicates": None, "minPerArm": None,
-                    "layer": "layer"},
+                    "layer": "layer", "covariates": "adjust"},
     "survival": {"time": "time", "event": "event", "feature": "source", "replicateBy": "replicate",
                  "label": "label", "layer": "layer", "covariates": "adjust", "hazardPer": None, "clinical": None,
                  "method": None, "reference": None, "minReplicates": None},

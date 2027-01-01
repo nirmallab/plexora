@@ -46,7 +46,8 @@ def separation(c, groups, more="higher") -> dict:
     rows = {named.get(n, n): next(iter(by.items()), (None, None)) for n, by in (tests.get("rows") or {}).items()}
     left, words = tests.get("baseline") or "the other", tests.get("words") or {}
     right = next((g for g, _ in rows.values() if g), None) or next((g for g in groups if g != left), "the outcome")
-    return {"kind": "separation", "left": words.get(left, left), "right": words.get(right, right), "more": more, "tests": {n: p for n, (_, p) in rows.items()}}
+    return {"kind": "separation", "left": words.get(left, left), "right": words.get(right, right), "more": more, "tests": {n: p for n, (_, p) in rows.items()},
+            "adjusted": [str(c) for c in tests.get("adjusted") or ()]}
 
 
 def per_words(kwargs, what) -> str:
@@ -70,7 +71,9 @@ def _number(value) -> float | None:
 def _axis_words(said) -> str:
     if said["kind"] == "separation":
         left, right = (comparefigs.short(said[side], 24) for side in ("left", "right"))
-        return f"← {said['more']} in {left}    Separation (0.5 is chance)    {said['more']} in {right} →"
+        # Samples held alike in some columns: the p beside each row is the adjusted test's, the separation is not.
+        plain = ", not adjusted" if said.get("adjusted") else ""
+        return f"← {said['more']} in {left}    Separation{plain} (0.5 is chance)    {said['more']} in {right} →"
     return f"← less risk    Hazard ratio{said.get('per') or ''}    more risk →"
 
 
@@ -139,8 +142,9 @@ def _hover_separation(trace, said) -> None:
     for name, v in zip(names, figures._decode(trace.get("x"))):  # noqa: SLF001
         v, p = _number(v), said["tests"].get(name)
         side = "" if v is None or v == 0.5 else f"<br>{said['more'].capitalize()} in {said['right' if v > 0.5 else 'left']}"
-        text.append("" if v is None else f"Separation {max(v, 1 - v):.2f}{side}"
-                    + (f"<br>{comparefigs.p_label(p)}" if p is not None else ""))
+        held = said.get("adjusted") or []
+        text.append("" if v is None else f"Separation {max(v, 1 - v):.2f}{', not adjusted' if held else ''}{side}"
+                    + (f"<br>{comparefigs.p_label(p)}{', adjusted for ' + ', '.join(held) if held else ''}" if p is not None else ""))
     trace["text"], trace["hovertemplate"] = text, "%{y}<br>%{text}<extra></extra>"
 
 

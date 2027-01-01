@@ -1555,7 +1555,7 @@ def _between(notebook_id, tool, params, between) -> tuple:
         if between.get("test") not in (None, _AUTO, tool):
             _refuse(f"{registry.record(tool)['name']} is the test itself, so `test` {between['test']!r} is not one of its "
                     "settings: leave it out, or name another analysis as `tool`.")
-        fields = {f["name"] for f in tools.TOOLS[tool]["fields"]}
+        fields = {f["name"] for f in tools.TOOLS[tool]["fields"] if tools._taken(f)}  # noqa: SLF001
         own = _one_value(tool, {(_GROUPS_IN[tool] if k == "by" else k): v for k, v in between.items()
                                 if k != "test" and (k != "replicate" or k in fields)})
         _checked(tool, own)
@@ -1629,7 +1629,7 @@ def _comparison(notebook_id, cell_id, tool, between) -> tuple:
     params = {k: known.get(v, v) if isinstance(v, str) else v for k, v in said["params"].items()}
     if tool == functionstep.TOOL and test == "compare":
         params = _of_function(notebook_id, cell, eff)
-    fields = {f["name"] for f in tools.TOOLS[test]["fields"]}
+    fields = {f["name"] for f in tools.TOOLS[test]["fields"] if tools._taken(f)}  # noqa: SLF001
     params = {**{k: v for k, v in params.items() if k in fields}, **given}
     column = params.get(_GROUPS_IN.get(test))
     if tool == "expression" and between.get("each") and test == "compare":
@@ -2584,7 +2584,8 @@ def placed_right(tool, given) -> dict:
     from plexora.plugins.scimap.server import tools
 
     params = dict(given.get("params") or {})
-    fields = {f["name"] for f in (tools.TOOLS.get(tool) or {}).get("fields") or []}
+    # Only what the installed SCIMAP Pro takes: a setting it does not have is refused by name, as before it existed.
+    fields = {f["name"] for f in (tools.TOOLS.get(tool) or {}).get("fields") or [] if tools._taken(f)}  # noqa: SLF001
     moved = {k: params.pop(k) for k in _BESIDE if k in params and k not in fields and given.get(k) is None}
     column = _GROUPS_IN.get(tool)
     if column and given.get("notebook_id") and not params.get(column):

@@ -698,7 +698,8 @@ def tested_rows(tool, body) -> list:
         of = str(r[at["group"]]) if "group" in at and r[at["group"]] else next(
             (g for g in groups if g != contract.get("reference")), None)
         if value("effect") is not None:
-            row.update(effect=value("effect"), lo=value("lo"), hi=value("hi"), of=of, against=contract.get("reference"),
+            row.update(effect=value("effect"), lo=value("lo"), hi=value("hi"),
+                       of=contract.get("responder") or of, against=contract.get("reference") or contract.get("non_responder"),
                        groups=len(groups), scale="log2" if "log2" in str(contract.get("effect") or "").lower()
                        or (body.get("spatial") or {}).get("logged") else "difference")
         elif value("points"):

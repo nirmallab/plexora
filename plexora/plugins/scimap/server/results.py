@@ -2423,7 +2423,7 @@ def outcome_tests(path, label) -> dict | None:
     from plexora.plugins.scimap.server import headlines
 
     return {"baseline": str(params.get("nonResponder") or ""), "omnibus": False, "pairs": {},
-            "words": headlines.outcome_words(params),
+            "words": headlines.outcome_words(params), "adjusted": headlines.outcome_adjusted(records, params),
             "rows": {r["feature"]: {group: _finite_num(r.get("pval_adj"))} for r in records}}
 
 
@@ -2733,6 +2733,9 @@ def association_summary(path, label, work, eff):
     responder, other = str(params.get("responder") or "responding"), str(params.get("nonResponder") or "other")
     said = headlines.outcome_words(params)
     share = what == "composition"  # medians in percent, as the plot beside them
+    held = headlines.outcome_adjusted(records, params)
+    if held:
+        return {**made, **_association_adjusted(records, params, what, pairs, hand, share, said, held, work)}
     order = sorted(records, key=lambda r: (_num(r.get("pval_adj"), 6) if _num(r.get("pval_adj"), 6) is not None
                                            else 1.0, -abs((_num(r.get("auc"), 6) or 0.5) - 0.5)))
 
@@ -2765,6 +2768,57 @@ def association_summary(path, label, work, eff):
     return {**made, "groups": [responder, other],
             "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
             "per_group": per, "table": {"columns": columns, "rows": rows}}
+
+
+def _association_adjusted(records, params, what, pairs, hand, share, said, held, work) -> dict:
+    """Association with samples alike in some columns: the adjusted difference, its interval and its p lead each row;
+    the separation and the p of the groups as they are stand beside them, named as not adjusted."""
+    from plexora.plugins.scimap.server import headlines
+
+    responder, other = str(params.get("responder") or "responding"), str(params.get("nonResponder") or "other")
+    order = sorted(records, key=lambda r: (*headlines._by_p(r), -abs(_finite_num(r.get("effect")) or 0.0)))  # noqa: SLF001
+    scale = 100 if share else 1
+
+    def told(v, places=2 if share else 4):
+        return _num(scale * v, places) if (v := _finite_num(v)) is not None else None
+
+    def named(v):
+        text = "" if v is None else str(v)
+        return text[:-2] if text.endswith(".0") else text
+    rows = [[r["feature"], named(headlines.outcome_higher(r, responder, other)), told(r.get("effect")),
+             told(r.get("ci_low")), told(r.get("ci_high"))]
+            + ([] if hand else [_num(r.get("pval_adj"), 4), _num(r.get("pval"), 4), _num(r.get("unadjusted_pval"), 4)])
+            + [_num(r.get("auc"), 2), told(r.get("medianResponder")), told(r.get("medianNonResponder")),
+               _num(r.get("nResponder"), 0), _num(r.get("nNonResponder"), 0), howtested.test_words(r.get("test"))]
+            for r in order]
+    reached = {round(100 * v) for r in records if (v := _finite_num(r.get("ci_level"))) is not None}
+    bounds = f"{reached.pop()}%" if len(reached) == 1 else "Interval" if reached else "95%"
+    yes, no = said.get(responder, responder), said.get(other, other)
+    columns = ([{"key": "feature", "label": _tested_word(what, pairs)},
+                {"key": "higher", "label": "Higher in"},
+                {"key": "effect", "label": "Adjusted difference" + (" (points)" if share else ""), "num": True},
+                {"key": "lo", "label": f"{bounds} low", "num": True}, {"key": "hi", "label": f"{bounds} high", "num": True}]
+               + ([] if hand else [{"key": "padj", "label": "Adjusted p", "num": True},
+                                   {"key": "p", "label": "p", "num": True},
+                                   {"key": "plain_p", "label": "Not adjusted: p", "num": True}])
+               + [{"key": "plain_auc", "label": f"Not adjusted: chance {yes} is higher", "num": True},
+                  {"key": "med_r", "label": f"Median{' %' if share else ''} {yes}", "num": True},
+                  {"key": "med_o", "label": f"Median{' %' if share else ''} {no}", "num": True},
+                  {"key": "n_r", "label": f"n {yes}", "num": True}, {"key": "n_o", "label": f"n {no}", "num": True},
+                  {"key": "test", "label": "Test"}])
+    n_r = params.get("nResponder")
+    per = [int(n_r), int(params["nSamples"]) - int(n_r)] if n_r is not None and params.get("nSamples") is not None \
+        else None
+    out = {"groups": [responder, other], "adjusted_for": held,
+           "experimental_unit": {"unit": params.get("unitOfReplication"), "nReplicates": params.get("nReplicates")},
+           "per_group": per, "table": {"columns": columns, "rows": rows}}
+    lacking = int(_finite_num(params.get("nNoCovariate")) or 0)
+    if lacking:
+        sample = headlines._words(work).get("sample") or "image"  # noqa: SLF001
+        one, many = headlines._replicate_word(params.get("replicateBy"), sample)  # noqa: SLF001
+        out["notes"] = [{"text": f"{lacking} {one if lacking == 1 else many} left out: no {' or '.join(held)} is known "
+                                 f"for {'it' if lacking == 1 else 'them'}.", "kind": "caveat"}]
+    return out
 
 
 def _said_only(columns, rows) -> tuple:

@@ -1139,7 +1139,8 @@ def _stat_rows(body) -> list:
 def _association(tool_id, view_id, body, opts, entry, mode):
     """Association with outcome: the best separations, which way, on how many samples, and what p may say."""
     contract = body.get("contract") or {}
-    rows = [r for r in _stat_rows(body) if _finite(r.get("auc")) is not None]
+    held = [str(c) for c in contract.get("adjusted") or ()]
+    rows = [r for r in _stat_rows(body) if _finite(r.get("effect" if held else "auc")) is not None]
     want = _clean_pick(opts)
     if want:
         rows = [r for r in rows if str(r.get("feature")) == want] or rows
@@ -1149,6 +1150,15 @@ def _association(tool_id, view_id, body, opts, entry, mode):
     name = _labels_namer(tool_id, body)
     for r in rows[:2]:
         higher = str(r.get("higher") or "")
+        if held:
+            higher = (contract.get("group_words") or {}).get(higher, higher)
+            lo, hi = _finite(r.get("lo")), _finite(r.get("hi"))
+            text = (f"{_cap(name(r['feature']))}: no difference between the outcomes" if higher in ("", "neither") else
+                    f"{_cap(name(r['feature']))} is higher in {higher}") + f", adjusted for {headlines._and(held)}"  # noqa: SLF001
+            text += f": difference {r['effect']:g}" + (f" ({lo:g} to {hi:g})" if lo is not None and hi is not None else "") + "."
+            facts.append(_fact(text, tip="The difference between two samples alike in what was adjusted for (a linear model).",
+                               group=str(r["feature"])))
+            continue
         if higher in ("", "neither"):
             text = f"{_cap(name(r['feature']))}: the same median in both outcomes."
         else:
@@ -1174,14 +1184,14 @@ def _association(tool_id, view_id, body, opts, entry, mode):
         floor = _finite(contract.get("min_p"))
         p = _fact("With groups this small no p can go below 0.05"
                   + (f" (the smallest possible is {floor:.2g})" if floor is not None else "")
-                  + ": read the separations, not the p-values.")
+                  + f": read the {'differences' if held else 'separations'}, not the p-values.")
     elif contract.get("passing"):
         p = _fact(_passes(contract["passing"], contract.get("n_tests") or 0))
     else:
         p = _fact(f"{_passes(0, contract.get('n_tests') or len(rows))} an adjusted p below 0.05; that does not "
                   "show they do not matter.")
     lead = rows[0] if rows else None
-    could = _could(f"{_cap(name(lead['feature']))} may track the outcome; on a small cohort a separation this size is often "
+    could = _could(f"{_cap(name(lead['feature']))} may track the outcome; on a small cohort a {'difference' if held else 'separation'} this size is often "
                    "chance, so confirm it in new samples.", group=str(lead["feature"])) if lead else None
     return _fit(facts, [p, unit], could)
 

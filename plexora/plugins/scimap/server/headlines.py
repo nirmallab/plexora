@@ -893,14 +893,21 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
     other = str(params.get("nonResponder") or "")
     replicate = str(params.get("unitOfReplication") or params.get("replicateBy") or "")
     one, many = _replicate_word(replicate, sample_word)
-    usable = [r for r in rows if _finite(r.get("auc")) is not None]
-    ranked = sorted(usable, key=lambda r: (*_by_p(r), -abs((_finite(r.get("auc")) or 0.5) - 0.5)))
+    # Samples alike in some columns (`covariates`): the test, its p and its difference are the adjusted ones, and the
+    # separation beside them is of the groups as they are, so it is not what the line reports.
+    held = outcome_adjusted(rows, params)
+    if held:
+        usable = [r for r in rows if _finite(r.get("effect")) is not None]
+        ranked = sorted(usable, key=lambda r: (*_by_p(r), -abs(_finite(r.get("effect")) or 0.0)))
+    else:
+        usable = [r for r in rows if _finite(r.get("auc")) is not None]
+        ranked = sorted(usable, key=lambda r: (*_by_p(r), -abs((_finite(r.get("auc")) or 0.5) - 0.5)))
     n_r, n_o = params.get("nResponder"), None
     if n_r is not None and params.get("nSamples") is not None:
         n_o = int(params["nSamples"]) - int(n_r)
     # SCIMAP Pro 0.1.35 records whether these groups can reach p < alpha at all (`canReachAlpha`, `minP`).
     g = gate(params, n_per_group=min(int(n_r), int(n_o)) if n_o is not None else None, unit_word=one, hand=hand)
-    contract = {"effect": "separation", "responder": responder, "non_responder": other, "n_tests": len(rows),
+    contract = {"effect": "adjusted difference" if held else "separation", "responder": responder, "non_responder": other, "n_tests": len(rows),
                 "p_read": not hand, "describes": bool(hand) or not g["can_reach_alpha"], "drawn_by_hand": bool(hand),
                 "alpha": ALPHA, "can_reach_alpha": g["can_reach_alpha"], "min_p": g["min_p"],
                 "per_group": [int(n_r), int(n_o)] if n_o is not None else [], "groups": [responder, other]}
@@ -911,12 +918,14 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
         contract["group_words"] = said
     if pairs:
         contract["more"] = more
+    if held:
+        contract["adjusted"] = held
     if not ranked:
-        return {"headline": {"strong": f"No separation measured for {len(rows)} {noun}", "rest": "."},
-                "contract": contract}
+        return {"headline": {"strong": f"No {'difference' if held else 'separation'} measured for {len(rows)} {noun}",
+                             "rest": "."}, "contract": contract}
     lead = ranked[0]
-    higher = str(lead.get("higherIn") or "")
-    auc, lo, hi = separation(lead, responder)
+    higher = outcome_higher(lead, responder, other) if held else str(lead.get("higherIn") or "")
+    auc, lo, hi = (None, None, None) if held else separation(lead, responder)
     name = feature_name(lead.get("feature"), column)
     higher = said.get(higher, higher)
     if higher in ("", "neither", "nan"):
@@ -928,6 +937,19 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
     else:
         strong = f"Higher share of {name} in {higher}"
     extra = []
+    if held:
+        d, low, high = _finite(lead.get("effect")), _finite(lead.get("ci_low")), _finite(lead.get("ci_high"))
+        if d is not None and d < 0 and low is not None and high is not None:
+            low, high = -high, -low    # told from the side of the group it is higher in
+        points = (lambda v: f"{100 * v:.1f}") if share else (lambda v: f"{v:.3g}")
+        level = round(100 * (_finite(lead.get("ci_level")) or 0.95))
+        if d is not None:
+            extra.append(f"difference {points(abs(d))}{' points' if share else ''}"
+                         + (f", {level}% interval {points(low)} to {points(high)}" if low is not None and high is not None
+                            else ""))
+        extra.append(f"adjusted for {_and(held)}")
+        if low is not None and high is not None and low <= 0 <= high:
+            contract["interval_reaches_chance"] = True
     a, b = _finite(lead.get("medianResponder")), _finite(lead.get("medianNonResponder"))
     if a is not None and b is not None:
         extra.append(f"median {_share(a) if share else f'{a:.3g}'} vs {_share(b) if share else f'{b:.3g}'}"
@@ -942,6 +964,9 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
     p_adj = _finite(lead.get("pval_adj"))
     if p_adj is not None and not hand:
         extra.append(f"adjusted p {p_text(p_adj)}")
+        was = _finite(lead.get("unadjusted_pval")) if held else None
+        if was is not None and g["can_reach_alpha"]:
+            extra.append(f"p {p_text(was)} without adjusting")
     rest = f" ({'; '.join(extra)})." if extra else "."
     if hand:
         rest += " " + HAND_NOTE
@@ -960,7 +985,22 @@ def association(rows, params, *, column=None, what="composition", pairs=None, ha
     if lo is not None and hi is not None and lo <= 0.5 <= hi:
         rest += " Its interval reaches 0.5: with this many samples the separation could be chance."
         contract["interval_reaches_chance"] = True
+    elif held and contract.get("interval_reaches_chance"):
+        rest += " Its interval reaches 0: with this many samples the difference could be chance."
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract}
+
+
+def outcome_adjusted(rows, params) -> list:
+    """The sample columns an Association result held equal, `[]` for the plain test (SCIMAP Pro's `covariates`)."""
+    named = (params or {}).get("covariates")
+    named = [str(c) for c in (named if named is not None else [])]
+    return named if named and any(str(r.get("effectType") or "") == "adjustedDifference" for r in rows) else []
+
+
+def outcome_higher(row, responder, other) -> str:
+    """The outcome an adjusted row is higher in: the sign of its adjusted difference, not of the medians as observed."""
+    d = _finite(row.get("effect"))
+    return "neither" if not d else str(responder) if d > 0 else str(other)
 
 
 def _none_leads(first, lead, extra, rows, noun) -> tuple:
@@ -3511,7 +3551,7 @@ __all__ = ["ALPHA", "untested", "COUNT_FLOOR", "LABEL_SHUFFLE", "SHUFFLE_SAID", 
            "compare", "compare_described", "composition", "feature_name", "floored", "rank_compare", "step_words", "survival", "survival_groups",
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",
-           "region_expression", "svg", "text", "times", "unit_line", "NO_P", "proximity", "polarization", "polarization_measured", "POLAR_UNIT", "POLAR_UNIT_ACROSS", "polar_alike",
+           "region_expression", "svg", "text", "times", "unit_line", "NO_P", "proximity", "polarization", "polarization_measured", "POLAR_UNIT", "POLAR_UNIT_ACROSS", "polar_alike", "outcome_adjusted", "outcome_higher",
            "POLAR_COLOR_NOTE", "polar_interface", "aggregates",
            "hotspots", "gradient_rank", "gradients", "trend_rank", "trends", "boundary", "mixed_model", "fold_change", "MIXED_FITTED",
            "DISTANCE_MIN_CELLS", "sparse_targets_note"]

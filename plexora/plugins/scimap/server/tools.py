@@ -539,6 +539,10 @@ TOOLS = {
                    _f("responder", "Responding group", "text", None, optional=True, group="advanced",
                       help="The outcome value that counts as responding, which sets which way higher reads. "
                            "Several, with commas (CR, PR), are pooled. Empty: the second value in sorted order."),
+                   _f("adjust", "Adjusted for", "columns", None, role="covariates", group="advanced",
+                      placeholder="None", noun="columns", takes=("cl.responseAssociation", "covariates"),
+                      help="Compares samples alike in these columns, such as age or stage. Numbers are read as a "
+                           "scale, words as groups."),
                    _f("label", "Result name", "label", None)],
     },
     "survival": {
@@ -5901,8 +5905,30 @@ def _association(p, roles, work, document, source, label, image, inputs):
     responder = (responding[0] if len(responding) == 1 else responding) if responding else None
     kwargs = {"response": outcome, "features": features, "responder": responder, "replicateBy": replicate,
               "minReplicates": MIN_OUTCOME, "minPerArm": MIN_PER_ARM, "label": label, **matrix}
+    adjust = _outcome_adjusted(p, roles, work, (outcome, replicate))
+    if adjust:
+        kwargs["covariates"] = adjust
+        inputs.update({f"adjust_{i + 1}": column for i, column in enumerate(adjust)})
+        display = {**display, "adjust": adjust}
     inputs.update(outcome=outcome, replicate=replicate)
     return kwargs, inputs, {**display, "groups": arms}, made
+
+
+def _outcome_adjusted(p, roles, work, used) -> list:
+    """The sample columns Association with outcome holds equal (`covariates`), checked as Compare groups' are."""
+    asked = p.get("adjust") or []
+    chosen = list(dict.fromkeys(str(c) for c in ([asked] if isinstance(asked, str) else asked) if str(c).strip()))
+    if not chosen:
+        return []
+    if not install_has("cl.responseAssociation", "covariates"):
+        raise ValueError("Adjusted for needs a newer SCIMAP Pro (cl.responseAssociation covariates).")
+    found = columns_for("covariates", roles, work)
+    for column in chosen:
+        if column not in found:
+            raise ValueError(gone(column, "covariates", work))
+        if column in used:
+            raise ValueError(f"Adjusted for needs another column than {column}, which this step reads already.")
+    return chosen
 
 
 def _survival(p, roles, work, document, source, label, image, inputs):
@@ -6752,6 +6778,8 @@ def chips(tool_id, eff, work, ran=None) -> list:
         out += [f"Outcome {k.get('response')}", what, _once(k.get("replicateBy"), work)]
         if k.get("responder"):
             out.append(f"Responding: {k['responder']}")
+        if k.get("covariates"):
+            out.append("Adjusted for " + ", ".join(str(c) for c in k["covariates"]))
     elif tool_id == "survival":
         inputs = eff.get("inputs") or {}
         what = _tested_chip(eff, k.get("feature"))
