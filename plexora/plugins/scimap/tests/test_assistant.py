@@ -503,6 +503,9 @@ def test_the_way_from_a_question_to_rois_is_in_view(world):
 
     said = "\n".join(b["text"] for b in assistant.prefix(""))
     assert "what the person should end up with" in said and "ROIs are ROIs in the viewer" in said
+    # How it works names no method, marker or way data goes wrong: those are for it to find (owner, 2026-12-31).
+    how = "\n".join(assistant.WORK).casefold()
+    assert not [w for w in ("batch", "cluster", "ki67", "cd3", "stain", "transcript", "confound", "p value") if w in how]
     if "outline" in tools.TOOLS:
         assert "scimap_draw_rois" in said and "\noutline: " in said
 
@@ -512,7 +515,7 @@ def test_what_goes_with_every_call_stays_short(world):
     from spatialagents.tools import one_line
 
     said = assistant.prefix("")
-    assert sum(len(b["text"]) for b in said) < 21_000
+    assert sum(len(b["text"]) for b in said) < 20_500
     # A line of the catalog is shown whole: cut at a full stop or a semicolon, half of what a tool does would be lost.
     assert all(one_line(words) == words for words in assistant.IN_SHORT.values())
     from plexora.agent import registry

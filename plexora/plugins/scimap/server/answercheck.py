@@ -1,6 +1,6 @@
 """An answer held against the steps it cites, by code, after it is written.
 
-    check(notebook_id, text)   `{"sentences": [{text, kind, steps}], "doubts": [{text, rule, why, outcome}]}`
+    check(notebook_id, text)   `{"sentences": [{text, kind, steps}], "doubts": [{text, rule, why, outcome}], "reach": [...]}`
     given(notebook_id, *what)  what the writer was told in the conversation: a number in it is never taken for made up
 
 This is an auditor of evidence, not a judge of science (owner, 2026-12-31). A sentence nothing is said of is held by what
@@ -23,21 +23,19 @@ Each sentence is one of the kinds the page tells apart:
 and None for a sentence that states nothing (a next step, a question). What is doubted:
 
     number      a number nothing the writer was given holds, or that is in a step far from the one cited
-    comparison  groups of samples compared on a step that did not test between samples
     statistic   significance claimed on a step with no test, or with too few samples for one
-    cause       a cause stated as a result
     direction   a difference told the wrong way round
     overstated  a claim said to hold that the page shows does not (yet)
-    verdict     a claim said not to hold that the page shows as holding: the writer may have a reason
-    warning     a claim told without what holds it down on the page (labels in doubt, groups that are batches)
 
-What a claim may be taken to mean, what confounds it and what to run next are the writer's to judge.
+Everything else about an answer is a judgment: whether it says more, or less, than its evidence carries, what confounds it,
+what a limit in the record does to it, what to run next. Words cannot be matched for that. It is the writer's, and a second
+scientist's who reads the draft (review.py). All this module does for it is `reach`: the steps under a sentence that compares
+samples without a test between them or names a cause, so that such a draft is read.
 
 A doubt is worded for whoever wrote the sentence: the assistant is told before its next message
 (`assistant._catch_up`). The rules for numbers and words are SCIMAP Pro's (`ai/_mcp/_claims.py`), read here from a
 notebook's steps instead of a session's runs. When in doubt about the doubt, nothing is said: a wrong alarm costs
-more trust than a missed one. An answer that states its own limit ("each stage is one patient") has said what the
-comparison rule would.
+more trust than a missed one.
 """
 
 from __future__ import annotations
@@ -63,10 +61,6 @@ _ASSUMED = re.compile(r"\b(assum\w+|I (?:took|treated|counted|used) .{1,60} as|t
                       re.I)
 _NEXT = re.compile(r"\b(would (?:settle|show|tell|need|help|answer)|next step|to settle|worth (?:testing|checking)|"
                    r"should be)\b", re.I)
-#: The writer's own limit on a claim about groups.
-_LIMIT = re.compile(r"\b(too few|only (?:one|two|\d+) \w+|(?:one|single|a single) (?:patient|image|sample|donor|mouse)|"
-                    r"trend|not tested|no test|cannot (?:tell|say|be)|can't (?:tell|say|be)|not significant|describes? (?:these|only)|"
-                    r"may be that patient|by chance alone)\b", re.I)
 _ROUGH = re.compile(r"(?:\b(?:about|around|roughly|nearly|almost|approximately|some|close to)|[~\u2248])\s*$", re.I)
 _BOUND = re.compile(r"\b(?:under|over|below|above|at least|at most|up to|more than|less than|fewer than|greater than)\s*$", re.I)
 #: What makes a number a ratio the writer may have worked out: "4 times", "40% fewer".
@@ -323,9 +317,8 @@ def check(notebook_id, text, facts=None) -> dict:
     known = sorted({*_sorted(told), *_GIVEN.get(notebook_id, ())})
     parts = sentences(text)
     everywhere = list(dict.fromkeys(n for p in parts for n in cited(p)))
-    limited = bool(_LIMIT.search(str(text or "")))
     terms = _terms(notebook_id, document)
-    out, doubts = [], []
+    out, doubts, reach = [], [], []
     for sentence in parts:
         own = cited(sentence)
         steps = [s for n in own if (s := step(n))]
@@ -364,22 +357,18 @@ def check(notebook_id, text, facts=None) -> dict:
                                "it ran. Say it as a description." if script else "It speaks of significance, and " + (
                                    "too few samples stand behind that step for a test." if few else
                                    "the step behind it tested nothing."))
-        elif not limited and _compares(_CITE.sub("", sentence), terms) and not any(s.between for s in behind):
-            doubt("comparison", "It compares groups of samples, and no step it cites tested that between samples. Say how "
-                                "many patients stand behind it, or run the comparison.")
-        if _claims.isCausal(sentence) and not limited and not re.search(r"\bbecause\b", sentence, re.I):
-            doubt("cause", "It says why, and a step measures only what. Say it as your reading.")
+        if _claims.isCausal(sentence) or _compares(_CITE.sub("", sentence), terms) and not any(s.between for s in behind):
+            reach += [s.number for s in behind]
     # An answer that cites no step is held to the steps of the claims it may speak of.
     told_of = {s["cell_id"] for h in claims for s in h.get("steps") or ()}
     said_of = everywhere or [n for n, c in cells.items() if c["id"] in told_of]
     near = [s for n in dict.fromkeys(m for n in said_of for m in (n, *beside.get(n, ()))) if (s := step(n))]
     tested = _tested(near)
     doubts += _directions(parts, tested)
-    doubts += _verdicts(claims, parts, {n for _, rows in tested for r in rows for n in _parts(r["label"])})
-    doubts += _warnings(claims, text, {s.id for s in near})
+    doubts += _overstated(claims, parts, {n for _, rows in tested for r in rows for n in _parts(r["label"])})
     for d in doubts:
         d["outcome"] = "contradicted" if d["rule"] in CONTRADICTED else "unresolved"
-    return {"sentences": out, "doubts": sorted(doubts, key=lambda d: d["outcome"])}
+    return {"sentences": out, "doubts": sorted(doubts, key=lambda d: d["outcome"]), "reach": list(dict.fromkeys(reach))}
 
 
 def given(notebook_id, *what) -> None:
@@ -491,8 +480,9 @@ def _tested(steps) -> list:
     return out
 
 
-def _verdicts(claims, parts, known=()) -> list:
-    """A sentence about a claim the page shows a word for, that says otherwise: the answer agrees with the page. A
+def _overstated(claims, parts, known=()) -> list:
+    """A sentence that says a claim holds where the page, and so the numbers, say it does not (yet). One that says less than
+    the page is a judgment: the writer may have a reason. A
     sentence that names no claim and goes on ("It does not hold once ...") is about the one named last, and the
     opening ("Yes, but only as a trend.") about the first. `known`: everything the steps' rows name, so that a sentence
     about another pair is not taken for the claim's."""
@@ -517,14 +507,9 @@ def _verdicts(claims, parts, known=()) -> list:
         if not named or len({h["shown"] in _UP for h in named}) > 1:
             continue
         h = named[0]
-        if h["shown"] in _UP and _HOLDS_NOT.search(plain):
-            why = (f"The page shows \u201c{h['word']}\u201d for \u201c{h['text']}\u201d, and this says it does not hold. A test written down "
-                   "before it ran is read by its own p value, not the table's adjusted one.")
-        elif h["shown"] in _DOWN and _HOLDS.search(plain) and not _HOLDS_NOT.search(plain):
-            why = f"The page shows \u201c{h['word']}\u201d for \u201c{h['text']}\u201d, and this says it holds. {h.get('said') or ''}".strip()
-        else:
-            continue
-        out.append({"text": plain[:300], "rule": "verdict" if h["shown"] in _UP else "overstated", "why": why})
+        if h["shown"] in _DOWN and _HOLDS.search(plain) and not _HOLDS_NOT.search(plain):
+            out.append({"text": plain[:300], "rule": "overstated", "why": (
+                f"The page shows \u201c{h['word']}\u201d for \u201c{h['text']}\u201d, and this says it holds. {h.get('said') or ''}").strip()})
     return out
 
 
@@ -564,30 +549,6 @@ def _directions(parts, tested) -> list:
                 out.append({"text": plain[:300], "rule": "direction", "why": (
                     f"It is the other way round: {r['label']} is {'farther' if far else 'higher'} in {up} than in {down}.")})
                 break
-    return out
-
-
-#: An answer that tells of doubtful labels or gates, and one that tells of groups that cannot be told from batches.
-_TELLS_LABELS = re.compile(r"look(?:s|ed|ing)? (?:more )?like|mis-?(?:label|nam|assign|classif)\w*|swapped|in doubt|doubtful|unreliable|"
-                           r"(?:label|name|gate|cell type)s?\b[^.]{0,40}\b(?:wrong|off|uncertain|unsure|questionable|too (?:low|high))|"
-                           r"(?:wrong|uncertain|questionable)(?:ly)? (?:label|name|gate)\w*", re.I)
-_TELLS_DESIGN = re.compile(r"\bbatch(?:es)?\b|confounded|(?:can(?:no|'|\u2019)?t|nothing in this data can) (?:be )?(?:tell|told|separate)", re.I)
-
-
-def _warnings(claims, text, cells) -> list:
-    """A claim told without what the page holds against it. Asked of the claims whose steps the answer cites."""
-    plain, out = _plain(str(text or "")), []
-    for h in claims:
-        if not cells & {s["cell_id"] for s in h.get("steps") or ()} or not _names_all(plain.casefold(), h["test"]["row"][:1]):
-            continue
-        against = [o["text"].removeprefix("Second look: ") for o in h["objections"] if o.get("doubt") and o["state"] == "open"]
-        if h.get("design") and not _TELLS_DESIGN.search(plain):
-            why = h["design"]
-        elif against and not _TELLS_LABELS.search(plain):
-            why = " ".join(filter(None, (*against[:2], h.get("without"))))
-        else:
-            continue
-        out.append({"text": h["text"][:300], "rule": "warning", "why": f"The answer leaves out what stands against this: {why}"})
     return out
 
 

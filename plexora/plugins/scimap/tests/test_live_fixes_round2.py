@@ -151,18 +151,20 @@ KNOWN = {"CD8 T cell", "CD4 T cell", "Epithelial"}
 
 
 @pytest.mark.parametrize("parts, n", [
-    (["Yes, probably, but only as a trend.", "CD8 T cells sit closer to epithelial cells in treated patients."], 1),
-    (["CD8 T cells sit closer to epithelial cells.", "It doesn't hold once all 109 pairs are counted (adjusted p 0.16)."], 1),
-    (["CD8 T cells sit closer to epithelial cells.", "CD8 T cells also sit farther from CD4 T cells, which is a trend."], 0),
-    (["CD8 T cells sit closer to epithelial cells.", "CD4 T cells do too.", "This does not survive correction."], 0)])
-def test_the_verdict_check_follows_what_a_sentence_is_about(parts, n):
-    assert len(answercheck._verdicts([CLAIM], parts, KNOWN)) == n  # noqa: SLF001
+    (["Yes, this is confirmed.", "CD8 T cells sit closer to epithelial cells in treated patients."], 1),
+    (["CD8 T cells sit closer to epithelial cells.", "It is significant across patients."], 1),
+    (["CD8 T cells sit closer to epithelial cells.", "CD8 T cells also sit farther from CD4 T cells, which is significant."], 0),
+    (["CD8 T cells sit closer to epithelial cells.", "CD4 T cells do too.", "This is significant."], 0)])
+def test_what_a_sentence_is_about_decides_which_claim_it_overstates(parts, n):
+    weak = {**CLAIM, "shown": "weak", "word": "Weak"}
+    assert len(answercheck._overstated([weak], parts, KNOWN)) == n  # noqa: SLF001
+    assert not answercheck._overstated([CLAIM], parts, KNOWN), "the page says it holds"  # noqa: SLF001
 
 
 @pytest.mark.parametrize("said", ["So the answer holds either way.", "That holds in both groups.", "The difference isn't significant."])
 def test_words_that_only_sound_like_a_claim_holding_are_left_alone(said):
     weak = {**CLAIM, "shown": "too_little", "word": "Too little data"}
-    assert not answercheck._verdicts([weak], ["CD8 T cells are as far from epithelial cells.", said], KNOWN)  # noqa: SLF001
+    assert not answercheck._overstated([weak], ["CD8 T cells are as far from epithelial cells.", said], KNOWN)  # noqa: SLF001
 
 
 ROWS = [(["control", "treated"], [{"label": "CD8 T cell to CD4 T cell", "effect": 1.21, "of": "treated"},
@@ -182,22 +184,14 @@ def test_a_difference_told_the_wrong_way_round_is_sent_back(said, wrong):
     assert not wrong or "farther in treated than in control" in found[0]["why"]
 
 
-def test_an_answer_says_what_the_page_holds_against_its_claim(world, monkeypatch):  # noqa: F811
-    """Live run, wrong_labels: three open objections on the page and none in the answer."""
-    _look(monkeypatch, _doubt(""))
-    held, out = _supported(world.id)
-    held.ended(out)
-    bare = "Responders have fewer macrophages, but the evidence is weak [step 2]."
-    assert "warning" in _rules(world.id, bare)
-    assert "warning" not in _rules(world.id, bare + " Many of them look like tumor cells, so this may shift.")
-
-
 def test_the_note_that_sends_an_answer_back_keeps_the_rest_of_it(world, monkeypatch):  # noqa: F811
     from plexora.plugins.scimap.server import assistant
 
     monkeypatch.setattr(answercheck, "after_answer", lambda *a, **k: {"doubts": [{"text": "x is 9", "rule": "direction", "outcome": "contradicted", "why": "It is the other way round."}]})
     note = assistant._answer_problem(world.id)("x is 9")  # noqa: SLF001
-    assert "every warning" in note and "saying only what they hold" not in note and "It is the other way round." in note
+    assert "every warning" in note and "It is the other way round." in note
+    # A contradiction is looked into: the step may be the one that is wrong (owner, 2026-12-31).
+    assert "run what settles it" in note and "Run nothing new" not in note
     monkeypatch.setattr(answercheck, "after_answer", lambda *a, **k: {"doubts": [{"text": "x is 9", "rule": "number", "outcome": "unresolved", "why": "9 is not in step 2."}]})
     assert assistant._answer_problem(world.id)("x is 9") is None  # noqa: SLF001
 
@@ -267,20 +261,20 @@ def test_only_what_the_results_contradict_sends_an_answer_back(world, monkeypatc
     assert wrong.get("direction") == "contradicted"
 
 
-def test_a_claim_may_be_told_more_carefully_than_the_page_but_not_less():
+def test_a_claim_may_be_told_more_carefully_than_the_page_but_not_more_surely():
     claim = {"text": "Macrophages are higher", "test": {"row": ["Macrophage"]}, "said": "p 0.3, across 12 patients.",
              "objections": [], "steps": []}
-    weak = answercheck._verdicts([{**claim, "word": "Weak", "shown": "weak"}], ["The macrophage difference is significant."], set())  # noqa: SLF001
-    held = answercheck._verdicts([{**claim, "word": "Supported in one cohort", "shown": "one_cohort"}],  # noqa: SLF001
+    weak = answercheck._overstated([{**claim, "word": "Weak", "shown": "weak"}], ["The macrophage difference is significant."], set())  # noqa: SLF001
+    held = answercheck._overstated([{**claim, "word": "Supported in one cohort", "shown": "one_cohort"}],  # noqa: SLF001
                                  ["The macrophage difference is only a trend."], set())
     assert [d["rule"] for d in weak] == ["overstated"] and "p 0.3" in weak[0]["why"] and "overstated" in answercheck.CONTRADICTED
-    assert [d["rule"] for d in held] == ["verdict"] and "verdict" not in answercheck.CONTRADICTED
+    assert held == [], "the writer may have a reason: a second scientist weighs it"
 
 
 def test_a_sentence_about_another_cell_type_is_not_about_the_claim():
     claim = {"text": "T cells are higher", "test": {"row": ["T cell"]}, "said": "", "objections": [], "steps": [],
              "word": "Weak", "shown": "weak"}
-    told = lambda s: answercheck._verdicts([claim], [s], {"CD8 T cell", "T cell", "B cell"})  # noqa: SLF001, E731
+    told = lambda s: answercheck._overstated([claim], [s], {"CD8 T cell", "T cell", "B cell"})  # noqa: SLF001, E731
     assert not told("The CD8 T cell difference is significant.")
     assert not told("B cells are significant, unlike T cells.")
     assert told("The T cell difference is significant.")

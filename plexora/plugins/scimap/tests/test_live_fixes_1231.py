@@ -69,20 +69,6 @@ def _supported(nb):
     return held, out
 
 
-def test_the_answer_check_sends_back_a_verdict_the_page_does_not_show(world, monkeypatch):  # noqa: F811
-    """Live run, task difference: the page said "Supported in one cohort" and the answer "only a trend"."""
-    from plexora.plugins.scimap.server import answercheck
-
-    held, out = _supported(world.id)
-    told, = held.ended(out)["hypotheses"]
-    assert told["verdict"].startswith("Supported")
-    wrong = answercheck.check(world.id, "Macrophages are only a trend in responders and no longer hold after adjustment.")
-    assert [d["rule"] for d in wrong["doubts"]] == ["verdict"]
-    assert "Supported" in wrong["doubts"][0]["why"]
-    right = answercheck.check(world.id, "Macrophages are fewer in responders: supported in one cohort, across patients.")
-    assert not [d for d in right["doubts"] if d["rule"] == "verdict"]
-
-
 def test_a_doubt_about_the_labels_a_claim_rests_on_holds_its_word_down(world, monkeypatch):  # noqa: F811
     """Live run, task wrong_labels: the run noticed the labels were doubtful, and the claim stayed supported."""
     from plexora.plugins.scimap.server import secondlook

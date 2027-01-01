@@ -1,13 +1,14 @@
 """A conclusion read by a second scientist before the person sees it (`plexora.intelligence.review`), and answered by going on.
 
-    due(notebook_id, text, made)            the steps the draft concludes from, when there is a conclusion to read; else []
+    due(notebook_id, text, made, reach)     the steps the draft concludes from, when there is a conclusion to read; else []
     look(notebook_id, asked, text, ...)     one call: `{points, left_out, steps, credits}`; None when it could not be made
     keep(notebook_id, found, made)          what became of each point once the final answer is there
     open_points(notebook_id)                the ones nobody has settled, for the outline: later turns know of them
     on() / switch(notebook_id, on)          the switch
 
 What is read: an answer that rests on a step this turn made and that tested something (a hypothesis written down first, a
-comparison across samples, a script's own number). A description, a changed plot or a chat about the data is not.
+comparison across samples, a script's own number), or that says more than a test behind it (`reach`, from the answer check:
+samples compared with no test between them, a cause). A description, a changed plot or a chat about the data is not.
 
 Nothing here touches a claim, its word or the answer. The one who wrote the draft runs the checks that are named, or says why
 they do not matter. A point nobody settled stays visible, beside the answer and in the outline.
@@ -52,7 +53,7 @@ def _tested(notebook_id) -> set:
     return {s["cell_id"] for q in questions.ledger(notebook_id)["questions"] for h in q["hypotheses"] for s in h["steps"]}
 
 
-def due(notebook_id, text, made) -> list:
+def due(notebook_id, text, made, reach=()) -> list:
     """The step numbers behind a conclusion the draft draws from new evidence. `made`: the steps of this turn."""
     from plexora.plugins.scimap.server import agentsteps, answercheck, store
 
@@ -67,7 +68,7 @@ def due(notebook_id, text, made) -> list:
         cell = cells[n - 1]
         if cell["id"] not in (made or ()):
             continue
-        if cell["id"] in tested or cell.get("tool") == "python":
+        if n in reach or cell["id"] in tested or cell.get("tool") == "python":
             return behind
         try:
             if agentsteps.digest(notebook_id, cell["id"]).get("tested_between_samples"):

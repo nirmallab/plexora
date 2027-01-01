@@ -67,14 +67,21 @@ def test_a_sound_answer_is_left_alone(steps, text, kinds):
 @pytest.mark.parametrize("text, rule, words", [
     ("Tumor cells are 61.3% of cells [step {composition}].", "number", "61.3% is not in step {composition}."),
     ("B cells sit next to CD4 T cells 3.5 times as often in responders [step {shares}].", "number", "step {pairs} "),
-    ("Macrophages are lower in responders than in non-responders [step {composition}].", "comparison", "between samples"),
     ("Tumor cells are significantly the largest group [step {composition}].", "statistic", "tested nothing"),
-    ("Macrophages drive the difference in response [step {shares}].", "cause", "your reading"),
 ])
 def test_what_the_steps_do_not_hold_is_doubted(steps, text, rule, words):
     said = steps[0](text)
     assert _rules(said) == [rule], said
     assert words.format(**steps[1]) in said["doubts"][0]["why"], said
+
+
+@pytest.mark.parametrize("text, step", [
+    ("Macrophages are lower in responders than in non-responders [step {composition}].", "composition"),
+    ("Macrophages drive the difference in response [step {shares}].", "shares")])
+def test_more_than_a_test_behind_it_is_for_a_second_scientist_not_for_code(steps, text, step):
+    """Whether words go beyond their evidence is a judgment: nothing is doubted, and the draft is read (review.py)."""
+    said = steps[0](text)
+    assert said["doubts"] == [] and str(steps[1][step]) in map(str, said["reach"]), said
 
 
 def test_what_the_writer_was_told_about_the_data_needs_no_step(steps):
@@ -91,7 +98,7 @@ def test_an_answer_with_no_step_behind_it_is_not_checked_for_numbers(steps):
 def test_sentences_keep_their_citations():
     assert answercheck.sentences("**A** is up. [step 4]\n\n- B, e.g. in 2.5% of cells [steps 4 and 5]. C is not.\n| a | b |") == [
         "A is up. [step 4]", "B, e.g. in 2.5% of cells [steps 4 and 5].", "C is not."]
-    assert answercheck._cited("x [steps 4, 6-8 and 10]") == [4, 6, 7, 8, 10]  # noqa: SLF001
+    assert answercheck.cited("x [steps 4, 6-8 and 10]") == [4, 6, 7, 8, 10]
 
 
 # -- the design of the samples ---------------------------------------------------------------------
