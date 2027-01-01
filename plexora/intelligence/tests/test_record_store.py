@@ -129,8 +129,7 @@ def test_every_projection_is_replayed_and_nothing_derived_is(store):
 
 def test_importing_the_investigation_loads_no_mcp_harness_or_spatialagents():
     code = ("import sys; import plexora.intelligence.record.store, plexora.intelligence.record.propagate, "
-            "plexora.intelligence.record.planner, plexora.intelligence.record.compile, "
-            "plexora.intelligence.record.packets; "
+            "plexora.intelligence.record.compile; "
             "bad = [m for m in sys.modules if m.startswith(('scimappro.ai._mcp', 'scimappro.ai._harness', "
             "'spatialagents', 'mcp'))]; print(','.join(bad))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)

@@ -38,8 +38,7 @@ Rules this package keeps, whatever calls it:
   keep the strongest contrary evidence, never the graph.
 - Nothing here calls a model, and nothing imports `_mcp`, `_harness`,
   spatialagents or mcp at module scope: `journal` is the one module that
-  reads a `Session`, lazily. The two packets (`packets`) are built and
-  checked here and sent by the harness.
+  reads a `Session`, lazily.
 """
 
 from __future__ import annotations

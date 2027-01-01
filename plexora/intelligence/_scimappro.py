@@ -20,8 +20,6 @@ import importlib
 _WHERE = {
     "_registry": ("scimappro.catalog", "registry"),
     "_contracts": ("scimappro.catalog", "contracts"),
-    "_search": ("scimappro.catalog", "search"),
-    "_scope": ("scimappro.catalog", "scope"),
     "_lineage": ("scimappro.catalog", "lineage"),
     "_results": ("scimappro.catalog", "results"),
     "_inspect": ("scimappro.catalog", "inspect"),

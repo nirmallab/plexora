@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from plexora.intelligence.record import actions, consult, journal, planner
+from plexora.intelligence.record import actions, consult
 from plexora.intelligence.tests._cases import Rig, fake
 
 TREG = {"subject": "Treg", "object": "response", "relation": "difference", "direction": "up",
@@ -90,16 +90,6 @@ def test_an_observation_changes_nothing_that_is_supported(rig):
     actions.feedback(rig.store, "priority", "high priority", node_id=q)
     assert rig.status(claim) == before
     assert rig.store.node(q)["props"]["priority"] == "high"
-
-
-def test_without_a_region_aware_function_the_planner_says_so(rig, monkeypatch):
-    q = rig.question("Tregs")
-    claim = rig.claim("Treg cells are higher in R than NR", question=q, fields=TREG)
-    actions.feedback(rig.store, "critique", "It may be the region.", node_id=claim)
-    monkeypatch.setattr(planner, "REGION_FUNCTIONS", ())
-    monkeypatch.setattr(planner, "_regionColumn", lambda facts: None)
-    found = planner.candidates(rig.store, q, rig.facts(), journal.Probe(rig.session, rig.dataset))
-    assert "no region-aware function" in " ".join(found["notes"])
 
 
 def test_consultations_expire_and_answering_closes_them(rig):

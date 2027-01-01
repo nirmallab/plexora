@@ -384,10 +384,10 @@ def feedback(store, kind: str, text: str, *, node_id: str | None = None, consult
         elif kind == "priority" and target is not None:
             level = "low" if any(w in text.lower() for w in ("low", "later", "less")) else "high"
             tx.emit("node.updated", {"id": target["id"], "fields": {"props": {"priority": level}}})
-            effects.append(f"priority {level}: changes what is proposed first, not what is supported")
+            effects.append(f"priority {level}: kept with the node, not what is supported")
         elif kind == "preference":
             tx.emit("preference.set", {"key": f"note:{digest(text, 4)}", "value": text, "by": actor})
-            effects.append("kept as a preference; it shapes proposals, never evidence")
+            effects.append("kept as a preference, never evidence")
         elif kind == "approval" and target is not None:
             tx.emit("node.updated", {"id": target["id"], "fields": {"state": "approved"}})
             effects.append("approved")
@@ -478,8 +478,6 @@ def decide(store, node_id: str, action: str, *, fields=None, ifRevision=None, by
             tx.emit("node.updated", {"id": node["id"], "fields": {"state": "approved"}})
         elif action == "reject":
             tx.emit("node.updated", {"id": node["id"], "fields": {"state": "rejected"}})
-            if node["node_type"] == "proposal":
-                tx.emit("proposal.state", {"id": node["id"], "state": "rejected"})
         elif action == "edit":
             seeds += _edit(tx, node, fields, actor, vocabulary=vocabulary, context=context, modality=modality,
                            aliasesFor=aliasesFor)
@@ -621,7 +619,7 @@ def setQuestion(store, question_id: str, action: str, *, reason: str = "", by="u
             tx.emit("question.stopped", {"question_id": question_id, "state": chosen, "reason": reason, "by": actor})
         elif action == "reopen":
             tx.emit("node.updated", {"id": question_id, "fields": {"state": None, "drop_props": [
-                "planner_stop", "planner_reason", "missing", "stop_reason"]}})
+                "missing", "stop_reason"]}})
             tx.emit("question.reopened", {"question_id": question_id, "why": reason or "reopened", "by": actor})
         else:
             if actor["kind"] != "person":

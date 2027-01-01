@@ -4,8 +4,7 @@ Five depths, the cheap ones always, the deep ones on request:
 
     L0  microstate      the open questions, the graph revision, what runs
     L1  question card   the question verbatim, its state, its claims with
-                        their status, what competes, what is missing, the
-                        best next step
+                        their status, what competes, what is missing
     L2  claim card      the claim and its scope, its status and reasons, the
                         evidence for and against it with numbers and units;
                         the strongest challenging result and the strongest
@@ -14,8 +13,8 @@ Five depths, the cheap ones always, the deep ones on request:
                         live through the session, never cached here)
     L4  references      ids only; the records themselves stay where they are
 
-A `ContextPack` is cards in an order that suits its reader (a planner wants
-frontier and discriminators first, a critic the counter-evidence first),
+A `ContextPack` is cards in an order that suits its reader (a critic wants
+the counter-evidence first),
 trimmed to a character budget in a fixed order -- long lists halved, long
 strings cut, never an id, a status or a scope -- with the revision, the hash
 of exactly what it was built from, and the ids it may cite. Cards are cached
@@ -24,9 +23,7 @@ rebuild it.
 
 `narrative` is the deterministic account of one revision -- what was
 measured, the key result, which claims changed and why, which other
-questions moved, what is still unknown, what is next -- that a model may
-reword (`packets.narratePacket`) but never replace with something its cards
-do not say.
+questions moved, what is still unknown.
 """
 
 from __future__ import annotations
@@ -60,8 +57,7 @@ def _claimSource(reader, claim_id: str) -> str:
 
 def _questionSource(reader, question_id: str) -> str:
     kept = reader.summary(question_id) or {}
-    proposals = [p["id"] for p in reader.proposals(question_id, state="open")]
-    return digest({"s": kept.get("source_hash"), "p": proposals,
+    return digest({"s": kept.get("source_hash"),
                    "c": [_claimSource(reader, c) for c in reader.claimsOf(question_id)]}, 10)
 
 
@@ -108,14 +104,10 @@ def claimCard(reader, claim_id: str, *, rows: int = MAX_EVIDENCE_ROWS) -> dict:
 def questionCard(reader, question_id: str) -> dict:
     """L1: a question, where it stands, and what would move it."""
     row = views.ledgerRow(reader, question_id)
-    nxt = row.get("next") or {}
     return {"question_id": question_id, "question": row["text"], "by": (row.get("by") or {}).get("kind"),
             "state": row["state"], "claims": [{"id": c["id"], "status": c["status"], "word": c["word"], "kind": c.get("kind"),
                                                "title": c["title"][:120]} for c in row["claims"]],
-            "missing": row["missing"][:8], "conclusion": row["conclusion"][:400],
-            "best_next": {"function": nxt.get("function"), "arguments": nxt.get("arguments"),
-                          "why": (nxt.get("rationale") or [])[:2]} if nxt else None,
-            "identifiability": ((reader.identifiability(question_id) or {}).get("verdict"))}
+            "missing": row["missing"][:8], "conclusion": row["conclusion"][:400]}
 
 
 def microstate(reader) -> dict:
@@ -247,7 +239,7 @@ def overviewSlice(reader, *, store=None, budget: int = OVERVIEW_BUDGET) -> dict:
            "questions": [{"id": r["id"], "question": r["text"][:200], "state": r["state"],
                           "claims": [f"{c['id']} {c['status']}: {c['title'][:80]}" for c in r["claims"]][:6],
                           "missing": r["missing"][:4],
-                          "next": (r.get("next") or {}).get("goal")} for r in ledger][:8],
+                          } for r in ledger][:8],
            "cards": [], "how": "inquiry_context(view='claim', id=...) gives a claim's evidence; "
                                "inquiry_record records a question, a hypothesis or what the scientist said."}
     for row in ledger[:3]:
@@ -377,7 +369,7 @@ def narrative(reader, diff: dict) -> list:
 
 def enrich(reader, diff: dict) -> dict:
     """The diff as the page's change card reads it: plus what was measured,
-    the key result, what it was filed under, and what is next."""
+    the key result and what it was filed under."""
     out = dict(diff)
     because = out.get("because") or {}
     key = keyResult(reader, because)
@@ -392,7 +384,6 @@ def enrich(reader, diff: dict) -> dict:
     questions = {q["id"] for q in out.get("questions") or ()}
     for item in out.get("claims") or ():
         questions |= set(reader.questionsOf(item["id"]))
-    out["next"] = [p.get("proposal") for q in sorted(questions) for p in reader.proposals(q, state="open")][:3]
     out["unknowns"] = [{"id": e["dst"], "title": (reader.node(e["dst"]) or {}).get("title")}
                        for q in sorted(questions) for e in reader.edgesFrom(q, "motivates")
                        if (reader.node(e["dst"]) or {}).get("node_type") == "unknown"][:3]
