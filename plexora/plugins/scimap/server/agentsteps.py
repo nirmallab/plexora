@@ -469,7 +469,7 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS, about=None) -> dict:
         said.insert(0, _RATIO)
     out = {
         "step": _number(document, cell_id), "cell_id": cell_id, "tool": cell["tool"], "name": step_name(cell),
-        "result": _text(body.get("headline")), "over": (body.get("unit") or {}).get("text"),
+        "result": (_planned(notebook_id).get(cell_id, "") + (_text(body.get("headline")) or "")).strip() or None, "over": (body.get("unit") or {}).get("text"),
         "strength": _few(body), "tested_between_samples": bool(contract.get("tested")) or None,
         "reading": _text((body.get("interpretation") or {})) or None,
         "check": _text(body.get("check")) or None,
@@ -774,7 +774,7 @@ def outline(notebook_id) -> dict:
         else:
             numbers.append(c["name"])
     markers = work.get("markers") or []
-    lines = []
+    lines, planned = [], _planned(notebook_id, shown)
     for i, c in enumerate(nb["cells"], 1):
         if c["tool"] == "prepare":
             lines.append(f"{i}. Prepare data [{c['id']}]: {c['state']}")
@@ -785,7 +785,7 @@ def outline(notebook_id) -> dict:
         lines.append(f"{i}. {step_name(c)} [{c['id']}, {c['tool']}, {who}]: {c['state']}"
                      + (f" ({why})" if why else "")
                      + (f"; {', '.join(map(str, c['chips'][:4]))}" if c.get("chips") else "")
-                     + (f". {found}" if found else ""))
+                     + (f". {planned.get(c['id'], '')}{found}" if found else ""))
     ready = [i for i, v in shown["availability"].items()
              if v.get("enabled") and i in tools.TOOLS and not tools.TOOLS[i].get("viewer")]
     blocked = {i: v.get("reason") for i, v in shown["availability"].items()
@@ -978,6 +978,15 @@ def _ideas(notebook_id) -> list:
         return ideas.outline(notebook_id)
     except Exception:  # noqa: BLE001 -- as the questions: listed when they can be
         return []
+
+
+def _planned(notebook_id, shown=None) -> dict:
+    from plexora.plugins.scimap.server import questions
+
+    try:
+        return questions.planned(notebook_id, shown)
+    except Exception:  # noqa: BLE001 -- the step's own words stand
+        return {}
 
 
 def _questions(notebook_id, shown) -> list:

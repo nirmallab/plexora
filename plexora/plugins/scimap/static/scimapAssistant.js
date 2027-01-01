@@ -815,11 +815,14 @@ window.ScimapAssistant = (function () {
                 return h("p", null, parts(b.parts));
             });
             if ((item.unfounded || []).length) nodes.push(h("p.sm-as-unfounded", null, "Not checked: this answer " + item.unfounded.join("; it ") + "."));
-            const doubts = (item.checks || {}).doubts || [];
-            if (doubts.length) {
-                nodes.push(h("div.sm-as-doubts", { role: "note" }, h("div.sm-as-doubts-head", null, "Doubts about this answer"),
+            // What the results show to be wrong, apart from what could not be settled (answercheck.py).
+            const all = (item.checks || {}).doubts || [];
+            [["Doubts about this answer", all.filter((d) => d.outcome !== "unresolved")],
+                ["Worth checking", all.filter((d) => d.outcome === "unresolved")]].forEach(([head, doubts]) => {
+                if (!doubts.length) return;
+                nodes.push(h("div.sm-as-doubts", { role: "note" }, h("div.sm-as-doubts-head", null, head),
                     doubts.map((d) => h("p", { "data-tooltip": d.text ? "“" + d.text + "”" : null }, d.why))));
-            }
+            });
             return nodes;
         }
 

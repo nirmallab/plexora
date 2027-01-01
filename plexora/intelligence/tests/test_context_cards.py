@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from plexora.intelligence.belief import shown
 from plexora.intelligence.context import cards
 from plexora.intelligence.profile import _say, infer
 from plexora.intelligence.record import actions, exclusions, study
@@ -86,7 +87,7 @@ def test_a_follow_up_in_the_chat_never_stands_in_for_the_research_question(rig):
 def test_the_words_are_the_records_own(rig):
     text = cards.card(rig.store)
     claim = next(c for c in rig.store.claimsOf(rig.asked) if "higher" in rig.store.claim(c)["text"])
-    word = cards.WORDS[rig.status(claim)]
+    word = cards.WORDS[shown.word(rig.store, claim)]
     assert f"- {word} (" in text and "(c_" not in text and "run_" not in text
 
 
@@ -157,3 +158,18 @@ def test_a_long_entry_is_cut_between_its_sentences(rig):
     line = next(l for l in cards.card(rig.store).splitlines() if "Keep the long note" in l)
     assert len(line) <= cards.LINE_CHARS + 2 and line.endswith("say the same.")
     assert len(_say.sentences(line[2:])) > 2
+
+
+def test_a_declared_test_is_told_by_its_own_numbers_and_the_word_the_page_shows(rig):
+    """Live test 2026-12-31: the card said q 0.14, the whole table's, and another word than the page for a pair that was
+    written down first and holds at p 0.004."""
+    claim = next(c for c in rig.store.claimsOf(rig.asked) if "higher" in rig.store.claim(c)["text"])
+    for node in [e["dst"] for e in rig.store.edgesFrom(claim, "confounded_by")]:
+        rig.store.transact(f"close:{node}", lambda tx, n=node: tx.emit("node.updated", {"id": n, "fields": {"state": "addressed"}}))
+    verdict = {"status": "supported", "sign": 1, "q": .0043, "family": 1, "row": {"effect": .5, "p": .0043, "q": .14, "n": 12, "unit": "patient"}}
+    rig.store.transact("verdict", lambda tx: tx.emit("node.updated", {"id": claim, "fields": {"props": {
+        "verdict": verdict, "without": "It holds without P03 (p 0.02)."}}}))
+    line = next(s for s in cards.card(rig.store).splitlines() if "PD-L1 is higher in R than NR" in s)
+    assert line.startswith(f"- {cards.WORDS[shown.word(rig.store, claim)]} (")
+    assert "Its test: effect 0.5, p 0.0043, n 12 (patient)." in line and "0.14" not in line
+    assert "It holds without P03 (p 0.02)." in line

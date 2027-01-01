@@ -1,6 +1,16 @@
 """An answer held against the steps it cites, by code, after it is written.
 
-    check(notebook_id, text)   `{"sentences": [{text, kind, steps}], "doubts": [{text, rule, why}]}`
+    check(notebook_id, text)   `{"sentences": [{text, kind, steps}], "doubts": [{text, rule, why, outcome}]}`
+    given(notebook_id, *what)  what the writer was told in the conversation: a number in it is never taken for made up
+
+This is an auditor of evidence, not a judge of science (owner, 2026-12-31). A sentence nothing is said of is held by what
+was given. A doubt has one of two outcomes:
+
+    contradicted   the results show that it is wrong: a difference told the wrong way round, significance where nothing
+                   was tested, a claim said to hold that the numbers do not carry. Only this sends an answer back.
+    unresolved     it could not be settled here. The reader sees it beside the answer and the writer hears of it with the
+                   next message; it never blocks an answer or has it written again. Two live tests: of 26 numbers that
+                   sent an answer back none was wrong, and true warnings went with them.
 
 Each sentence is one of the kinds the page tells apart:
 
@@ -17,8 +27,11 @@ and None for a sentence that states nothing (a next step, a question). What is d
     statistic   significance claimed on a step with no test, or with too few samples for one
     cause       a cause stated as a result
     direction   a difference told the wrong way round
-    verdict     a claim said to hold, or not to, against the word the page shows for it
+    overstated  a claim said to hold that the page shows does not (yet)
+    verdict     a claim said not to hold that the page shows as holding: the writer may have a reason
     warning     a claim told without what holds it down on the page (labels in doubt, groups that are batches)
+
+What a claim may be taken to mean, what confounds it and what to run next are the writer's to judge.
 
 A doubt is worded for whoever wrote the sentence: the assistant is told before its next message
 (`assistant._catch_up`). The rules for numbers and words are SCIMAP Pro's (`ai/_mcp/_claims.py`), read here from a
@@ -34,6 +47,11 @@ import re
 
 log = logging.getLogger("plexora.scimap.answercheck")
 
+#: What the results show to be wrong; every other doubt is unresolved.
+CONTRADICTED = ("direction", "statistic", "overstated")
+#: The numbers each notebook's assistant was given since this process started, and the most kept of one notebook.
+_GIVEN: dict = {}
+MOST_GIVEN = 200_000
 KINDS = ("observed", "tested", "reading", "assumed", "known")
 _CITE = re.compile(r"\s*\[steps? [\d,\s\u2013and-]+\]", re.I)
 _SOURCE = re.compile(r"\[?\bsrc_\w+\]?")
@@ -304,7 +322,7 @@ def check(notebook_id, text, facts=None) -> dict:
     _walk(facts or {}, told)
     _walk(_noticed(notebook_id), told)
     _walk([h["said"] for h in claims] + [str(o.get("note") or "") for h in claims for o in h["objections"]], told)
-    known = _sorted(told)
+    known = sorted({*_sorted(told), *_GIVEN.get(notebook_id, ())})
     parts = sentences(text)
     everywhere = list(dict.fromkeys(n for p in parts for n in _cited(p)))
     limited = bool(_LIMIT.search(str(text or "")))
@@ -361,7 +379,34 @@ def check(notebook_id, text, facts=None) -> dict:
     doubts += _directions(parts, tested)
     doubts += _verdicts(claims, parts, {n for _, rows in tested for r in rows for n in _parts(r["label"])})
     doubts += _warnings(claims, text, {s.id for s in near})
-    return {"sentences": out, "doubts": doubts}
+    for d in doubts:
+        d["outcome"] = "contradicted" if d["rule"] in CONTRADICTED else "unresolved"
+    return {"sentences": out, "doubts": sorted(doubts, key=lambda d: d["outcome"])}
+
+
+def given(notebook_id, *what) -> None:
+    """Numbers the writer was handed outside the steps: a look at cells, a picture, a paper."""
+    found: list = []
+    for one in what:
+        try:
+            _small(one, found)
+        except Exception:  # noqa: BLE001 -- what cannot be read is not known, and doubts nothing by itself
+            log.debug("a result was not read for its numbers", exc_info=True)
+    held = _GIVEN.setdefault(notebook_id, set())
+    if len(held) < MOST_GIVEN:
+        held.update(_sorted(found))
+
+
+def _small(value, found) -> None:
+    """The numbers of a result, part by part, without its grids: among thousands any number is found."""
+    held: list = []
+    _walk(value, held)
+    if len(held) <= _GRID:
+        found += held
+    elif isinstance(value, (dict, list, tuple)):
+        for one in value.values() if isinstance(value, dict) else value:
+            if isinstance(one, (dict, list, tuple, str)):
+                _small(one, found)
 
 
 def _beside(cells, claims) -> dict:
@@ -420,6 +465,17 @@ def _names_all(low, names) -> bool:
     return all(re.sub(r"s$", "", str(n).casefold()) in low for n in names)
 
 
+def _named_in(low, names) -> set:
+    """The names a sentence (in lower case) holds, the longest first: "CD8 T cell" is not also a "T cell"."""
+    out = set()
+    for n in sorted(map(str, names), key=len, reverse=True):
+        stem = re.sub(r"s$", "", n.casefold())
+        if stem and stem in low:
+            out.add(n)
+            low = low.replace(stem, "\0" * len(stem))
+    return out
+
+
 def _parts(label) -> list:
     """The cell types or markers a row's label names."""
     return re.split(r" next to | to |::", str(label))
@@ -447,9 +503,9 @@ def _verdicts(claims, parts, known=()) -> list:
     for sentence in parts:
         plain = _plain(sentence)
         low = plain.casefold()
-        others = {n for n in known if _names_all(low, [n])}
-        named = [h for h in claims if _names_all(low, h["test"]["row"])] \
-            or [h for h in claims if _names_all(low, h["test"]["row"][:1]) and not others - set(h["test"]["row"])]
+        others = _named_in(low, {*known, *(r for h in claims for r in h["test"]["row"])})
+        named = [h for h in claims if others == set(h["test"]["row"])] \
+            or [h for h in claims if h["test"]["row"][0] in others and not others - set(h["test"]["row"])]
         goes_on = bool(_GOES_ON.match(plain)) and not others
         if not named and goes_on:
             named = last or []
@@ -465,12 +521,12 @@ def _verdicts(claims, parts, known=()) -> list:
         h = named[0]
         if h["shown"] in _UP and _HOLDS_NOT.search(plain):
             why = (f"The page shows \u201c{h['word']}\u201d for \u201c{h['text']}\u201d, and this says it does not hold. A test written down "
-                   "before it ran is read by its own p value, not the table's adjusted one. Say what the page shows.")
+                   "before it ran is read by its own p value, not the table's adjusted one.")
         elif h["shown"] in _DOWN and _HOLDS.search(plain) and not _HOLDS_NOT.search(plain):
-            why = f"The page shows \u201c{h['word']}\u201d for \u201c{h['text']}\u201d, and this says it holds. Say what the page shows."
+            why = f"The page shows \u201c{h['word']}\u201d for \u201c{h['text']}\u201d, and this says it holds. {h.get('said') or ''}".strip()
         else:
             continue
-        out.append({"text": plain[:300], "rule": "verdict", "why": why})
+        out.append({"text": plain[:300], "rule": "verdict" if h["shown"] in _UP else "overstated", "why": why})
     return out
 
 
@@ -533,7 +589,7 @@ def _warnings(claims, text, cells) -> list:
             why = " ".join(filter(None, (*against[:2], h.get("without"))))
         else:
             continue
-        out.append({"text": h["text"][:300], "rule": "warning", "why": f"The answer leaves out what stands against this: {why} Say so."})
+        out.append({"text": h["text"][:300], "rule": "warning", "why": f"The answer leaves out what stands against this: {why}"})
     return out
 
 

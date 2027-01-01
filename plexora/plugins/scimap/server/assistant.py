@@ -60,6 +60,9 @@ NEXT_CHARS = 120
 OWN = ("scimap.analyze", "scimap.panel.check", "scimap.gate", "scimap.regions.draw", "scimap.data.edit", "scimap.file.save", "scimap.notebook.read", "scimap.viewer.use", "scimap.tool.search", "scimap.tool.describe", "scimap.step.look", "scimap.cells.show",
        "scimap.step.change", "scimap.questions.read", "scimap.questions.record", "scimap.questions.test",
        "scimap.lookup.search", "scimap.lookup.marker", "scimap.lookup.read", "scimap.study.note", "scimap.task.ask")
+#: What these tell is in the notebook's steps, read there as it is now: an older result is not remembered as true.
+IN_STEPS = ("scimap.analyze", "scimap.step.look", "scimap.step.change", "scimap.notebook.read", "scimap.questions.read",
+            "scimap.questions.record", "scimap.questions.test", "scimap.study.note")
 #: The one call that may spend credits by itself (gating on the images).
 GATE = "scimap_gate"
 #: Deletes ROIs, a person's own among them: asked first in every mode.
@@ -344,7 +347,8 @@ def _answer_problem(notebook_id):
         except Exception:  # noqa: BLE001 -- checked without what the outline says
             facts = None
         found = answercheck.after_answer(notebook_id, text, facts)
-        doubts = (found or {}).get("doubts") or []
+        # Only what the results show to be wrong is sent back; what could not be settled is told beside the answer.
+        doubts = [d for d in (found or {}).get("doubts") or [] if d.get("outcome") == "contradicted"]
         if not doubts:
             return None
         _DOUBTED[notebook_id] = doubts[:4]
@@ -563,11 +567,13 @@ def _backend_class():
             from spatialagents.policy import elevated
 
             from plexora.agent import registry
-            from plexora.plugins.scimap.server import usage
+            from plexora.plugins.scimap.server import answercheck, usage
 
             there = self._there(tool)
             if there:
-                return self.chat.turn(self.cid).again(tool, there.invoke(tool, arguments, policy=policy, approved=approved))
+                told = self.chat.turn(self.cid).again(tool, there.invoke(tool, arguments, policy=policy, approved=approved))
+                answercheck.given(self.chat.notebook_id, told)
+                return told
             try:
                 tool, arguments = self._meant(tool, arguments)
             except RunError as exc:
@@ -628,6 +634,8 @@ def _backend_class():
                 turn.looked(outcome, time.monotonic() - began)
             turn.settle(outcome)
             told = turn.again(tool, outcome)
+            if cap.name not in IN_STEPS:
+                answercheck.given(self.chat.notebook_id, told)
             usage.answered(turn, cap.name, outcome, again=told is not outcome)
             return told
 
