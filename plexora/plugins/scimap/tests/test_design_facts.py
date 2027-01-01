@@ -143,3 +143,30 @@ def test_what_a_person_said_of_the_design_is_read_from_the_profile(world, monkey
     assert designcheck.declared(world.id) == {"unit": "MRN", "batches": []}
     assert agentsteps._caution(world.id, {"by": "arm"}) is None  # noqa: SLF001
     assert {w["id"] for w in designcheck.of(world.id) if w["level"] == "high"} == {"few_patients"}
+
+
+# -- what a hypothesis is, from its declared test -------------------------------------------------
+
+
+def test_a_hypothesis_with_a_declared_test_is_what_the_test_says_whatever_its_words():
+    from plexora.plugins.scimap.server import record
+
+    facts = {"markers": ["PD1"], "populations": ["CD8 T cell", "Macrophage"], "dataset": "d1", "modality": "imaging",
+             "levels": {"response": ["R", "NR"], "site": ["primary", "metastatic"]}, "patient_column": "MRN", "unit": "MRN"}
+    between = {"tool": "composition", "row": ["CD8 T cell"], "expect": "higher", "group": "R",
+               "between": {"by": "response"}}
+    near = {"tool": "interaction", "row": ["CD8 T cell", "Macrophage"], "expect": "more"}
+    kept = ("relation", "direction", "subject", "object", "scope", "required_tier", "identity_fp", "scope_fp")
+    for test, tier in ((between, "cohort"), (near, "within-image")):
+        plain = record._fields({"text": "h", "test": test}, facts)  # noqa: SLF001
+        assert plain["required_tier"] == tier
+        for text in ("CD8 T cells drive survival in metastatic melanoma, lower in NR", "Macrophage near PD1 cause relapse",
+                     "CD8 T 細胞は応答群で多い", "Mehr CD8-T-Zellen bei Ansprechen"):
+            said = record._fields({"text": text, "test": test}, facts)  # noqa: SLF001
+            assert {k: said[k] for k in kept} == {k: plain[k] for k in kept}, text
+    said = record._fields({"text": "h", "test": between}, facts)  # noqa: SLF001
+    assert said["scope"] == {"dataset": "d1", "comparator": "response", "unit": "mrn", "modality": "imaging",
+                             "contrast": {"higher": "R", "lower": "NR"}}
+    # With no test there is only the sentence: what it does not say is unknown.
+    bare = record._fields({"text": "Mehr CD8-T-Zellen bei Ansprechen"}, facts)  # noqa: SLF001
+    assert (bare["relation"], bare["required_tier"]) == ("unknown", "unknown")

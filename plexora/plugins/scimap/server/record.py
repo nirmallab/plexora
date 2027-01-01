@@ -574,8 +574,8 @@ def _actor(by) -> dict:
 
 
 def _fields(h, facts) -> dict:
-    """What a hypothesis is about, for the record: read from its declared test where it has one (the row, the groups,
-    the way it should go), else from its words with the notebook's own names."""
+    """What a hypothesis is about, for the record: its declared test where it has one (the row, the groups, the way it
+    should go), and then its words are not read; else its words with the notebook's own names."""
     from plexora.intelligence.record import identity
 
     from plexora.plugins.scimap.server.questions import EITHER, MORE
@@ -599,4 +599,4 @@ def _fields(h, facts) -> dict:
         others = [v for v in facts["levels"].get(between["by"]) or () if v != test["group"]]
         scope.update(comparator=between["by"], unit=between.get("replicate") or facts["patient_column"] or facts["unit"],
                      contrast={"higher": test["group"], **({"lower": others[0]} if len(others) == 1 else {})})
-    return identity.normalise(h["text"], fields, vocabulary=vocabulary, modality=facts["modality"])
+    return identity.normalise(h["text"], fields, vocabulary=vocabulary, modality=facts["modality"], structured=True)

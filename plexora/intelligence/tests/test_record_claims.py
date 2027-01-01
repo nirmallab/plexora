@@ -89,7 +89,48 @@ def test_unrelated_sentences_without_known_terms_never_collide():
 def test_the_tier_a_claim_needs_follows_its_relation():
     assert norm("CD8 higher in R than NR")["required_tier"] == "cohort"
     assert norm("Macrophages are near CD8 T cells")["required_tier"] == "within-image"
-    assert norm("What cell types are there?")["required_tier"] == "descriptive"
+    assert norm("What cell types are there?")["required_tier"] == "unknown", "no relation is stated: none is guessed"
+    assert norm("What cell types are there?", relation="descriptive")["required_tier"] == "descriptive"
+
+
+def test_a_claim_with_its_structure_is_never_read_from_its_words():
+    """A declared test gives the relation, the terms, the direction and the scope: a sentence that names a tissue, an
+    outcome or a cause changes none of them, in any language."""
+    fields = {"relation": "difference", "subject": "CD8 T cell", "object": "", "direction": "up",
+              "scope": {"dataset": "d1", "comparator": "response", "contrast": {"higher": "R", "lower": "NR"}}}
+    plain = identity.normalise("h1", fields, vocabulary=VOCABULARY, structured=True)
+    for text in ("CD8 T cells are lower in responders because macrophages cause exhaustion in metastatic melanoma",
+                 "CD8 T cells near Macrophage predict survival", "Les lymphocytes T CD8 sont plus nombreux", "応答群で多い"):
+        said = identity.normalise(text, fields, vocabulary=VOCABULARY, structured=True)
+        assert {k: said[k] for k in ("relation", "direction", "subject", "object", "scope", "required_tier")} == \
+            {k: plain[k] for k in ("relation", "direction", "subject", "object", "scope", "required_tier")}, text
+        assert said["identity_fp"] == plain["identity_fp"] and said["scope_fp"] == plain["scope_fp"]
+    assert plain["required_tier"] == "cohort" and set(plain["scope"]) == {"dataset", "comparator", "contrast"}
+    # Read from its words, the same sentence is another claim: that is what the structure replaces.
+    assert norm("CD8 T cells near Macrophage predict survival", **fields)["scope"].get("outcome") == "survival"
+
+
+def test_a_sentence_that_states_no_relation_is_unknown_and_moves_nothing_by_itself():
+    from plexora.intelligence.record import assess, evidence
+
+    said = norm("Les lymphocytes T CD8 sont plus nombreux")
+    assert (said["relation"], said["direction"], said["required_tier"]) == ("unknown", "unknown", "unknown")
+    assert norm("CD8 T cell and Macrophage")["required_tier"] == "unknown"
+    # A column of the data in the sentence is a comparison whatever the words are.
+    assert norm("CD8 T cell R NR")["required_tier"] == "cohort"
+
+    def link(role, tier, group="g1"):
+        return {"role": role, "evidence": {"id": f"e{group}", "execution_ref": f"r{group}", "validity": "valid", "tier": tier,
+                                           "independence_group": group, "cohort_ready": tier == "cohort",
+                                           "n_replicates": 12, "record": {"per_arm": [6, 6]}}}
+
+    for tier in ("descriptive", "within-image", "cohort"):
+        found = assess.assess(said, [link("supports", tier)])
+        assert found["status"] == "weak" and "single_group" in found["reasons"], (tier, found)
+        assert not any(r.startswith(("below_required_tier", "descriptive_only", "comparison_without")) for r in found["reasons"])
+    # One result that did not reach significance is a test that found nothing, never support for a description.
+    assert evidence.role({"q": .4, "effect": 1.}, said)[0] == "tests"
+    assert evidence.role({"q": .4, "effect": 1.}, {**said, "relation": "descriptive"})[0] == "supports"
 
 
 def test_unknown_relations_and_wrong_types_are_refused():

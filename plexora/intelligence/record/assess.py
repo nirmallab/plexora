@@ -42,7 +42,9 @@ Only native links (`supports`, `challenges`, `tests`) enter R3-R10, one per
 independence group and role (the best powered one; the rest are named
 `duplicate_evidence:<ref>`), and only from a tier at least the claim's
 `required_tier`. Contextual links can make an untested claim weak, nothing
-more.
+more. A claim whose tier is `unknown` (a sentence that states no relation)
+takes any tier's results and is judged by R4-R9 on them: not knowing what it
+needs neither refuses a result nor counts one as a description.
 """
 
 from __future__ import annotations
