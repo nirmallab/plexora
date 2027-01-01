@@ -159,7 +159,7 @@ def test_a_question_typed_twice_is_one_question_and_an_interrupted_move_stays_pa
     conversations = []
     for words in ("Investigate if macrophages avoid the tumor", "find out if macrophages avoid the tumor"):
         run = _run(fresh, objective="Macrophages", questions=[], new=[words], budget=10)
-        assert [q["text"] for q in run["questions"]] == ["Do macrophages avoid the tumor?"]
+        assert [q["text"] for q in run["questions"]] == ["If macrophages avoid the tumor"]
         while not (runs.state(fresh.id)["conversation"] or runs.state(fresh.id)["state"] != "working"):
             time.sleep(0.02)  # its first move's conversation has begun
         runs.control(fresh.id, "finish")

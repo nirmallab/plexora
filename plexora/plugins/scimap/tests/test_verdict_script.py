@@ -24,6 +24,8 @@ def _planted(path, **kw):
     table = ad.read_h5ad(path)
     n = table.obs["patient"].astype(str).str[1:].astype(int)
     table.obs["group"] = (n % 2 == 1).map({True: "g2", False: "g1"}).astype("category")
+    # One column for the split: two that split the samples alike hold the word at Weak (designcheck).
+    table.obs = table.obs.drop(columns=[c for c in ("arm",) if c in table.obs.columns])
     table.write_h5ad(path)
     return path
 
