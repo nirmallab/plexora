@@ -667,7 +667,7 @@ def page_word(notebook_id, text, turn=None) -> dict | None:
                 f"[Before this answer is shown: the page reads \u201c{h['word']}\u201d for [{h['id']}] \u201c{h['text'].rstrip('.')}\u201d. "
                 f"Noticed in what it rests on: {h['mark']['text']} If this answer holds it lower than the page does, record "
                 "that with its reason (scimap_record_question, kind critique, that id); if not, record nothing. Then give "
-                "the whole answer again. Nobody has seen this draft, so do not speak of it.]")}
+                "the whole answer again. Nobody has seen this draft: speak neither of it nor of the page's word.]")}
     return None
 
 

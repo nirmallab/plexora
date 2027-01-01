@@ -412,6 +412,10 @@ def _read_by_another(notebook_id, text, found) -> str | None:
     cid, turn = _at_work(notebook_id)
     if turn is None or turn.readings >= READ or not review.on(notebook_id) or not turn.affords_reading():
         return None
+    if turn.sent_back:
+        # An answer already given again in this turn, for whatever reason, is not sent back once more: the two stacked
+        # to 19 credits on a first question, for an answer that already said it was not settled (live, 2027-01-01).
+        return None
     steps = review.due(notebook_id, text, turn.steps[turn.read_to:], found.get("reach") or (), again=bool(turn.readings))
     if not steps:
         return None
