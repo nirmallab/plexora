@@ -778,6 +778,16 @@ def assistant_specs(Base, common):
         markers: list[str] | None = Field(None, max_length=2, description="Drawn beside the nuclei. Left out: the two that tell "
                                                                           "the group apart.")
         crop_um: float | None = Field(None, gt=0, le=500, description="Side of each view. Left out: 40.")
+        region: bool = Field(False, description="Also show the person the region of tissue these cells sit in, one picture an "
+                                                "image: for where in an image something is, or what it looks like there.")
+
+        @model_validator(mode="before")
+        @classmethod
+        def _called(cls, given):
+            """The names models reach for first."""
+            for other in ("cell_type", "celltype", "cells", "cluster", "population", "name"):
+                given = _same(given, other, "group")
+            return given
 
     class ChangeInput(Base):
         notebook_id: str
@@ -1162,8 +1172,9 @@ def assistant_specs(Base, common):
             data.update(cellsets.grouping(data["notebook_id"], data["group"], by=author(call), on_step=_heard(call)))
         made = showcells.show(data.pop("notebook_id"), data.pop("group"), **data)
         told = (getattr(getattr(call, "session", None), "conversation", None) or {}).get("on_file")
-        if told:
-            told(made["file"], made["size"])
+        for each in (made, *(made.get("regions") or ())):
+            if told:
+                told(each["file"], each["size"])
         return made
 
     def panel(call, inp):
@@ -1339,7 +1350,8 @@ def assistant_specs(Base, common):
          "handler": look},
         {**common, "name": "scimap.cells.show", "tool_name": "scimap_show_cells", "tags": ("scimap", "notebook"),
          "purpose": "Show the person examples of the cells of a group on the tissue, picked at random across images, and see "
-                    "them yourself: whether they look like what they are called.",
+                    "them yourself, with what each one measures: whether they are what they are called. With `region`, the part of the "
+                    "image they sit in as well.",
          "permission": "read", "egress": "rendered_pixels", "visual_output": True, "input_model": CellsInput, "handler": cells},
         {**common, "name": "scimap.step.change", "tool_name": "scimap_change_step",
          "purpose": "Work the page as the person does: go to a step, change which plots it shows and how they look "

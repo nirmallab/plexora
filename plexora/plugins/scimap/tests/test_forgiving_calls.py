@@ -581,8 +581,11 @@ def test_the_cells_of_any_group_are_drawn_from_a_few_images(monkeypatch, tmp_pat
     monkeypatch.setattr(registry, "invoke", lambda session, name, arguments=None, **kw: asked.append(arguments) or {
         "ok": True, "result": {"_images": [tile.getvalue()]}} if name == "gallery" else real(session, name, arguments, **kw))
     kind = next(c for c in work["columns"] if "type" in c["name"].lower())["categories"][0]
-    made = _done(hands("scimap_show_cells", group=str(kind).upper(), n=12))
-    assert made["group"] == str(kind) and len(asked) == 3 and all(a["n"] == 4 and a["channels"][1] == "DNA" for a in asked)
+    made = _done(hands("scimap_show_cells", group=str(kind).upper(), n=12, markers=work["markers"][:2]))
+    # Each image once for each marker, the same cells: two markers over each other mix into a color that is neither.
+    assert made["group"] == str(kind) and len(asked) == 6 and all(a["n"] == 4 and a["channels"][1] == "DNA" for a in asked)
+    assert all(len(a["channels"]) == 2 for a in asked) and asked[0]["cell_ids"] == asked[1]["cell_ids"]
+    assert asked[0]["channels"][0] != asked[1]["channels"][0] and len(set(made["colors"].values())) == len(made["colors"]) == 3
     assert made["shown_to_person"] and made["file"].endswith(".png")
     marker, before = work["markers"][0], len(asked)
     bright = _done(hands("scimap_show_cells", group=f"brightest {marker} cells", n=12))

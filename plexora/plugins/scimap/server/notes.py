@@ -371,7 +371,7 @@ def _relate(notebook_id, held, other, patients) -> dict:
 def specs(Base, common, author) -> list:
     from typing import Literal
 
-    from pydantic import Field
+    from pydantic import Field, model_validator
 
     class NoteInput(Base):
         notebook_id: str
@@ -393,6 +393,19 @@ def specs(Base, common, author) -> list:
         patients: Literal["same", "some", "different", "sections"] | None = None
         quote: str | None = Field(None, description="Needed for remember and patients: the person's own words from this "
                                                     "conversation that say so.")
+
+        @model_validator(mode="before")
+        @classmethod
+        def _called(cls, given):
+            """The name models reach for first; and words of the person's own, with nothing said of what to do with them,
+            are to be remembered."""
+            if not isinstance(given, dict):
+                return given
+            if "note" in given and not given.get("text"):
+                given = {**{k: v for k, v in given.items() if k != "note"}, "text": given["note"]}
+            if not given.get("do") and given.get("text") and given.get("quote"):
+                given = {**given, "do": "remember"}
+            return given
 
     def note(call, inp):
         given = inp.model_dump()

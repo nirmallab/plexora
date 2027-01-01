@@ -136,6 +136,17 @@ def meant(notebook_id, given, *, running=True) -> tuple:
     return tool, arguments
 
 
+def images(notebook_id) -> list:
+    """The notebook's images that are in the viewer, by the names the notebook gives them."""
+    from plexora.plugins.scimap.server import notebooks, regions, store
+
+    try:
+        document = store.load(notebook_id)
+        return [str(e["name"]) for e in regions.images_of(document, notebooks.work_of(document)) if e.get("project")]
+    except Exception:  # noqa: BLE001 -- unreadable now: the tool is told as it is
+        return []
+
+
 def on_every_image(notebook_id, given) -> list:
     """`[(image, arguments)]`: a question about an image that names none, asked of each of the notebook's."""
     from plexora.plugins.scimap.server import notebooks, regions, store
