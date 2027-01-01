@@ -58,9 +58,9 @@ A run (`server/runs.py`) is the same loop, repeated in stretches.
 | Kept | Why it is not a judgment |
 |---|---|
 | A number must be in the evidence (unresolved, never blocks) | read off the result |
-| A direction told backwards (sent back) | read off the result |
-| Significance where nothing was tested (sent back) | whether a test ran is a fact |
-| A claim said to hold above its ceiling (sent back) | the ceiling is the owner's decision |
+| A direction told backwards (sent back), only where the row says which way its number runs (`way`: amount or distance) | read off the result |
+| Significance where no test ran (sent back). A test over few samples is a test: the reply gives the count | whether a test ran is a fact |
+| A claim's own row given the page's word for one that holds, above its ceiling (unresolved: read from words, shown beside the answer) | the ceiling is the owner's decision |
 | An open doubt about labels or gates keeps a claim at "Weak" | data integrity |
 | An untested premise keeps its conclusion at "Weak" | logic |
 | Too few samples per arm gives "Too little data" | the test cannot run |

@@ -29,8 +29,8 @@ _log = logging.getLogger(__name__)
 TABLE_ROWS = 12
 #: How long one call waits for its step before it says it is still running.
 WAIT_SECONDS = 600
-#: Fewer images (or patients) than this and a result is a trend: no test across them can settle it, the floor SCIMAP
-#: Pro's own tests across images keep.
+#: Fewer images (or patients) than this and the page calls a result a trend (the floor SCIMAP Pro's own tests across
+#: images keep), and a step's reply gives their number to weigh it by.
 FEW_SAMPLES = 6
 #: Statistical steps a `between` can ask for, by what it is given.
 _AUTO = "compare"
@@ -407,14 +407,14 @@ def between(body) -> bool:
 
 
 def _few(body) -> str | None:
-    """How little stands behind a result between cell types, when it is few images or patients: a fact to weigh it by."""
+    """How many images or patients stand behind a result between cell types, when they are few: the count, and nothing
+    about what a test on them can show. That depends on the design and the effect, and is the reader's to weigh."""
     unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
     n = unit.get("n") or unit.get("n_images")
     if not isinstance(body.get("pairs"), list) or not n or n >= FEW_SAMPLES:
         return None
     what = str(unit.get("unit") or "image").replace("_", " ")
-    return (f"Only {n} {what}{'' if n == 1 else 's'} behind this: a test across so few can hardly come out below p = 0.05, "
-            f"whatever is true. Which way it goes, how strongly and in how many of the {n} is what it shows.")
+    return f"{n} {what}{'' if n == 1 else 's'} behind this."
 
 
 def _pair_rows(body, limit=TABLE_ROWS) -> dict | None:
@@ -452,8 +452,7 @@ def _nearest_rows(body, limit=TABLE_ROWS) -> dict | None:
 
 
 #: Said with a comparison of shares: its ratio and the two medians are two measures, and may not divide into each other.
-_RATIO = ("The ratio is the typical one over all pairs of samples, not one median divided by the other. Give the ratio or "
-          "the two shares, never one as the other.")
+_RATIO = "The ratio is the typical one over all pairs of samples, not one median divided by the other."
 
 
 def digest(notebook_id, cell_id, *, rows=TABLE_ROWS, about=None) -> dict:
@@ -468,14 +467,12 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS, about=None) -> dict:
     said = [n.get("text") for n in body.get("notes") or [] if isinstance(n, dict) and n.get("text")
             and n.get("kind") != "design"]  # `check` says it
     said += [_text(w) for w in body.get("warnings") or []]
-    said = [re.sub(r"^(\S+)(.* hardly ris.*)Look at the tissue to tell which\.$",
-                   r'\1\2scimap_show_cells, group "brightest \1", shows them.', str(n)) for n in said]
-    if "the share in" in str(_text(body.get("headline"))):
+    if contract.get("effect") == "log2ShareRatio":
         said.insert(0, _RATIO)
     out = {
         "step": _number(document, cell_id), "cell_id": cell_id, "tool": cell["tool"], "name": step_name(cell),
         "result": (_planned(notebook_id).get(cell_id, "") + (_text(body.get("headline")) or "")).strip() or None, "over": (body.get("unit") or {}).get("text"),
-        "strength": _few(body), "tested_between_samples": between(body) or None,
+        "strength": _few(body), "tested_between_samples": between(body),
         "reading": _text((body.get("interpretation") or {})) or None,
         "check": _text(body.get("check")) or None,
         "to_split": _to_split(body), "top_markers": (leaders := _leaders(body)),
@@ -1204,7 +1201,7 @@ def _passed(notebook_id, cell_id, *, by, wait, on_step, review=None) -> dict | N
         out["markers_left_out"] = impact["markers"]["dropped"]
     odd = ((impact.get("findings") or {}).get("images") or {}).get("flagged")
     if odd:
-        out["whole_images"] = "Some images look unlike the rest as a whole. They are kept: say so in the answer."
+        out["whole_images"] = "Some images look unlike the rest as a whole. They are kept."
     if made is None:
         return {**out, "note": "Every cell is kept."}
     if on_step:
@@ -1495,9 +1492,9 @@ def unit_known(*given) -> None:
     for one in given:
         if isinstance(one, dict) and str(one.get("replicate") or "").strip().casefold() in UNIT_UNKNOWN:
             _refuse("The person said a patient gave several images, and no column says which images belong together, "
-                    "so the groups cannot be compared yet, and counting each image as a sample would be wrong. Ask the "
-                    "person which images are one patient, with scimap_ask_person. Until then describe each image "
-                    "(leave `between` out) and report no test between the groups.")
+                    "so the groups cannot be compared yet: an image is not a sample here. Only the person knows which "
+                    "images are one patient (scimap_ask_person). Without `between` each image is described, with no "
+                    "test between the groups.")
 
 
 def _between(notebook_id, tool, params, between) -> tuple:
@@ -2147,7 +2144,7 @@ def _uncut(notebook_id, cut, on_step=None) -> None:
 
 def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, views=None, between=None,
             only=None, data_id=None, confirm=False, on_clash=None, by=None, wait=WAIT_SECONDS, on_step=None,
-            clean=True, keep_refused=False, about=None, question=None) -> dict:
+            clean=True, keep_refused=False, about=None) -> dict:
     """Make one analysis: the step, its run, its plots and, with `between`, the comparison across samples.
 
     `cell_id` changes and reruns a step that is there (the old result stays as a version) instead of adding one.
@@ -2336,10 +2333,7 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
             out["result"] = re.sub(r"\s*No test: [^.]*\(describes only\)\.", "", out.get("result") or "") or None
         caution = _caution(notebook_id, settings) if out["comparison"].get("status") != "failed" else None
         if caution:
-            out = {"say_first": caution, **out}
-    elif tool in _OF_PATIENTS and _PATIENTS.search(str(question or "")):
-        out["not_tested"] = ("The question is about patients, and nothing above tests that. `between` does, in one call: {\"by\": a group of theirs, or a "
-                             "number of each in words (\"share of Macrophage\")}. Never judge it by eye from the table.")
+            out = {"design": caution, **out}
     return _noticed_first(out)
 
 
@@ -2352,11 +2346,6 @@ def _noticed_first(out) -> dict:
     if isinstance(beside, dict):
         out = {**out, "comparison": {k: v for k, v in beside.items() if k != "noticed"}}
     return {"noticed": list(told.values()), **{k: v for k, v in out.items() if k != "noticed"}}
-
-
-#: Steps with something of each patient to compare, and a question that is about patients.
-_OF_PATIENTS = ("composition", "expression", "distance", "interaction", "neighborhoods", "aggregates", "hotspots", "proximity")
-_PATIENTS = re.compile(r"\b(patients?|donors?|mice|mouse|animals?|people|responders?|cohort|subjects?)\b", re.I)
 
 
 #: Steps whose group sizes are what was asked.

@@ -151,25 +151,32 @@ KNOWN = {"CD8 T cell", "CD4 T cell", "Epithelial"}
 
 
 @pytest.mark.parametrize("parts, n", [
-    (["Yes, this is confirmed.", "CD8 T cells sit closer to epithelial cells in treated patients."], 1),
-    (["CD8 T cells sit closer to epithelial cells.", "It is significant across patients."], 1),
-    (["CD8 T cells sit closer to epithelial cells.", "CD8 T cells also sit farther from CD4 T cells, which is significant."], 0),
-    (["CD8 T cells sit closer to epithelial cells.", "CD4 T cells do too.", "This is significant."], 0)])
-def test_what_a_sentence_is_about_decides_which_claim_it_overstates(parts, n):
+    (["That CD8 T cells sit closer to epithelial cells is supported across patients."], 1),
+    (["CD8 T cells near epithelial cells: supported in one cohort."], 1),
+    # What a sentence is about is not guessed: one that names no row, or another pair, says nothing of the claim.
+    (["CD8 T cells sit closer to epithelial cells.", "It is supported across patients."], 0),
+    (["Yes, this is supported.", "CD8 T cells sit closer to epithelial cells in treated patients."], 0),
+    (["CD8 T cells sit farther from CD4 T cells, which is supported."], 0),
+    # Within one image is not the claim across patients, and no word but the page's own is read as its verdict.
+    (["CD8 T cells sit significantly closer to epithelial cells within image 3."], 0),
+    (["CD8 T cells sit closer to epithelial cells, and that holds in every image."], 0),
+    (["That CD8 T cells sit closer to epithelial cells is not supported."], 0),
+    (["Whether CD8 T cells sit closer to epithelial cells is supported depends on more patients."], 0)])
+def test_only_a_claims_own_row_given_the_pages_word_is_overstated(parts, n):
     weak = {**CLAIM, "shown": "weak", "word": "Weak"}
     assert len(answercheck._overstated([weak], parts, KNOWN)) == n  # noqa: SLF001
     assert not answercheck._overstated([CLAIM], parts, KNOWN), "the page says it holds"  # noqa: SLF001
 
 
-@pytest.mark.parametrize("said", ["So the answer holds either way.", "That holds in both groups.", "The difference isn't significant."])
-def test_words_that_only_sound_like_a_claim_holding_are_left_alone(said):
-    weak = {**CLAIM, "shown": "too_little", "word": "Too little data"}
-    assert not answercheck._overstated([weak], ["CD8 T cells are as far from epithelial cells.", said], KNOWN)  # noqa: SLF001
+def test_an_overstated_claim_is_shown_beside_the_answer_and_never_sends_it_back():
+    """It is read from words, which code cannot weigh: worth checking, not a contradiction."""
+    assert "overstated" not in answercheck.CONTRADICTED
+    assert not hasattr(answercheck, "_GOES_ON") and not hasattr(answercheck, "_HOLDS")
 
 
-ROWS = [(["control", "treated"], [{"label": "CD8 T cell to CD4 T cell", "effect": 1.21, "of": "treated"},
-                                  {"label": "CD4 T cell to CD8 T cell", "effect": -.3, "of": "treated"},
-                                  {"label": "CD8 T cell to CD8 T cell", "effect": -.9, "of": "treated"}])]
+ROWS = [(["control", "treated"], [{"label": "CD8 T cell to CD4 T cell", "effect": 1.21, "of": "treated", "way": "distance"},
+                                  {"label": "CD4 T cell to CD8 T cell", "effect": -.3, "of": "treated", "way": "distance"},
+                                  {"label": "CD8 T cell to CD8 T cell", "effect": -.9, "of": "treated", "way": "distance"}])]
 
 
 @pytest.mark.parametrize("said, wrong", [
@@ -182,6 +189,40 @@ def test_a_difference_told_the_wrong_way_round_is_sent_back(said, wrong):
     found = answercheck._directions([said], ROWS)  # noqa: SLF001
     assert bool(found) is wrong
     assert not wrong or "farther in treated than in control" in found[0]["why"]
+
+
+def _row(way, effect=1.21):
+    return [(["control", "treated"], [{"label": "CD8 T cell to CD4 T cell", "effect": effect, "of": "treated", "way": way}])]
+
+
+@pytest.mark.parametrize("said, way, wrong", [
+    # A neighbor score that is higher in treated: the cells sit closer there, and "closer" says nothing of a score.
+    ("CD8 T cells sit closer to CD4 T cells in treated than in control patients.", "amount", False),
+    ("CD8 T cells sit farther from CD4 T cells in control than in treated patients.", "amount", False),
+    ("CD8 T cells score higher next to CD4 T cells in control than in treated patients.", "amount", True),
+    ("CD8 T cells score higher next to CD4 T cells in treated than in control patients.", "amount", False),
+    # "More often near" is not more distance.
+    ("CD8 T cells are more often near CD4 T cells in control than in treated patients.", "distance", False),
+    ("CD8 T cells sit closer to CD4 T cells in treated than in control patients.", "distance", True),
+    # A row that does not say which way its number runs is held against nothing.
+    ("CD8 T cells sit closer to CD4 T cells in treated than in control patients.", None, False),
+    ("CD8 T cells score higher next to CD4 T cells in control than in treated patients.", None, False)])
+def test_a_direction_is_held_only_against_a_row_that_says_which_way_its_number_runs(said, way, wrong):
+    found = answercheck._directions([said], _row(way))  # noqa: SLF001
+    assert bool(found) is wrong, found
+    assert not wrong or ("farther" if way == "distance" else "higher") + " in treated than in control" in found[0]["why"]
+
+
+def test_a_compared_row_says_which_way_its_number_runs():
+    way = questions._way  # noqa: SLF001
+    assert way(None) == "amount", "a share, a count, a mean"
+    assert way({"tool": "distance"}) == way({"tool": "distance", "chance": True}) == "distance"
+    assert way({"tool": "interaction"}) == way({"tool": "polarization"}) == way({"tool": "svg"}) == "amount"
+    assert way({"tool": "svg", "statistic": "geary"}) is None, "more of Geary's C is less of a pattern"
+    table = {"columns": [{"key": k} for k in ("type", "effect", "p", "padj")], "rows": [["A to B", .5, .01, .02]]}
+    body = {"contract": {"groups": ["control", "treated"], "reference": "control"}, "table": table}
+    assert [r["way"] for r in questions.tested_rows("compare", {**body, "spatial": {"tool": "distance"}})] == ["distance"]
+    assert [r["way"] for r in questions.tested_rows("compare", body)] == ["amount"]
 
 
 def test_the_note_that_sends_an_answer_back_keeps_the_rest_of_it(world, monkeypatch):  # noqa: F811
@@ -264,10 +305,10 @@ def test_only_what_the_results_contradict_sends_an_answer_back(world, monkeypatc
 def test_a_claim_may_be_told_more_carefully_than_the_page_but_not_more_surely():
     claim = {"text": "Macrophages are higher", "test": {"row": ["Macrophage"]}, "said": "p 0.3, across 12 patients.",
              "objections": [], "steps": []}
-    weak = answercheck._overstated([{**claim, "word": "Weak", "shown": "weak"}], ["The macrophage difference is significant."], set())  # noqa: SLF001
+    weak = answercheck._overstated([{**claim, "word": "Weak", "shown": "weak"}], ["The macrophage difference is supported."], set())  # noqa: SLF001
     held = answercheck._overstated([{**claim, "word": "Supported in one cohort", "shown": "one_cohort"}],  # noqa: SLF001
                                  ["The macrophage difference is only a trend."], set())
-    assert [d["rule"] for d in weak] == ["overstated"] and "p 0.3" in weak[0]["why"] and "overstated" in answercheck.CONTRADICTED
+    assert [d["rule"] for d in weak] == ["overstated"] and "p 0.3" in weak[0]["why"] and "\u201cWeak\u201d" in weak[0]["why"]
     assert held == [], "the writer may have a reason: a second scientist weighs it"
 
 
@@ -275,9 +316,9 @@ def test_a_sentence_about_another_cell_type_is_not_about_the_claim():
     claim = {"text": "T cells are higher", "test": {"row": ["T cell"]}, "said": "", "objections": [], "steps": [],
              "word": "Weak", "shown": "weak"}
     told = lambda s: answercheck._overstated([claim], [s], {"CD8 T cell", "T cell", "B cell"})  # noqa: SLF001, E731
-    assert not told("The CD8 T cell difference is significant.")
-    assert not told("B cells are significant, unlike T cells.")
-    assert told("The T cell difference is significant.")
+    assert not told("The CD8 T cell difference is supported.")
+    assert not told("B cells are supported, unlike T cells.")
+    assert told("The T cell difference is supported.")
 
 
 def test_what_a_look_at_cells_said_is_known_and_an_old_step_is_not():

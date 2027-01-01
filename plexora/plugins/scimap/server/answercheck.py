@@ -6,8 +6,8 @@
 This is an auditor of evidence, not a judge of science (owner, 2026-12-31). A sentence nothing is said of is held by what
 was given. A doubt has one of two outcomes:
 
-    contradicted   the results show that it is wrong: a difference told the wrong way round, significance where nothing
-                   was tested, a claim said to hold that the numbers do not carry. Only this sends an answer back.
+    contradicted   the results show that it is wrong: a difference told the wrong way round, significance where no
+                   test ran. Only this sends an answer back.
     unresolved     it could not be settled here. The reader sees it beside the answer and the writer hears of it with the
                    next message; it never blocks an answer or has it written again. Two live tests: of 26 numbers that
                    sent an answer back none was wrong, and true warnings went with them.
@@ -23,9 +23,11 @@ Each sentence is one of the kinds the page tells apart:
 and None for a sentence that states nothing (a next step, a question). What is doubted:
 
     number      a number nothing the writer was given holds, or that is in a step far from the one cited
-    statistic   significance claimed on a step with no test, or with too few samples for one
-    direction   a difference told the wrong way round
-    overstated  a claim said to hold that the page shows does not (yet)
+    statistic   significance claimed on a step that ran no test. How many samples stand behind a test that ran is a
+                fact the step's reply states; what it is worth is the writer's to judge
+    direction   a difference told the wrong way round, where the row says which way its number runs
+    overstated  a claim's own row given a word the page keeps for a claim that holds, where the page shows less
+                (unresolved: it is read from words)
 
 Everything else about an answer is a judgment: whether it says more, or less, than its evidence carries, what confounds it,
 what a limit in the record does to it, what to run next. Words cannot be matched for that. It is the writer's, and a second
@@ -46,7 +48,7 @@ import re
 log = logging.getLogger("plexora.scimap.answercheck")
 
 #: What the results show to be wrong; every other doubt is unresolved.
-CONTRADICTED = ("direction", "statistic", "overstated")
+CONTRADICTED = ("direction", "statistic")
 #: The numbers each notebook's assistant was given since this process started, and the most kept of one notebook.
 _GIVEN: dict = {}
 MOST_GIVEN = 200_000
@@ -125,12 +127,12 @@ class _Step:
         self.body = notebooks.summary(notebook_id, cell["id"])
         self.table = agentsteps.main_table(self.body, 200) or {}
         self.run = notebooks._shown_run(cell) or {}  # noqa: SLF001
-        self.few = agentsteps._few(self.body)  # noqa: SLF001
         #: A test between samples: what a sentence about groups of them needs.
         self.between = agentsteps.between(self.body)
         pairs = self.body.get("pairs")
         across = isinstance(pairs, list) and any(isinstance(p, dict) and p.get("p_adjusted") is not None for p in pairs)
-        self.tested = self.between or (across and not self.few)
+        #: Any test at all. Over how many samples it ran is a fact for whoever weighs it, not a reason to doubt here.
+        self.tested = self.between or across
         #: A script's numbers describe, unless a test of it was written down before it ran.
         self.script = cell.get("tool") == "python"
         if self.script:
@@ -243,6 +245,7 @@ def _holds(step, stated) -> bool:
 
 
 def _kind(sentence, steps) -> str | None:
+    """What the page calls a sentence. For display only: no check depends on a sentence's wording being careful."""
     if sentence.rstrip().endswith("?"):
         return None
     if _ASSUMED.search(sentence):
@@ -258,8 +261,13 @@ def _kind(sentence, steps) -> str | None:
     return "tested" if any(s.tested for s in steps) else "observed"
 
 
-def _terms(notebook_id, document) -> frozenset:
-    """The words that name this notebook's groups of samples: the values of its sample columns."""
+def _name(text) -> str:
+    """A name as it is looked for in a sentence: "Non-responder" and "non_responder" are "non responder"."""
+    return " ".join(re.sub(r"[-_\u2011]+", " ", str(text).casefold()).split())
+
+
+def _groups(document) -> frozenset:
+    """The names of this notebook's groups of samples: the values of its sample columns, whole, as the data has them."""
     from plexora.plugins.scimap.server import designcheck, tools
 
     rows = tools._sample_rows(document)  # noqa: SLF001
@@ -268,26 +276,33 @@ def _terms(notebook_id, document) -> frozenset:
         values = set(held.values())
         if tools._UNIT_NAME.search(column) or not 1 < len(values) <= designcheck.MOST_GROUPS:  # noqa: SLF001
             continue
-        for value in values:
-            words = re.findall(r"[a-z0-9]+", value.lower().replace("-", " "))
-            out |= {w for w in words if len(w) > 2 and not w.isdigit() and w not in _COMMON}
-    return frozenset(out | {f"{w}s" for w in out})
+        out |= {_name(v) for v in values}
+    # Too short to tell from a word of the sentence, unless it is in a script where one sign is a word.
+    return frozenset(n for n in out if (len(n) > 2 or not n.isascii()) and not n.isdigit())
 
 
-#: Words of a group's name that name no group by themselves.
-_COMMON = {"yes", "non", "not", "the", "and", "with", "high", "low", "none", "cell", "cells", "image", "tissue", "tumor",
-           "normal"}
+def _without(low, names) -> tuple:
+    """`(found, rest)`: whether a sentence (as `_name` gives it) holds one of the names, in one number or the other, and
+    the sentence without them."""
+    found = False
+    for name in sorted(names, key=len, reverse=True):
+        before = r"(?<![a-z0-9])" if name[0].isascii() else ""
+        after = r"s?(?![a-z0-9])" if name[-1].isascii() else ""
+        low, n = re.subn(before + re.escape(name) + after, " ", low)
+        found = found or bool(n)
+    return found, low
 
 
-def _compares(sentence, terms) -> bool:
-    """Whether it sets groups of samples against each other. "The largest group of cells" does not."""
+def _compares(sentence, groups) -> bool:
+    """Whether it sets groups of samples against each other. "The largest group of cells" does not. `groups`: their
+    names from the data (`_groups`, and the groups of the steps behind the sentence)."""
     from scimappro.catalog import scope as _scope
     from scimappro.catalog import claims as _claims
 
-    words = set(re.findall(r"[a-z0-9]+", sentence.lower().replace("-", " ")))
+    named, rest = _without(_name(sentence), groups)
+    words = set(re.findall(r"[a-z0-9]+", rest))
     arms = {w for w in _claims.GROUP_WORDS if w.startswith(("respond", "nonrespond", "treated", "untreated", "control", "arm"))}
-    named = words & (arms | terms)
-    return bool(named) and bool((words - named) & ((_scope.COMPARISON - _claims.GROUP_WORDS) | _COMPARES))
+    return bool(named or words & arms) and bool((words - arms) & ((_scope.COMPARISON - _claims.GROUP_WORDS) | _COMPARES))
 
 
 def check(notebook_id, text, facts=None) -> dict:
@@ -317,7 +332,7 @@ def check(notebook_id, text, facts=None) -> dict:
     known = sorted({*_sorted(told), *_GIVEN.get(notebook_id, ())})
     parts = sentences(text)
     everywhere = list(dict.fromkeys(n for p in parts for n in cited(p)))
-    terms = _terms(notebook_id, document)
+    groups = _groups(document)
     out, doubts, reach = [], [], []
     for sentence in parts:
         own = cited(sentence)
@@ -347,17 +362,17 @@ def check(notebook_id, text, facts=None) -> dict:
             elif behind:
                 doubt("number", f"{one[3]} is not in step {_and(own or everywhere)}.")
             break
-        if kind not in ("observed", "tested"):
+        # Careful wording exempts nothing: "may be significant (p = 0.03)" reports a statistic all the same.
+        if unread or not (steps or stated and behind) or sentence.rstrip().endswith("?"):
             continue
-        few = next((s for s in behind if s.few), None)
         if _claims.hasStatistic(sentence) and not re.search(r"\bnot? (?:statistically )?significan", sentence, re.I) \
                 and not any(s.tested for s in behind):
-            script = any(s.script for s in behind)
             doubt("statistic", "It gives a script's p value as a test, and no test of that script was written down before "
-                               "it ran. Say it as a description." if script else "It speaks of significance, and " + (
-                                   "too few samples stand behind that step for a test." if few else
-                                   "the step behind it tested nothing."))
-        if _claims.isCausal(sentence) or _compares(_CITE.sub("", sentence), terms) and not any(s.between for s in behind):
+                               "it ran." if any(s.script for s in behind) else
+                  "It speaks of significance, and the step behind it tested nothing.")
+        own_groups = {_name(g) for s in behind for g in (s.body.get("contract") or {}).get("groups") or ()}
+        if _claims.isCausal(sentence) or _compares(_CITE.sub("", sentence), groups | own_groups) \
+                and not any(s.between for s in behind):
             reach += [s.number for s in behind]
     # An answer that cites no step is held to the steps of the claims it may speak of.
     told_of = {s["cell_id"] for h in claims for s in h.get("steps") or ()}
@@ -432,24 +447,14 @@ def _noticed(notebook_id) -> list:
         return []
 
 
-#: Words that say a claim does not hold, or holds only as a trend; and words that say it holds.
-_HOLDS_NOT = re.compile(r"\b(?:(?:only )?(?:as )?a trend|trends?|weak(?:ly)?|no longer holds?|does(?:n't| not) (?:hold|survive)|"
-                        r"not (?:statistically |clearly )?significant|no (?:clear |real )?difference|no evidence|not supported|"
-                        r"(?:could|can)(?:n't| ?not) (?:show|confirm|say|tell))\b|n't (?:statistically |clearly )?significant\b", re.I)
-_HOLDS = re.compile(r"\b(?:(?<!answer )(?<!conclusion )holds(?! (?:either|both) way| in (?:both|all|every|each)\b)|supported|confirmed|significant(?:ly)?)\b", re.I)
-#: A sentence that goes on about the claim just named, or opens the answer to it.
-_GOES_ON = re.compile(r"^(?:yes|no|probably|likely|it|this|that|the (?:difference|result|effect|comparison|evidence|test))\b", re.I)
+#: A sentence that denies, supposes or asks: nothing is read from its words.
+_UNSURE = re.compile(r"\b(?:not?|nor|neither|never|if|whether|unless|without)\b|n't\b|\?\s*$", re.I)
 #: The page's words of a claim that holds, and of one that does not (yet).
 _UP, _DOWN = ("supported", "one_cohort"), ("weak", "too_little", "against", "mixed", "untested")
 
 
 def _plain(sentence) -> str:
     return _SOURCE.sub("", _CITE.sub("", sentence)).strip()
-
-
-def _names_all(low, names) -> bool:
-    """Whether a sentence (in lower case) names every one of them, in one number or the other."""
-    return all(re.sub(r"s$", "", str(n).casefold()) in low for n in names)
 
 
 def _named_in(low, names) -> set:
@@ -481,51 +486,51 @@ def _tested(steps) -> list:
 
 
 def _overstated(claims, parts, known=()) -> list:
-    """A sentence that says a claim holds where the page, and so the numbers, say it does not (yet). One that says less than
-    the page is a judgment: the writer may have a reason. A
-    sentence that names no claim and goes on ("It does not hold once ...") is about the one named last, and the
-    opening ("Yes, but only as a trend.") about the first. `known`: everything the steps' rows name, so that a sentence
-    about another pair is not taken for the claim's."""
+    """A sentence that names a claim's own row and gives it one of the page's words for a claim that holds, where the page
+    shows a word for one that does not (yet). It is read from words, so it is never more than unresolved: shown beside the
+    answer, not sent back. A sentence that says less than the page is a judgment: the writer may have a reason. `known`:
+    everything the steps' rows name, so that a sentence about another pair is not taken for the claim's."""
+    from plexora.plugins.scimap.server import words
+
+    holds = re.compile(r"\b(?:" + "|".join(sorted((re.escape(words.SHOWN[k][0]) for k in _UP), key=len, reverse=True)) + r")\b", re.I)
     claims = [h for h in claims if h.get("shown") in (*_UP, *_DOWN)]
-    mine, last = [], None
+    names = {*known, *(r for h in claims for r in h["test"]["row"])}
+    out = []
     for sentence in parts:
         plain = _plain(sentence)
-        low = plain.casefold()
-        others = _named_in(low, {*known, *(r for h in claims for r in h["test"]["row"])})
-        named = [h for h in claims if others == set(h["test"]["row"])] \
-            or [h for h in claims if h["test"]["row"][0] in others and not others - set(h["test"]["row"])]
-        goes_on = bool(_GOES_ON.match(plain)) and not others
-        if not named and goes_on:
-            named = last or []
-        elif not goes_on or named:
-            last = named
-        mine.append((plain, named, goes_on))
-    first = next((named for _, named, _ in mine if named), [])
-    out = []
-    for i, (plain, named, goes_on) in enumerate(mine):
-        named = named or (first if i == 0 and goes_on else [])
-        if not named or len({h["shown"] in _UP for h in named}) > 1:
+        said = holds.search(re.sub(r"\([^)]*\)", "", plain))
+        if not said or _UNSURE.search(re.sub(r"\([^)]*\)", "", plain)):
+            continue
+        others = _named_in(plain.casefold(), names)
+        named = [h for h in claims if others == set(h["test"]["row"])]
+        if not named or any(h["shown"] in _UP for h in named):
             continue
         h = named[0]
-        if h["shown"] in _DOWN and _HOLDS.search(plain) and not _HOLDS_NOT.search(plain):
-            out.append({"text": plain[:300], "rule": "overstated", "why": (
-                f"The page shows \u201c{h['word']}\u201d for \u201c{h['text']}\u201d, and this says it holds. {h.get('said') or ''}").strip()})
+        out.append({"text": plain[:300], "rule": "overstated", "why": (
+            f"The page shows \u201c{h['word']}\u201d for \u201c{h['text']}\u201d, and this says \u201c{said.group(0).lower()}\u201d. "
+            f"{h.get('said') or ''}").strip()})
     return out
 
 
-_MORE = re.compile(r"\b(?:more|higher|greater|larger|farther|further|commoner)\b", re.I)
-_LESS = re.compile(r"\b(?:less|lower|fewer|smaller|closer|nearer|rarer)\b", re.I)
+#: Words for more and less of an amount, and of a distance. Each is held only against a row that says its number is one.
+_WAYS = {"amount": (re.compile(r"\b(?:more|higher|greater|larger|commoner)\b", re.I),
+                    re.compile(r"\b(?:less|lower|fewer|smaller|rarer)\b", re.I)),
+         "distance": (re.compile(r"\b(?:farther|further)\b", re.I), re.compile(r"\b(?:closer|nearer)\b", re.I))}
 
 
 def _directions(parts, tested) -> list:
     """A difference between two groups told the wrong way round: "farther in control than in treated" where the step has
-    it farther in treated."""
+    it farther in treated. A row says what more of its number is (`way`: an amount, or a distance); "closer" is held
+    only against a distance and "higher" only against an amount, and a row that does not say is held against nothing:
+    cells that sit closer have a higher neighbor score."""
     out = []
     for sentence in parts if tested else ():
         plain = _plain(sentence)
-        more, less = len(_MORE.findall(plain)), len(_LESS.findall(plain))
-        if more + less != 1 or re.search(r"\b(?:not?|nor|neither|if|whether)\b|n't\b|\?\s*$", re.sub(r"\([^)]*\)", "", plain), re.I):
+        counts = {way: (len(up.findall(plain)), len(down.findall(plain))) for way, (up, down) in _WAYS.items()}
+        if sum(map(sum, counts.values())) != 1 or _UNSURE.search(re.sub(r"\([^)]*\)", "", plain)):
             continue
+        way = next(w for w, c in counts.items() if sum(c))
+        more = counts[way][0]
         for groups, rows in tested:
             a, b = (re.escape(g) for g in groups)
             said = re.search(rf"\bin (?:the )?({a}|{b})\b.{{0,40}}?\bthan\b(?: in)?(?: the)? ({a}|{b})\b", plain, re.I)
@@ -537,17 +542,16 @@ def _directions(parts, tested) -> list:
                 names = _parts(r["label"])
                 at = [low.find(re.sub(r"s$", "", n.casefold())) for n in names]
                 # Every name once, in the row's order: "CD8 T cells sit farther from CD4 T cells" is not the row from CD4.
-                if r.get("effect") and r.get("of") in groups and -1 not in at and at == sorted(set(at)):
+                if r.get("effect") and r.get("way") == way and r.get("of") in groups and -1 not in at and at == sorted(set(at)):
                     about.append((len(names), len(r["label"]), r))
             about = [r for n, size, r in about if (n, size) == max((n, size) for n, size, _ in about)]
             ways = {(r["effect"] > 0) == (said.group(1).casefold() == r["of"].casefold()) for r in about}
             if ways == {not more}:
                 r = about[0]
                 less_of = next(g for g in groups if g != r["of"])
-                far = re.search(r"farther|further|closer|nearer", plain, re.I)
                 up, down = (r["of"], less_of) if r["effect"] > 0 else (less_of, r["of"])
                 out.append({"text": plain[:300], "rule": "direction", "why": (
-                    f"It is the other way round: {r['label']} is {'farther' if far else 'higher'} in {up} than in {down}.")})
+                    f"It is the other way round: {r['label']} is {'farther' if way == 'distance' else 'higher'} in {up} than in {down}.")})
                 break
     return out
 

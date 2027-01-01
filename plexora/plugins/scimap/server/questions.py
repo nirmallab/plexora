@@ -575,7 +575,8 @@ def _answer(notebook_id, cell_id, cells=None) -> dict | None:
 
 def tested_rows(tool, body) -> list:
     """A tested result's rows in one form: `{label, effect, lo, hi, p, q, n, of}`, the effect signed so that zero is
-    no difference and more is more in `of` (a group, or "chance")."""
+    no difference and more is more in `of` (a group, or "chance"). A row compared between groups also says what more of
+    its number is (`way`: "amount" or "distance"), where that is known."""
     contract = body.get("contract") or {}
     n = contract.get("n") or (body.get("unit") or {}).get("n")
     smallest = min(contract.get("per_group") or [n or 0])
@@ -624,13 +625,15 @@ def tested_rows(tool, body) -> list:
                  "of": None, "size": f"rank correlation {r[at['statistic']]:+.2f} with {body['follows']}"}
                 for r in table.get("rows") or [] if r[at["statistic"]] is not None]
     groups = contract.get("groups") or []
+    way = _way(body.get("spatial"))
     out = []
     for r in table.get("rows") or []:
         def value(key, r=r):
             v = r[at[key]] if key in at else None
             return float(v) if isinstance(v, (int, float)) else None
 
-        row = {"label": str(r[0]), "p": value("p"), "q": value("padj"), "n": n, "smallest": smallest, "unit": unit}
+        row = {"label": str(r[0]), "p": value("p"), "q": value("padj"), "n": n, "smallest": smallest, "unit": unit,
+               "way": way}
         if "test" in at and r[at["test"]]:
             row["test"] = str(r[at["test"]])  # "insufficient" where there were too few samples to test
         # The group a row is about is the row's own: with three groups it differs from row to row.
@@ -658,6 +661,20 @@ def tested_rows(tool, body) -> list:
             continue
         out.append(row)
     return out
+
+
+def _way(pairs) -> str | None:
+    """What more of a compared number is: "distance" (more is farther), "amount" (more is more of it), or None where
+    more of the number is less of the thing (Geary's C) or neither (a slope). From the ends the page draws its axis
+    with (`resultpairs.ends`); a number that is no spatial result is an amount."""
+    from plexora.plugins.scimap.server import resultpairs
+
+    if not pairs:
+        return "amount"
+    low, high = resultpairs.ends(pairs)
+    if (low, high) == ("closer", "farther"):
+        return "distance"
+    return "amount" if low.split()[0] in ("less", "fewer", "lower", "smaller") and high.split()[0] in ("more", "higher", "larger") else None
 
 
 #: What joins the parts of a declared row's name: "PD-L1 in Macrophage" is "PD-L1" and "Macrophage".
