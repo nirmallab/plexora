@@ -102,7 +102,7 @@ def test_the_headline_names_two_types_and_the_test(step, tissue):
     # Shuffled labels: the pairs the test passes are a note, and the line says what gives them by itself.
     assert ", closer in 12 of 12 images" in said and said.endswith(headlines.SHUFFLE_SAID)
     noted = " ".join(n["text"] for n in body["notes"])
-    assert "Across 6 patients, " in noted and " of 36 pairs differ" in noted and body["contract"]["chance_model"] == "randomLabels"
+    assert "Across 6 patients, " in noted and " of 36 pairs are closer than " in noted and body["contract"]["chance_model"] == "randomLabels"
     assert body["contract"]["p_read"] and body["experimental_unit"]["unit"] == "patient"
     unit = headlines.unit_line(body["experimental_unit"], work, n_cells=100)
     assert unit["text"].startswith("6 patients, each counted once in the test across images (12 images, 100 cells")

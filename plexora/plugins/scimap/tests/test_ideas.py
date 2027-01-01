@@ -31,10 +31,10 @@ def _found(title, *, cell="c1", tool="interaction", strength="tested", pair=None
 
 def test_a_pair_reads_as_a_sentence_with_its_number():
     apart = story._pair(_row("CD8 T cell", "Beta cell", -0.56), "image")  # noqa: SLF001
-    assert apart["title"] == "CD8 T cells and Beta cells keep apart" and apart["way"] == "down"
+    assert apart["title"] == "CD8 T cells and Beta cells are seldom next to each other" and apart["way"] == "down"
     assert apart["stat"] == {"value": "0.68\u00d7", "label": "chance"} and "in all 4 images" in apart["detail"]
     own = story._pair(_row("B cell", "B cell", 1.0), "image")  # noqa: SLF001
-    assert own["title"] == "B cells gather with their own kind"
+    assert own["title"] == "B cells are often next to each other"
 
 
 def test_a_difference_between_groups_names_the_groups_and_cannot_read_as_a_rise():

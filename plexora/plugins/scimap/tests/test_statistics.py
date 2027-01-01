@@ -689,8 +689,8 @@ def test_a_choice_of_several_opens_with_what_is_chosen_not_with_everything():
     js = (Path(__file__).resolve().parents[1] / "static" / "scimapCells.js").read_text(encoding="utf-8")
     for noun in ('noun: field.noun || "choices"', 'noun: "channels"'):
         assert f"{noun}, multiple: true, allowEmpty: true" in js
-    # Never the step's own time, event or patient column.
-    assert '["time", "event", "replicate", "by", "patient"].map' in js
+    # Never the step's own outcome, time, event, groups or patient column.
+    assert '["outcome", "time", "event", "group", "replicate", "by", "pair", "patient"].map' in js
 
 
 def test_the_curves_say_who_left_without_the_event():

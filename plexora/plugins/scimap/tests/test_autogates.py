@@ -260,7 +260,7 @@ def test_few_images_are_told_with_what_they_show():
     assert agentsteps._few(few) == "4 images behind this."  # noqa: SLF001
     assert agentsteps._pair_rows(few)["rows"][0][-1] == 0.125, "nothing is kept from whoever weighs it"  # noqa: SLF001
     many = {"unit": {"unit": "image", "n": 12}, "pairs": pairs}
-    assert agentsteps._few(many) is None and "adjusted p" in agentsteps._pair_rows(many)["columns"]  # noqa: SLF001
+    assert agentsteps._few(many) is None and agentsteps.PAIR_P in agentsteps._pair_rows(many)["columns"]  # noqa: SLF001
 
 
 def test_the_gate_tool_is_offered_and_its_form_is_not_filled(world):  # noqa: F811

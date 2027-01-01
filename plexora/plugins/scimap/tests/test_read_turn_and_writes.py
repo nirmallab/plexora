@@ -80,3 +80,24 @@ def test_a_write_waits_for_a_read_that_began_beside_the_write_before_it(path, mo
     assert failed == [], failed
     with h5py.File(path, "r") as root:
         assert "b" in root
+
+
+def test_finding_the_workspace_of_a_file_opens_it_in_the_files_turn(tmp_path, monkeypatch):
+    """A page's view looks for writes from outside Plexora, which can open the file: without the file's lock, the step
+    that began just then could not open it for writing ("Another program has the data file open")."""
+    from plexora.plugins.scimap.server import commit
+
+    path = tmp_path / "w.h5ad"
+    path.write_bytes(b"")
+    held = []
+
+    class Bridge:
+        def find(self, asked):
+            held.append(working._file_lock(asked)._is_owned())  # noqa: SLF001
+            return None
+
+    monkeypatch.setattr(commit, "_bridge", lambda: Bridge())
+    monkeypatch.setattr(commit, "_SEEN", {})
+    assert commit.workspace(str(path), create=False) is None
+    assert commit.outside(str(path)) == []
+    assert held == [True, True]

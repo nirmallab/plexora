@@ -147,7 +147,7 @@ def test_the_reading_and_the_plot_do_not_give_the_separation_as_the_adjusted_res
     assert sizes.number(tested[0]) == "-10 percentage points, likely -13 to -7.5"
     assert sizes.number({"effect": 0.4, "lo": 0.1, "hi": 0.7, "scale": "adjusted"}) == "adjusted difference +0.4, likely +0.1 to +0.7"
     assert (tested[0]["of"], tested[0]["against"], tested[0]["effect"]) == ("responder", "non-responder", -10.1)
-    assert (tested[0]["p"], tested[0]["q"]) == (0.0, 0.0002), "the adjusted test's p is the p"
+    assert (tested[0]["p"], tested[0]["q"]) == (3e-05, 0.0002), "the adjusted test's p is the p, kept under 0.0001"
 
 
 def _forest():
@@ -275,3 +275,12 @@ def test_a_column_that_cannot_be_adjusted_for_is_refused_in_one_line(hands):  # 
     assert apart["status"] == "failed" and "\n" not in apart["error"]
     assert apart["error"].startswith("'Split' cannot be held equal: it is higher in every 'non-responder' sample")
     assert "covariate" not in apart["error"] and "response's" not in apart["error"]
+
+
+def test_a_p_under_one_in_ten_thousand_reads_the_same_from_a_table_as_from_the_result():
+    """The how-tested line and the Research card read a step's table; its headline and plot read the result."""
+    from plexora.plugins.scimap.server import headlines, results
+
+    for p in (0.0000999, 0.00007, 3e-9):
+        assert headlines.p_text(results._p_cell(p)) == headlines.p_text(p) == "< 0.0001"  # noqa: SLF001
+    assert results._p_cell(0.0001) == 0.0001 and results._p_cell(0.05004) == 0.05 and results._p_cell(None) is None  # noqa: SLF001

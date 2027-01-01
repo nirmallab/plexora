@@ -1254,7 +1254,7 @@ def _across_images(path, key, pairs, symmetric, work=None) -> dict | None:
             row = rows.get((pair["to"], pair["from"]))
         if row is None or str(row.get("test", "")) == "insufficient":
             continue
-        pair.update(p=_num(row.get("pval"), 4), p_adjusted=_num(row.get("pval_adj"), 4),
+        pair.update(p=_p_cell(row.get("pval")), p_adjusted=_p_cell(row.get("pval_adj")),
                     n_replicates=int(row.get("n") or 0))
         tested.append(pair)
     n = int(params.get("nReplicates") or params.get("nSamples") or (max((p["n_replicates"] for p in tested),
@@ -1654,6 +1654,13 @@ def cluster_names(path, label) -> list:
     out = [r for r in (_name_record(r) for r in rows or []) if r]
     order = {c: i for i, c in enumerate(natural([r["cluster"] for r in out]))}
     return sorted(out, key=lambda r: order[r["cluster"]])
+
+
+def _p_cell(value):
+    """A p as a table keeps it: four decimals, and one under 0.0001 still under it (never 0.0001 or 0), so the table,
+    the step's line, its plot and the Research page all say `< 0.0001` of it (`headlines.p_text`)."""
+    v = _num(value, 12)
+    return v if v is None else round(v, 4) if v >= 0.0001 else min(float(f"{v:.2g}"), 9.9e-05) if v > 0 else 0.0
 
 
 def _num(value, digits=3):
@@ -2602,8 +2609,8 @@ def compare_summary(path, label, work, eff=None):
                     + [_num(row.get("effect"), told), _num(row.get("ci_low"), told), _num(row.get("ci_high"), told)]
                     + ([_num(row.get("share_difference"), 2)] if shares else [])
                     # Beside the difference, in view: past the means and counts they were off the table's edge.
-                    + ([] if hand else [_num(row.get("pval_adj"), 4), _num(row.get("pval"), 4)])
-                    + ([_num(row.get("unadjusted_effect"), told), _num(row.get("unadjusted_pval"), 4)] if plain else [])
+                    + ([] if hand else [_p_cell(row.get("pval_adj")), _p_cell(row.get("pval"))])
+                    + ([_num(row.get("unadjusted_effect"), told), _p_cell(row.get("unadjusted_pval"))] if plain else [])
                     + [_num(100 * v if percent and (v := _finite_num(row.get(m))) is not None else row.get(m),
                             2 if percent else 4) for m in means]
                     + [_num(row.get(m), 0) for m in counts]
@@ -2764,7 +2771,7 @@ def association_summary(path, label, work, eff):
         return text[:-2] if text.endswith(".0") else text    # arms written 0 and 1
     rows = [[r["feature"], named(r.get("higherIn")), _num(r.get("auc"), 2), _num(r.get("auc_low"), 2),
              _num(r.get("auc_high"), 2)]
-            + ([] if hand else [_num(r.get("pval_adj"), 4), _num(r.get("pval"), 4)])
+            + ([] if hand else [_p_cell(r.get("pval_adj")), _p_cell(r.get("pval"))])
             + [median(r.get("medianResponder")), median(r.get("medianNonResponder")),
                _num(r.get("nResponder"), 0), _num(r.get("nNonResponder"), 0), howtested.test_words(r.get("test"))]
             for r in order]
@@ -2810,7 +2817,7 @@ def _association_adjusted(records, params, what, pairs, hand, share, said, held,
         return text[:-2] if text.endswith(".0") else text
     rows = [[r["feature"], named(headlines.outcome_higher(r, responder, other)), size(r.get("effect")),
              size(r.get("ci_low")), size(r.get("ci_high"))]
-            + ([] if hand else [_num(r.get("pval_adj"), 4), _num(r.get("pval"), 4), _num(r.get("unadjusted_pval"), 4)])
+            + ([] if hand else [_p_cell(r.get("pval_adj")), _p_cell(r.get("pval")), _p_cell(r.get("unadjusted_pval"))])
             + [_num(r.get("auc"), 2), told(r.get("medianResponder")), told(r.get("medianNonResponder")),
                _num(r.get("nResponder"), 0), _num(r.get("nNonResponder"), 0), howtested.test_words(r.get("test"))]
             for r in order]
@@ -2893,7 +2900,7 @@ def survival_summary(path, label, work, eff):
     order = sorted(records, key=lambda r: _num(r.get("pval"), 8) if _num(r.get("pval"), 8) is not None else 2.0)
     rows = [[r["feature"], sig(r.get("hazardRatio")), sig(r.get("ci_low")), sig(r.get("ci_high"))]
             + ([tenth(r.get("hazardRatio")), tenth(r.get("ci_low")), tenth(r.get("ci_high"))] if derive else [])
-            + ([] if hand else [_num(r.get("pval_adj"), 4), _num(r.get("pval"), 4)])
+            + ([] if hand else [_p_cell(r.get("pval_adj")), _p_cell(r.get("pval"))])
             + ([spread(r)] if sds else []) + [_num(r.get("nSamples"), 0), _num(r.get("nEvents"), 0)]
             + [str(r.get("note") or "") if str(r.get("note") or "") != "nan" else ""]
             for r in order]
@@ -3264,8 +3271,8 @@ def polarization_summary(path, label, work, eff):
         rows.append([str(r["image"])] + ([str(r.get("roi"))] if roi else []) + [str(r["marker"]), str(r["toward"])]
                     + ([str(r.get("group"))] if group_column else [])
                     + [_count(r.get("nCells")), _count(r.get("nBlocks")), _num(r.get("effect"), 4),
-                       _num(r.get("excess")), _num(r.get("control"), 4), _num(r.get("pval"), 4),
-                       _num(r.get("pval_adj"), 4)])
+                       _num(r.get("excess")), _num(r.get("control"), 4), _p_cell(r.get("pval")),
+                       _p_cell(r.get("pval_adj"))])
     return {**made, "tested": True, "markers": [str(m) for m in np.atleast_1d(params.get("markers", []))],
             "pairs": lead_rows, "passes": _polar_passes(across), "images": images,
             "direction": "contact" if str(params.get("graph") or "") == "contact" else "nearest",
@@ -4045,7 +4052,7 @@ def region_edge_summary(path, label, work, eff):
                {"key": "more", "label": f"{unit.capitalize()}s with more", "num": True},
                {"key": "fewer", "label": f"{unit.capitalize()}s with fewer", "num": True}]
     table = [[r["type"], said.get(r["place"], r["place"]), _num(2.0 ** r["log_ratio"], 2), r["more"], r["fewer"]]
-             + ([_num(r["p"], 4), _num(r["p_adjusted"], 4)] if across else []) for r in rows]
+             + ([_p_cell(r["p"]), _p_cell(r["p_adjusted"])] if across else []) for r in rows]
     if across:
         columns += [{"key": "p", "label": "p", "num": True}, {"key": "padj", "label": "Adjusted p", "num": True}]
     images = [str(i) for i in _uns_dict(path, f"{label}_rings").get("images", ())]
@@ -4186,7 +4193,7 @@ def mixed_model_summary(path, label, work, eff):
                   "insufficient": "Too few patients", "failed": "No fit"}
     rows = [[r["feature"], str(r.get("group") or ""), scaled(r.get("effect"), digits), scaled(r.get("ci_low"), digits),
              scaled(r.get("ci_high"), digits)]
-            + ([] if hand else [_num(r.get("pval"), 4), _num(r.get("pval_adj"), 4)])
+            + ([] if hand else [_p_cell(r.get("pval")), _p_cell(r.get("pval_adj"))])
             + [_num(r.get("nGroups"), 0), _num(r.get("nObs"), 0), _spread(r.get("groupVariance"))]
             + [test_words.get(str(r.get("test")), str(r.get("test") or ""))
                + ("; did not settle" if str(r.get("test")) in headlines.MIXED_FITTED
@@ -4480,7 +4487,7 @@ def svg_cohort_summary(path, label, work, eff, cohort):
         if controls:
             row.append(int(r["pastControls"]) if n_units > 1 else "yes" if r["pastControls"] else "no")
         if across:
-            row.append(_num(r["pval_adj"], 4))
+            row.append(_p_cell(r["pval_adj"]))
         rows.append(row)
     if len(frame) > SVG_ROWS:
         made["notes"].append({"text": f"The table shows the first {SVG_ROWS:,} of {len(frame):,}.", "kind": "caveat"})
@@ -4503,7 +4510,7 @@ def svg_summary(path, label, work, eff=None):
               ranked.groupby(ranked["feature"].astype(str))["value"].median().items()}
     n_images = int(ranked["image"].astype(str).nunique()) if "image" in ranked.columns else 1
     rows = [[str(r["feature"]), str(r["image"]), int(r["rank"]), _num(r["value"], 4), _num(r["zscore"], 3),
-             _num(r["pval_adj"], 4)] for r in frame.head(SVG_ROWS).to_dict("records")]
+             _p_cell(r["pval_adj"])] for r in frame.head(SVG_ROWS).to_dict("records")]
     more = f" Showing the first {SVG_ROWS:,} rows." if len(frame) > SVG_ROWS else ""
     # SCIMAP Pro's own mark for a patterned feature in an image: adjusted p below its pVal (SVG_P).
     padj = ranked["pval_adj"].astype(float) if "pval_adj" in ranked.columns else None

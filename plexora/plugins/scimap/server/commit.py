@@ -56,8 +56,12 @@ def workspace(path, create=True):
         from plexora.plugins.scimap.server import sharing
 
         sharing.split_copy(path)
+    from plexora.plugins.scimap.server import working
+
     try:
-        return bridge.ensure(str(path), producer="scimappro") if create else bridge.find(str(path))
+        # Both open the file: in the file's turn, so that no step begins writing beside the open read.
+        with working.read_turn(path):
+            return bridge.ensure(str(path), producer="scimappro") if create else bridge.find(str(path))
     except Exception:  # noqa: BLE001 -- a run never needs the bridge
         return None
 
@@ -68,8 +72,11 @@ def observe(path) -> list:
     ws = workspace(path, create=False)
     if ws is None:
         return []
+    from plexora.plugins.scimap.server import working
+
     try:
-        return ws.observe(str(path)) or []
+        with working.read_turn(path):
+            return ws.observe(str(path)) or []
     except Exception:  # noqa: BLE001
         return []
 
@@ -115,19 +122,21 @@ def outside(path, ws_id=None) -> list:
     key = str(path)
     if _SEEN.get(key) == now:
         return []
-    ws, committed_at = _workspace_mtime(ws_id, path)
-    if ws is None:
-        _SEEN[key] = now
-        return []
-    if committed_at is not None and st.st_mtime_ns <= committed_at:
-        _SEEN[key] = now
-        return []
-    if any(alive(r) for r in records(ws).values()):
-        return []  # a step is writing it: its commit records the change
+    # Under the file's lock from here: finding the workspace can open the file, and a read open without the lock made
+    # the step that began then fail ("Another program has the data file open", 2027-01-01).
     lock = working.read_lock(path, wait=0.5)
     if lock is None:
         return []
     try:
+        ws, committed_at = _workspace_mtime(ws_id, path)
+        if ws is None:
+            _SEEN[key] = now
+            return []
+        if committed_at is not None and st.st_mtime_ns <= committed_at:
+            _SEEN[key] = now
+            return []
+        if any(alive(r) for r in records(ws).values()):
+            return []  # a step is writing it: its commit records the change
         found = ws.observe(str(path)) or []
     except Exception:  # noqa: BLE001 -- the next focus looks again
         found = []
@@ -151,7 +160,10 @@ def _stamps(path, sections) -> dict:
     try:
         from spatialbridge import _store
 
-        return _store.stamps(str(path), "", list(sections))
+        from plexora.plugins.scimap.server import working
+
+        with working.read_turn(path):
+            return _store.stamps(str(path), "", list(sections))
     except Exception:  # noqa: BLE001
         return {}
 
