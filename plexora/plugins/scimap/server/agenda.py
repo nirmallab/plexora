@@ -142,7 +142,7 @@ def view(notebook_id) -> dict:
     listed = [{k: m.get(k) for k in ("id", "kind", "tier", "title", "why", "by", "question", "hypothesis", "pinned",
                                       "waiting", "objection", "message")} | {"tier_name": moves.TIERS[m["tier"]]}
               for m in found["moves"][:LISTED]]
-    # A model move is started by sending what it is told to do; `hidden`: the dismissed moves that would be open.
+    # A model move is started by sending what the record shows; `hidden`: the dismissed moves that would be open.
     return {"next": [m | {"message": said.get(m["id"])} for m in moves.first(found["moves"])], "moves": listed,
             "limits": found["limits"], "cannot": found["cannot"], "tasks": found["tasks"],
             "hidden": found.get("hidden") or []}

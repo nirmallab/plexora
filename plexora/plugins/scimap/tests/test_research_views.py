@@ -183,3 +183,12 @@ def test_the_question_s_next_is_the_agenda_s_first_move_for_it(world, tested):  
     first = next(m for m in agenda["moves"] if m["question"] == q and not m.get("waiting"))
     assert shown["next"]["id"] == first["id"] and shown["next"]["tier_name"] and shown["next"]["why"]
     assert rival in {first.get("hypothesis"), None} or first["kind"] in ("predict", "check", "robust", "rival")
+
+
+def test_what_limits_a_hypothesis_is_what_was_counted_and_no_lecture_by_tool():
+    """The limits are facts of the test (its unit and count, what it was corrected for); what they mean is the reader's."""
+    row = {"n": 7, "unit": "patient", "against": "control"}
+    for tool in ("interaction", "compare", "anything_else"):
+        said = questions._limits({"status": "supported", "tool": tool, "row": row, "family": 3})  # noqa: SLF001
+        assert said == ["It counts 7 patients, not cells.", "Corrected for the 3 hypotheses of this question that were tested."]
+    assert "explain" not in questions.FROM_THESE_SAMPLES and "confirm" not in questions.FROM_THESE_SAMPLES

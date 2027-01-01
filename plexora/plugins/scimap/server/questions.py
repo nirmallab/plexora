@@ -39,8 +39,8 @@ from plexora.plugins.scimap.server.adapter import RunError
 log = logging.getLogger("plexora.scimap.questions")
 
 MAX_TEXT, MAX_QUESTIONS, MAX_HYPOTHESES = 2000, 200, 12
-#: Said of a hypothesis that an idea led to: it was suggested by the data that then tests it.
-FROM_THESE_SAMPLES = ("This idea came from these same samples. They can explain it; only new samples would confirm it.")
+#: Said of a hypothesis that an idea led to: where it came from, and no more. What that means is the reader's.
+FROM_THESE_SAMPLES = "This idea was read off these same samples."
 #: Ideas the map shows at most: the first ones of the Ideas page.
 MAP_IDEAS = 6
 ROLES = ("main", "rival")
@@ -933,11 +933,11 @@ def _said(h, v) -> str:
     if row.get("agree") and row["agree"][0] is not None:
         line = f"{row['label']}: {size}, above it in {row['agree'][0]} of {row['agree'][1]} images, {p}."
     if status == "seen_first":
-        line += " It was seen before the test was declared, so this is an observation; other samples can test it."
+        line += " It was seen before the test was declared, so it counts as an observation."
     elif v.get("short") and status != "outdated":
         line += " " + v["short"][1]
     elif status == "too_few":
-        line += " Fewer than three samples to a group cannot settle it."
+        line += " No test ran: a group has fewer than three samples."
     elif status == "outdated":
         line += f" {v.get('why') or 'Something it reads has changed.'} Run it again."
     if v.get("turns"):
@@ -1159,12 +1159,6 @@ def _limits(v) -> list:
     if not row or v["status"] in ("running", "failed", "gone"):
         return []
     out = [f"It counts {row.get('n')} {row['unit']}{'s' if row.get('n') != 1 else ''}, not cells."]
-    if v.get("tool") == "interaction":
-        out.append("Being neighbors does not show that cells signal to each other; tissue compartments bring some "
-                   "cell types together too.")
-    elif row.get("against"):
-        out.append("A difference between groups does not say what caused it: whatever else differs between them "
-                   "is in it too.")
     if v.get("family", 1) > 1:
         out.append(f"Corrected for the {v['family']} hypotheses of this question that were tested.")
     return out

@@ -22,11 +22,32 @@ def _kinds(found):
     return [(m["kind"], m["tier"]) for m in found["moves"]]
 
 
-def test_a_question_with_no_hypotheses_is_framed_first_with_a_technical_rival_asked_for():
+def test_a_question_with_no_hypotheses_is_framed_first():
     found = moves.compute({"questions": [_q("q1")]})
     assert _kinds(found) == [("frame", 2)]
     move = found["moves"][0]
-    assert move["by"] == "model" and "technical" in move["message"] and "Before running anything" in move["message"]
+    assert move["by"] == "model" and "No hypothesis is recorded" in move["message"] and "question q1" in move["message"]
+
+
+def test_a_move_tells_the_model_what_the_record_shows_and_orders_no_method():
+    """A message is a fact about the record. The method, how many and what could be wrong are the model's."""
+    rows = [_q("q1"), _q("q2", _h("h1", "Only one", test=UP)), _q("q3", _h("h2", "No test"), _h("h3", "R", role="rival", test=UP)),
+            _q("q4", _h("h4", "Seen first", status="seen_first", shown="weak", test=UP),
+               _h("h5", "One cohort", role="rival", status="supported", shown="one_cohort", test=DOWN)),
+            _q("q5", _h("h6", "More", status="supported", shown="weak", test=UP,
+                        objections=[{"id": "o1", "text": "Batch matches arm", "state": "open"}]),
+               _h("h7", "Less", role="rival", test=DOWN))]
+    found = moves.compute({"questions": rows, "holdout": True, "gaps": [{"key": "k", "text": "What marker X marks"}]})
+    said = {m["kind"]: m["message"] for m in found["moves"] if m["by"] == "model"}
+    assert set(said) == {"frame", "rival", "predict", "confirm", "robust", "check", "lookup"}
+    for text in said.values():
+        low = text.lower()
+        for word in ("staining", "segmentation", "gating", "batch or", "tissue edge", "radius", "leave each", "run nothing",
+                     "do not run", "at most", "up to", "record one", "before running", "find the analysis", "technical"):
+            assert word not in low, (word, text)
+    assert said["rival"] == 'No rival explanation is recorded for "Only one".'
+    assert "holds in one cohort" in said["robust"] and "without any one patient" in said["robust"]
+    assert "Batch matches arm" in said["check"] and "nothing has tested it" in said["check"]
 
 
 def test_rivals_and_their_predictions_come_before_the_test_runs():

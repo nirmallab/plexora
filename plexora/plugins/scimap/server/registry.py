@@ -523,8 +523,6 @@ def answers(query, limit=8) -> dict:
     from plexora.plugins.scimap.server import functionstep
 
     found = search(query, limit)
-    if _NEAR_OR_SIGNED.search(query) and (_COLUMN_LACKED.search(query) or _SPLIT.search(query)):
-        return {"in_words": IN_WORDS, "found": found}
     if any(share >= _COVERED for _points, share, _entry in _ranked(query)[:3]):
         return {"found": found}
     groups: dict = {}
@@ -533,22 +531,6 @@ def answers(query, limit=8) -> dict:
     return {"found": found, "sure": False, "note": "None is described in these words. Choose by what each does, here or "
             "under ANALYSES, or ask again by the operation (outline, count, compare, rank, measure a distance). "
             "scimap_describe_tool tells more of one.", "other_functions": {k: ", ".join(v) for k, v in groups.items()}}
-
-
-#: How a step is told which cells, where a column would have to be made first.
-IN_WORDS = ("No column has to be made first. Where an analysis takes a column, in its `only`, its hypotheses, a plot's `from` and `to` and in "
-            "`between`, write the cells in words: \"within 25 µm of Epithelial cell\" (near or farther), \"within 25 µm of the edge of\", \"inside\" or \"deep in\" a "
-            "region outlined before, \"CD163+\", \"CD163+ Macrophage\" against \"CD163- Macrophage\"; for all the cell types with one split, the labels are "
-            "\"Macrophage by CD163\". Clusters or names made on a subset are given by their "
-            "column: the other cells keep their cell type.")
-
-
-#: A script about to make a column that `cellsets` reads from words.
-_NEAR_OR_SIGNED = re.compile(r"\b(near|nearby|close|closeness|within|distance|edge|border|core|positive|negative|gated?|by (?:a |the |its |their )?markers?|by [a-z][a-z-]*\d\w*)\b|µm|[A-Za-z0-9][+](?=\W|$)", re.I)
-_COLUMN_LACKED = re.compile(r"\b(column|labels?|labell?ed|mark(s|ed)?|splits?|separates?|flags?|classes)\b", re.I)
-
-
-_SPLIT = re.compile(r"\b(split|separate|classify|call|label|assign|subset)\b", re.I)
 
 
 def also_does(wanted) -> list:

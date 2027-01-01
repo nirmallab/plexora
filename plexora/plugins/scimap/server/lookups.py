@@ -118,24 +118,13 @@ _SMALL = frozenset("a an and are as at by do does for from how in into is it its
                    "when which with".split())
 
 
-#: Words that ask what happened, not to what: left out when no paper holds every word of the question.
-_ASIDE = frozenset("abundance after alter altered alters before between change changed changes compared decrease decreased "
-                   "density during effect effects frequency impact increase increased influence intratumoral level levels "
-                   "number numbers patients proportion reduce reduced role share therapy treated treatment".split())
-
-
-def _well_known(query, since, short=False) -> str | None:
+def _well_known(query, since) -> str | None:
     """The same question as one for the most cited papers with every word in the title or abstract. Left alone, Europe
-    PMC ranks on whole texts and puts this month's reviews first. `short`: only its first few telling words. None where
-    the query has its own syntax, or where the short one is no shorter."""
+    PMC ranks on whole texts and puts this month's reviews first. The words are the writer's own: none is judged to
+    matter less and left out. None where the query has its own syntax."""
     if re.search(r'[":()\[\]]|\b(?:AND|OR|NOT)\b', query):
         return None
     words = [w for w in (w.strip(".,;?!") for w in query.split()) if w and w.casefold() not in _SMALL]
-    if short:
-        few = [w for w in words if w.casefold() not in _ASIDE][:6]
-        if len(few) == len(words):
-            return None
-        words = few
     said = " AND ".join(f'TITLE_ABS:"{w}"' for w in words)
     said += f" AND PUB_YEAR:[{int(since)} TO 3000]" if since else ""
     said += " sort_cited:y"
@@ -143,13 +132,12 @@ def _well_known(query, since, short=False) -> str | None:
 
 
 def _papers(found, session, query, limit, since) -> dict:
-    """Papers on a question: two thirds the most cited ones that are about it, the rest as the service ranks them,
-    which is mostly the newest."""
+    """Papers on a question: two thirds the most cited ones that hold its every word, the rest as the service ranks
+    the query as written, which is mostly the newest."""
     limit = max(1, min(int(limit or 6), 25))
     first = []
-    for known in (_well_known(query, since), _well_known(query, since, short=True)):
-        if not known or len(first) >= limit / 2:
-            continue
+    known = _well_known(query, since)
+    if known:
         try:
             first += (found.searchLiterature(session, known, limit=limit, where="biomedical").get("sources") or [])
         except Exception as exc:  # noqa: BLE001 -- the plain search still answers, or says why not

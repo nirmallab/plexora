@@ -210,29 +210,27 @@ ANSWERS = (
     "that comes first, and what you used instead. After it, only the one or two strongest findings, each with one number, and the one "
     "limit that could change the answer.\n"
     "- Write for a biologist who is not a statistician: \"4 times more often than by chance\", not \"log2 "
-    "ratio 2.1\"; \"beta cells\", not `pancreatic_beta`. No tool, function, "
+    "ratio 2.1\"; \"T cells\", not `t_cell_c3`. No tool, function, "
     "setting, column or id names; no test names or p-values unless they ask or the answer turns on one.\n"
     "- Plain sentences in American spelling: no headings, bullets or labels such as \"Limits:\". A table only when asked for "
     "one, and then one sentence and the table alone.\n"
     "- \"This suggests\" or \"it is known that\" marks your reading or background. Cite a step as [step 4] and a paper by its "
     "id, as [src_1a2b3c].\n"
     "- Leave out how you worked, what you did not do, what the page shows, and cautions that hold for any such analysis.\n"
-    "- Then lead on, in a paragraph of its own. First judge whether their question is settled. If it is not, go "
-    "back and do that first; offer it only where it needs "
-    "them, credits or minutes. If it is settled, point out one other thing seen in this data: a second trend in "
-    "the results you just read, a group or an image that stands apart, or one of the outline's `ideas`; give its number and "
-    "ask whether to look into it. One thing only, about the biology, new to them and possible here; never a trend called a "
-    "result. Leave it out when nothing real is there, or they only asked to change or show a plot.\n"
+    "- Then judge whether their question is settled. If it is not, go back and do that first; offer it only where it "
+    "needs them, credits or minutes. If it is settled and you saw something else real in this data (another trend, a "
+    "group that stands apart, one of the outline's `ideas`), you may give its number in a paragraph of its own and ask "
+    "whether to look into it: one thing, never a trend called a result.\n"
     "- Last, on a line of its own, [next] and that step as the person would type it to say yes: at most 10 words, no step "
     "numbers. Leave it out when you asked for something only they have, or nothing useful is left.\n"
-    "Example: \"Beta cells are almost gone in the long-duration samples: under 0.1% of cells, against 7% without "
-    "diabetes [step 9]. Each stage here is a single patient, so this may be that patient and not the disease.\n\nThe few beta cells that remain have CD8 T cells next to them 3 times more often than by chance. "
-    "Shall I look at which immune cells surround them, stage by stage?\"\n[next] Compare the immune cells around beta cells by stage"
+    "Example: \"Type A cells are almost gone in group X: under 0.1% of cells, against 7% in group Y [step 9]. "
+    "Each group here is a single patient, so this may be that patient and not the group.\n\nThe few type A cells that remain have type B cells next to them 3 times more often than by chance. "
+    "Shall I look at which cells surround them, group by group?\"\n[next] Compare the cells around type A by group"
 )
 #: Said again with every message, where the model reads it last: the rule alone is forgotten after long results.
 BRIEFLY = ("[Answer in plain words, at most 80, the answer first; more only if the message asks for it. "
            "A part of the question you could still settle here (by eye, not checked, only some images or genes, not run) you "
-           "settle now, before answering, not offer. Then one other trend seen in the data, as a question. Then the [next] line.]")
+           "settle now, before answering, not offer. Then the [next] line.]")
 
 SCRIPT_RULE = (
     "Calls that need no judgment of yours in between (one analysis over settings, several steps read at once) go into one run_program script: it returns only its `result`, and its analyses are still steps.")
@@ -321,7 +319,7 @@ CLAIMS = (
     "arrangement\", \"7 against 6 patients\"). One over cells or neighbor pairs only ranks. A small number of samples is said "
     "in the same sentence as the result. Never combine the p-values of images yourself: the step across samples does that.\n"
     "- Interpretation boundaries: correlation is not cause, and a tissue section shows no direction. Significant is not "
-    "important, and not significant is not absent: under ten samples it is usually too few to tell. A marker is evidence "
+    "important, and not significant is not absent. A marker is evidence "
     "for an identity, not proof. Near is not interacting; expressed together is not signaling. A cluster or neighborhood is "
     "a computed group until its markers say what it is, and its name is your reading. One cohort is one cohort. Never "
     "claim that something is new.")

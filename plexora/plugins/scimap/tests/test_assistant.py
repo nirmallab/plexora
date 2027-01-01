@@ -460,7 +460,12 @@ def test_it_works_on_its_own_and_is_told_to_answer_briefly(world):
     system = json.dumps(assistant.prefix(""))
     assert "HOW TO ANSWER" in system and "At most 80 words" in system
     # A settled question leads on to another trend, offered; one still open comes first (owner, 2026-12-28).
-    assert "First judge whether their question is settled" in system and "point out one other thing seen in this data" in system
+    assert "judge whether their question is settled" in system and "you may give its number" in system
+    # Another trend is offered when one was seen, never ordered; and no worked example names a tissue or a disease.
+    assert "point out one other" not in system and "one other trend" not in assistant.BRIEFLY
+    for word in ("beta cell", "diabetes"):
+        assert word not in (assistant.ANSWERS + assistant.BRIEFLY + assistant.CLAIMS).casefold(), word
+    assert "under ten samples" not in assistant.CLAIMS
     # SCIMAP Pro's guide is a template for a written report: only its rules on what a result supports are taken.
     assert "Statistical unit" in system and "Interpretation boundaries" in system and "five" not in \
         assistant._limits_of_claims().lower()[:200]

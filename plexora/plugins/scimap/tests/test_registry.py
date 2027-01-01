@@ -273,3 +273,11 @@ def test_a_question_no_analysis_is_described_with_gets_the_whole_shelf():
     offered = " ".join(said["other_functions"].values())
     assert "cellDensity" in offered and len(str(said)) < 6000
     assert "sure" not in registry.answers("which cells sit next to each other", 8)
+
+
+def test_a_search_answers_with_the_analyses_whatever_words_the_question_uses():
+    """No word of a question swaps the answer for a hint: what a tool takes is said on its own card."""
+    said = registry.answers("split macrophages near the tumor edge by a marker and label them", 8)
+    assert said["found"] and "in_words" not in said and not hasattr(registry, "IN_WORDS")
+    none = registry.answers("label the wibble within 25 µm of my zorp column", 8)
+    assert none["sure"] is False and none["other_functions"]
