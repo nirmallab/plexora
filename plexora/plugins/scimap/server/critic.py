@@ -155,8 +155,7 @@ def _spent(notebook_id, credits) -> None:
 
         study_id = jobs._study(notebook_id)  # noqa: SLF001
         if study_id is not None:
-            jobs._change(study_id, lambda kept: kept["ledger"].append(  # noqa: SLF001
-                {"at": time.time(), "job": JOB, "notebook": notebook_id, "credits": credits}))
+            jobs.charge(study_id, {"at": time.time(), "job": JOB, "notebook": notebook_id, "credits": credits})
     except Exception:  # noqa: BLE001
         log.warning("the critic's cost was not written down", exc_info=True)
 

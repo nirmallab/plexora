@@ -176,6 +176,15 @@ SHOWN = ("anchor", "user_message", "turn_started", "text_delta", "text", "tool_c
          "done", "turn_finished", "control", "cites", "sources", "checks", "revising", "set_aside", "task")
 
 
+def _why_paused(event) -> dict:
+    """A pause with its reason in a few words: the page shows it on the older ones, where today's balance says nothing."""
+    from plexora.plugins.scimap.server import credits
+
+    if event.get("event") != "paused":
+        return event
+    return {**event, "why": credits.SHORT.get(credits.CODES.get(str(event.get("reason"))))}
+
+
 @_route("/events", methods=["GET"])
 def assistant_events(notebook_id):
     from plexora import _work
@@ -189,7 +198,7 @@ def assistant_events(notebook_id):
     said = chat.events(cid, after, wait if chat.running(cid) and cid not in chat._over else 0.0)  # noqa: SLF001
     from plexora.plugins.scimap.server import summaries
 
-    shown = summaries.answers_look_again(notebook_id, [e for e in said["events"] if e.get("event") in SHOWN])
+    shown = summaries.answers_look_again(notebook_id, [_why_paused(e) for e in said["events"] if e.get("event") in SHOWN])
     return _ok(conversation=cid, events=shown, after=said["after"],
                running=said["running"] and cid not in chat._over,  # noqa: SLF001
                pending=said["control"]["pending_approvals"])

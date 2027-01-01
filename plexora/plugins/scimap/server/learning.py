@@ -142,7 +142,7 @@ def _last_turn_steps(notebook_id, cid) -> list:
 
 def _origin(chat, cid) -> str | None:
     for event in reversed(chat.store.events(cid, 0)):
-        if event.get("event") == "user_message":
+        if event.get("event") == "anchor":  # the turn's start says who began it; its message does not
             return event.get("origin")
     return None
 

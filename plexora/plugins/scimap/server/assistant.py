@@ -403,6 +403,11 @@ class _Bound:
         return getattr(self._session, name)
 
 
+#: What a background job hears of a call that needs the person's yes.
+NOBODY = ("This needs the person's yes, and nobody is here to give it. Go on without it, or leave it for them with "
+          "scimap_ask_person. They have not said no: do not write that they did.")
+
+
 def _backend_class():
     from plexora.ai.harness.backend import RegistryBackend
 
@@ -484,6 +489,16 @@ def _backend_class():
             return {**said, "description": words, "input_schema": schema}
 
         def permission(self, tool, arguments):
+            """What a call may do. During a background job nobody is here to say yes: a call that would wait for it is
+            turned away by `invoke` instead, at once."""
+            said = self._needs(tool, arguments)
+            return "read" if self._waits(said) else said
+
+        def _waits(self, needs) -> bool:
+            """Whether a call of this class would wait for a person who is not here."""
+            return self.chat is not None and self.chat.turn(self.cid).alone and self.chat.policy().asks(needs)
+
+        def _needs(self, tool, arguments):
             """Running a step writes into the working file: Plexora's own copy of the data unless the person chose to
             work in their file, or another notebook works in it too."""
             there = self._there(tool)
@@ -565,6 +580,11 @@ def _backend_class():
             from plexora.agent import registry
             from plexora.plugins.scimap.server import usage
 
+            if not approved and self._waits(self._needs(tool, arguments)):
+                arguments = self.declined(tool, arguments)
+                if arguments is None:
+                    return {"ok": False, "error": {"code": "needs_person", "message": NOBODY, "detail": None,
+                                                   "retryable": False}}
             there = self._there(tool)
             if there:
                 return self.chat.turn(self.cid).again(tool, there.invoke(tool, arguments, policy=policy, approved=approved))
@@ -694,12 +714,38 @@ class Turn:
         self.running = None
         self.stop_at = None
         self.scripted = False  # whether the call being made comes from a run_program script
+        self.budget = None  # what the whole turn may cost, in micro-USD, counted before each call (`within`)
+        self.last = False  # whether the budget pays for no call after the one being made
+        self.alone = False  # a background job's: nobody is here to agree to anything
+
+    def within(self, request):
+        """The model call about to be made, held to the turn's budget: what it can cost is counted first, and one the
+        budget does not pay for ends the turn, keeping its steps (spending.py)."""
+        from spatialagents.runner import Halted
+
+        from plexora.plugins.scimap.server import spending
+
+        request, self.last = spending.fits(request, self.budget - self.charged, spending.rows_of(self.chat), self.cid,
+                                           spending.measured(self.chat, self.cid, request))
+        if request is None:
+            self.stop_at = f"{self.budget / CREDIT_MICRO:.0f} credits"
+            raise Halted()
+        return request
+
+    def _ahead(self) -> float:
+        """What reading another analysis and answering can cost."""
+        if self.budget is None:
+            return 2 * self.call
+        from plexora.plugins.scimap.server import spending
+
+        rows = spending.rows_of(self.chat)
+        return 2 * spending.next_one(rows, spending.size(rows, self.cid))
 
     def refusal(self) -> str | None:
         """Why no further analysis may start, worded for the model; None while there is room."""
         if len(self.steps) >= self.limits["steps"]:
             self.stop_at = f"{self.limits['steps']} steps"
-        elif self.limits["credits"] and self.charged + (2 * self.call if self.steps else 0) \
+        elif self.limits["credits"] and self.charged + (self._ahead() if self.steps else 0) \
                 >= self.limits["credits"] * CREDIT_MICRO:
             # Another analysis takes two more calls, one to read it and one to answer: they are part of the limit.
             self.stop_at = f"{self.limits['credits']} credits"
@@ -851,8 +897,11 @@ def _service_class():
             # The answer may be as long as the task allows (the runtime's own default is a quarter of it), and each
             # call is traced beside the conversations, on this computer: what a role or a move cost is counted there.
             runner_options = {"max_tokens": _turn_tokens(), **(runner_options or {})}
-            super().__init__(store, gateway_factory=gateway_factory or _gateway, backend_factory=self._backend_of,
-                             profile=profile(notebook_id), offload_root=self.root / "results",
+            from plexora.plugins.scimap.server import spending
+
+            super().__init__(store, gateway_factory=lambda: spending.Counted(self, (gateway_factory or _gateway)()),
+                             backend_factory=self._backend_of,
+                             profile=self._checks_while_paid(profile(notebook_id)), offload_root=self.root / "results",
                              runner_options=runner_options,
                              trace=_trace_at(self.root))
             self._turns: dict = {}
@@ -867,6 +916,18 @@ def _service_class():
             self._telling: dict = {}
             #: Conversations this process has looked at for a turn a restart cut off (`close_cut_off`).
             self._looked_over: set = set()
+
+        def _checks_while_paid(self, given):
+            """An answer is not sent back to be written again when the budget pays for no second one."""
+            check = getattr(given, "check_answer", None)
+            if check is None:
+                return given
+
+            def held(text):
+                spent_up = any(turn.last and self.running(cid) for cid, turn in list(self._turns.items()))
+                return None if spent_up else check(text)
+
+            return dataclasses.replace(given, check_answer=held)
 
         def note(self, conversation_id, text):
             """A note for the model's next turn, once: one still waiting is not queued again."""
@@ -922,22 +983,27 @@ def _service_class():
             return True
 
         def ask(self, text, *, conversation_id=None, after=None, about=None, images=(), limits=None,
-                origin=None, question=None, said=None) -> dict:
+                origin=None, question=None, said=None, budget=None, alone=False) -> dict:
             """The person's message: started (a new conversation when there is none), placed in the notebook after
             the step it was asked at, with what changed since the model last looked. `said`: what the page shows for
-            a message the person did not write (a run's own instructions)."""
-            from plexora.plugins.scimap.server import notebooks, store
+            a message the person did not write (a run's own instructions). `budget`: the credits the whole turn
+            may cost, never passed. `alone`: a background job's message: it has a conversation of its own, so the
+            person's stays theirs (and a short new one costs less than a long one the provider has let go of), and
+            nothing in it waits for a yes. A person's message ends a background job that is under way."""
+            from plexora.plugins.scimap.server import notebooks, runs, store
 
             text = str(text or "").strip()
             if not text and not images:
                 raise RunError("invalid_input", "Write a message first.")
+            if origin != runs.ORIGIN:
+                runs.give_way(self.notebook_id)
             document = store.load(self.notebook_id)
             cells = [c["id"] for c in document["cells"]]
             if about and about not in cells:
                 about = None
             anchor = after if after in cells else (about or (cells[-1] if cells else None))
             policy = self.policy()
-            cid = conversation_id or self.current()
+            cid = conversation_id or (None if alone else self.current())
             if cid and not self.store.exists(cid):
                 cid = None
             if cid:
@@ -952,7 +1018,8 @@ def _service_class():
                 self.mark(cid, title=_title(said or text))
             self._renew(cid)
             number = int(self.store.load(cid).get("turns") or 0) + 1
-            self._turns[cid] = Turn(self, cid, number, anchor, limits or self.settings()["limits"])
+            turn = self._turns[cid] = Turn(self, cid, number, anchor, limits or self.settings()["limits"])
+            turn.budget, turn.alone = None if budget is None else float(budget) * CREDIT_MICRO, bool(alone)
             self._catch_up(cid, policy)
             if about:
                 cell = notebooks._find(document, about)  # noqa: SLF001
@@ -966,7 +1033,8 @@ def _service_class():
                                           **({"question": question} if question else {})})
             self.note(cid, BRIEFLY)
             sent = self.send(cid, text, images, policy=policy)
-            self._remember(current=cid)
+            if not alone:
+                self._remember(current=cid)
             return sent
 
         def _renew(self, cid):
@@ -1099,8 +1167,11 @@ def _service_class():
                     summaries.after_turn(self.notebook_id, cid, self.store.events(cid))
                 except Exception:  # noqa: BLE001 -- the turn ends whatever becomes of its summary
                     log.warning("no summary was kept of a turn", exc_info=True)
-                self._over.add(cid)
                 held = self._turns.get(cid)
+                if held is not None and held.stop_at:
+                    self.store.append_event(cid, {"event": "limit", "reached": held.stop_at, "turn": held.number})
+                    held.stop_at = None
+                self._over.add(cid)  # the page stops listening here: what the turn has to say is said before
                 if held is not None:
                     from plexora.plugins.scimap.server import usage
 
@@ -1108,9 +1179,6 @@ def _service_class():
                     from plexora.plugins.scimap.server import learning
 
                     learning.note_turn(self.notebook_id, self, cid, held)  # the study's ledger; never raises
-                if held is not None and held.stop_at:
-                    self.store.append_event(cid, {"event": "limit", "reached": held.stop_at, "turn": held.number})
-                    held.stop_at = None
                 self._looked(cid)
                 from plexora.plugins.scimap.server import ideas
 

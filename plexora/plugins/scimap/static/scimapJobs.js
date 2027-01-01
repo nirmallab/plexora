@@ -47,7 +47,7 @@ window.ScimapJobs = (function () {
                 const sw = window.ScimapUi.toggle({ on: row.on, label: row.name, disabled: !row.can ? row.why : !j.on ? "Background jobs are off" : null,
                     onChange: (on) => set(home, { jobs: { [row.key]: on } }) });
                 return h("div.sm-j-row" + (row.can ? "" : ".is-later"), null, h("span.sm-j-name", null, row.name),
-                    h("span.sm-j-cost", { "data-tooltip": row.can ? null : row.why }, row.can || row.on ? row.cost : "Not yet"), sw.node);
+                    h("span.sm-j-cost", { "data-tooltip": row.why || null }, row.can || row.on ? row.cost : "Not yet"), sw.node);
             })),
             h("p.sm-j-foot", null, "Jobs run while Plexora is open. Anything that needs your yes waits in For you."),
         ];

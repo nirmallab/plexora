@@ -122,12 +122,13 @@ def forget() -> None:
 
 
 def limit_message(retry_after) -> str:
-    """What the person is told when this computer's AI requests are paused for `retry_after` seconds."""
+    """What the person is told when this computer's AI requests are paused for `retry_after` seconds. A short wait is
+    the limit on how fast requests come, not the hour's."""
     wait = float(retry_after or 0)
     if wait <= 0:
         return STATES["limited"][1]
     if wait < 90:
-        return "The hourly AI limit for this computer is reached. It clears in a minute."
+        return f"Too many AI requests just now. Try again in {'a few seconds' if wait < 15 else 'a minute'}."
     return f"The hourly AI limit for this computer is reached. It clears at {time.strftime('%H:%M', time.localtime(time.time() + wait))}."
 
 
