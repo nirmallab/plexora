@@ -84,17 +84,29 @@ def _chat(notebook_id):
     return assistant.service(notebook_id)
 
 
-def _costs(chat) -> list:
+def _charged(chat) -> dict:
+    """What each conversation was charged, from the notebook's ledger (spending.py): its second readings and the
+    Ideas that followed it included."""
+    from plexora.plugins.scimap.server import spending
+
+    try:
+        return spending.by_conversation(chat.notebook_id)
+    except Exception:  # noqa: BLE001 -- the ring still shows the balance
+        return {}
+
+
+def _costs(chat, charged) -> list:
     """What this notebook's recent questions cost, newest first."""
-    return [int(r.get("charged_micro") or 0) // max(1, int(r.get("turns") or 1))
-            for r in chat.store.list(limit=12) if r.get("charged_micro")]
+    return [charged[r["session_id"]] // max(1, int(r.get("turns") or 1))
+            for r in chat.store.list(limit=12) if charged.get(r["session_id"])]
 
 
 def _credits(chat, refresh=False) -> dict:
-    said = credits.state(assistant._GATEWAY, refresh=refresh, turns=_costs(chat))  # noqa: SLF001
+    charged = _charged(chat)
+    said = credits.state(assistant._GATEWAY, refresh=refresh, turns=_costs(chat, charged))  # noqa: SLF001
     said["recent"] = [{"title": r.get("title") or "Untitled", "at": r.get("updated_at") or r.get("created_at"),
-                       "credits": round(int(r.get("charged_micro") or 0) / credits.CREDIT_MICRO, 1)}
-                      for r in chat.store.list(limit=6) if r.get("charged_micro")]
+                       "credits": round(charged[r["session_id"]] / credits.CREDIT_MICRO, 1)}
+                      for r in chat.store.list(limit=6) if charged.get(r["session_id"])]
     return said
 
 
@@ -121,7 +133,7 @@ def assistant_state(notebook_id):
 
 
 #: What the page is told of a notebook's settings.
-SETTINGS = ("mode", "limits", "instructions", "commands")
+SETTINGS = ("mode", "work", "limits", "instructions", "commands")
 
 
 def _starters(notebook_id) -> list:
@@ -171,9 +183,18 @@ def _conversation(chat, given) -> str:
 
 
 #: What an event tells the page. Usage and the model's own bookkeeping stay out: the ring reads the balance.
-SHOWN = ("anchor", "user_message", "turn_started", "text_delta", "text", "tool_call", "tool_result", "step", "show", "file", "viewer", "note", "live",
+SHOWN = ("anchor", "user_message", "turn_started", "text_delta", "text", "tool_call", "tool_result", "refused", "step", "show", "file", "viewer", "note", "live",
          "approval_requested", "approval_decided", "error", "retrying", "paused", "stopped", "limit", "decided", "checklist",
-         "done", "turn_finished", "control", "cites", "sources", "checks", "revising", "set_aside", "task")
+         "done", "turn_finished", "control", "cites", "sources", "checks", "checking", "revising", "set_aside", "task")
+
+
+def _why_paused(event) -> dict:
+    """A pause with its reason in a few words: the page shows it on the older ones, where today's balance says nothing."""
+    from plexora.plugins.scimap.server import credits
+
+    if event.get("event") != "paused":
+        return event
+    return {**event, "why": credits.SHORT.get(credits.CODES.get(str(event.get("reason"))))}
 
 
 @_route("/events", methods=["GET"])
@@ -189,7 +210,7 @@ def assistant_events(notebook_id):
     said = chat.events(cid, after, wait if chat.running(cid) and cid not in chat._over else 0.0)  # noqa: SLF001
     from plexora.plugins.scimap.server import summaries
 
-    shown = summaries.answers_look_again(notebook_id, [e for e in said["events"] if e.get("event") in SHOWN])
+    shown = summaries.answers_look_again(notebook_id, [_why_paused(e) for e in said["events"] if e.get("event") in SHOWN])
     return _ok(conversation=cid, events=shown, after=said["after"],
                running=said["running"] and cid not in chat._over,  # noqa: SLF001
                pending=said["control"]["pending_approvals"])

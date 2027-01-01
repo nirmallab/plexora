@@ -65,8 +65,7 @@ def test_a_run_tests_a_declared_hypothesis_by_code_at_no_cost(fresh):  # noqa: F
     found = agenda.compute(fresh.id, full=False)
     test = next(m for m in found["moves"] if m["kind"] == "test")
     assert test["by"] == "code"
-    picked = runs._next({"questions": [q], "moves": [], "objective": "o"}, runs._questions(fresh.id), found=found)  # noqa: SLF001
-    assert picked[3]["kind"] in ("test", "predict") and picked[1]["id"] == q
+    assert runs._upkeep({"questions": [q], "moves": []}, found)["id"] == test["id"]  # noqa: SLF001
     store.put_meta(fresh.id, runs.KEY, {"id": "run_c", "objective": "o", "questions": [q], "budget": 10, "used": 0.0,
                                          "state": "working", "started_at": 0, "ended_at": None, "ended": None,
                                          "conversation": None, "move": None, "steer": None, "moves": []})
@@ -77,23 +76,14 @@ def test_a_run_tests_a_declared_hypothesis_by_code_at_no_cost(fresh):  # noqa: F
     assert code[0]["move"] and code[0]["steps"] >= 1 and code[0]["changed"]
 
 
-def test_a_question_with_no_hypotheses_is_framed_and_framing_counts_as_progress(fresh):  # noqa: F811
+def test_a_question_with_no_hypotheses_is_the_assistants_to_frame(fresh):  # noqa: F811
     q = questions.record(fresh.id, "question", text="Do macrophages avoid the tumor?")["question"]
     found = agenda.compute(fresh.id, full=False)
     assert [m["kind"] for m in found["moves"] if m["question"] == q] == ["frame"]
     started = _run(fresh, objective="Macrophages", questions=[q], budget=10)
     assert started["state"] in ("working", "finished", "waiting")
     done = _over(fresh)
-    assert done["moves"] and done["moves"][0]["kind"] == "frame" and done["moves"][0]["by"] == "model"
-
-
-def test_a_model_move_is_told_the_guide_for_its_kind_and_a_step_is_told_nothing(world):  # noqa: F811
-    q, h = _asked(world.id)
-    frame = {"kind": "frame", "title": "Frame the question"}
-    told = agenda.guide(world.id, frame, "Are macrophages rarer in responders?")
-    assert told == "" or told.startswith(("From the guide", "What this data cannot show"))
-    assert len(told) <= agenda.GUIDE_CHARS + 800
-    assert agenda.guide(world.id, {"kind": "test", "title": "Test"}) == ""
+    assert done["moves"] and done["moves"][0]["kind"] == "work" and done["moves"][0]["by"] == "model"
 
 
 def test_a_dismissed_move_is_counted_as_hidden_and_a_model_move_says_what_to_do(world):  # noqa: F811

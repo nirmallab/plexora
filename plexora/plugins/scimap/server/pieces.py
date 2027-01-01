@@ -269,20 +269,24 @@ def under_of(review) -> int:
 
 
 def fragment_finding(path, checks, under) -> dict | None:
-    """The fragments finding: the cells of every connected part under `under` cells. None when Check quality
-    did not look for pieces."""
+    """The fragments finding: the cells of every connected part under `under` cells, apart from the largest
+    part of its image: that part is the tissue itself, cut off from nothing, and leaving it out left whole images
+    of 170 to 220 cells out of a cohort (2027-01-01). None when Check quality did not look for pieces."""
     info = (checks or {}).get("pieces") or {}
     parts = _table(path, info["part"]) if info.get("part") else None
     if parts is None:
         return None
     column = info.get("part")
-    small = sorted({str(s) for s, k in zip(parts["section"], parts["nCells"]) if int(k) < under})
+    main = set()
+    if "image" in parts.columns:
+        main = {str(held.loc[held["nCells"].astype(int).idxmax(), "section"]) for _image, held in parts.groupby("image", observed=True)}
+    small = sorted({str(s) for s, k in zip(parts["section"], parts["nCells"]) if int(k) < under} - main)
     return {
         "id": FRAGMENTS, "group": "position", "title": "Tissue fragments", "unit": "cells",
         "short": f"Scraps of tissue under {under:,} cells, apart from the main pieces.",
         "what": "Cells in a part of the image cut off from the rest of the tissue by a gap, and too small to be "
                 "a piece of tissue of its own.",
-        "rule": f"A part of the image holding fewer than {under:,} cells, found from the gaps between cells "
+        "rule": f"A part of the image holding fewer than {under:,} cells that is not its largest part, found from the gaps between cells "
                 "(SCIMAP Pro sp.detectSections).",
         "cause": "Debris, a lifted corner, cells smeared off the section.",
         "other": "A small biopsy fragment or a core with few cells is real tissue: look at it first.",

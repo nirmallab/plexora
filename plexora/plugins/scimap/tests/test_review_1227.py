@@ -90,7 +90,7 @@ def test_a_marker_on_one_cell_type_is_compared_on_those_cells(notebook):
     assert out["status"] == "done" and "Macrophage" in out["only"] and out["comparison"]["status"] == "done"
     ended = expected.ended(out)
     # Treatment is the staining batch again, so a clear difference settles nothing about treatment.
-    assert "batch" in out["say_first"] and "treatment" in out["say_first"]
+    assert "batch" in out["design"] and "treatment" in out["design"] and next(iter(out)) == "design"
     assert ended["hypotheses"] and ended["hypotheses"][0]["verdict"] not in ("Did not run", "Supported in one cohort")
     # The next question is about all cells again, and the same cells are not set apart twice.
     cells = notebooks.view(notebook)["notebook"]["cells"]
@@ -143,7 +143,7 @@ def test_what_it_is_doing_reads_as_words():
         ("expression", {}), ("compare", {"by": "treatment"}), ("subset", {"where": {"phenotype": ["Macrophage"]}}))]
     assert said == ["First, I'll measure the markers.",
                     "First, I'll compare the treatment groups, each patient or image counted once.",
-                    "I'll set these cells apart: Macrophage."]
+                    "I'll set apart the cells where phenotype is Macrophage."]
 
 
 def test_a_comparison_in_which_nothing_passed_is_not_a_finding_to_lead_with(notebook):
@@ -181,7 +181,8 @@ def test_a_difference_that_may_be_the_batch_says_so_wherever_it_is_read(notebook
                              between=BETWEEN, confirm=True)
     assert ran["status"] == "done"
     said = next(h for h in story.highlights(notebook) if h["tool"] == "compare" and h.get("groups"))
-    assert said["caution"] == "This could be the batch: each treatment group is its own batch." and said["caution"] in said["detail"]
+    assert said["caution"].startswith("treatment and batch split the samples the same way; nothing here can tell them apart.")
+    assert said["caution"] in said["detail"]
     assert story.in_short(story.highlights(notebook))["note"] == said["caution"]
     line = next(f for f in notebooks.view(notebook)["workflow"]["found"] if "PDL1" in f["text"])
     assert said["caution"] in line["text"] and "adjusted p" in line["full"] and "adjusted p" not in line["text"]

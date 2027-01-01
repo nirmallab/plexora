@@ -1,5 +1,5 @@
 """One memory (plan M2): the study's record is the only place a notebook's questions, hypotheses, objections and ideas
-are kept, and the only source of a hypothesis's word. The page, the critic, the record's own views and the exported
+are kept, and the only source of a hypothesis's word. The page, the record's own views and the exported
 script all read it from there, so they cannot disagree."""
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ pytest.importorskip("spatialagents")
 from plexora.intelligence.belief import shown  # noqa: E402
 from plexora.intelligence.record import views  # noqa: E402
 from plexora.plugins.scimap.server import (  # noqa: E402
-    critic, door, ideas, jobs, lineage, notebooks, questions, record, reproduce, store, study, summaries)
+    door, ideas, jobs, lineage, notebooks, questions, record, reproduce, store, study, summaries)
 from plexora.plugins.scimap.tests.test_assistant import made, world  # noqa: E402, F401
 from plexora.plugins.scimap.tests.test_study_record import BETWEEN, _asked  # noqa: E402
 
@@ -53,20 +53,7 @@ def _stale(nb, steps, back=False):
     store.mutate(nb, change)
 
 
-class Ask:
-    def __init__(self):
-        self.packets = []
-
-    def __call__(self, notebook_id, packet):
-        self.packets.append(packet)
-        return {"objections": []}, "scripted", 0
-
-
-def _critic_on(nb, value):
-    jobs._change(jobs._study(nb), lambda kept: kept["jobs"].update(critic=value))  # noqa: SLF001
-
-
-def test_the_page_the_record_its_views_the_critic_and_the_script_say_one_word(world):  # noqa: F811
+def test_the_page_the_record_its_views_and_the_script_say_one_word(world):  # noqa: F811
     nb = world.id
     _, right, wrong = _two(nb)
     rows = _rows(nb)
@@ -93,21 +80,6 @@ def test_the_page_the_record_its_views_the_critic_and_the_script_say_one_word(wo
     # A person's decision is the record's too: rejected reads the same on every reader.
     record.decide(nb, wrong, "reject")
     assert _rows(nb)[wrong]["shown"] == "rejected" == shown.word(held, wrong) == views.nodeCard(held, wrong)["word"]
-
-
-def test_the_critic_argues_only_where_the_word_lets_it(world):  # noqa: F811
-    nb = world.id
-    _, right = _asked(nb)
-    questions.test(nb, right)
-    door.sync(nb)
-    _stale(nb, [s["cell_id"] for s in _rows(nb)[right]["steps"]])
-    assert _rows(nb)[right]["shown"] == "outdated"
-    _critic_on(nb, True)
-    try:
-        ask = Ask()
-        assert critic.argue(nb, right, ask=ask) is None and not ask.packets, "not while its word says out of date"
-    finally:
-        _critic_on(nb, False)
 
 
 def test_a_changed_gate_marks_every_statement_and_summary_that_rests_on_it(world):  # noqa: F811

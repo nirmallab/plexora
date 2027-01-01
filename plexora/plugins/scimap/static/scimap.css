@@ -837,6 +837,24 @@ input[type="checkbox"].sm-check {
     outline: none;
 }
 
+/* In the left sidebar the guide icon shows only with its row or heading under the pointer, or in keyboard focus. */
+.sm-tool-row > .sm-compass,
+.sm-wf-step > .sm-compass,
+.sm-side-head > .sm-compass {
+    opacity: 0;
+    transition: opacity var(--sm-fast) var(--sm-ease), background-color var(--sm-fast) var(--sm-ease),
+        color var(--sm-fast) var(--sm-ease);
+}
+
+.sm-tool-row:hover > .sm-compass,
+.sm-tool-row:focus-within > .sm-compass,
+.sm-wf-step:hover > .sm-compass,
+.sm-wf-step:focus-within > .sm-compass,
+.sm-side-head:hover > .sm-compass,
+.sm-side-head:focus-within > .sm-compass {
+    opacity: 1;
+}
+
 .sm-tool-row {
     position: relative;
 }
@@ -1281,15 +1299,6 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
     outline: none;
 }
 
-.sm-title-meta {
-    color: var(--text-muted);
-    font-size: 12px;
-    max-width: 760px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .sm-title-actions {
     display: flex;
     gap: 6px;
@@ -1514,11 +1523,6 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
     color: var(--sm-ink);
     font-size: 13px;
     margin: 0;
-}
-
-.sm-headline p.sm-unit {
-    color: var(--text-muted);
-    font-size: 12px;
 }
 
 /* A test grouped by labels drawn by hand: the unit line says it describes. */
@@ -2072,6 +2076,12 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
     padding: 8px 10px;
     white-space: pre-wrap;
 }
+
+/* what a script printed: its result where it left no table; scrolls past 12 lines */
+.sm-printed { color: var(--sm-ink); margin: 0; max-height: 236px; }
+
+/* under a failed script's error: the label says the block is what it printed before the error */
+.sm-printed-label { color: var(--sm-ink); font-size: 12px; font-weight: 600; margin: 10px 0 4px; }
 
 /* outdated: a compact amber strip, as the other notes in a step */
 .sm-stale {
@@ -5699,10 +5709,13 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
     white-space: nowrap;
 }
 
-.sm-view .sm-view-title span {
+/* What a figure is made from is read whole: on a second line where one is too short for it. */
+.sm-view .sm-view-title span:not(.sm-vtag) {
     font-size: 11.5px;
     line-height: 16px;
     max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
 }
 
 .sm-view-chips {

@@ -4,9 +4,10 @@ Two ways in, one record:
 
     before a run    an analysis the assistant makes can carry the question it answers and what is expected of it
                     (`Expected`). They are written down before the step runs, so its result can test them.
-    after a turn    `catch_up` reads the turns that ended since it last looked: a message that asked something and was
-                    answered from steps is a question, with its answer and the steps that answer cites. Where the
-                    assistant wrote no hypothesis, one is read from the person's own words, never from the result.
+    after a turn    `catch_up` reads the turns that ended since it last looked: the answer of a turn, with the steps it
+                    cites, is kept with the questions that turn was about. A message alone makes no question, and a
+                    call's `question` with nothing supposed is the purpose of its step: a research question is written
+                    down with a hypothesis, or on purpose (the page, `scimap_record_question`).
 
 A turn is read once (`READ_KEY`), so a question the person removes stays removed. No model is called here.
 """
@@ -24,12 +25,18 @@ log = logging.getLogger("plexora.scimap.asked")
 
 #: The last event read of each conversation.
 READ_KEY = "asked_turns"
-#: Messages the page sends for the person (a run's move, an opportunity's quick check): never read as a question.
-MADE_BY_PAGE = ("run", "check")
+#: Messages the page sends for the person (a run's move, an opportunity's quick check, a move's button): never read
+#: as a question.
+MADE_BY_PAGE = ("run", "check", "next")
 #: Steps that get the data ready: an answer rests on others.
 SETUP = frozenset({"prepare", "quality", "subset", "gate", "gating", "normalize", "pca", "batch", "umap", "regions",
                    "name_groups"})
 _LOCK = threading.RLock()
+#: Said with a verdict. The page shows the verdict's word as it is: a lower reading reaches the page only as an objection
+#: somebody recorded, which holds the word at Weak until it is addressed.
+HOW_TO_READ = ("The page shows each verdict: the most the evidence carries, never more. To read one lower, record why: "
+               "scimap_record_question {kind: critique, hypothesis: id, text}; the page then says Weak. Each was written "
+               "down before the run, so its p-value stands alone. The table's adjusted p-values are for the other rows.")
 
 #: How a request leads up to its question: "can you check if", "I need to find out whether".
 _LEAD = re.compile(
@@ -41,19 +48,21 @@ _LEAD = re.compile(
 _WHETHER = re.compile(r"^(?:if|whether)\s+", re.I)
 _ASKING = re.compile(r"^(?:is|are|was|were|do|does|did|can|could|which|what|where|who|when|why|how|has|have|whether|if)\b",
                      re.I)
-#: The verb a yes-or-no question starts with, once found inside "if CD8 is higher in responders".
-_VERB = re.compile(r"^((?:\S+\s+){1,8}?)(is|are|was|were|has|have|can|does|do|did)\s+(.*)$", re.I)
 #: "how the tumor differs": told, not asked, so it takes no question mark ("How does ...", "How many ..." do).
 _TOLD = re.compile(r"^(?:how|why|where|when)\s+(?!(?:is|are|was|were|do|does|did|can|could|will|would|should|has|have|many|much|"
                    r"far|often|close|common|likely|strong\w*|well|long)\b)", re.I)
 #: A second errand after the question: "... and find out what drives it".
 _ERRAND = re.compile(r",?\s+and\s+(?:then\s+)?(?:find out|check|see|tell me|show me|figure out|explain|say)\b.*$", re.I)
-_APART = re.compile(r"\b(?:avoid|apart|segregat\w*|exclu\w*|away from|far from|separate\w*|repel\w*)\b", re.I)
-_FEWER = re.compile(r"\b(?:less|fewer|rarer|lower|seldom)\b", re.I)
 
 
 def question_in(text) -> str | None:
-    """The question a message asks, in its own words; None for an instruction ("make the plot larger")."""
+    """The question a message asks, in its own words; None where none is found ("make the plot larger"). A question
+    mark is read in any language, the words that lead up to a question in English alone.
+
+    Read to find a question already here that a message asks again (`_keep`), and for a run's own questions; a message
+    alone never makes a research question. The words are the person's, never turned around: "if CD8 is higher" stays a clause
+    (turned into "Is CD8 higher?" by its first verb, "whether the cells that do express it are exhausted" came out
+    as another question)."""
     said = " ".join(str(text or "").split())
     if not said:
         return None
@@ -68,25 +77,10 @@ def question_in(text) -> str | None:
         rest = _ERRAND.sub("", rest.rstrip(" .?!"))
         if len(rest.split()) < 3:  # "Why?" is about the answer before it
             continue
-        there = re.match(r"^(?:if|whether) there (is|are|was|were)\s+(.*)$", rest, re.I)
-        if there:
-            rest = f"{there[1]} there {there[2]}"
-        whether = _WHETHER.match(rest)
-        if whether:
-            return _as_question(rest[whether.end():])[:500]
+        if _WHETHER.match(rest):
+            return (rest[:1].upper() + rest[1:])[:500]
         return (rest[:1].upper() + rest[1:])[:499] + ("" if lead["seek"] and _TOLD.match(rest) else "?")
     return None
-
-
-def _as_question(clause) -> str:
-    """"CD8 is higher in responders" as "Is CD8 higher in responders?"; left a clause where that cannot be told."""
-    verb = _VERB.match(clause)
-    if verb:
-        return f"{verb[2].capitalize()} {verb[1]}{verb[3]}?"
-    first = clause.split(" and ")[0].split()
-    if " and " in clause or first[:1] and first[0].endswith("s"):
-        return f"Do {clause}?"
-    return "Whether " + clause
 
 
 # -- names, as people write them --------------------------------------------------------------
@@ -122,21 +116,6 @@ def named_in(text, names) -> list:
     return [name for _, name in sorted(out)]
 
 
-def spelled(text, names) -> str:
-    """`text` with the slips in the names of cell types put right."""
-    for name in names:
-        mine = _words(name)
-        spans = list(re.finditer(r"[A-Za-z0-9+]+", text))
-        for i in range(len(spans) - len(mine) + 1):
-            there = text[spans[i].start():spans[i + len(mine) - 1].end()]
-            if _words(there) != mine and _alike(_words(there), mine) >= .8:
-                right = _many(name) if there.endswith("s") else name
-                text = text[:spans[i].start()] + (right[:1].upper() + right[1:] if there[:1].isupper() else right) \
-                    + text[spans[i + len(mine) - 1].end():]
-                break
-    return text
-
-
 def as_named(notebook_id, row, shown=None) -> list:
     """The cell types or markers of an expectation as the data names them, where only the ending differs."""
     from plexora.plugins.scimap.server import questions
@@ -154,10 +133,6 @@ def as_named(notebook_id, row, shown=None) -> list:
     return out
 
 
-def _many(name) -> str:
-    return name if name.endswith("s") else name + "s"
-
-
 # -- before a run ------------------------------------------------------------------------------
 
 
@@ -171,18 +146,25 @@ class Expected:
         self.notebook_id, self.tool = notebook_id, tool
         self.ids, self.refused, self.cells = [], [], []
         self.params = dict(params or {})
-        self.question = _question_for(notebook_id, by, question)
+        tests = [{"tool": tool, "params": self.params, "between": between, "only": only, "expect": one.get("expect"),
+                  "group": one.get("group"), "row": as_named(notebook_id, one.get("row") or []),
+                  "than": as_named(notebook_id, one.get("than") or [])} for one in hypotheses or ()]
+        # A call's `question` with nothing supposed is the purpose of its step: it is tied to a question that is
+        # there, and never written down as a new one.
+        before = {q["id"] for q in questions.load(notebook_id)["questions"]}
+        self.question = _question_for(notebook_id, by, question, tests, make=bool(tests))
         if not self.question:
             return
-        for one in hypotheses or ():
-            test = {"tool": tool, "params": self.params, "between": between, "only": only, "expect": one.get("expect"),
-                    "group": one.get("group"), "row": as_named(notebook_id, one.get("row") or []),
-                    "than": as_named(notebook_id, one.get("than") or [])}
+        for one, test in zip(hypotheses or (), tests):
             try:
                 self.ids.append(self._declare(questions, one, test, by, self._own_question(questions, one, test, by)))
             except RunError as exc:
                 self.refused.append(f"“{one.get('text')}” was not written down: {exc.message}")
         self.ids = [i for i in self.ids if i]
+        if self.question not in before and not any(
+                q["hypotheses"] for q in questions.load(notebook_id)["questions"] if q["id"] == self.question):
+            questions.record(notebook_id, "remove", question=self.question)    # nothing it supposed could be written down
+            self.question = None
 
     def _own_question(self, questions, one, test, by) -> str:
         """The question a hypothesis is filed under: a follow-up about other cell types than the question's main
@@ -215,6 +197,9 @@ class Expected:
         question = question or self.question
         text = " ".join(str(one.get("text") or "").split())
         held = questions.load(self.notebook_id)["hypotheses"].values()
+        again = questions.tested_as(self.notebook_id, test)
+        if again and again["question"] == question and again["test"]["expect"] == test["expect"]:
+            return again["id"]  # the same test in other words: told what the page says of it
         same = next((h for h in held if h["question"] == question and h["text"].casefold() == text.casefold()), None)
         if same and same.get("test"):
             return None  # judged by its own test already
@@ -246,81 +231,129 @@ class Expected:
         for one in self.ids:
             questions.failed(self.notebook_id, one, why)
 
-    def _argued(self, rows) -> dict:
-        try:
-            return _argue(self.notebook_id, rows, self.ids)
-        except Exception:  # noqa: BLE001 -- a critic never stops a verdict being told
-            log.warning("the critic was not asked", exc_info=True)
-            return {}
-
-    def _second_look(self, questions) -> None:
-        """A doubt the second look raised about the labels or gates a hypothesis rests on (secondlook.py) is an open
-        objection to it, written by code: it holds the hypothesis's word down as any objection does, until somebody
-        deals with it."""
-        from plexora.plugins.scimap.server import secondlook
-
-        if not self.ids or not self.cells:
-            return
-        try:
-            doubts = {d["id"]: d for c in dict.fromkeys(self.cells) for d in secondlook.of(self.notebook_id, c)}
-        except Exception:  # noqa: BLE001 -- a doubt that cannot be read holds nothing down
-            log.warning("the second look was not read", exc_info=True)
-            return
-        if not doubts:
-            return
-        book = questions.load(self.notebook_id)
-        raised = {(c["hypothesis"], c["text"]) for c in book["critiques"]}
-        for one in self.ids:
-            names = [str(r) for r in ((book["hypotheses"].get(one) or {}).get("test") or {}).get("row") or []]
-            for d in doubts.values():
-                seen = " ".join(str(d.get("seen") or "").split())
-                if not any(re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", seen, re.I) for n in names):
-                    continue
-                text = f"Second look: {seen}"[:480]
-                if (one, text) not in raised:
-                    questions.record(self.notebook_id, "critique", hypothesis=one, text=text, by={"kind": "system"})
-                    raised.add((one, text))
-
     def ended(self, said) -> dict:
         """What the run says about them, for the assistant: `{question, hypotheses, not_written}`."""
         from plexora.plugins.scimap.server import questions
 
         for one in self.ids:
             questions.ended(self.notebook_id, one, said)
-        self._second_look(questions)
-        rows = {}
-        if self.ids:
-            rows = {h["id"]: h for q in questions.ledger(self.notebook_id)["questions"] for h in q["hypotheses"]}
-        argued = self._argued(rows)
-        out = {"question": self.question,
-               "hypotheses": [{"text": rows[i]["text"], "verdict": rows[i]["word"], "why": rows[i]["said"],
-                               **({"objections": argued[i]} if argued.get(i) else {})}
-                              for i in self.ids if i in rows], "not_written": self.refused}
-        if any(rows[i]["status"] in ("supported", "against", "unsettled") for i in self.ids if i in rows):
-            out["how_to_read"] = ("The verdicts answer the question, and the page shows them: the answer agrees with "
-                                  "them. Each was written down before the run, so its p-value stands by itself. The "
-                                  "adjusted p-values in the table are for the rows nobody asked about.")
+        ids = [*self.ids, *tested_again(self.notebook_id, said, self.ids)]
+        out = {"question": self.question, **_told(self.notebook_id, ids, second_look(self.notebook_id, ids)),
+               "not_written": self.refused}
         return {k: v for k, v in out.items() if v}
 
 
-def _argue(notebook_id, rows, ids) -> dict:
-    """`{hypothesis: [objection]}` from the critic, for the hypotheses that just became supported and are due
-    (`critic.argue`): what else could explain each, and the run that would rule it out. Empty with the switch off."""
-    from plexora.plugins.scimap.server import critic
+def second_look(notebook_id, ids) -> dict:
+    """What the second look noticed in the labels or gates a hypothesis rests on (secondlook.py), and, where it is in some
+    images only, what its test gives without them (withoutthem.py): numbers, told beside its verdict. Whether they are an
+    objection to it is for whoever reads them: the assistant or a person records one (`questions.record`, a critique),
+    and only that holds the hypothesis's word down. Asked whenever a test has run, the first time or again.
+    `{hypothesis: what was noticed}`."""
+    from plexora.plugins.scimap.server import questions, secondlook
 
-    out = {}
+    book, out, read = questions.load(notebook_id), {}, {}
     for one in ids:
-        row = rows.get(one)
-        if not row or row["status"] != "supported":
+        held = book["hypotheses"].get(one) or {}
+        cells = [c for c in dict.fromkeys(((held.get("ran") or {}).get("cell"), (held.get("ran") or {}).get("answer"))) if c]
+        if not cells:
             continue
-        made = critic.argue(notebook_id, one)
-        if made and made["objections"]:
-            out[one] = [{k: o.get(k) for k in ("says", "state", "rule_out") if o.get(k)} for o in made["objections"]]
+        try:
+            for c in cells:
+                if c not in read:
+                    read[c] = secondlook.of(notebook_id, c, whole=True)
+        except Exception:  # noqa: BLE001 -- the verdict stands without it
+            log.warning("the second look was not read", exc_info=True)
+            continue
+        names = [str(r) for r in (held.get("test") or {}).get("row") or []]
+        parts = questions.name_parts(names)
+        own = {n.casefold() for n in parts}    # about its own cells first, then others that look like them
+        mine = sorted((d for d in {d["id"]: d for c in cells for d in read[c]}.values() if _concerns(d, parts)),
+                      key=lambda d: (not d.get("marker") and str(d["about"][0]).casefold() not in own, -d.get("weight", 0)))
+        images = {d["where"] for d in mine if d.get("where")}
+        less = _without(notebook_id, cells[-1], names, images) if images else None
+        out[one] = _noticed(mine, less)
+        said = _less_said(less) if less else None
+        # Kept with the hypothesis: the page shows it beside a word that holds while nobody has recorded an objection.
+        kept = [{"id": d["id"], "text": d.get("short") or d["seen"]} for d in mine[:3]] or None
+        if said != held.get("without") or kept != held.get("noticed"):
+            questions.without(notebook_id, one, said, kept)
+    return {k: v for k, v in out.items() if v}
+
+
+def _without(notebook_id, cell_id, names, images) -> dict | None:
+    from plexora.plugins.scimap.server import withoutthem
+
+    try:
+        return withoutthem.images_out(notebook_id, cell_id, names, images)
+    except Exception:  # noqa: BLE001 -- not known, and nothing is said of it
+        log.warning("the test without those images could not be worked out", exc_info=True)
+        return None
+
+
+def tested_again(notebook_id, said, but=()) -> list:
+    """The hypotheses whose test just ran again under a call that named none of them: what the page says of them has
+    changed, so it is read again and told."""
+    from plexora.plugins.scimap.server import questions
+
+    beside = said.get("comparison") if isinstance(said.get("comparison"), dict) else {}
+    ran = {held.get("cell_id") for held in (said, beside) if held.get("status") == "done" and not held.get("reused")} - {None}
+    return [i for i, h in questions.load(notebook_id)["hypotheses"].items()
+            if i not in but and (h.get("ran") or {}).get("answer") in ran] if ran else []
+
+
+def told_again(notebook_id, said) -> dict | None:
+    """The same, for a call with no question at all: `{hypotheses}`, or None."""
+    ids = tested_again(notebook_id, said)
+    return _told(notebook_id, ids, second_look(notebook_id, ids)) if ids else None
+
+
+def _told(notebook_id, ids, doubted) -> dict:
+    """Hypotheses as the page shows them, for the assistant."""
+    from plexora.plugins.scimap.server import questions
+
+    rows = {h["id"]: h for q in questions.ledger(notebook_id)["questions"] for h in q["hypotheses"]}
+    out = {"hypotheses": [{"id": i, "text": rows[i]["text"], "verdict": rows[i]["word"], "why": rows[i]["said"],
+                           **({"noticed": doubted[i]} if doubted.get(i) else {})} for i in ids if i in rows]}
+    if any(rows[i]["status"] in ("supported", "against", "unsettled") for i in ids if i in rows):
+        out["how_to_read"] = HOW_TO_READ
     return out
 
 
-def _question_for(notebook_id, by, said) -> str | None:
-    """The question `said` is (an id, or words): one that is there when it reads the same, else a new one."""
+def _concerns(doubt, names) -> bool:
+    """Whether a doubt is about what a hypothesis names: its cell type (or the one its cells look like, which then lacks
+    them), or a marker one of them is named for."""
+    about, held = [str(a) for a in doubt.get("about") or ()], [str(n).casefold() for n in names]
+    if doubt.get("marker"):
+        return any(re.search(rf"(?<![\w-]){re.escape(a)}(?![\w-])", n, re.I) for a in about for n in held)
+    return any(a.casefold() in held for a in about)
+
+
+def _images(names) -> str:
+    names = sorted(names)
+    return " and ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else names[0]
+
+
+def _less_said(less) -> str:
+    """What the test without those images gives: which way, the difference of the medians, p and how many are left."""
+    out, left = _images(less["out"]), " and ".join(f"{n} {g}" for g, n in less["left"].items())
+    if less["p"] is None:
+        return f"Without {out}: too few samples left to test it ({left})."
+    way = "the same direction" if less["same_way"] else "the other direction" if less["way"] else "no difference either way"
+    size = f", median difference {less['effect']:.3g} ({less['effect_all']:.3g} with them)" if less.get("effect") is not None else ""
+    return f"Without {out}: {way}{size}, p {less['p']:.2g}, {left}."
+
+
+def _noticed(mine, less) -> dict | None:
+    """What the assistant is told beside a verdict, of the labels or gates it rests on."""
+    if not mine:
+        return None
+    said = {"what": [d.get("short") or d["seen"] for d in mine[:3]]}
+    return {**said, "without_those_images": _less_said(less)} if less else said
+
+
+def _question_for(notebook_id, by, said, tests=(), make=True) -> str | None:
+    """The question `said` is (an id, or words): one that is there when it reads the same or has one of the same `tests`,
+    else a new one (`make`), or None."""
     from plexora.plugins.scimap.server import questions
 
     said = " ".join(str(said or "").split())
@@ -334,7 +367,10 @@ def _question_for(notebook_id, by, said) -> str | None:
             or next((q for q in held if _alike(_words(q["text"]), _words(said)) >= .9), None) \
             or next((q for q in held if turn[0] and turn in (q.get("turns") or [])
                      and _alike(_words(q["text"]), _words(said)) >= .6), None)
-        if found is None and re.fullmatch(r"q_[0-9a-f]+", said):
+        if found is None:
+            same = next((h for h in (questions.tested_as(notebook_id, t) for t in tests) if h), None)
+            found = next((q for q in held if same and q["id"] == same["question"]), None)
+        if found is None and (not make or re.fullmatch(r"q_[0-9a-f]+", said)):
             return None
         made = found["id"] if found else questions.record(
             notebook_id, "question", text=said, by={**who, "kind": "person"})["question"]
@@ -367,7 +403,7 @@ def turns(events) -> list:
         elif kind == "stopped":
             now["stopped"] = True
         elif kind == "turn_finished":
-            if now.pop("stopped", False):
+            if now.get("stopped"):
                 now["answer"] = ""  # what it was saying when it was stopped answers nothing
             out.append({**now, "seq": e.get("seq") or 0})
             now = None
@@ -387,40 +423,54 @@ def _answer(turn, cells) -> dict | None:
             "at": turn["at"]} if text and steps else None
 
 
-def _supposed(notebook_id, turn, cells) -> tuple | None:
-    """`(text, test, cell_ids)`: what a question about two cell types supposes, from its words and the names in the
-    data alone. Only its direction is read; what the result says is not looked at. A question about a group of samples
-    ("more in responders?") supposes a difference between groups, and only the comparison that ran can test it."""
-    from plexora.plugins.scimap.server import questions, store
+#: Words before a cell type that say nothing of which: "the T cells", "do T cells", but not "cytotoxic T cells".
+_PLAIN = frozenset("a all and any are between by can could did do does each few for from had has have how in is it its many more"
+                   " most near nearer next of on or other our some than that the their these this those to was were which with"
+                   .split())
 
-    for cell_id in [*turn["cites"], *turn["steps"]]:
-        cell = cells.get(cell_id)
-        run = (cell or {}).get("run") or {}
-        if not cell or cell["tool"] != "interaction" or not run.get("run_id"):
+
+def _further(text, name) -> bool:
+    """Whether `text` says more of a cell type than its name ("cytotoxic T cells"): a kind of it, by the person's word."""
+    words, mine = _words(text), _words(name)
+    at = [i for i in range(len(words) - len(mine) + 1) if words[i:i + len(mine)] == mine]
+    return bool(at) and all(i and words[i - 1] not in _PLAIN for i in at)
+
+
+def _asked_before(notebook_id, turn, asked) -> str | None:
+    """The question already here that a message asks again in other words, its answer read from the same test: it cites the
+    step that test was read from and is about the same rows, by the names in the question or, where those are the person's
+    own words ("killer cells"), by the first ones the answer takes them to be."""
+    from plexora.plugins.scimap.server import questions
+
+    cited = {*turn["cites"], *turn["steps"]}
+    tested = [h for h in questions.load(notebook_id)["hypotheses"].values()
+              if (h.get("ran") or {}).get("answer") in cited and h.get("test") and not h["test"].get("than")]
+    if not tested:
+        return None
+    offered = questions.forms(notebook_id)
+    names = list(dict.fromkeys([v for t in offered["types"] for v in t["values"]] + offered["markers"]))
+    found, taken = named_in(asked, names), named_in(turn["answer"], names)
+    for h in tested:
+        row, by = h["test"]["row"], (h["test"].get("between") or {}).get("by")
+        # "T cell" of "cytotoxic T cells" is not the data's T cells: the answer says which kind it took.
+        wider = {n for n in found if n not in row and _further(asked, n)
+                 and any(_words(r)[-len(_words(n)):] == _words(n) for r in row)}
+        here, there = [n for n in found if n not in wider], [n for n in taken if n not in wider]
+        if here != [r for r in row if r in here] or set(here) != set(row) and set(there[:len(row)]) != set(row):
             continue
-        body = store.get_result(notebook_id, run["run_id"]) or {}
-        kinds = list(dict.fromkeys(n for p in body.get("pairs") or [] for n in (p["from"], p["to"])))
-        pair = named_in(turn["text"], kinds)
-        if len(pair) != 2:
-            continue
-        way = "less" if _APART.search(turn["text"]) else "more"
-        first, second = (_many(p) for p in pair)
-        test = {"tool": "interaction", "params": dict(cell.get("params") or {}), "row": pair, "expect": way}
-        groups = [(g["name"], v) for g in questions.forms(notebook_id)["groups"] for v in named_in(turn["text"], g["values"])]
-        if groups:
-            by, group = groups[0]
-            compared = next((c for c in [*turn["steps"], *turn["cites"]] if (cells.get(c) or {}).get("tool") == "compare"
-                             and (cells[c].get("params") or {}).get("by") == by), None)
-            if compared is None:
-                return None
-            way = "less" if _APART.search(turn["text"]) or _FEWER.search(turn["text"]) else "more"
-            said = _many(group.replace("_", " "))
-            between = {"by": by, "replicate": (cells[compared].get("params") or {}).get("replicate")}
-            return f"{first[:1].upper()}{first[1:]} and {second} are neighbors {way} often in {said}", \
-                {**test, "expect": way, "group": group, "between": between}, [cell_id, compared]
-        text = f"{first[:1].upper()}{first[1:]} and {second} are neighbors {way} often than by chance"
-        return text, test, [cell_id]
+        if any(g["name"] != by and named_in(asked, g["values"]) for g in offered["groups"]):
+            continue  # between other groups
+        return h["question"]
     return None
+
+
+def _holds(notebook_id, question_id) -> bool:
+    """Whether a question has an answer, and it still stands."""
+    from plexora.plugins.scimap.server import questions
+
+    q = next((q for q in questions.ledger(notebook_id)["questions"] if q["id"] == question_id), None) or {}
+    answer = q.get("answer")
+    return bool(answer) and not answer.get("past") and not any(s["outdated"] for s in answer["steps"])
 
 
 def _keep(notebook_id, turn, cells) -> None:
@@ -432,35 +482,28 @@ def _keep(notebook_id, turn, cells) -> None:
             or q["id"] == turn.get("question")]
     if not held and turn.get("origin") in MADE_BY_PAGE:
         return  # what a run or a quick check was told is the page's message, never a question of the person's
-    if not held:
-        asked = question_in(turn["text"])
-        if not asked or not answer:
+    if turn.get("stopped"):
+        for q in held:
+            questions.stopped_in(notebook_id, q["id"], mine)
+        return
+    # One the turn itself wrote down with no test, as good as new.
+    bare = held[0] if len(held) == 1 and not held[0]["hypotheses"] and not held[0].get("answer") \
+        and [(held[0].get("by") or {}).get("conversation"), (held[0].get("by") or {}).get("turn")] == mine else None
+    if answer and (bare or not held):
+        asked = bare["text"] if bare else question_in(turn["text"])
+        again = _asked_before(notebook_id, turn, asked) if asked else None
+        if again:
+            if bare:
+                questions.record(notebook_id, "remove", question=bare["id"])
+            questions.in_turn(notebook_id, again, mine)
+            if not _holds(notebook_id, again):
+                questions.answered(notebook_id, again, answer)
             return
-        supposed = _supposed(notebook_id, turn, cells)
-        if supposed:
-            asked = spelled(asked, supposed[1]["row"])
-        by = {"kind": "person", "conversation": mine[0], "turn": mine[1]}
-        made = _question_for(notebook_id, by, asked)
-        held = [q for q in questions.load(notebook_id)["questions"] if q["id"] == made]
+    # A message that was answered is not by that a research question: one is written down with what it supposes (a
+    # call's hypotheses), or on purpose (the page, scimap_record_question).
     for q in held:
         if answer:
             questions.answered(notebook_id, q["id"], answer)
-        if q["hypotheses"] or len(held) > 1:
-            continue
-        supposed = _supposed(notebook_id, turn, cells)
-        if supposed:
-            text, test, ran = supposed
-            who = {"kind": "assistant", "conversation": mine[0], "turn": mine[1]}
-            made = None
-            for params in (test["params"], {}):
-                try:
-                    made = questions.record(notebook_id, "hypothesis", question=q["id"], text=text, by=who,
-                                            test={**test, "params": params}, at=turn["at"], supposed=True)
-                    break
-                except RunError:  # a setting only the page may make: the test is the same without it
-                    continue
-            if made:
-                questions.ran(notebook_id, [made["hypothesis"]], ran, test["params"])
 
 
 def catch_up(notebook_id) -> None:

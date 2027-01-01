@@ -67,14 +67,68 @@ def test_a_sound_answer_is_left_alone(steps, text, kinds):
 @pytest.mark.parametrize("text, rule, words", [
     ("Tumor cells are 61.3% of cells [step {composition}].", "number", "61.3% is not in step {composition}."),
     ("B cells sit next to CD4 T cells 3.5 times as often in responders [step {shares}].", "number", "step {pairs} "),
-    ("Macrophages are lower in responders than in non-responders [step {composition}].", "comparison", "between samples"),
     ("Tumor cells are significantly the largest group [step {composition}].", "statistic", "tested nothing"),
-    ("Macrophages drive the difference in response [step {shares}].", "cause", "your reading"),
 ])
 def test_what_the_steps_do_not_hold_is_doubted(steps, text, rule, words):
     said = steps[0](text)
     assert _rules(said) == [rule], said
     assert words.format(**steps[1]) in said["doubts"][0]["why"], said
+
+
+def test_a_number_its_step_does_not_show_comes_with_its_parts_for_the_page(steps):
+    """The page says it as a sentence of its own: the number and the steps held against it, apart from the words."""
+    doubt = steps[0]("Tumor cells are 61.3% of cells [step {composition}].")["doubts"][0]
+    assert (doubt["says"], doubt["steps"]) == ("61.3%", [steps[1]["composition"]]), doubt
+
+
+@pytest.mark.parametrize("text, step", [
+    ("Macrophages are lower in responders than in non-responders [step {composition}].", "composition"),
+    ("Macrophages drive the difference in response [step {shares}].", "shares")])
+def test_more_than_a_test_behind_it_is_for_a_second_scientist_not_for_code(steps, text, step):
+    """Whether words go beyond their evidence is a judgment: nothing is doubted, and the draft is read (review.py)."""
+    said = steps[0](text)
+    assert said["doubts"] == [] and str(steps[1][step]) in map(str, said["reach"]), said
+
+
+@pytest.mark.parametrize("text", [
+    "Tumor cells may be significantly the largest group [step {composition}].",
+    "The largest group is likely tumor, a significant trend (p = 0.03) [step {composition}]."])
+def test_careful_wording_does_not_excuse_a_statistic_no_test_gave(steps, text):
+    said = steps[0](text)
+    assert [(d["rule"], d["outcome"]) for d in said["doubts"] if d["rule"] == "statistic"] == [("statistic", "contradicted")], said
+
+
+def test_a_test_over_few_samples_is_a_test(world, monkeypatch):  # noqa: F811
+    """Five images with adjusted p values were tested: how much that is worth is the writer's to weigh, with the count."""
+    pairs = [{"from": "a", "to": "b", "log_ratio": -1.5, "above": 0, "n_images": 5, "p_adjusted": 0.04}]
+    body = {"headline": "a avoids b, adjusted p 0.04", "unit": {"unit": "image", "n": 5}, "pairs": pairs}
+    monkeypatch.setattr(notebooks, "summary", lambda nb, cid: body)
+    held = answercheck._Step(world.id, 3, {"id": "c_x", "tool": "interaction"})  # noqa: SLF001
+    assert held.tested and not held.between
+    assert agentsteps._few(body) == "5 images behind this."  # noqa: SLF001
+    none = {**body, "pairs": [{**pairs[0], "p_adjusted": None}]}
+    monkeypatch.setattr(notebooks, "summary", lambda nb, cid: none)
+    assert not answercheck._Step(world.id, 3, {"id": "c_x", "tool": "interaction"}).tested  # noqa: SLF001
+
+
+def test_groups_are_named_by_the_data_and_no_list_hides_them(world, monkeypatch):  # noqa: F811
+    """Groups called Tumor and Normal were never seen as compared: both words were on a list of common ones."""
+    from plexora.plugins.scimap.server import store, tools
+
+    rows = _rows(12, patient=_patient, tissue=lambda k: ("Tumor", "Normal")[k % 2], site=lambda k: ("Non-responder", "肝")[k % 2])
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: rows)
+    groups = answercheck._groups(store.load(world.id))  # noqa: SLF001
+    assert {"tumor", "normal", "non responder", "肝"} <= groups
+    compares = lambda s: answercheck._compares(s, groups)  # noqa: E731, SLF001
+    assert compares("CD8 T cells are higher in Tumor than in Normal samples.")
+    assert compares("Macrophages are fewer in non-responders.") and compares("CD8 T cells are higher in 肝.")
+    assert not compares("Tumor samples have 27% CD8 T cells."), "a group is named and nothing is compared"
+    assert not compares("CD8 T cells are the largest group of cells."), "no group of samples is named"
+    assert not compares("Abnormal cells are higher here."), "a name inside another word is not the group"
+    # Groups the data calls R and NR: no list of arm words finds "responders", the step the sentence cites does.
+    assert not answercheck._compares("Macrophages are lower in responders.", frozenset())  # noqa: SLF001
+    assert answercheck._compares("Macrophages are lower in responders.", frozenset(), True)  # noqa: SLF001
+    assert not answercheck._compares("Responders have 27% macrophages.", frozenset(), True), "nothing is compared"  # noqa: SLF001
 
 
 def test_what_the_writer_was_told_about_the_data_needs_no_step(steps):
@@ -91,7 +145,7 @@ def test_an_answer_with_no_step_behind_it_is_not_checked_for_numbers(steps):
 def test_sentences_keep_their_citations():
     assert answercheck.sentences("**A** is up. [step 4]\n\n- B, e.g. in 2.5% of cells [steps 4 and 5]. C is not.\n| a | b |") == [
         "A is up. [step 4]", "B, e.g. in 2.5% of cells [steps 4 and 5].", "C is not."]
-    assert answercheck._cited("x [steps 4, 6-8 and 10]") == [4, 6, 7, 8, 10]  # noqa: SLF001
+    assert answercheck.cited("x [steps 4, 6-8 and 10]") == [4, 6, 7, 8, 10]
 
 
 # -- the design of the samples ---------------------------------------------------------------------
@@ -108,11 +162,12 @@ def _patient(k):
 @pytest.mark.parametrize("rows, said", [
     (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], batch=lambda k: "xy"[k // 2 % 2]), []),
     (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], slide=lambda k: f"s{k}"), []),
-    (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], batch=lambda k: "xy"[k % 2]), [("lined_up", "high")]),
+    (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], batch=lambda k: "xy"[k % 2]), [("same_split", "medium")]),
     (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], batch=lambda k: f"b{k % 4}"), [("lined_up", "medium")]),
     (_rows(12, patient=lambda k: _patient(k // 4), stage=lambda k: "abc"[k // 4]), [("few_patients", "high")]),
     (_rows(2, patient=_patient, arm=lambda k: "ab"[k]), [("few_patients", "high")]),
-    (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], response=lambda k: "yn"[k % 2]), [("same_split", "low")]),
+    (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], response=lambda k: "yn"[k % 2]), [("same_split", "medium")]),
+    (_rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], Arm=lambda k: "AB"[k % 2]), [("same_split", "low")]),
     (_rows(3, patient=lambda k: "P", arm=lambda k: "ab"[k % 2]), [("one_patient", "high")]),
     (_rows(1, patient=_patient), [("one_image", "high")]),
     ({}, []),
@@ -128,7 +183,7 @@ def test_the_outline_says_what_is_wrong_with_the_design(world, monkeypatch):  # 
     rows = _rows(12, patient=_patient, arm=lambda k: "ab"[k % 2], batch=lambda k: "xy"[k % 2])
     monkeypatch.setattr(tools, "_sample_rows", lambda document: rows)
     held = agentsteps.outline(world.id)["data"]["design"]
-    assert len(held) == 1 and "its own batch" in held[0]
+    assert len(held) == 1 and "arm and batch split the samples the same way" in held[0]
 
 
 # -- through a conversation ------------------------------------------------------------------------
@@ -183,3 +238,25 @@ def test_the_pages_own_words_are_never_doubted(world):  # noqa: F811
             said += 1
             wrong += [(text, d) for d in answercheck.check(world.id, f"{text} [step {numbers[c['id']]}]")["doubts"]]
     assert said >= 12 and wrong == [], wrong
+
+
+# -- a tool's reply states facts -------------------------------------------------------------------
+
+
+def test_a_comparison_of_shares_says_what_its_ratio_is_and_gives_no_order(steps, made):  # noqa: F811
+    world = made[0]  # noqa: F811
+    cells = world.cells()
+    shares = agentsteps.digest(world.id, cells[steps[1]["shares"] - 1]["id"])
+    assert shares["notes"][0] == agentsteps._RATIO and shares["tested_between_samples"] is True  # noqa: SLF001
+    pairs = agentsteps.digest(world.id, cells[steps[1]["pairs"] - 1]["id"])
+    assert agentsteps._RATIO not in pairs["notes"], "by what the step measured, not by a word of its headline"  # noqa: SLF001
+    assert agentsteps.digest(world.id, cells[steps[1]["composition"] - 1]["id"])["tested_between_samples"] is False
+
+
+def test_replies_carry_no_orders():
+    import inspect
+
+    source = inspect.getsource(agentsteps)
+    for order in ("say so in the answer", "say_first", "Never judge", "never one as the other", "Until then describe",
+                  "can hardly come out"):
+        assert order not in source, order

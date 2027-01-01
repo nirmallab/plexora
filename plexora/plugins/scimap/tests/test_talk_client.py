@@ -207,3 +207,111 @@ say([r1, t.revising, texts.map(i=>[i.text, i.aside ? i.aside.why : null, i.look 
     assert texts == [["Yes, 87% [step 2]", "87% is not in step 2", None], ["Counted by patient [step 2]", None, "Step 2 is out of date."]]
     assert closing == "Counted by patient [step 2]"
     assert tasks == ["tk_1"]
+
+
+# A step made later can stand earlier in the notebook (it was put after step 2, or the notebook put it with its data).
+ORDER = """
+const E=[{event:"anchor",after:"a",turn:1},{event:"user_message",text:"first"},
+ {event:"note",text:"check"},{event:"step",cell_id:"q",stage:"done",turn:1},
+ {event:"note",text:"leave out"},{event:"step",cell_id:"auto",stage:"done",turn:1},
+ {event:"note",text:"set apart"},{event:"step",cell_id:"s",stage:"done",turn:1},
+ {event:"note",text:"group"},{event:"step",cell_id:"c",stage:"done",turn:1},
+ {event:"text",text:"Done one"},{event:"turn_finished"},
+ {event:"anchor",after:"auto",turn:2},{event:"user_message",text:"second"},
+ {event:"note",text:"count"},{event:"step",cell_id:"n",stage:"done",turn:2},
+ {event:"text",text:"Done two"},{event:"turn_finished"},
+ {event:"anchor",after:"auto",turn:3},{event:"user_message",text:"third"},{event:"text",text:"Said"},{event:"turn_finished"}
+].map((e,i)=>({seq:i+1,...e}));
+const S=T.reduce(T.blank(),E);
+const P=T.placed(S,["a","q","s","c","n","auto"]);
+"""
+
+
+def test_a_message_stands_above_the_steps_it_caused_wherever_they_were_put():
+    placed, = run(ORDER + 'say(P.map(p=>[p.turn.n,p.kind,p.item?p.item.text||null:null,p.after]))')
+    assert placed == [
+        [1, "asked", None, "a"], [1, "say", "check", "a"], [1, "say", "leave out", "q"],
+        # Said after the automatic step was made, and leading to one that stands before it.
+        [1, "say", "set apart", "q"], [1, "say", "group", "s"], [1, "text", "Done one", "c"], [1, "end", None, "c"],
+        # Asked at the notebook's last step, and answered with a step above it.
+        [2, "asked", None, "c"], [2, "say", "count", "c"], [2, "text", "Done two", "n"], [2, "end", None, "n"],
+        [3, "asked", None, "auto"], [3, "text", "Said", "auto"], [3, "end", None, "auto"]]
+
+
+def test_every_answer_set_aside_in_a_turn_is_one_line():
+    parts, = run("""
+const E=[{event:"anchor",after:"a",turn:1},{event:"user_message",text:"q"},
+ {event:"text",text:"one"},{event:"revising"},{event:"set_aside",why:"first why"},
+ {event:"text",text:"two"},{event:"revising"},{event:"set_aside",why:"second why"},
+ {event:"text",text:"three"},{event:"turn_finished"}].map((e,i)=>({seq:i+1,...e}));
+const S=T.reduce(T.blank(),E);
+say(T.placed(S,["a"]).map(p=>[p.kind,p.item?p.item.text:null,p.drafts?p.drafts.map(d=>[d.text,d.aside.why]):null]));
+""")
+    assert parts == [["asked", None, None], ["text", "two", [["one", "first why"], ["two", "second why"]]],
+                     ["text", "three", None], ["end", None, None]]
+
+
+READ = """
+const E=[{event:"anchor",after:"a",turn:1},{event:"user_message",text:"q"},
+ {event:"text",text:"No difference [step 2]. A modest one could be missed."},{event:"cites",steps:{2:"b"}},{event:"revising",why:"[Before..."},
+ {event:"set_aside",why:"",by:"review",checking:"One image holds most of them",doubts:[{text:"No difference",why:"One image holds most of them.",rule:"review"}]},
+ {event:"text",text:"I'll leave that image out."},{event:"tool_call",tool:"scimap_analyze",tool_use_id:"x",arguments:{}},
+ {event:"step",cell_id:"c",stage:"done",turn:1},{event:"tool_result",tool_use_id:"x",ok:true}].map((e,i)=>({seq:i+1,...e}));
+const S=T.reduce(T.blank(),E);const t=S.turns[0];const draft=t.items.find(i=>i.aside);
+"""
+
+
+def test_an_answer_a_second_reading_sent_back_stands_while_it_is_checked_and_after_stop():
+    """Live run: a right, hedged answer was folded away as "set aside", and after Stop it was the only one written."""
+    running, stopped = run(READ + """
+say([T.stands(t,draft), T.checking(draft), draft.cites, T.placed(S,["a","b","c"]).filter(p=>p.item===draft).length]);
+T.reduce(S,[{seq:30,event:"stopped"},{seq:31,event:"turn_finished"}]);
+say([t.state, T.stands(t,draft)]);""")
+    assert running == [True, "Checking: One image holds most of them.", {"2": "b"}, 1]
+    assert stopped == ["stopped", True]
+
+
+def test_the_new_answer_takes_its_place_and_one_the_steps_contradict_never_stands():
+    answered, contradicted, bare = run(READ + """
+T.reduce(S,[{seq:30,event:"text",text:"Still no difference [step 3]."},{seq:31,event:"done",text:"Still no difference [step 3]."},{seq:32,event:"turn_finished"}]);
+say([T.stands(t,draft), T.closing(t).text, T.placed(S,["a","b","c"]).filter(p=>p.drafts).map(p=>p.drafts.length)]);
+const C=T.reduce(T.blank(),[{event:"anchor",after:"a",turn:1},{event:"text",text:"Yes, 87%"},{event:"revising"},
+ {event:"set_aside",why:"87% is not in step 2",doubts:[]},{event:"stopped"},{event:"turn_finished"}].map((e,i)=>({seq:i+1,...e})));
+say(T.stands(C.turns[0],C.turns[0].items.find(i=>i.aside)));
+say(T.checking({aside:{checking:""}}));""")
+    assert answered == [False, "Still no difference [step 3].", [1]]
+    assert contradicted is False and bare == "Checking this answer."
+
+
+def test_what_tells_of_a_check_folds_with_it_and_an_answer_never_does():
+    """Live run: under "Checks - 12 steps" the lines about each hidden step piled up below the fold."""
+    kinds, = run(READ + """
+T.reduce(S,[{seq:30,event:"note",text:"Too few patients to show a difference."},{seq:31,event:"step",cell_id:"d",stage:"done",turn:1},
+ {seq:32,event:"tool_call",tool:"scimap_read_notebook",tool_use_id:"y",arguments:{}},{seq:33,event:"tool_result",tool_use_id:"y",ok:true},
+ {seq:34,event:"text",text:"Still no difference."},{seq:35,event:"done"},{seq:36,event:"turn_finished"}]);
+say(T.placed(S,["a","b","c","d"]).map(p=>[p.kind,p.item?(p.item.text||"").slice(0,12):null,T.narrates(p)]));""")
+    assert kinds == [["asked", None, False], ["text", "No differenc", False], ["text", "I'll leave t", True],
+                     ["say", "Too few pati", True], ["work", "", True], ["text", "Still no dif", False], ["end", None, False]]
+
+
+def test_a_doubt_is_shown_only_about_words_the_answer_still_has():
+    doubts, shorts = run("""
+const item={text:"Untreated averaged **28%** [step 3]. That is the profile (FAP about 200).",checks:{doubts:[
+ {text:"That is the profile (FAP about 200).",rule:"number",why:"200 is not in step 3 and 5.",says:"200",steps:[3,5],outcome:"unresolved"},
+ {text:"Untreated averaged 28% .",rule:"number",why:"28% is not in step 3; step 2 (Cell composition) says it.",says:"28%",steps:[3],
+  other:{number:2,name:"Cell composition"},outcome:"contradicted"},
+ {text:"The six flagged images are all untreated.",rule:"review",why:"About an earlier draft.",outcome:"unresolved"},
+ {text:"Untreated averaged ... the profile",rule:"review",why:"Treatment could have removed those cells. The draft treats them as mislabeled without evidenc",outcome:"unresolved"},
+ {text:"",rule:"review",why:"One long sentence with no end that was cut in the mid",outcome:"unresolved"}]}};
+say(T.doubts(item).map(({short,...d})=>d));
+const long="The images come from 11 patients, but two untreated images share a patient (e.g. P773) and several treated patients have two. The comparison is small (5 vs 6), and it cannot rule out a modest difference. A patient-level model would give a wider interval.";
+say(T.doubts({text:"x",checks:{doubts:[{text:"",why:long},{text:"",why:"Short."}]}}).map(d=>d.short));
+""")
+    assert shorts == ["The images come from 11 patients, but two untreated images share a patient (e.g. P773) and several treated patients have two.", None]
+    assert doubts == [
+        {"settled": False, "why": "The answer says 200; steps 3 and 5 do not show that number.", "quote": "That is the profile (FAP about 200)."},
+        {"settled": True, "why": "The answer says 28%; step 3 does not show that number. Step 2 (Cell composition) does.",
+         "quote": "Untreated averaged 28% ."},
+        # The earlier draft's point is gone; one that still applies ends at its last whole sentence, or word.
+        {"settled": False, "why": "Treatment could have removed those cells.", "quote": "Untreated averaged ... the profile"},
+        {"settled": False, "why": "One long sentence with no end that was cut in the\u2026", "quote": ""}]

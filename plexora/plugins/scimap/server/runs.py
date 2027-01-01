@@ -7,27 +7,31 @@ steer or pause it.
     control(id, do, ...)   pause | resume | steer {text} | undo | add {credits} | finish
     state(id)              what the message box's strip shows
 
-Code chooses each move from the agenda (`agenda.py`, the engine's `agenda.moves`), unless the person steered it: the
-first move on the chosen questions, by tier, that is not waiting on the person and not one this run already made to no
-effect. A move is a step when code can make it (a declared test, a rerun, a check with a named rule-out, a first look):
-it runs without the model and costs no credits. Otherwise it is one assistant turn, limited to what is left of the
-budget, told exactly what to do (frame the question, add a rival, declare a test, find a check). It stops by the
-engine's rules (`agenda.stop`):
+The assistant leads. A run is one or more stretches of its work, each a turn as long as it takes: it is told what the run is
+for, where each question stands, what the record shows as open and what is left to spend, and decides what to do, with
+every tool a person's message gives it. Its conclusions are read by a second scientist before a stretch ends (review.py).
+It goes on for as long as it says what it will do next ("[next] ..."), and ends where it leaves that out.
 
-    the budget is spent                     "Stopped at the budget"
-    every question is settled               "Finished"
+Code does what needs no judgment: a result whose inputs changed is brought up to date and a test written down is run, free
+and without the model (`_upkeep`); the budget and what needs a yes are held; and a run is ended for (`agenda.stop`):
+
+    the budget is spent                     "Stopped at the budget": what the next call can cost is counted before
+                                            it is made, in a stretch (`Turn.within`) as between two (spending.py)
     what is left waits on the person        it waits; a task answered starts it again
-    nothing here can move what is left      "Finished": the data cannot take it further
-    two moves changed nothing               "Finished": nothing more comes from going on the same way
+    two stretches left nothing behind       no step, no changed word, no new test
+    the person stopped it, or wrote         a background job ends, recorded as that (`by_person`, `gave_way`); their
+                                            own run pauses
 
-A move changed something when a word moved, a hypothesis, a declared test or an objection was added or settled, or a
-code move kept a step. Every move is kept in the run's ledger (move, question, who made it, credits, seconds, steps,
+A stretch changed something when a word moved or a hypothesis, a declared test or an objection was added or settled. Every
+stretch and every step of code's is a move, kept in the run's ledger (move, question, who made it, credits, seconds, steps,
 how it ended): the budget reads it, and the person can open it.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import math
 import statistics
 import threading
 import time
@@ -39,15 +43,13 @@ log = logging.getLogger("plexora.scimap.runs")
 
 KEY = "run"
 BUDGETS = (10, 25, 50)
-#: A question is settled when each of its main hypotheses has one of these words.
-SETTLED = ("supported", "one_cohort", "against", "mixed", "too_little")
-#: Moves in a row that changed nothing before the run stops.
-STILL = 2
-#: The most moves a run makes, whatever its budget.
-MOST_MOVES = 12
-#: What a move is told: the steps of one question, at most this many.
-MOVE_STEPS = 4
+#: The most analyses of one stretch: its end is where the work is read again and the budget looked at.
+STRETCH_STEPS = 12
+#: The moves code makes by itself, needing no judgment (`_upkeep`), and the open points a stretch is told of.
+UPKEEP, OPEN_POINTS = ("rerun", "test"), 6
 ORIGIN = "run"
+#: The longest a run of the person's waits for a background job to stop: a model call ends at its next words.
+GIVE_WAY_S = 30
 
 _lock = threading.Lock()
 _threads: dict = {}
@@ -129,11 +131,15 @@ def start(notebook_id, objective, chosen, budget, new=(), job=None) -> dict:
         raise RunError("invalid_input", "The budget is a whole number of credits.") from None
     if budget < 1 or budget > 2000:
         raise RunError("invalid_input", "The budget is between 1 and 2,000 credits.")
+    if not job:
+        give_way(notebook_id, wait=True)
     now = state(notebook_id)
     if now and now["state"] in ("working", "waiting", "paused"):
         raise RunError("busy", "A run is under way. Finish it first.")
     if not credits.state(assistant._GATEWAY)["can_send"]:  # noqa: SLF001
         raise RunError("no_credit", "There are no credits to run with.")
+    if not job and (need := math.ceil(_least(notebook_id))) > budget:
+        raise RunError("invalid_input", f"The first step here can cost {need} credits. Give the run more than that.")
     offered = {r["id"]: r for r in offer(notebook_id)["questions"]}
     picked = []
     for one in chosen or ():
@@ -234,12 +240,29 @@ def _stop_turn(notebook_id, run) -> None:
             chat.control(cid, "stop")
 
 
+def give_way(notebook_id, wait=False) -> bool:
+    """The person wrote, or starts a run of their own: a background job under way stops for them, now, and is recorded
+    as having given way. Its steps and what it found are kept. `wait`: until its thread has ended."""
+    run = _load(notebook_id)
+    if not run or not run.get("job") or run["state"] not in ("working", "waiting", "paused"):
+        return False
+    with _lock:
+        held = _threads.get(notebook_id)
+    if not wait and (held is None or not held.is_alive()):
+        return False  # nothing of it is under way
+    _change(notebook_id, lambda r: _end(r, "gave_way") if r["id"] == run["id"] and r["state"] != "finished" else None)
+    _stop_turn(notebook_id, _load(notebook_id))
+    if wait and held is not None:
+        held.join(GIVE_WAY_S)
+    return True
+
+
 def _end(run, why) -> None:
     run.update(state="spent" if why == "budget" else "finished",
                ended=why, ended_at=_now(), move=None)
 
 
-# -- the moves -------------------------------------------------------------------------------
+# -- the work --------------------------------------------------------------------------------
 
 
 def _tried(run) -> dict:
@@ -253,42 +276,61 @@ def _tried(run) -> dict:
     return out
 
 
-def _next(run, asked, held=frozenset(), found=None) -> tuple:
-    """`(kind, question, message, move)`: what the person steered it to, else the agenda's first move on the chosen
-    questions (`agenda.moves.pick`) that is not held up by a task (`held`) and not one this run made without anything
-    changing. `found`: the agenda, when the caller computed it."""
+def _upkeep(run, found) -> dict | None:
+    """The agenda's next move that needs no judgment: a result brought up to date after something it was made from has
+    changed, and a test written down and not run. Code makes it, free; what it means is the assistant's."""
     from plexora.intelligence.agenda import moves
-    from plexora.plugins.scimap.server import agenda
 
+    return moves.pick([m for m in found["moves"] if m["by"] == "code" and m["kind"] in UPKEEP],
+                      questions=run["questions"], tried=_tried(run))
+
+
+def _open_points(run, found) -> list:
+    """What the record shows as open on the run's questions, best first: where there is work, not what to do."""
+    out = [f"{m['title']} ({m['why'].rstrip('.')})" for m in found["moves"]
+           if m.get("question") in run["questions"] and not m.get("waiting") and m["kind"] not in UPKEEP]
+    return list(dict.fromkeys(out))[:OPEN_POINTS]
+
+
+def _message(run, asked, found, held=()) -> str:
+    """One stretch of a run, as the assistant is told it: what the run is for, where each question stands, what the
+    record shows as open, what is left to spend. What to do is not said: it is the assistant's to decide."""
+    first = not any(m.get("by") == "model" for m in run.get("moves") or ())
+    said = [f"[A run, {'begun' if first else 'going on'}. The objective: {run['objective']}. The work is yours: nobody waits for this message or "
+            f"answers before the run ends. About {max(1, int(run['budget'] - run['used']))} credits are left.]"]
+    for q in asked:
+        if q["id"] not in run["questions"]:
+            continue
+        ideas = "; ".join(f"{h['text']} ({h['word']})" for h in q["hypotheses"])
+        said.append(f"- {q['text']}" + (f" So far: {ideas}." if ideas else "")
+                    + (" It waits for the person." if q["id"] in held else ""))
+    points = _open_points(run, found)
+    if points:
+        said.append("Open in the record, to take up, change or leave: " + "; ".join(points) + ".")
+    going = (run.get("moves") or [{}])[-1].get("next")
+    if going:
+        said.append(f"You said you would go on with: {going}")
+    said.append("Work until each question is answered as well as this data allows. What only the person can do, leave for them "
+                "(scimap_ask_person) and go on with the rest.")
+    return "\n".join(said)
+
+
+#: Said last with every message of a run, in place of what a person's message gets (`assistant.BRIEFLY`).
+BRIEFLY = ("[Answer in plain words, at most 120: what each question's answer is now, and what it rests on. Then, only if "
+           "another stretch of work could still change an answer and is worth its cost, a last line: [next] and what you will "
+           "do. Without that line the run ends, so leave it out when you are done or cannot get further, and say which.]")
+
+
+def _words(run, asked) -> str:
+    """What the strip says a stretch is about: what it said it would go on with, else the questions."""
     if run.get("steer"):
-        return "steer", None, run["steer"]["text"], None
-    if found is None:
-        found = moves.compute({"questions": agenda.questions_of(asked), "held": sorted(held)})
-    move = moves.pick(found["moves"], questions=run["questions"], tried=_tried(run))
-    if move is None:
-        return None, None, None, None
-    q = next((q for q in asked if q["id"] == move.get("question")), None)
-    return move["kind"], q, _message(run, q, move), move
-
-
-def _message(run, q, move) -> str:
-    said = [f"[A run on the objective: {run['objective']}. Work by yourself; the person is not waiting on this "
-            "message.]"]
-    if q is not None:
-        said.append(f"The question: {q['text']}")
-        if q["hypotheses"]:
-            said.append("Its hypotheses: " + "; ".join(f"{h['text']} ({h['word']})" for h in q["hypotheses"]) + ".")
-    said.append(move.get("message") or move["title"])
-    said.append(f"At most {MOVE_STEPS} analyses, then say in a few sentences where it stands.")
-    return " ".join(said)
-
-
-def _words(kind, q, text, move=None) -> str:
-    if kind == "steer":
-        return text[:120]
-    if move is not None and move.get("by") == "code":
-        return move["title"][:160]
-    return f"Working on: {q['text']}" if q is not None else (move or {}).get("title", "")[:160]
+        return run["steer"]["text"][:120]
+    going = (run.get("moves") or [{}])[-1].get("next")
+    if going:
+        return going[:160]
+    mine = [q for q in asked if q["id"] in run["questions"]]
+    open_ = [q["text"] for q in mine if not _settled(q)] or [q["text"] for q in mine]
+    return f"Working on: {open_[0]}" if len(open_) == 1 else f"Working on {len(open_)} questions"
 
 
 def _status(asked, ids) -> str:
@@ -345,16 +387,18 @@ def _loop(notebook_id, run_id) -> None:
             _change(notebook_id, lambda r: r.update(state="paused", ended="page_closed", move=None))
             return
         asked = _questions(notebook_id)
+        if run.get("job") and asks_first(chat):
+            # Its notebook now asks before each step, and nobody is here to answer.
+            _change(notebook_id, lambda r: _end(r, "asks_first"))
+            return
         left = run["budget"] - run["used"]
         held = tasks.blocked(notebook_id)
         found = agenda.compute(notebook_id, asked, full=False)
-        # A move limits new analyses, not what one turn costs: one that likely overruns is not started.
-        ended = stop.check(questions=agenda.questions_of(asked), chosen=run["questions"], agenda=found,
-                           moves_made=run["moves"], left=left, move_cost=move_cost(run["moves"]), held=held,
-                           steered=bool(run.get("steer")), still=STILL, most=MOST_MOVES)
-        kind, q, text, chosen = (None, None, None, None) if ended else _next(run, asked, held, found)
-        if ended is None and kind is None:
-            ended = {"ended": "no_progress"}  # every move left was made already, to no effect
+        chosen = None if run.get("steer") or left <= 0 else _upkeep(run, found)
+        ended = None if chosen else stop.check(
+            questions=agenda.questions_of(asked), chosen=run["questions"], left=left, cost=move_cost(run["moves"]), held=held,
+            stretches=[m for m in run["moves"] if m.get("by") == "model"], steered=bool(run.get("steer")),
+            unread=bool(run["moves"]) and run["moves"][-1].get("by") == "code" and bool(run["moves"][-1].get("steps")))
         if ended:
             if ended["ended"] == "tasks":
                 # Everything left waits for the person: the run goes on when a task is answered (after_task).
@@ -363,14 +407,14 @@ def _loop(notebook_id, run_id) -> None:
                 _change(notebook_id, lambda r, why=ended["ended"]: _end(r, why))
             return
         before = _status(asked, run["questions"])
-        if chosen is not None and chosen["by"] == "code":
+        if chosen is not None:
             # A step, not a turn: no model and no credits.
             started = time.monotonic()
-            _change(notebook_id, lambda r: r.update(move=_words(kind, q, text, chosen), move_from=None))
+            _change(notebook_id, lambda r: r.update(move=chosen["title"][:160], move_from=None))
             did = agenda.act(notebook_id, chosen, by={"kind": "agent", "name": ORIGIN})
             after = _status(_questions(notebook_id), run["questions"])
-            move = {"at": _now(), "kind": kind, "move": chosen["id"], "by": "code",
-                    "question": chosen.get("question"), "text": _words(kind, q, text, chosen), "credits": 0.0,
+            move = {"at": _now(), "kind": chosen["kind"], "move": chosen["id"], "by": "code",
+                    "question": chosen.get("question"), "text": chosen["title"][:160], "credits": 0.0,
                     "seconds": round(time.monotonic() - started, 1), "steps": did["steps"],
                     "changed": after != before or bool(did["steps"] and did["state"] not in ("failed", "refused")),
                     "ended": "failed" if did["error"] else "done", "error": did["error"]}
@@ -385,38 +429,54 @@ def _loop(notebook_id, run_id) -> None:
         if not credits.state(assistant._GATEWAY, refresh=True)["can_send"]:  # noqa: SLF001
             _change(notebook_id, lambda r: _end(r, "budget"))
             return
-        if chosen is not None:
-            # What this kind of move should know, found by code from the study's profile.
-            told = agenda.guide(notebook_id, chosen, q["text"] if q else "")
-            text = f"{text} {told}" if told else text
-        # It works in the conversation that is open: what that one had cost before is not the run's.
-        cid = run.get("conversation") or chat.current()
+        steered, words = bool(run.get("steer")), _words(run, asked)
+        text = run["steer"]["text"] if steered else _message(run, asked, found, held)
+        # A run on one question: its last word is that question's answer. On several, each analysis names its own.
+        about = run["questions"][0] if len(run["questions"]) == 1 else None
+        # A run works in the conversation that is open: what that one had cost before is not the run's. A background job
+        # has one of its own, so the person's stays theirs.
+        job = bool(run.get("job"))
+        cid = run.get("conversation") or (None if job else chat.current())
         cid = cid if cid and chat.store.exists(cid) else None
+        if _least(notebook_id, cid) > left:
+            # Not even a look and an answer: nothing would come of starting.
+            _change(notebook_id, lambda r: _end(r, "budget"))
+            return
         mark = _last_seq(chat, cid)
-        limits = {**chat.settings()["limits"], "steps": MOVE_STEPS, "credits": max(1, int(left))}
+        limits = {**chat.settings()["limits"], "steps": STRETCH_STEPS, "credits": max(1, int(left))}
         started = time.monotonic()
-        _change(notebook_id, lambda r: r.update(move=_words(kind, q, text, chosen), move_from=mark,
-                                                steer=None if kind == "steer" else r.get("steer")))
-        sent = chat.ask(text, conversation_id=cid, limits=limits, origin=ORIGIN, question=q["id"] if q else None,
-                        said=_words(kind, q, text, chosen) if kind != "steer" else None)
+        now = _change(notebook_id, lambda r: r.update(move=words, move_from=mark, steer=None if steered else r.get("steer"))
+                      if r["id"] == run_id and r["state"] == "working" else None)
+        if now["id"] != run_id or now["state"] != "working":
+            return  # it ended meanwhile
+        sent = chat.ask(text, conversation_id=cid, limits=limits, origin=ORIGIN, question=about, budget=left, alone=job,
+                        said=None if steered else words)
         cid = sent["conversation_id"]
         _change(notebook_id, lambda r: r.update(conversation=cid))
         while not chat.wait(cid, 1.0):
             # An approval it asked for holds the move: the run waits for the person, then goes on.
             asking = _pending(chat, cid)
+            if asking and job:
+                # Nobody is here to say yes: the call is not made, and the move goes on without it.
+                for one in asking:
+                    with contextlib.suppress(Exception):  # answered meanwhile
+                        chat.approve(cid, one, False, by="job")
+                continue
             now = _change(notebook_id, lambda r, asking=asking: r.update(state="waiting") if asking and r
                           and r["id"] == run_id and r["state"] == "working" else r.update(state="working") if not asking
                           and r and r["id"] == run_id and r["state"] == "waiting" else None) or {}
             if now.get("id") != run_id:
                 return
+            if now.get("state") == "finished" and not chat.store.control(cid).get("stopped"):
+                chat.control(cid, "stop")  # it ended between the move's start and the move's conversation being known
         spent = _own(chat, cid, mark) / credits.CREDIT_MICRO
         after_asked = _questions(notebook_id)
         after = _status(after_asked, run["questions"])
-        steps = _steps(chat, cid)
-        move = {"at": _now(), "kind": kind, "move": (chosen or {}).get("id"), "by": "model",
-                "question": q["id"] if q else None, "text": _words(kind, q, text, chosen),
+        steps, stopped = _steps(chat, cid), _stopped(chat, cid, mark)
+        move = {"at": _now(), "kind": "steer" if steered else "work", "move": None, "by": "model", "question": about,
+                "text": words, "next": _going_on(chat, cid, mark),
                 "credits": round(spent, 2), "seconds": round(time.monotonic() - started, 1), "steps": steps,
-                "changed": after != before, "ended": "done"}
+                "changed": after != before, "ended": stopped or "done"}
         learning.note_move(notebook_id, {**run, "conversation": cid}, move)
 
         def keep(r, move=move, spent=spent):
@@ -427,8 +487,24 @@ def _loop(notebook_id, run_id) -> None:
             r["move"] = None
             if r["state"] == "waiting":
                 r["state"] = "working"
+            if r["state"] != "working":
+                return
+            if stopped == "budget":
+                _end(r, "budget")
+            elif stopped and job:
+                _end(r, "by_person")
+            elif stopped:
+                r["state"] = "paused"  # they stopped this move, not what the run is for: Go on takes it up again
 
         _change(notebook_id, keep)
+
+
+def _least(notebook_id, cid=...) -> float:
+    """What the least a move can be, a look and an answer, can cost in `cid` (the open conversation), in credits."""
+    from plexora.plugins.scimap.server import assistant, credits, spending
+
+    chat = assistant.service(notebook_id)
+    return spending.a_move(spending.rows_of(chat), chat.current() if cid is ... else cid, calls=2) / credits.CREDIT_MICRO
 
 
 def move_cost(moves) -> float:
@@ -465,9 +541,29 @@ def _own(chat, cid, after) -> int:
     return total
 
 
-def _pending(chat, cid) -> bool:
+def _going_on(chat, cid, after) -> str | None:
+    """What the run's last answer after event `after` said it would go on with; None when it is done."""
+    said = [e for e in chat.store.events(cid, int(after or 0)) if e.get("event") in ("text", "done") and e.get("text")]
+    return (said[-1].get("next") or ("what is left" if said[-1].get("goes_on") else None)) if said else None
+
+
+def _pending(chat, cid) -> list:
+    """The approvals a conversation waits for."""
     approvals = chat.store.control(cid).get("approvals") or {}
-    return any(a.get("status") == "pending" for a in approvals.values())
+    return [k for k, a in approvals.items() if a.get("status") == "pending"]
+
+
+def _stopped(chat, cid, after) -> str | None:
+    """Why the run's last turn was cut short: `stopped` by someone, or at its `budget`; None when it ended by itself."""
+    if not any(e.get("event") == "stopped" for e in chat.store.events(cid, int(after or 0))):
+        return None
+    return "stopped" if chat.store.control(cid).get("stopped") else "budget"
+
+
+def asks_first(chat) -> bool:
+    """Whether a step of the assistant's waits for the person's yes in this notebook (or none may run at all)."""
+    policy = chat.policy()
+    return bool(policy.plan_mode or policy.asks("reversible_write" if chat.own_copy() else "source_file_write"))
 
 
 def _steps(chat, cid) -> int:
@@ -524,7 +620,7 @@ def _tasks(notebook_id) -> int:
 
 def carry_on(notebook_id) -> None:
     """A run that was working when Plexora stopped goes on from the record; the move under way is made again. What it
-    had spent stays spent."""
+    had spent stays spent. A background job ends there: its page is open again, and the person's."""
     from plexora.plugins.scimap.server import assistant, credits
 
     run = _load(notebook_id)
@@ -541,6 +637,11 @@ def carry_on(notebook_id) -> None:
                                    "ended": "interrupted"})
                 r["used"] = round(r["used"] + lost, 2)
             r["move"] = r["move_from"] = None
+            if r.get("job"):
+                _end(r, "closed")
 
         _change(notebook_id, again)
-        _go(notebook_id, run["id"])
+        if run.get("job"):
+            _ledger(notebook_id, run["id"])
+        else:
+            _go(notebook_id, run["id"])

@@ -2218,7 +2218,7 @@ def cycle_panel(path, label, work, checks) -> dict | None:
 
 
 #: A marker whose brightest cells (the 99th percentile) are under this many times its dimmest (the 1st) in an image:
-#: fewer than 1 cell in 100 stands out there, so the stain is weak or its cells are rare.
+#: fewer than 1 cell in 100 stands out there.
 FLAT_RANGE = 1.5
 
 
@@ -2226,8 +2226,6 @@ def stain_check(path, checks) -> dict | None:
     """How each marker's staining reads, image by image: `{table, notes}` from the per-marker table and the flags
     SCIMAP Pro's `pp.imageQcMetrics` writes with the fold check. None when that check did not run."""
     import pandas as pd
-
-    from plexora.plugins.scimap.server.gatestep import _names
 
     column = ((checks or {}).get("artifacts") or {}).get("column")
     if not column:
@@ -2258,16 +2256,17 @@ def stain_check(path, checks) -> dict | None:
         reach = part.set_index("image")["dynamicRange"].astype(float).dropna()
         weak = [str(i) for i in reach.index[reach < FLAT_RANGE]]
         if len(weak) * 2 > len(reach):
-            flat.append(str(marker))
+            flat.append((str(marker), len(weak), len(reach)))
         rows.append([str(marker), _num(reach.median(), 2) if len(reach) else None, len(weak), len(reach),
                      "; ".join(odd.get(str(marker), []))])
-    rows.sort(key=lambda r: (r[0] not in flat, not r[4], r[1] if r[1] is not None else float("inf")))
+    low = {m for m, _, _ in flat}
+    rows.sort(key=lambda r: (r[0] not in low, not r[4], r[1] if r[1] is not None else float("inf")))
     notes = []
     if odd:
         notes.append("Stained unlike the other images: " + "; ".join(f"{m} in {', '.join(v)}" for m, v in brief.items()) + ".")
     if flat:
-        notes.append(f"{_names(flat)} hardly {'rises' if len(flat) == 1 else 'rise'} above background in most images: a weak "
-                     "stain, or rare cells. Look at the tissue to tell which.")
+        notes.append(f"Bright cells under {FLAT_RANGE:g} times the dim ones: "
+                     + "; ".join(f"{m} in {k} of {n} images" for m, k, n in flat) + ".")
     return {"notes": notes,
             "table": {"name": "Stains", "rows": rows,
                       "columns": [{"key": "marker", "label": "Marker"},
@@ -2405,7 +2404,11 @@ def compare_tests(path, label) -> dict | None:
     for r in records:
         group = str(r.get("effect_group") if omnibus else r.get("group") or "")
         rows.setdefault(r["feature"], {})[group] = _finite_num(r.get("pval_adj"))
+    # The coverage each row's interval reached (`ci_level`: 5 against 6 samples reach 97%, never 95): what the plots'
+    # axis calls it. 0 where the rows differ.
+    levels = {round(100 * v) for r in records if (v := _finite_num(r.get("ci_level"))) is not None}
     return {"baseline": baseline, "omnibus": omnibus, "rows": rows,
+            **({"level": levels.pop() if len(levels) == 1 else 0} if levels else {}),
             "pairs": compare_pairs(path, label) if params.get("pairwise") else {}}
 
 
@@ -2590,7 +2593,11 @@ def compare_summary(path, label, work, eff=None):
                     + ([_follows(row)] if follows else [])
                     + ([_no_fold(row, groups, params, sample)] if floors else []))
     n = params.get("nReplicates")
-    level = _num(params.get("ciLevel"), 2) or 0.95
+    # The level the rows' intervals reached, as the plot's axis and the headline name it: with few samples it is not the
+    # one asked for (5 against 6 reach 97%). Rows that reached different levels: no number.
+    reached = {round(100 * v) for r in records if (v := _finite_num(r.get("ci_level"))) is not None}
+    bounds = f"{reached.pop()}%" if len(reached) == 1 else "Interval" if reached \
+        else f"{round(100 * (_num(params.get('ciLevel'), 2) or 0.95))}%"
     reference = str(params.get("reference") or "")
 
     other = next((said.get(g, g) for g in groups if g != reference), "group") if len(groups) == 2 and reference in groups else "group"
@@ -2606,19 +2613,21 @@ def compare_summary(path, label, work, eff=None):
              "expression": headlines._capital(headlines.one_of(headlines._words(work).get("features") or "markers")),  # noqa: SLF001
              "score": "Measure"}.get(
         what, headlines._capital(headlines.one_of(values)))  # noqa: SLF001
+    # Against chance these are log2: read as they stand, 2.9 was told as "3 times what chance gives" and is 7.5 times.
+    log2 = " (log2)" if (pairs or {}).get("logged") and "log2" not in EFFECT_LABELS.get(kind, "") else ""
     columns = ([{"key": "type", "label": first}]
                + ([{"key": "group", "label": "Group"}] if arm else [])
                + ([{"key": "pairs", "label": "Pairs that differ"}] if tested else [])
                + ([{"key": "stratum", "label": f"Within {params.get('strataBy')}"}] if strata else [])
-               + [{"key": "effect", "label": EFFECT_LABELS.get(kind, "Effect"), "num": True},
-                {"key": "lo", "label": f"{round(100 * level)}% low", "num": True},
-                {"key": "hi", "label": f"{round(100 * level)}% high", "num": True}]
+               + [{"key": "effect", "label": EFFECT_LABELS.get(kind, "Effect") + log2, "num": True},
+                {"key": "lo", "label": f"{bounds} low", "num": True},
+                {"key": "hi", "label": f"{bounds} high", "num": True}]
                + ([{"key": "points", "label": "Difference (points)", "num": True}] if shares else [])
                + ([] if hand else [{"key": "padj", "label": "Adjusted p", "num": True},
                                    {"key": "p", "label": "p", "num": True}])
                + ([{"key": "plain_effect", "label": "Not adjusted: " + EFFECT_LABELS.get(kind, "difference").replace("Adjusted ", "").lower(),
                     "num": True}, {"key": "plain_p", "label": "Not adjusted: p", "num": True}] if plain else [])
-               + [{"key": m, "label": ("Mean % " if percent else "Mean ") + arms.get(str(m)[5:], str(m)[5:]), "num": True}
+               + [{"key": m, "label": ("Mean % " if percent else "Mean ") + arms.get(str(m)[5:], str(m)[5:]) + log2, "num": True}
                   for m in means]
                + [{"key": m, "label": n_label(m), "num": True} for m in counts]
                + [{"key": "test", "label": "Test"}]

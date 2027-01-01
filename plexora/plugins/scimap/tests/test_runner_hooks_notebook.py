@@ -34,27 +34,27 @@ def test_the_answer_check_runs_before_the_turn_ends_unless_switched_off(world, m
     assert check is not None
     from plexora.plugins.scimap.server import answercheck
 
-    said = "Responders have 87.3% more B cells [step 2]."
+    said = "B cells are more frequent in the responder arm than in the other [step 2]."
     monkeypatch.setattr(answercheck, "after_answer", lambda nb, text, facts=None: {"sentences": [{"text": said}], "doubts": [
-        {"text": said, "rule": "number", "why": "87.3% is not in step 2. Say only what it holds."}]} if "87.3" in text else None)
+        {"text": said, "rule": "direction", "outcome": "contradicted", "why": "It is the other way round: lower in responders. So in step 2."}]} if "B cells" in text else None)
     note = check(said)
-    assert note.startswith("[Before this answer is shown") and "87.3% is not in step 2" in note
+    assert note.startswith("[Before this answer is shown") and "It is the other way round" in note
     assert check("I could not find anything to say.") is None
-    assert assistant.short_why(assistant._DOUBTED.pop(world.id)) == "87.3% is not in step 2"  # noqa: SLF001
+    assert assistant.short_why(assistant._DOUBTED.pop(world.id)) == "it is the other way round: lower in responders"  # noqa: SLF001
     monkeypatch.setattr(assistant, "ANSWER_RETRY", False)
     assert assistant.profile(world.id).check_answer is None
 
 
 @needs_hooks
-def test_a_first_answer_its_steps_do_not_hold_is_set_aside_and_written_again(world):  # noqa: F811
+def test_a_first_answer_its_steps_contradict_is_set_aside_and_written_again(world):  # noqa: F811
     said = world.settled(world.ask("Do responders have fewer macrophages at the tumor edge?"))
     events = said["events"]
     kinds = [e["event"] for e in events]
     assert "revising" in kinds and "set_aside" in kinds, kinds
     aside = next(e for e in events if e["event"] == "set_aside")
-    assert aside["why"].startswith("87.3%") and aside["doubts"]
+    assert aside["why"].startswith("it is the other way round") and aside["doubts"]
     texts = [e["text"] for e in events if e["event"] == "text"]
-    assert "87.3%" in texts[0] and "87.3%" not in texts[-1]
+    assert "more frequent in the responder" in texts[0] and "more frequent in the responder" not in texts[-1]
     # The revised answer is the one its steps are cited for, and the one a summary cell is made of.
     assert kinds.index("set_aside") < len(kinds) - 1 - kinds[::-1].index("text")
 

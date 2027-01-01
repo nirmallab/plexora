@@ -76,7 +76,8 @@ def test_what_failed_is_kept_once(fresh):
 ])
 def test_a_note_about_the_person_needs_their_own_words(fresh, quote, said, kept):
     def write():
-        return notes.say(fresh.id, "remember", text="Give medians, not means", quote=quote, said=said, by=ASSISTANT)
+        return notes.say(fresh.id, "remember", text="Give medians, not means", about="work", quote=quote, said=said,
+                         by=ASSISTANT)
 
     if not kept:
         with pytest.raises(RunError, match="Only the person"):
@@ -84,7 +85,7 @@ def test_a_note_about_the_person_needs_their_own_words(fresh, quote, said, kept)
         assert notes.people() == []
         return
     first = write()
-    assert write() == {"id": first["id"], "new": False}  # said twice, kept once
+    assert write() == {"id": first["id"], "new": False, "kept_for": "every study"}  # said twice, kept once
     assert "medians" in notes.person_index()
     notes.say(fresh.id, "forget", id=first["id"], by=ASSISTANT)
     assert notes.people() == []
@@ -98,7 +99,7 @@ def test_through_a_conversation_the_quote_is_looked_for_in_what_the_person_wrote
     def writes(body, state):
         if state == 0:
             return demo_assistant.call("", ("scimap_write_down", {
-                "do": "remember", "text": "Give medians", "quote": "always give me medians"}))
+                "do": "remember", "about": "work", "text": "Give medians", "quote": "always give me medians"}))
         told.append(demo_assistant.results(body))
         return "Noted."
 

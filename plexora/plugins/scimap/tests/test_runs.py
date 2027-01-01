@@ -19,12 +19,10 @@ QUESTION = "Do B cells sit next to CD4 T cells more in responders?"
 
 @pytest.fixture
 def fresh(world, monkeypatch):  # noqa: F811
-    from plexora.plugins.scimap.server import agenda
-
-    # The scripted answers pick their line of work by the words of the message; the guide's words would steer them.
-    monkeypatch.setattr(agenda, "guide", lambda *a, **k: "")
+    was, world.gateway.markup = world.gateway.markup, 1.0  # what calls really cost: a budget is counted against it
     store.put_meta(world.id, runs.KEY, None)
     yield world
+    world.gateway.markup = was
     run = runs._load(world.id)  # noqa: SLF001
     if run and run["state"] in ("working", "waiting"):
         runs.control(world.id, "finish")
@@ -57,12 +55,11 @@ def test_a_run_makes_moves_until_nothing_more_comes_of_them_and_keeps_each_in_it
     started = _run(fresh, objective="What sets responders apart", questions=[q], budget=25)
     assert started["state"] in ("working", "finished") and started["budget"] == 25
     done = _over(fresh)
-    assert done["state"] == "finished" and done["ended"] in ("no_progress", "settled")
+    # The assistant says when it is done: a stretch that names nothing to go on with ends the run.
+    assert done["state"] == "finished" and done["ended"] in ("settled", "as_far", "no_progress")
     first = done["moves"][0]
-    # The first move ran the analysis. Moves that change no hypothesis's word stop the run, whatever steps they add.
     assert first["question"] == q and first["steps"] >= 1 and first["ended"] == "done"
-    assert done["ended"] == "settled" or (len(done["moves"]) >= runs.STILL
-                                          and not any(m["changed"] for m in done["moves"][-runs.STILL:]))
+    assert done["moves"][-1].get("next") is None or done["ended"] == "no_progress"
     assert done["used"] == pytest.approx(sum(m["credits"] for m in done["moves"]), abs=.05)
     assert all(m["credits"] >= 0 and m["seconds"] >= 0 for m in done["moves"])
     # Its words are in the open conversation, marked as the run's.
@@ -103,15 +100,17 @@ def test_a_move_that_would_likely_overrun_the_budget_is_not_started(fresh):
                                          "conversation": None, "move": None, "steer": None, "moves": [past]})
     runs._go(fresh.id, "run_z")  # noqa: SLF001
     spent = _over(fresh)
-    assert spent["state"] == "spent" and spent["ended"] == "budget" and len(spent["moves"]) == 1
+    assert spent["state"] == "spent" and spent["ended"] == "budget"
+    # What code runs by itself is free; nothing that costs was started.
+    assert not [m for m in spent["moves"][1:] if m.get("by") != "code" or m["credits"]]
 
 
 def test_a_steer_is_the_next_move_and_can_be_taken_back_before_it_starts(fresh):
     q, _ = _asked(fresh.id)
     run = {"questions": [q], "moves": [], "objective": "o", "steer": {"text": "The same without patient P05"}}
     asked = runs._questions(fresh.id)  # noqa: SLF001
-    assert runs._next(run, asked)[0] == "steer"  # noqa: SLF001
-    assert runs._next({**run, "steer": None}, asked)[1]["id"] == q  # noqa: SLF001
+    assert runs._words(run, asked) == "The same without patient P05"  # noqa: SLF001
+    assert runs._words({**run, "steer": None}, asked).startswith("Working on: ")  # noqa: SLF001
     store.put_meta(fresh.id, runs.KEY, {**run, "id": "run_y", "budget": 10, "used": 0, "state": "paused",
                                          "started_at": 0, "conversation": None, "move": None})
     said = fresh.post("/assistant/run", do="undo").json["run"]
@@ -160,7 +159,9 @@ def test_a_question_typed_twice_is_one_question_and_an_interrupted_move_stays_pa
     conversations = []
     for words in ("Investigate if macrophages avoid the tumor", "find out if macrophages avoid the tumor"):
         run = _run(fresh, objective="Macrophages", questions=[], new=[words], budget=10)
-        assert [q["text"] for q in run["questions"]] == ["Do macrophages avoid the tumor?"]
+        assert [q["text"] for q in run["questions"]] == ["If macrophages avoid the tumor"]
+        while not (runs.state(fresh.id)["conversation"] or runs.state(fresh.id)["state"] != "working"):
+            time.sleep(0.02)  # its first move's conversation has begun
         runs.control(fresh.id, "finish")
         conversations.append(_over(fresh)["conversation"])
     chat = assistant.service(fresh.id)
@@ -205,7 +206,7 @@ def test_the_persons_turn_after_an_unfinished_move_is_not_the_runs(fresh, monkey
 def test_what_a_stopped_answer_was_saying_is_no_answer():
     said = asked.turns([{"event": "anchor", "turn": 1}, {"event": "user_message", "text": "Q?"},
                         {"event": "text", "text": "Next, I look."}, {"event": "stopped"}, {"event": "turn_finished", "seq": 9}])
-    assert said[0]["answer"] == "" and "stopped" not in said[0]
+    assert said[0]["answer"] == "" and said[0]["stopped"] is True
 
 
 def test_a_run_is_charged_for_its_own_moves_only(fresh):
@@ -277,22 +278,3 @@ def test_a_run_does_not_pick_a_question_whose_hypothesis_a_person_rejected(fresh
     assert done["ended"] == "settled" and not done["moves"]
 
 
-def test_two_moves_that_changed_no_word_stop_a_run_even_when_they_added_steps():
-    from plexora.intelligence.agenda import moves as agenda_moves
-    from plexora.intelligence.agenda import stop
-
-    q = {"id": "q1", "text": "x", "state": "open", "hypotheses": [
-        {"id": "h1", "text": "x", "role": "main", "status": "untested", "shown": "untested", "objections": [],
-         "test": {"tool": "interaction", "row": ["a", "b"], "expect": "higher"}}]}
-
-    def stops(*said, steered=False):
-        made = [{"changed": c, "steps": n} for c, n in said]
-        return stop.check(questions=[q], chosen=["q1"], agenda=agenda_moves.compute({"questions": [q]}),
-                          moves_made=made, steered=steered, still=runs.STILL, most=runs.MOST_MOVES)
-
-    assert stops((False, 3), (False, 2))["ended"] == "no_progress"
-    assert stops((True, 1), (False, 0), (False, 4))["ended"] == "no_progress"
-    assert stops((False, 0)) is None
-    assert stops((False, 2), (True, 0)) is None
-    assert stops((True, 2), (False, 0)) is None
-    assert stops((False, 3), (False, 2), steered=True) is None

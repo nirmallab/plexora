@@ -67,8 +67,7 @@ def test_importing_the_engine_and_its_record_does_not_load_scimappro():
     import sys
 
     code = ("import sys\n"
-            "import plexora.intelligence.record.identify, plexora.intelligence.record.mapping\n"
-            "import plexora.intelligence.record.planner, plexora.intelligence.record.journal\n"
+            "import plexora.intelligence.record.mapping, plexora.intelligence.record.journal\n"
             "import plexora.intelligence.context.cards, plexora.intelligence.profile.retrieve\n"
             "print(sorted(m for m in sys.modules if m == 'scimappro' or m.startswith('scimappro.')))\n")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, check=True)

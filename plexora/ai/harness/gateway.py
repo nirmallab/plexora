@@ -167,7 +167,7 @@ class GatewayClient(_agent.GatewayClient):
 
         return tasks.wire_id(task, module=module)
 
-    def messages(self, request, *, idempotency_key: str, on_delta=None, on_retry=None):
+    def messages(self, request, *, idempotency_key: str, on_delta=None, on_retry=None, on_event=None):
         """spatialagents' call, and one safety net: a request whose output
         schema the provider will not compile ("Schema is too complex", a 400
         that would end the run) is sent once more with the schema asked for in
@@ -179,9 +179,11 @@ class GatewayClient(_agent.GatewayClient):
         if schema.refused(request.output_schema):
             request = schema.in_words(request)
         on_retry = _not_for_long(on_retry)
+        # `on_event` (a stop heard on any stream event) only where the package takes it.
+        more = {"on_event": on_event} if on_event is not None else {}
         try:
             return super().messages(request, idempotency_key=idempotency_key, on_delta=on_delta,
-                                    on_retry=on_retry)
+                                    on_retry=on_retry, **more)
         except GatewayError as exc:
             if request.output_schema is None or not schema.too_complex(exc):
                 raise
@@ -189,4 +191,4 @@ class GatewayClient(_agent.GatewayClient):
             log.warning("the provider would not compile the answer schema of %s (%s); it is asked "
                         "for in words from now on", request.task or "a call", str(exc)[:200])
             return super().messages(schema.in_words(request), idempotency_key=f"{idempotency_key}.words",
-                                    on_delta=on_delta, on_retry=on_retry)
+                                    on_delta=on_delta, on_retry=on_retry, **more)

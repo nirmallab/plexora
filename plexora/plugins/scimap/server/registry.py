@@ -266,7 +266,8 @@ def record(tool_id) -> dict:
         "needs": _needs(edges),
         "parameters": [_parameter(f, defaults) for f in form["fields"] if tools._taken(f)],
         **({"how": said} if (said := {"subset": agentsteps.SUBSET_TAKES,
-                                      "celltypes": agentsteps.TEMPLATE_TAKES, "compare": _HOW["compare"]}.get(tool_id)) else {}),
+                                      "celltypes": agentsteps.TEMPLATE_TAKES, "compare": _HOW["compare"],
+                                      "expression": _HOW["expression"]}.get(tool_id)) else {}),
         **({"cells_in_words": '"CD163+ Macrophage", "PD-L1+", "within 25 µm of Tumor": wherever a column or a cell type goes, no script first.'}
            if any(f["name"] == "source" for f in form["fields"]) and tool_id not in ("celltypes", "name_groups", "markers") else {}),
         "views": _views(tool_id),
@@ -407,8 +408,10 @@ def _told(tool_id) -> list:
             (1.2, " ".join(said.get("use_when") or [])), (0.6, " ".join(str(f.get("description") or "") for f in own[:1]))]
 
 
+#: A marker compared between groups of samples in every cell type by one test (`agentsteps.on_one_type`, acrosstypes.py).
+EVERY_TYPE = 'Every cell type in one test: tool expression with `between` and params {"by_type": true}. One row a cell type and marker.'
 #: The short way to a function that a tool's own setting runs.
-_HOW = {"compare": 'A number of each sample in words is a `measure`: "share of Treg in T cell", "ratio of T cell to Macrophage", '
+_HOW = {"expression": EVERY_TYPE, "compare": 'A number of each sample in words is a `measure`: "share of Treg in T cell", "ratio of T cell to Macrophage", '
                    '"density of T cell", "distance from Treg to T cell", "share of T cell within 30 µm of Tumor".', **dict.fromkeys(("composition", "tl.featureAssociation"),
                      'Two measures of each sample held against each other (rank correlation), in one call: composition or expression with '
                      '`between` {"by": "share of T cell"}, or "share of Ki67+ in Tumor", "density of T cell", or a column of numbers.')}
@@ -523,8 +526,6 @@ def answers(query, limit=8) -> dict:
     from plexora.plugins.scimap.server import functionstep
 
     found = search(query, limit)
-    if _NEAR_OR_SIGNED.search(query) and (_COLUMN_LACKED.search(query) or _SPLIT.search(query)):
-        return {"in_words": IN_WORDS, "found": found}
     if any(share >= _COVERED for _points, share, _entry in _ranked(query)[:3]):
         return {"found": found}
     groups: dict = {}
@@ -535,71 +536,24 @@ def answers(query, limit=8) -> dict:
             "scimap_describe_tool tells more of one.", "other_functions": {k: ", ".join(v) for k, v in groups.items()}}
 
 
-#: How a step is told which cells, where a column would have to be made first.
-IN_WORDS = ("No column has to be made first. Where an analysis takes a column, in its `only`, its hypotheses, a plot's `from` and `to` and in "
-            "`between`, write the cells in words: \"within 25 µm of Epithelial cell\" (near or farther), \"within 25 µm of the edge of\", \"inside\" or \"deep in\" a "
-            "region outlined before, \"CD163+\", \"CD163+ Macrophage\" against \"CD163- Macrophage\"; for all the cell types with one split, the labels are "
-            "\"Macrophage by CD163\". Clusters or names made on a subset are given by their "
-            "column: the other cells keep their cell type.")
-
-
-#: The same, of one place against another in every image.
-IN_PLACES = ("No script for this: two places of each image are one `compare` step. `measure`: a number in words, such as \"share of T cell\", \"density of T cell\" "
-             "or \"distance from T cell to Tumor\". `by`: \"inside Tumor nest\" (against outside), \"inside large Tumor nest\" (against the small ones), "
-             "\"within 25 µm of Tumor\" (against farther), for regions an `outline` or `aggregates` step found. Each image is tested against itself. Whether that gap "
-             "differs between groups: `measure` \"share of T cell inside large Tumor nest minus share of T cell inside small Tumor nest\", `by` the groups.")
-_PLACES = re.compile(r"\b(large|larger|big|bigger|small|smaller|sizes?|inside|outside|in and around)\b.*\b(nest|patch|region|aggregate|follicle|island|islet|clump|gland)"
-                     r"|\b(nest|patch|region|aggregate|follicle|island|islet|clump|gland)\w*\b.*\b(large|larger|big|bigger|small|smaller|sizes?|inside|outside)\b", re.I | re.S)
-
-
-#: The turn each conversation last said, with a reason, that its work needs a script.
-_REASONED: dict = {}
-
-
-#: A script about to make a column that `cellsets` reads from words.
-_NEAR_OR_SIGNED = re.compile(r"\b(near|nearby|close|closeness|within|distance|edge|border|core|positive|negative|gated?|by (?:a |the |its |their )?markers?|by [a-z][a-z-]*\d\w*)\b|µm|[A-Za-z0-9][+](?=\W|$)", re.I)
-_COLUMN_LACKED = re.compile(r"\b(column|labels?|labell?ed|mark(s|ed)?|splits?|separates?|flags?|classes)\b", re.I)
-
-
-_SPLIT = re.compile(r"\b(split|separate|classify|call|label|assign|subset)\b", re.I)
-
-
-def not_considered(wanted, why, turn=None) -> str | None:
-    """What to tell whoever brings a script for something an analysis may do: the closest ones, until the reason given
-    names one, these or another. None: go on. A script is the last way, and it was the first one taken (2026-12-29).
-    `turn`: `(conversation, its turn)`. Reasoned once, the scripts that follow in it are the same work."""
-    if turn and turn[0] and _REASONED.get(turn[0]) == turn[1]:
-        return None
-    found = [f for f in search(wanted, 6) if f["tool"] not in ("python", "custom_plot")][:4]
-    ids = [f.get("function") or f["tool"] for f in found]
-    said = str(why or "").lower()
-    if turn and turn[0] and _NEAR_OR_SIGNED.search(f"{wanted} {why}") and _COLUMN_LACKED.search(said):
-        _REASONED[turn[0]] = turn[1]    # said once: a script that does more than this goes on
-        return IN_WORDS + " If that is not what the script is for, send it again."
-    if turn and turn[0] and _PLACES.search(f"{wanted} {why}"):
-        _REASONED[turn[0]] = turn[1]
-        return IN_PLACES + " If that is not what the script is for, send it again."
-    if not ids:
-        return None
-    named = {*ids, *offered(), *(e["function"] for e, _first, _w in _shelf()[0] if e.get("function"))} - {"python", "custom_plot", "function"}
-    if any(i.split(".")[-1].lower() in said for i in named):
-        if turn and turn[0]:
-            _REASONED[turn[0]] = turn[1]
-        return None
-    return ("Before a script: " + " ".join(f"{i}: {f['purpose']}{' ' + f['how'] if f.get('how') else ''}" for i, f in zip(ids, found))
-            + " Use one of these, or several in a row. If none can, send the script again with why_script naming the closest "
-              "of them and what it lacks; the script then does only that part.")
+def also_does(wanted) -> list:
+    """The analyses described in the words of what a script was written for, said with its result: whoever wrote it judges
+    whether one of them does it better. Nothing when none is."""
+    return [f"{e.get('function') or e['tool']}: {e['purpose']}{' ' + e['how'] if e.get('how') else ''}"
+            for _points, share, e in _ranked(wanted)[:3] if share >= _COVERED and e["tool"] not in ("python", "custom_plot")]
 
 
 # -- settings, checked before a step is made ----------------------------------------------
 
 
-def _wrong(f, value) -> str | None:
-    kind = f["kind"]
+def _wrong(f, value, person=False) -> str | None:
+    """What is wrong with one setting's value. `person`: for the page, the setting and its choices by the words the
+    form shows, not the names a call uses."""
+    kind, name = f["kind"], (f.get("label") or f["name"]) if person else f["name"]
     if f.get("choices") and kind in ("segmented", "select", "choice"):
         allowed = [c[0] for c in f["choices"]]
         if value not in allowed and str(value) not in {str(a) for a in allowed}:
-            return f"{f['name']} is one of {', '.join(str(a) for a in allowed)}, not {value!r}"
+            return f"{name} is one of {', '.join(str(c[1] if person else c[0]) for c in f['choices'])}, not {value!r}"
     if kind in ("slider", "number"):
         from plexora.plugins.scimap.server import units
 
@@ -608,34 +562,62 @@ def _wrong(f, value) -> str | None:
         try:
             number = float(value)
         except (TypeError, ValueError):
-            return f"{f['name']} is a number, not {value!r}"
+            return f"{name} is a number, not {value!r}"
         low, high = f.get("min"), f.get("max")
         if (low is not None and number < low) or (high is not None and number > high):
-            return f"{f['name']} is between {low} and {high}, not {value}"
+            return f"{name} is between {low} and {high}, not {value}"
     if kind in ("markers", "columns", "channels") and not isinstance(value, (list, tuple)):
-        return f"{f['name']} is a list"
+        return f"{name} is a list"
+    if kind in ONE_VALUE and isinstance(value, (list, tuple, dict, set)):
+        return (f"{name} takes one value ({KIND_WORDS[kind].split(';')[0]}), not "
+                + ("a set of settings" if isinstance(value, dict) else f"a list of {len(value)}"))
     return None
+
+
+#: The kinds of field that hold one value. A list there was stored as it came and the notebook could not be opened
+#: (2027-01-01).
+ONE_VALUE = frozenset({"column", "marker", "label", "category", "value", "representation", "layer", "text", "function",
+                       "code", "segmented", "select", "choice", "seed", "toggle", "switch", "check"})
+
+
+def one_value(tool_id, params):
+    """`params` where a list of one, given to a setting that holds one value, is that value, and one column name, given
+    to a setting that holds several, is a list of it."""
+    from plexora.plugins.scimap.server import tools
+
+    kinds = {f["name"]: f["kind"] for f in (tools.TOOLS.get(tool_id) or {}).get("fields") or []}
+    if not isinstance(params, dict):
+        return params
+    return {k: v[0] if kinds.get(k) in ONE_VALUE and isinstance(v, (list, tuple)) and len(v) == 1 else
+            [v] if kinds.get(k) == "columns" and isinstance(v, str) and v else v
+            for k, v in params.items()}
 
 
 def check(tool_id, params) -> list:
     """What is wrong with `params` for `tool_id`, as sentences; empty when
     nothing is. The form cannot send such settings; a call written by hand or
     by the assistant can."""
+    return [said for said, _shown in check_told(tool_id, params)]
+
+
+def check_told(tool_id, params) -> list:
+    """`check`, as `(said, shown)`: each sentence as the caller reads it, with the names a call uses and the settings
+    there are, and as the page shows it to the person, in the form's words."""
     from plexora.plugins.scimap.server import tools
 
     if tool_id not in tools.TOOLS:
-        return [f"There is no tool {tool_id!r}. The tools are: {', '.join(offered())}."]
+        return [(f"There is no tool {tool_id!r}. The tools are: {', '.join(offered())}.", f"There is no analysis called {tool_id}.")]
     fields = {f["name"]: f for f in tools.TOOLS[tool_id]["fields"]}
     out = []
     for name, value in (params or {}).items():
         if name not in fields:
-            out.append(f"{tool_id} has no setting {name!r}; it has {', '.join(fields) or 'none'}")
+            out.append((f"{tool_id} has no setting {name!r}; it has {', '.join(fields) or 'none'}", f"It has no setting called {name}"))
             continue
         if value in (None, "", [], {}):
             continue
         wrong = _wrong(fields[name], value)
         if wrong:
-            out.append(wrong)
+            out.append((wrong, _wrong(fields[name], value, person=True)))
     return out
 
 

@@ -32,17 +32,19 @@ The rules, first that applies (R0 .. R11), then the caps:
     R11 only contextual support (another cohort or
         modality)                                    weak          contextual_only
 
-    caps: a premise untested or insufficient, an open assumption, a rival
-    explanation not yet contradicted, a unit other than the claim's -> at
-    most weak. A conclusion is kept only once the explanations competing
-    with it have been ruled out by a run (strong inference). A stale result, a contextual
-    challenge and a narrower claim's result add reasons, never a status.
+    caps: a premise untested or insufficient, an open assumption, a unit
+    other than the claim's -> at most weak. A rival explanation not yet
+    contradicted is named (`rival_standing:<id>`) and never lowers the
+    status. A stale result, a contextual challenge and a narrower claim's
+    result add reasons, never a status.
 
 Only native links (`supports`, `challenges`, `tests`) enter R3-R10, one per
 independence group and role (the best powered one; the rest are named
 `duplicate_evidence:<ref>`), and only from a tier at least the claim's
 `required_tier`. Contextual links can make an untested claim weak, nothing
-more.
+more. A claim whose tier is `unknown` (a sentence that states no relation)
+takes any tier's results and is judged by R4-R9 on them: not knowing what it
+needs neither refuses a result nor counts one as a description.
 """
 
 from __future__ import annotations
@@ -172,9 +174,11 @@ def assess(claim: dict, links: list, *, premises: dict | None = None, assumption
     def done(status, *codes):
         out = list(dict.fromkeys([*codes, *reasons]))
         if status == "supported":
+            # Another explanation nobody tested is for whoever reads the claim to weigh: every result has some, and
+            # naming one is good practice, never a penalty.
+            out += [f"rival_standing:{r}" for r in standing]
             capped = [f"premise_untested:{p}" for p, s in premises.items() if s in ("untested", "insufficient")]
             capped += [f"assumption_open:{a}" for a in assumptions or ()]
-            capped += [f"rival_standing:{r}" for r in standing]
             unit = (claim.get("scope") or {}).get("unit")
             capped += [f"unit_mismatch:{l['evidence']['execution_ref']}" for l in kept
                        if unit and l["evidence"].get("unit") and l["evidence"]["unit"] != unit]

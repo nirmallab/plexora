@@ -8,12 +8,18 @@ same claim; a claim about primary tumours and the same claim about metastases
 share everything but `condition` and are two claims, one a scope variant of
 the other.
 
-`parse` reads what it can from a sentence deterministically -- the relation
-and direction from their words, the subject and object from the dataset's
-own vocabulary (its markers, its populations, its columns and their levels)
--- and leaves the rest empty for a person or the intake packet to fill.
-When neither a subject nor an object is recognised, the claim's content
-words stand in for them, so two unrelated sentences never collide.
+A claim that comes with its structure (a declared test: its row, its groups,
+the way it should go) takes its identity from that structure alone
+(`normalise(..., structured=True)`): its sentence is kept and never read.
+
+`parse` is the fallback for a sentence with nothing else: it reads the
+relation and direction from their words, the subject and object from the
+dataset's own vocabulary (its markers, its populations, its columns and
+their levels). What it does not find is `unknown` or empty, never a guess:
+an unknown relation needs an unknown tier, which neither admits nor refuses
+any result (`assess`). When neither a subject nor an object is recognised,
+the claim's content words stand in for them, so two unrelated sentences
+never collide.
 """
 
 from __future__ import annotations
@@ -23,7 +29,7 @@ import re
 from ._text import digest, tokens, words
 
 RELATIONS = ("descriptive", "association", "difference", "proximity", "enrichment", "prediction", "mechanism",
-             "causal")
+             "causal", "unknown")
 DIRECTIONS = ("up", "down", "none", "unknown")
 SCOPE_FIELDS = ("population", "comparator", "outcome", "modality", "scale", "unit", "dataset", "cohort", "tissue",
                 "condition", "stratum", "investigation")
@@ -32,6 +38,8 @@ SCALES = ("cell", "neighbourhood", "region", "image", "sample", "patient", "coho
 ESTIMANDS = ("difference_in_means", "proportion", "odds", "correlation", "enrichment_score", "distance",
              "hazard", "auc", "other")
 TIERS = ("descriptive", "within-image", "cohort")
+#: What a sentence does not say: a relation no word of it names, and the tier such a claim needs.
+UNKNOWN = "unknown"
 #: Scope fields that are identifiers, kept exactly as given.
 VERBATIM = frozenset({"dataset", "cohort", "investigation"})
 
@@ -116,7 +124,7 @@ def relationOf(text) -> str:
     for relation in RELATION_ORDER:
         if said & {w for w in (words(" ".join(RELATION_WORDS[relation])))}:
             return relation
-    return "descriptive"
+    return UNKNOWN
 
 
 def directionOf(text) -> str:
@@ -184,14 +192,15 @@ def parse(text, *, vocabulary: dict | None = None, context: dict | None = None) 
 def requiredTier(relation: str, scope: dict) -> str:
     """The evidence tier a claim needs: a comparison between groups of
     independent units needs a cohort test; a spatial relation inside an image
-    a within-image one; a description, a description."""
+    a within-image one; a description, a description; a relation nobody
+    stated, `unknown`."""
     if relation in ("difference", "prediction", "causal") or (scope or {}).get("comparator"):
         return "cohort"
     if relation in ("association", "mechanism") and (scope or {}).get("outcome"):
         return "cohort"
     if relation in ("proximity", "enrichment", "association", "mechanism"):
         return "within-image"
-    return "descriptive"
+    return UNKNOWN if relation == UNKNOWN else "descriptive"
 
 
 def _clean(scope: dict | None) -> dict:
@@ -213,7 +222,7 @@ def scopeFingerprint(scope: dict | None) -> str:
 
 def identityFingerprint(fields: dict) -> str:
     subject, obj = _fold(fields.get("subject") or ""), _fold(fields.get("object") or "")
-    core = {"relation": fields.get("relation") or "descriptive", "subject": subject, "object": obj,
+    core = {"relation": fields.get("relation") or UNKNOWN, "subject": subject, "object": obj,
             "direction": fields.get("direction") or "unknown", "estimand": fields.get("estimand") or "",
             "scope": _clean(fields.get("scope"))}
     if not subject and not obj:
@@ -222,10 +231,12 @@ def identityFingerprint(fields: dict) -> str:
 
 
 def normalise(text: str, fields: dict | None = None, *, vocabulary: dict | None = None,
-              context: dict | None = None, modality: str = "") -> dict:
+              context: dict | None = None, modality: str = "", structured: bool = False) -> dict:
     """The claim record a store keeps: parsed fields overlaid by `fields` (a
-    person's or a checked packet's), with its fingerprints."""
-    parsed = parse(text, vocabulary=vocabulary, context=context)
+    person's or a checked packet's), with its fingerprints. `structured`:
+    `fields` is the whole claim (a declared test's), and the text is not read."""
+    parsed = {"relation": UNKNOWN, "direction": "unknown", "subject": "", "object": "", "scope": {}} if structured \
+        else parse(text, vocabulary=vocabulary, context=context)
     given = {k: v for k, v in (fields or {}).items() if v not in (None, "")}
     scope = {**parsed["scope"], **(given.get("scope") or {})}
     if modality and not scope.get("modality"):

@@ -311,6 +311,8 @@ def highlights(notebook_id, shown=None, found=None) -> list:
             settled = next((c for c in f["hypotheses"] if c.get("tone") == "good"), None)
             kept, unclear = [_as_asked(settled, f) if settled else _nothing_clear(f)], not settled
         for i, said in enumerate(kept or [_described(cell["tool"], body) or _headline(f)]):
+            if f.get("on"):    # computed on part of the cells: said with it, so two steps on different cells are not read as one
+                said = {**said, "detail": " ".join(filter(None, (said.get("detail"), f["on"])))}
             mine.append({"id": f"{f['cell_id']}:{i}", "cell_id": f["cell_id"], "number": f["number"], "step": f["name"],
                          "tool": cell["tool"], "theme": _THEME.get(cell["tool"], "other"), "pair": None, "groups": None,
                          **said,
@@ -346,12 +348,25 @@ def in_short(found) -> dict | None:
     trends = [h for h in found if h["strength"] == "trend"]
     note = None
     cautions = [h["caution"] for h in best if h.get("caution")]
-    if cautions:
+    # The page's word for what a leading finding was asked to show, where that word does not hold or something was
+    # noticed beside it: the lines above are the steps' own, and never say more than the page does.
+    less = [c for h in best for c in h.get("hypotheses") or () if c.get("tone") != "good" or c.get("mark")]
+    if less:
+        # With a rival that does not hold, the hypothesis it stood against is said first, whatever its word: "the same in
+        # both groups: against" alone does not say what was found.
+        told = [c for h in best if any(c in less for c in h.get("hypotheses") or ())
+                for c in sorted(h["hypotheses"], key=lambda c: c.get("role") == "rival")
+                if c in less or c.get("role") == "main"]
+        note = " ".join(dict.fromkeys(
+            f"{c['text'].rstrip('.')}: {c['word'].lower()}" + (f", {c['mark']['word'].lower()}. {c['mark']['text']}" if c.get("mark") else ".")
+            for c in told[:2]))
+    elif cautions:
         note = cautions[0]
     elif trends and not any(h["strength"] == "tested" for h in found):
-        note = f"Trends only: {trends[0]['over'] or 'these samples'} are too few to test."
+        over = f" over {trends[0]['over']}" if trends[0]["over"] else ""
+        note = f"No test ran: {len(trends)} of {len(found)} {'are trends' if len(found) > 1 else 'is a trend'}{over}."
     elif all(h["strength"] == "described" for h in found):
-        note = "Described, not tested."
+        note = f"No test ran: {len(found)} described."
     return {"text": text, "note": note, "by": "steps"}
 
 
@@ -391,7 +406,8 @@ def digest(notebook_id, shown, found, asked=None, tools=None) -> str:
         lines.append(f"F{i} [{h['strength']}{'' if h.get('clear', True) else ', nothing passed'}{', ' + h['over'] if h['over'] else ''}; step {h['number']}, {h['step']}] "
                      f"{h['title']}. {h['detail']}")
     for q in ((asked or {}).get("questions") or [])[-DIGEST["asked"]:]:
-        said = "; ".join(f"{x['text']} ({x['word'].lower()})" for x in q["hypotheses"])
+        said = "; ".join(f"{x['text']} ({x['word'].lower()}" + (f"; noticed: {x['mark']['text']}" if x.get("mark") else "") + ")"
+                         for x in q["hypotheses"])
         lines.append(f"ASKED: {q['text']}" + (f" -- hypotheses: {said}" if said else ""))
     if tools:
         lines.append("CAN RUN HERE (id: what it answers):")

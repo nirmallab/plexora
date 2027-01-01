@@ -11,7 +11,7 @@ Each field is `{"value", "from", "why"}`. `from` says how far to trust it:
     person     a person said it (`store.set_field`); never replaced by a reading
     inferred   read from words written for something else (the objective, a title), or not known (`value` None)
 
-`infer` takes plain dicts: `facts` as `host.Workbench.facts()` gives them (`record.journal.facts`), `samples` as
+`infer` takes plain dicts: `facts` as `record.journal.facts` gives them, `samples` as
 `{image: {column: value}}`. A disease is never read from the tissue, nor a tissue from the disease: melanoma is
 also in lymph nodes, so where nothing says it the field stays empty (`coverage` asks).
 """

@@ -690,6 +690,14 @@ def file_of(notebook_id, name) -> Path:
     return path
 
 
+def has_file(notebook_id, name) -> bool:
+    """Whether the notebook's Files folder still holds `name`."""
+    try:
+        return bool(file_of(notebook_id, name))
+    except RunError:
+        return False
+
+
 def save_file(notebook_id, what, *, cell_id=None, name=None, columns=None, fmt=None, filename=None, settings=None, rows=None,
               typed=False, text=None, measures=None, panels=None, by=None, on_step=None) -> dict:
     """One file for the person. `what`: a step's `plot` or the `numbers` it shows (`name`: the plot's id), a step's

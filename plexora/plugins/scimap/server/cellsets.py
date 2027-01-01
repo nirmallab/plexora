@@ -227,6 +227,43 @@ def _region(work, said) -> tuple:
     return None, []
 
 
+#: "share of each cell type", "density of every cluster": every value of the labels at once.
+_EVERY = re.compile(rf"(?:the\s+)?(?P<how>{_SHARE}|density|composition)(?:\s+(?:of|for|across|by))?\s+(?:each|every|all)"
+                    rf"(?:\s+of)?(?:\s+the)?\s+(?P<of>.+?){_PER}", re.I)
+#: What the values of a labels column are called when the column is not named.
+_EVERY_OF = ("cell type", "celltype", "type", "cluster", "label", "phenotype", "population", "cell population")
+
+
+def _every_type(notebook_id, tool, params) -> tuple:
+    """`(params, read_as)`: a measure that names every cell type at once ("share of each cell type") is the composition
+    across the labels, which Composition and Compare groups measure by themselves: their own setting, and what was read.
+    A labels column named in it ("share of each leiden cluster") is the one read."""
+    from plexora.plugins.scimap.server import agentsteps
+
+    if tool not in ("composition", "compare"):
+        return params, {}
+    key = next((k for k in ("measure", "what") if isinstance(params.get(k), str) and _EVERY.fullmatch(params[k].strip())), None)
+    if not key:
+        return params, {}
+    said = _EVERY.fullmatch(params[key].strip())
+    of = re.sub(r"s$", "", re.sub(r"\s+", " ", said["of"].strip().casefold()))
+    held = {c.casefold(): c for c in agentsteps.labelled(notebook_id)}
+    column = next((c for name, c in held.items() if of in (name, re.sub(r"s$", "", name), f"{name} cluster", f"{name} type")), None)
+    if not column and of not in _EVERY_OF:
+        return params, {}
+    dense = said["how"].casefold() == "density"
+    out = {k: v for k, v in params.items() if k != key}
+    if tool == "compare":
+        out["what"] = "density" if dense else "composition"
+    elif dense:
+        out["measure"] = "density"
+    if column:
+        out["source"] = column
+    labels = out.get("source")
+    return out, {params[key]: ("cells per mm² of" if dense else "the share of") + " every "
+                 + (f"value of {labels}" if labels else "cell type") + (", compared between the groups" if tool == "compare" else "")}
+
+
 def _those(notebook_id, document, work, names, phrase, source) -> tuple:
     """`(what to call them, [a line of Python that is True for them])` of cells named in words: a cell type, several, the
     positive cells of a marker, both, or a region drawn before ("tumor_nest": every cell inside one)."""
@@ -657,7 +694,7 @@ def _brought(notebook_id, document, work, base, tool, given, by, on_step) -> tup
                     "label.iloc[label.index.get_indexer(part.index)] = part.map(lambda v: names.get(v, v)).to_numpy()\n"
                     f"adata.obs[{q(column)}] = label")
             step = agentsteps.analyze(notebook_id, "python", {"title": f"{name} among all the cells"[:80], "code": code}, clean=False,
-                                      by={**(by or {}), "role": "check"}, on_step=on_step)
+                                      by=_input(by), on_step=on_step)
             if step["status"] != "done":
                 agentsteps._refuse(f"\"{name}\" is on {held['name']} alone, and could not be read among the other cells: "  # noqa: SLF001
                                    f"{step.get('error') or step['status']}.")
@@ -672,8 +709,12 @@ def _brought(notebook_id, document, work, base, tool, given, by, on_step) -> tup
         to = asked.named_in(given.get("question") or "", [k for k in kinds[label] if k != of]) if tool in ("distance", "interaction") else []
         about = [[v, t] for t in to[:2] for v in named.values()][:24]
         return {**given, "only": only, **({"after": made[0]["cell_id"]} if made else {}), **({"about": about} if about and not given.get("about") else {}),
-                **{k: _renamed(given[k], swap) for k in ("params", "hypotheses", "views") if given.get(k)}}, made
+                **{k: (_reworded if k == "hypotheses" else _renamed)(given[k], swap) for k in ("params", "hypotheses", "views") if given.get(k)}}, made
     return given, []
+
+
+#: What "large" and "small" mean here: a default nobody chose, so it is said with every call that used it.
+_SIZE_RULE = "large: more cells than the middle region of its image; small: fewer; the middle or only one is medium"
 
 
 def _by_size(notebook_id, work, given, by, on_step) -> tuple:
@@ -704,6 +745,9 @@ def _by_size(notebook_id, work, given, by, on_step) -> tuple:
         else:
             renamed[phrase] = made_name
         if made_name in columns:
+            # Told apart before: the definition is said again, once, where the word was used and not the column's own name.
+            if renamed[phrase] != phrase and not any(m["column"] == made_name for m in made):
+                made.append({"column": made_name, "rule": _SIZE_RULE})
             continue
         number, values = f"{column}_region", parts or [v for c in work["columns"] if c["name"] == column for v in map(str, c["categories"]) if v != OUTSIDE]
         if number not in columns and len(values) < 2:
@@ -721,15 +765,15 @@ def _by_size(notebook_id, work, given, by, on_step) -> tuple:
                 f"    label[inside] = each.iloc[inside].map(lambda one: {q('Large ' + called)} if size[one] > middle else {q('Small ' + called)} if size[one] < middle else {q('Medium ' + called)}).to_numpy()\n"
                 f"adata.obs[{q(made_name)}] = label")
         step = agentsteps.analyze(notebook_id, "python", {"title": f"Large and small: {called}"[:80], "code": code}, clean=False,
-                                  after=given.get("after"), by={**(by or {}), "role": "check"}, on_step=on_step)
+                                  after=given.get("after"), by=_input(by), on_step=on_step)
         if step["status"] != "done":
             agentsteps._refuse(f"The {called} regions could not be told apart by size: {step.get('error') or step['status']}.")  # noqa: SLF001
         columns.add(made_name)
-        made.append({"cell_id": step["cell_id"], "column": made_name, "result": step.get("result"),
-                     "rule": "in each image, its regions with more cells than the middle one are large and those with fewer small; the middle one, or the only one, is medium"})
+        made.append({"cell_id": step["cell_id"], "column": made_name, "result": step.get("result"), "rule": _SIZE_RULE})
     if not renamed:
         return given, []
-    return {**given, **{k: _reworded(v, renamed) for k, v in held.items()}, **({"after": made[-1]["cell_id"]} if made else {})}, made
+    after = next((m["cell_id"] for m in reversed(made) if m.get("cell_id")), None)
+    return {**given, **{k: _reworded(v, renamed) for k, v in held.items()}, **({"after": after} if after else {})}, made
 
 
 #: What people call the patches the aggregates step finds.
@@ -770,11 +814,18 @@ def _patches(notebook_id, work, given, by, on_step) -> list:
                 f"adata.obs[{q(name + '_region')}] = np.where(there, cells[{q(column + '_patch')}].astype(str), 'Outside')\n"
                 f"adata.obs[{q(name)}] = np.where(there, {q(name)}, 'Outside')")
         step = agentsteps.analyze(notebook_id, "python", {"title": f"Cells in a {name}"[:80], "code": code}, clean=False,
-                                  after=given.get("after"), by={**(by or {}), "role": "check"}, on_step=on_step)
+                                  after=given.get("after"), by=_input(by), on_step=on_step)
         if step["status"] != "done":
             agentsteps._refuse(f"The {name} regions could not be read from the aggregates: {step.get('error') or step['status']}.")  # noqa: SLF001
         made.append({"cell_id": step["cell_id"], "column": name, "result": step.get("result"), "rule": f"the {kind} patches of the aggregates step, {column}"})
     return made
+
+
+def _input(by) -> dict:
+    """Who made a step the analysis asked for reads: a measure, a column of places, labels carried over. Supporting work,
+    so nothing lists it as a finding (`role`), and a step of its own on the page, not one of the folded "Checks"
+    (`input`): it checks nothing."""
+    return {**(by or {}), "role": "check", "input": True}
 
 
 def _texts(value) -> list:
@@ -1196,7 +1247,7 @@ def read(notebook_id, tool, given, by=None, on_step=None) -> tuple:
         phrased.append(found["column"])
         if found["column"].casefold() not in columns:
             step = agentsteps.analyze(notebook_id, "python", {"title": found["title"], "code": found["code"]}, clean=False,
-                                      after=place, by={**(by or {}), "role": "check"}, on_step=on_step)
+                                      after=place, by={**_input(by), **({"measure": True} if found.get("number") else {})}, on_step=on_step)
             if step["status"] != "done":
                 agentsteps._refuse(f"\"{found['title']}\" could not be read from the cells: {step.get('error') or step['status']}.")  # noqa: SLF001
             made.append({"cell_id": step["cell_id"], "column": found["column"], "rule": found["rule"], "result": step.get("result")})
@@ -1212,6 +1263,10 @@ def read(notebook_id, tool, given, by=None, on_step=None) -> tuple:
         return found
 
     fields = (tools.TOOLS.get(tool) or {}).get("fields") or ()
+    params, whole_of = _every_type(notebook_id, tool, params)
+    if whole_of:
+        given = {**given, "read_as": {**(given.get("read_as") or {}), **whole_of}}
+        source = params.get("source")
     if any(f["name"] == "measure" and f["kind"] == "column" for f in fields) and any(f["name"] == "what" for f in fields):
         # "Is the share of T cells near a tumor higher in responders": the number of each sample is what is compared.
         kinds = {c[0] for f in fields if f["name"] == "what" for c in f.get("choices") or ()}

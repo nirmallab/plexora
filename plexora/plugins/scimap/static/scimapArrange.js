@@ -195,7 +195,7 @@ window.ScimapArrange = (function () {
             const label = known ? n(c.credits) + " AI credits left" : "AI credits";
             const node = h("button.sm-as-ring" + (c.state === "low" ? ".is-low" : c.can_send ? "" : ".is-out"), { type: "button", "aria-haspopup": "dialog", "aria-label": label,
                 "data-tooltip": label, onclick: (e) => this.creditCard(e.currentTarget),
-                html: '<svg viewBox="0 0 18 18" aria-hidden="true"><circle class="sm-as-ring-track" cx="9" cy="9" r="7"/><circle class="sm-as-ring-fill" cx="9" cy="9" r="7" pathLength="100"/></svg>' });
+                html: '<svg viewBox="0 0 18 18" aria-hidden="true"><circle class="sm-as-ring-track" cx="9" cy="9" r="7.6"/><circle class="sm-as-ring-fill" cx="9" cy="9" r="2.8" pathLength="100"/></svg>' });
             node.querySelector(".sm-as-ring-fill").style.strokeDasharray = (c.credits ? Math.max(4, (c.share || 0) * 100) : 0) + " 100";
             return node;
         }

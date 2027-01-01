@@ -144,6 +144,37 @@ def _sets(document, cell_id=None) -> list:
             and d.get("name") and d.get("path") and os.path.exists(d["path"])]
 
 
+#: The columns of the data told with a name that was not found.
+HOLDS = 20
+
+
+class Failed(ValueError):
+    """A script that ran and failed: the error alone is the message; the line, what it had printed by then and, for a
+    name that was not found, the data's columns are kept apart (`detail`)."""
+
+    def __init__(self, message, *, line=None, printed="", holds=None, title=None):
+        super().__init__(message)
+        self.line, self.printed, self.holds, self.title = line, printed, holds, title
+
+    def detail(self) -> dict:
+        held = list(self.holds or ())
+        return {**({"line": self.line} if self.line else {}), **({"printed": self.printed} if self.printed else {}),
+                **({"holds": held[:HOLDS], **({"holds_more": len(held) - HOLDS} if len(held) > HOLDS else {})} if held else {})}
+
+
+def failed(error, detail=None) -> dict:
+    """A failed script's reply: that it failed and where, what it had printed by then, marked as partial, and the
+    data's columns where a name was not found."""
+    detail = detail if isinstance(detail, dict) else {}
+    head = f"The script failed at line {detail['line']}." if detail.get("line") else "The script failed."
+    more = f" and {detail['holds_more']} more" if detail.get("holds_more") else ""
+    return {"error": f"{head} {str(error or '').strip()}".strip(),
+            **({"cells_holds": ", ".join(map(str, detail["holds"])) + more} if detail.get("holds") else {}),
+            **({"printed_before_it_failed": detail["printed"],
+                "partial": "Printed before the error only. The script did not finish, and its step is marked failed."}
+               if detail.get("printed") else {})}
+
+
 def title(params) -> str:
     return re.sub(r"\s+", " ", str((params or {}).get("title") or "")).strip()[:90] or "Python"
 
@@ -161,9 +192,15 @@ def files_of(notebook_id) -> Path:
 
 
 def _refuse(problem):
+    """The refusal the step shows. A script that ran says where it failed, with the error alone as its message."""
     from plexora.plugins.scimap.server import adapter
 
-    return adapter.RunError("invalid_input", str(problem), title="The script did not run")
+    if not isinstance(problem, Failed):
+        return adapter.RunError("invalid_input", str(problem), title="The script did not run")
+    said = str(problem).strip()
+    said = said[:1].upper() + said[1:] + ("" if said.endswith((".", "?", "!")) else ".")
+    title = problem.title or (f"The script failed at line {problem.line}" if problem.line else "The script failed")
+    return adapter.RunError("invalid_input", said, problem.detail(), title=title)
 
 
 def make(notebook_id, eff, document, work, folder, job=None) -> None:
@@ -253,8 +290,8 @@ def _work_out(notebook_id, eff, work, given, colors, unit, held, into, job, note
                 if job is not None and job.cancel_requested:
                     raise runner.Cancelled()
                 if time.monotonic() > until:
-                    raise ValueError(f"The script ran for {SECONDS // 60} minutes and was stopped. Work on whole columns "
-                                     "instead of cell by cell, one image at a time, or on a sample.")
+                    raise Failed(f"The script ran for {SECONDS // 60} minutes and was stopped. Work on whole columns "
+                                 "instead of cell by cell, one image at a time, or on a sample.", title="The script was stopped")
                 time.sleep(0.05)
         finally:
             if process.poll() is None:
@@ -264,12 +301,12 @@ def _work_out(notebook_id, eff, work, given, colors, unit, held, into, job, note
             made = json.loads(Path(folder, "made.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             tail = Path(folder, "said.txt").read_text(encoding="utf-8", errors="replace").strip().splitlines()
-            raise ValueError("The script ended without a result"
-                             + (f": {tail[-1][:300]}" if tail else ", most likely out of memory.")) from None
+            raise Failed("The script ended without a result"
+                         + (f": {tail[-1][:300]}" if tail else ", most likely out of memory.")) from None
         if made.get("error"):
             # What it printed before it stopped is how whoever wrote it finds out why.
-            said = made.get("printed", "").strip()
-            raise ValueError(made["error"][:1200] + (f"\nPrinted before that:\n{said[-1500:]}" if said else ""))
+            raise Failed(made["error"][:1200], line=made.get("line"), printed=made.get("printed", "").strip()[-1500:],
+                         holds=made.get("holds"))
         made["notes"] = [*(made.get("notes") or []), *notes]
         into.mkdir(parents=True, exist_ok=True)
         for name in ("made.h5", *(plotstep.FILES.values() if made.get("drew") else ())):
@@ -479,9 +516,11 @@ def summarize(eff, path, work) -> dict:
         tables.append(table)
     if lead is None:
         others = made_words(eff)
+        lines = len((made.get("printed") or "").strip().splitlines())
         lead = {"strong": f"Made {', '.join(others[:4])}", "rest": "."} if others else \
             {"strong": f"{tables[0]['total']:,} row{'s' if tables[0]['total'] != 1 else ''} in {tables[0]['name']}", "rest": "."} \
-            if tables else {"strong": "Drawn by the script in this step" if eff.get("drew") else "The script ran", "rest": "."}
+            if tables else {"strong": "Drawn by the script in this step" if eff.get("drew") else
+                            f"The script printed {lines:,} line{'' if lines == 1 else 's'}", "rest": "."}
     body = {"headline": {**lead, "plain": True},
             "notes": [{"kind": "caveat", "text": "Worked out by the script in this step. SCIMAP Pro did not check it."},
                       *({"kind": "caveat", "text": t} for t in made.get("notes") or ())],

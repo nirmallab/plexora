@@ -1,5 +1,6 @@
-"""The questions a conversation asked are in the notebook without anyone writing them there (server/asked.py), and
-what the steps found is listed whoever ran them (questions.findings)."""
+"""What a conversation supposed and tested is in the notebook's questions without anyone writing it there
+(server/asked.py), a message or a step's purpose alone is not, and what the steps found is listed whoever ran them
+(questions.findings)."""
 
 from __future__ import annotations
 
@@ -29,9 +30,13 @@ def scripts():
 
 
 @pytest.mark.parametrize("said, asks", [
-    ("need to find out if CD8 is higher in responders", "Is CD8 higher in responders?"),
-    ("can you check if there is a link between B cells and T cells?", "Is there a link between B cells and T cells?"),
-    ("i want to know whether B cells and T cells interact", "Do B cells and T cells interact?"),
+    ("need to find out if CD8 is higher in responders", "If CD8 is higher in responders"),
+    ("can you check if there is a link between B cells and T cells?", "If there is a link between B cells and T cells"),
+    ("i want to know whether B cells and T cells interact", "Whether B cells and T cells interact"),
+    # The person's words are never turned around: by its first verb this read "Do the cells that express PD1 are exhausted?".
+    ("check whether the cells that do express PD1 are exhausted", "Whether the cells that do express PD1 are exhausted"),
+    ("Compare CD8 between arms", None), ("Compara las células T CD8 entre los grupos", None),
+    ("¿Hay más células T CD8 en los respondedores?", "¿Hay más células T CD8 en los respondedores?"),
     ("Thanks. Which cells sit next to the tumor?", "Which cells sit next to the tumor?"),
     ("Investigate how the tumor differs in responders and find out what drives it",
      "How the tumor differs in responders"),
@@ -45,7 +50,6 @@ def test_names_are_found_with_typing_slips_and_the_longer_name_wins():
     names = ["T cell", "CD8 T cell", "neutrophil", "dendritic cell", "Unknown"]
     assert asked.named_in("do neurrophils and dendric cells interact", names) == ["neutrophil", "dendritic cell"]
     assert asked.named_in("CD8 T cells near unknown things", names) == ["CD8 T cell"]
-    assert asked.spelled("Do Neurtrophils rest?", names) == "Do Neutrophils rest?"
 
 
 def _kinds(world):  # noqa: F811
@@ -56,7 +60,9 @@ def _kinds(world):  # noqa: F811
     return sorted({p["from"] for p in notebooks.summary(world.id, mine)["pairs"]})
 
 
-def test_what_was_asked_is_there_with_its_answer_and_what_it_supposed(world, scripts):  # noqa: F811
+def test_a_message_that_was_answered_is_not_by_that_a_research_question(world, scripts):  # noqa: F811
+    """Live test, 2027-01-01: "What did all of that cost me?" led the Research page with the credit sentence as its
+    answer. A question is listed with a hypothesis, or when somebody put it there on purpose."""
     a, b = _kinds(world)[:2]
     world.clear()
 
@@ -69,24 +75,32 @@ def test_what_was_asked_is_there_with_its_answer_and_what_it_supposed(world, scr
     scripts(r"neighborly", script)
     world.settled(world.ask(f"Can you check if {a} and {b} are neighborly?"))
     said = _ledger(world, "?map=1&findings=1")
-    q, = said["questions"]
-    assert q["text"].startswith("Are ") and q["answer"]["text"] == "They sit apart. More follows.\n\nA second paragraph."
+    assert said["questions"] == [] and questions.load(world.id)["questions"] == []
     step = next(c for c in world.cells() if c["tool"] == "interaction")
-    assert [s["cell_id"] for s in q["answer"]["steps"]] == [step["id"]]
-    h, = q["hypotheses"]
-    assert "more often than by chance" in h["text"] and h["test"]["supposed"] and h["test"]["row"] == [a, b]
-    # Asked before the step ran, and read from the question alone: the step can speak for or against it.
-    assert h["status"] in ("supported", "against", "unsettled", "too_few") and h["test"]["seen_in"] is None
-    assert {n["column"] for n in said["map"]["nodes"]} >= {"question", "hypothesis", "finding"}
     found = said["findings"]["highlights"]
     assert {f["cell_id"] for f in found} == {step["id"]} and all(f["title"] for f in found)
-    # The hypothesis stands under one highlight of its step, not under each.
-    assert [c["id"] for f in found for c in f["hypotheses"]] == [h["id"]]
+    assert {n["column"] for n in said["map"]["nodes"]} == {"finding"}
 
-    # Read once: removed, it stays removed; asked again, it is the same question.
-    assert len(_ledger(world)["questions"]) == 1
-    questions.record(world.id, "remove", question=q["id"])
-    assert _ledger(world)["questions"] == []
+    # One a person wrote on the page is listed with nothing supposed, and the turn that answers it is kept with it.
+    made = questions.record(world.id, "question", text=f"Are {a} and {b} neighbors?")["question"]
+    scripts(r"again", lambda body, state: demo_assistant.call("", ("scimap_analyze", {"cell_id": step["id"], "question": made}))
+            if state == 0 else "They sit apart [step 2].")
+    world.settled(world.ask("Look again at that"))
+    q, = _ledger(world)["questions"]
+    assert q["id"] == made and q["answer"]["text"] == "They sit apart." and q["hypotheses"] == []
+    assert [s["cell_id"] for s in q["answer"]["steps"]] == [step["id"]]
+
+
+def test_questions_kept_from_messages_by_earlier_versions_are_not_listed(world):  # noqa: F811
+    """No migration: one stored under the person's name with the turn it came from, and nothing supposed, stays in the
+    record and is left off the page; with a hypothesis it is a research question."""
+    by = {"kind": "person", "conversation": "cv_1", "turn": 1}
+    kept = questions.record(world.id, "question", text="What did all of that cost me?", by=by)["question"]
+    mine = questions.record(world.id, "question", text="Do they differ?")["question"]
+    assert [q["id"] for q in _ledger(world)["questions"]] == [mine]
+    assert {q["id"] for q in questions.load(world.id)["questions"]} == {kept, mine}
+    questions.record(world.id, "hypothesis", question=kept, text="They cost more", by=by)
+    assert {q["id"] for q in _ledger(world)["questions"]} == {kept, mine}
 
 
 def test_a_message_that_asks_nothing_leaves_no_question(world, scripts):  # noqa: F811
@@ -121,6 +135,33 @@ def test_a_hypothesis_sent_with_an_analysis_is_declared_before_it_runs(world, sc
     assert h["status"] in ("supported", "against", "unsettled", "too_few") and h["steps"][0]["cell_id"] == step["id"]
     # The model is told what came of it, and what could not be written down.
     assert seen["asked"]["hypotheses"][0]["verdict"] == h["word"] and len(seen["asked"]["not_written"]) == 1
+
+
+@pytest.mark.parametrize("said, question", [
+    ("Compara las células entre los grupos y dime qué ves", "¿Qué células están juntas más de lo esperado por azar?"),
+    ("Compare the neighbors across the images", "Which cells are neighbors more often than chance?")])
+def test_the_purpose_of_a_step_is_not_a_research_question(world, scripts, said, question):  # noqa: F811
+    """Live test, 2027-01-01: every call's `question` became a question of the page ("Keep all cells except the 100
+    flagged as isolated"), four of them with the same answer. With nothing supposed, it is the step's purpose."""
+    scripts(r"Compar", lambda body, state: demo_assistant.call("", ("scimap_analyze", {"tool": "interaction", "question": question}))
+            if state == 0 else "Se agrupan [step 2].")
+    world.settled(world.ask(said))
+    assert _ledger(world)["questions"] == [] and questions.load(world.id)["questions"] == []
+
+
+def test_a_question_whose_hypotheses_could_not_be_written_down_is_not_kept(world):  # noqa: F811
+    held = asked.Expected(world.id, {"kind": "agent"}, tool="interaction", question="Do they sit together?",
+                          hypotheses=[{"text": "Nothing named here", "row": [], "expect": "less"}])
+    assert held.question is None and len(held.refused) == 1 and questions.load(world.id)["questions"] == []
+
+
+def test_a_move_s_button_is_never_read_as_a_question_of_the_person_s(world, scripts):  # noqa: F811
+    """The page sends a move's title and the fact it rests on: the question inside it is one that is already there."""
+    scripts(r"Choose a test", lambda body, state: demo_assistant.call("", ("scimap_analyze", {"tool": "interaction"}))
+            if state == 0 else "Done [step 2].")
+    world.settled(world.ask("Choose a test: Do they sit together? No hypothesis is recorded for this question: Do they sit together?",
+                            origin="next"))
+    assert _ledger(world)["questions"] == []
 
 
 def test_findings_need_no_assistant(world):  # noqa: F811

@@ -32,8 +32,8 @@ META_KEY = "questions"
 WORDS_KEPT = 30
 #: Each part's own fields, kept as props of its node. The record's own props of these nodes are not the book's.
 FIELDS = {
-    "question": ("by", "at", "state", "note", "answer", "turns"),
-    "claim": ("question", "role", "by", "at", "test", "ran", "error", "short", "earlier", "from_samples"),
+    "question": ("by", "at", "state", "note", "answer", "turns", "stopped"),
+    "claim": ("question", "role", "by", "at", "test", "ran", "error", "short", "earlier", "from_samples", "without", "noticed"),
     "assumption": ("hypothesis", "by", "at", "state", "note", "addressed_by", "addressed_at"),
 }
 #: A part's place in its book: also what tells the book's nodes from the record's others.
@@ -574,11 +574,11 @@ def _actor(by) -> dict:
 
 
 def _fields(h, facts) -> dict:
-    """What a hypothesis is about, for the record: read from its declared test where it has one (the row, the groups,
-    the way it should go), else from its words with the notebook's own names."""
+    """What a hypothesis is about, for the record: its declared test where it has one (the row, the groups, the way it
+    should go), and then its words are not read; else its words with the notebook's own names."""
     from plexora.intelligence.record import identity
 
-    from plexora.plugins.scimap.server.questions import MORE
+    from plexora.plugins.scimap.server.questions import MORE, NO_WAY, SAME
 
     test = h.get("test")
     vocabulary = {"markers": facts["markers"], "populations": facts["populations"], "levels": facts["levels"],
@@ -590,10 +590,14 @@ def _fields(h, facts) -> dict:
     up = test["expect"] in MORE
     if test["expect"] in ("closer_together", "farther_apart") and test["tool"] == "distance":
         up = not up  # closer is less of it
-    fields = {"subject": row[0], "object": row[1] if len(row) > 1 else "", "direction": "up" if up else "down",
+    either = test["expect"] in NO_WAY
+    way = "none" if test["expect"] == SAME else "unknown" if either else "up" if up else "down"
+    fields = {"subject": row[0], "object": row[1] if len(row) > 1 else "", "direction": way,
               "relation": "difference" if between else "proximity", "scope": scope}
-    if between:
+    if between and either:
+        scope.update(comparator=between["by"], unit=between.get("replicate") or facts["patient_column"] or facts["unit"])
+    elif between:
         others = [v for v in facts["levels"].get(between["by"]) or () if v != test["group"]]
         scope.update(comparator=between["by"], unit=between.get("replicate") or facts["patient_column"] or facts["unit"],
                      contrast={"higher": test["group"], **({"lower": others[0]} if len(others) == 1 else {})})
-    return identity.normalise(h["text"], fields, vocabulary=vocabulary, modality=facts["modality"])
+    return identity.normalise(h["text"], fields, vocabulary=vocabulary, modality=facts["modality"], structured=True)

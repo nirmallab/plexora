@@ -18,7 +18,7 @@ page) against `plexora/plugins/scimap` on `poc/intelligence-ptc`.
 | Notebook, script and report export | Export |
 | Scripts that call tools | `run_program` |
 | Coding agent on the same work | Plexora's MCP server (`scimap_*` tools) |
-| Standing instructions, limits | Limits and instructions |
+| Standing instructions, limits, Intelligence or Execution mode | Settings |
 | Papers, web, marker facts, reading a page; papers an answer made up are flagged | `lookups.py` (2026-12-27) |
 | Research on its own within a budget, steered, paused, finished | "Research this", the run strip (`runs.py`, 2026-12-27) |
 | Study home, opportunities, what changed, why a claim stands | Study home, Research view, Why page (`research.py`, `opportunities.py`, `words.py`, 2026-12-27) |

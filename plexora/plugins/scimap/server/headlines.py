@@ -76,8 +76,8 @@ def none_pass(n, noun="") -> str:
 
 
 def some_pass(hits, n, noun="", alpha=0.05) -> str:
-    """" 3 of 7 pairs pass an adjusted p below 0.05.", or of one " It passes a p below 0.05."."""
-    return f" It passes a p below {alpha:g}." if n == 1 else \
+    """" 3 of 7 pairs pass an adjusted p below 0.05.", or of one " Its p is below 0.05."."""
+    return f" Its p is below {alpha:g}." if n == 1 else \
         " " + " ".join([f"{hits:,} of {n:,}", *([noun] if noun else []), f"pass an adjusted p below {alpha:g}."])
 
 
@@ -90,25 +90,33 @@ def count(n, one, many=None) -> str:
 
 
 def p_text(p) -> str:
+    """A p as the page says it, in a step's line and on its plot alike: 0.0035, 0.015, 0.046, 0.65, < 0.0001. Read at three
+    digits first, as SCIMAP Pro's plots hold it, so the two never round apart (0.9451: 0.95 on the line, 0.94 on the plot);
+    three decimals from 0.01 to 0.1, and never rounded onto the other side of 0.05."""
+    from decimal import ROUND_HALF_UP, Decimal
+
     p = _finite(p)
     if p is None:
         return "–"
     if p < 0.0001:
         return "< 0.0001"
-    if p >= 0.01 and f"{p:.2f}" == "0.05" and p != 0.05:
-        # Never rounded onto 0.05, which would leave open whether it passed: 0.046, 0.0523.
-        said = f"{p:.3f}"
-        return (said if (float(said) < 0.05) == (p < 0.05) else f"{p:.5f}").rstrip("0")
-    return f"{p:.2g}" if p < 0.01 else f"{p:.2f}".rstrip("0").rstrip(".")
+    held = Decimal(f"{p:.3g}")
+    if held < Decimal("0.01"):
+        return f"{float(held):.2g}"
+    if held >= Decimal("0.1"):
+        return str(held.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)).rstrip("0").rstrip(".")
+    said = held.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    return (str(said) if (said < Decimal(str(ALPHA))) == (p < ALPHA) else f"{p:.5f}").rstrip("0")
 
 
 def plain(v, sign="+") -> str:
-    """A measured difference in digits: "+0.0912", "-1,136", never "-1.14e+03"."""
-    return f"{v:{sign},.0f}" if abs(v) >= 99.5 else f"{v:{sign}.3g}"
+    """A measured difference in digits: "+0.091", "+1.23", "-1,136", never "-1.14e+03". Two decimals at most where it
+    is 1 or more, two digits that count below it: "0.0797 lower" read as a precision nobody has."""
+    return f"{v:{sign},.0f}" if abs(v) >= 99.5 else f"{v:{sign}.3g}" if abs(v) >= 1 else f"{v:{sign}.2g}"
 
 
 def lower_higher(e) -> str:
-    """A difference in what was measured, its direction in a word: "163 lower", "0.0912 higher"."""
+    """A difference in what was measured, its direction in a word: "163 lower", "0.091 higher"."""
     return f"{plain(abs(e), '')} {'lower' if e < 0 else 'higher'}" if e else "no different"
 
 
@@ -796,12 +804,12 @@ def say_pairs(made, rows, tested, params, column=None) -> None:
         return
     name = _capital(feature_name(rows[0].get("feature"), column))
     if not pairs:
-        text = f"{name}: no pair of groups differs on its own, of {len(lead)} tested."
+        text = f"{name}: no pair of groups differs on its own, of {len(lead)} tested (adjusted p < {ALPHA:g})."
     elif len(pairs) == len(lead):
-        text = f"{name} differs between all {len(lead)} pairs of groups."
+        text = f"{name} differs between all {len(lead)} pairs of groups (adjusted p < {ALPHA:g})."
     else:
         text = f"{name} differs between {len(pairs)} of {len(lead)} pairs of groups" + (
-            ": " + " and ".join(f"{said.get(a, a)} vs {said.get(b, b)}" for a, b in pairs) if len(pairs) <= 2 else "") + "."
+            ": " + " and ".join(f"{said.get(a, a)} vs {said.get(b, b)}" for a, b in pairs) if len(pairs) <= 2 else "") + f" (adjusted p < {ALPHA:g})."
     made["headline"]["rest"] = f"{made['headline']['rest']} {text}"
 
 
@@ -1529,7 +1537,7 @@ def _patches(found, contract, within, sample_word, column) -> dict:
             rest = f": {name(lead)} the most, a median {of} {over}."
     elif read:
         strong = "No sign that a cell type gathers in patches more than by chance"
-        rest = f" across {across['n']} {plural(across['n'], across['unit'])}."
+        rest = f" across {across['n']} {plural(across['n'], across['unit'])} (adjusted p < {ALPHA:g})."
     else:
         strong = f"{_capital(name(lead))} is furthest above chance"
         rest = f": {of}" + (f", the median of {count(lead['scored'], sample_word)}." if lead["scored"] > 1 else ".")
@@ -1978,7 +1986,7 @@ def region_edge(rows, across, *, focus, shares=(), reach="", foreign=None, sampl
         headline = {"strong": _edge_said(lead, focus, labels, first=True),
                     "rest": f", the largest difference at the edge in "
                             f"{'this ' + sample_word if lead['n'] == 1 else str(lead['n']) + ' ' + sample_word + 's'}. "
-                            "Not tested: too few to test across."}
+                            f"Not tested: a test across {sample_word}s needs {ACROSS_MIN}."}
         if units and across.get("min_p") is not None:
             headline["rest"] = (f", the largest difference at the edge. With {units} the smallest possible p is "
                                 f"{across['min_p']:.3g}, so none can pass.")
@@ -2363,7 +2371,7 @@ def svg_cohort(frame, word, params, across, *, features="genes", n_images=1, uni
         if across and across.get("min_p") is not None:
             rest += f" With {units} the smallest possible p is {across['min_p']:.3g}, so none can pass."
         elif n_units < ACROSS_MIN and n_units > 1:
-            rest += " Not tested: too few to test across."
+            rest += f" Not tested: {units}, and a test across them needs {ACROSS_MIN}."
     notes = []
     if not n_controls:
         notes.append(f"This data has no control probes: a {one} is held against random placement alone, which nearly "
@@ -3386,7 +3394,7 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None, lost=None, d
             strong = f"{what} {'rose' if a - b > BATCH_STEP else 'fell' if b - a > BATCH_STEP else 'barely changed'}: {said}"
         rest = f" (100% = as if the {many} were shuffled)."
         if b >= WELL_MIXED:
-            rest += " There is little to correct: the uncorrected values will do."
+            rest += f" Mixing of {100 * WELL_MIXED:.0f}% or more before correction is read as little to correct."
         notes.append(f"Mixing compares each cell's nearest neighbors with the same cells after the {many} are shuffled"
                      f"{' inside each cell type' if labels else ''}.")
     elif mixing:

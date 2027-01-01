@@ -22,6 +22,8 @@ from . import infer as _infer
 NODE_TYPE = "profile"
 CREATED = "profile.created"
 #: The parts of a field a person may correct one by one.
+#: The fields an answer leans on without naming a step: a change of one is kept with when it was made (`earlier`).
+WHAT_IT_IS, MOST_EARLIER = ("tissue", "disease", "species"), 30
 PARTS = {"design": ("unit", "units", "samples", "groups", "patients_per_group", "batches"),
          "panel": ("n", "markers", "covered", "missing", "unclear")}
 
@@ -54,6 +56,23 @@ def current(reader) -> dict | None:
     return out
 
 
+def earlier(reader) -> list:
+    """What the study was taken to be before: `[{field, value, until}]`, oldest first. What was said while it was is
+    read with it (`questions.ledger`)."""
+    return [dict(w) for w in ((node(reader) or {}).get("props") or {}).get("was") or ()]
+
+
+def _was(props, read, said) -> list:
+    """The values in force that `read` and `said` replace, added to those replaced before."""
+    out = list((props or {}).get("was") or ())
+    for name in WHAT_IT_IS:
+        before = ((props or {}).get("said") or {}).get(name) or ((props or {}).get("read") or {}).get(name) or {}
+        now = said.get(name) or read.get(name) or {}
+        if before.get("value") and before["value"] != now.get("value"):
+            out.append({"field": name, "value": before["value"], "until": time.time()})
+    return out[-MOST_EARLIER:]
+
+
 def _write(store, change, actor) -> dict:
     """One revision that changes the layers `change(read, said)` returns; none when they stay as they are."""
     def work(tx):
@@ -62,7 +81,8 @@ def _write(store, change, actor) -> dict:
         read, said = change(dict(before[0]), dict(before[1]))
         if held is not None and (read, said) == before:
             return {"id": held["id"], "changed": False}
-        props = {"read": read, "said": said}
+        was = _was((held or {}).get("props"), read, said)
+        props = {"read": read, "said": said, **({"was": was} if was else {})}
         if held is None:
             made = newId("pf")
             tx.emit(CREATED, {"id": made, "type": NODE_TYPE, "title": "What the study is", "text": "", "state": "kept",

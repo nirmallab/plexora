@@ -35,6 +35,27 @@ from plexora.ai.credits import (  # noqa: F401 -- read here by the notebook
 )
 from plexora.ai.credits import plexora_has as _plexora_has
 
+#: What a call to the AI that failed is told as. The gateway's own text for a fault ("HTTP 503") says nothing to a person.
+NO_ANSWER = "BioCognia Intelligence is not answering right now. Try again in a minute."
+NO_CONNECTION = "BioCognia Intelligence could not be reached. Check the internet connection, then try again."
+WENT_WRONG = "Something went wrong and the answer stopped. Try again."
+#: Codes whose message is already a sentence for a person, beside those the licence package words (`codes.SENTENCES`).
+_SAID = frozenset(("invalid_input", "max_steps", "interrupted", "offline_refused", "no_license", "insecure_gateway",
+                   "invalid_token"))
+
+
+def plainly(event) -> dict:
+    """An `error` or `paused` event of a conversation in words for a person; the original stays as `detail`."""
+    from biocognia import codes
+
+    code, said = str(event.get("code") or event.get("reason") or ""), str(event.get("message") or "")
+    if code in codes.SENTENCES or code in _SAID or not code:
+        return {**event, "message": said.replace("organisation", "organization").replace("recognised", "recognized")} \
+            if said else event
+    words = {"unreachable": NO_CONNECTION, "internal_error": WENT_WRONG}.get(code, NO_ANSWER)
+    return {**event, "message": words, **({"detail": said} if said else {})}
+
+
 #: The entitlement the notebook's AI needs, a root in Plexora's manifest and in SCIMAP Pro's. The platform holds it
 #: back from every licence until it is released (admin Licensing > Features) and can give it to one licence early, on
 #: its licence page. Without it nothing of the assistant is shown and its routes refuse.

@@ -19,6 +19,7 @@ person never run two SCIMAP Pro analyses at once.
 
 from __future__ import annotations
 
+import json
 from typing import Any, Literal
 
 from plexora.plugins.scimap.server import catalog, lexicon
@@ -50,7 +51,9 @@ def _plainly(specs) -> list:
             try:
                 return handler(*args, **kwargs)
             except RunError as exc:
-                raise _error("invalid_input", exc.message) from exc
+                # `person`: the same refusal in the form's words, which the notebook's page shows (assistant.Turn.refusing).
+                shown = exc.detail.get("person") if isinstance(exc.detail, dict) else None
+                raise _error("invalid_input", exc.message, {"person": shown} if shown else None) from exc
         return call
 
     return [{**s, "handler": told(s["handler"])} for s in specs]
@@ -534,7 +537,8 @@ def assistant_specs(Base, common):
         text: str = Field(description="One plain sentence.")
         row: list[str] = Field(description="What it is about, as named in the data: a cell type, a marker, or the two "
                                            "cell types of a pair.")
-        expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart"]
+        expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart", "different", "same"] = Field(
+            description="different: either way. same: no difference.")
         group: str | None = Field(None, description="With `between`: the group that should be higher or lower.")
         than: list[str] | None = Field(None, description="Another row of the same result to hold `row` against, inside each "
                                                          "sample: [\"PD-1- CD8 T cell\", \"Macrophage\"], or the "
@@ -574,16 +578,15 @@ def assistant_specs(Base, common):
         agreed: bool = Field(False, description="Only after the person agreed to a needs_answer reply.")
         confirm: bool = Field(False, description="True: the person asked for this analysis.")
         on_clash: Literal["overwrite", "keep_both"] | None = None
-        skip_quality: bool = Field(False, description="True only when the person said to leave the quality check out.")
-        why_script: str | None = Field(None, description="A new `python` step only: the analyses or functions that come "
-                                                         "closest, by id, and what each lacks.")
+        skip_quality: bool = Field(False, description="True: no quality check first, and this step and those after run on "
+                                                      "all cells, also the ones a quality check left out.")
 
         @model_validator(mode="before")
         @classmethod
         def _settings_inside(cls, given):
             """The step's own settings given beside `params` (`packages`, `source`) are among them: the step says which it has."""
             if isinstance(given, dict):    # left empty is left out
-                given = {k: v for k, v in given.items() if v != "" or k not in ("only", "between", "cell_id", "after", "question", "why_script")}
+                given = {k: v for k, v in given.items() if v != "" or k not in ("only", "between", "cell_id", "after", "question")}
                 listed = given.get("hypotheses") if isinstance(given.get("hypotheses"), list) else []
                 for key in ("between", "only"):    # said with the hypothesis it is for
                     said = [h[key] for h in listed if isinstance(h, dict) and h.get(key)]
@@ -606,8 +609,8 @@ def assistant_specs(Base, common):
         again: bool = Field(False, description="True only when the person asked to check or set again the gates "
                                                "that were fitted automatically: it replaces them, in every notebook on "
                                                "this data. One a person set is never changed.")
-        skip_quality: bool = Field(False, description="True only when the person said to leave the quality check out: "
-                                                      "it runs before the first step that says what the cells are.")
+        skip_quality: bool = Field(False, description="True: no quality check first, and the gates are set on all cells, "
+                                                      "also the ones a quality check left out.")
         after: str | None = Field(None, description="Put a new step after this cell_id. Left out: at the end.")
         confirm: bool = Field(False, description="True: the person asked for these gates, which are kept in the "
                                                  "viewer and in the notebook's working file.")
@@ -778,6 +781,16 @@ def assistant_specs(Base, common):
         markers: list[str] | None = Field(None, max_length=2, description="Drawn beside the nuclei. Left out: the two that tell "
                                                                           "the group apart.")
         crop_um: float | None = Field(None, gt=0, le=500, description="Side of each view. Left out: 40.")
+        region: bool = Field(False, description="Also show the person the region of tissue these cells sit in, one picture an "
+                                                "image: for where in an image something is, or what it looks like there.")
+
+        @model_validator(mode="before")
+        @classmethod
+        def _called(cls, given):
+            """The names models reach for first."""
+            for other in ("cell_type", "celltype", "cells", "cluster", "population", "name"):
+                given = _same(given, other, "group")
+            return given
 
     class ChangeInput(Base):
         notebook_id: str
@@ -803,6 +816,10 @@ def assistant_specs(Base, common):
         data: str | None = Field(None, description="For action data: a subset's name, or All cells.")
         groups: list[str] | None = Field(None, description="For action viewer. Left out: all of them.")
         image: str | None = Field(None, description="For action viewer: the image to open.")
+        cell_ids: list[str] | None = Field(None, max_length=200, description="For remove and restore: several steps in one call.")
+        made_by: Literal["assistant"] | None = Field(None, description="For remove and restore: every step the assistant added.")
+        drop_data: bool = Field(False, description="For remove: the columns the step wrote (a script's too) go from the data "
+                                                   "as well, unless something else reads them; restored, it must run again.")
 
         @model_validator(mode="before")
         @classmethod
@@ -869,7 +886,8 @@ def assistant_specs(Base, common):
                                                           "tests by itself (interaction: against chance).")
         row: list[str] = Field(description="What the hypothesis is about, as named in the data: one cell type or "
                                            "marker, or the two cell types of a pair.")
-        expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart"]
+        expect: Literal["more", "less", "higher", "lower", "closer_together", "farther_apart", "different", "same"] = Field(
+            description="different: either way. same: no difference.")
         group: str | None = Field(None, description="With `between`: the group that should be higher or lower.")
         than: list[str] | None = Field(None, description="Another row of the same result to hold `row` against, inside each "
                                                          "sample.")
@@ -877,7 +895,9 @@ def assistant_specs(Base, common):
 
     class RecordInput(Base):
         notebook_id: str
-        kind: Literal["question", "hypothesis", "test", "critique", "addressed", "edit", "close", "reopen"]
+        kind: Literal["question", "hypothesis", "test", "critique", "addressed", "edit", "close", "reopen", "remove"] = Field(
+            description="close: a question that is settled or dropped, kept with a `note`. remove: a question with its "
+                        "hypotheses, or one hypothesis, for good.")
         text: str | None = None
         question: str | None = Field(None, description="A question id. A hypothesis needs one: record its "
                                                              "question first.")
@@ -934,7 +954,7 @@ def assistant_specs(Base, common):
         out = questions.ledger(_data(inp)["notebook_id"])
         for q in out["questions"]:
             for h in q["hypotheses"]:
-                for key in ("effect", "tone", "sign", "held", "by"):
+                for key in ("effect", "tone", "sign", "held", "by", "since"):
                     h.pop(key, None)
         return out
 
@@ -949,7 +969,11 @@ def assistant_specs(Base, common):
     def analyze(call, inp):
         data = _data(inp)
         usage.asked_for(data.get("tool"))
-        return agentsteps.telling(data["notebook_id"], lambda: _asked_analysis(call, data), data.get("tool"))
+        with agentsteps.rerouted() as ran_as:
+            out = agentsteps.telling(data["notebook_id"], lambda: _asked_analysis(call, data), data.get("tool"))
+        if ran_as and isinstance(out, dict):    # the call ran as another analysis or setting than it named: a fact of the reply
+            out = {"read_as": {**ran_as, **(out.get("read_as") or {})}, **{k: v for k, v in out.items() if k != "read_as"}}
+        return out
 
     def _asked_analysis(call, data):
         data = agentsteps.placed_right(data.get("tool"), data)
@@ -960,11 +984,14 @@ def assistant_specs(Base, common):
                                         on_step=_heard(call))
             if not data.get("tool") and not data.get("cell_id"):
                 return left
+        # `skip_quality`: on all cells again, where an automatic quality review had left some out. Before `now` is read.
+        past = agentsteps.past_quality(data["notebook_id"]) if data.get("skip_quality") and not data.get("cell_id") else None
         now = store.load(data["notebook_id"]).get("data_current") or notebooks.MAIN
         if not data.get("cell_id"):
             data = agentsteps.inside_images(data["notebook_id"], data)
         try:
             out = _asked_on(call, data)
+            out = {"new_steps_on": past, **out} if past and isinstance(out, dict) and "new_steps_on" not in out else out
             return {"left_out": left["left_out"], **out} if left and isinstance(out, dict) else out
         finally:
             # A spatial step asked for on one cell type ran on the cells around it too: new steps start where they did.
@@ -977,12 +1004,6 @@ def assistant_specs(Base, common):
         data, sets = cellsets.read(data["notebook_id"], data.get("tool") or next(
             (c["tool"] for c in store.load(data["notebook_id"])["cells"] if c["id"] == data.get("cell_id")), None), data,
             by=author(call), on_step=_heard(call))
-        if data.get("tool") == "python" and not data.get("cell_id") and author(call)["kind"] == "assistant":
-            missed = registry.not_considered(" ".join(str(s or "") for s in (
-                (data.get("params") or {}).get("title"), data.get("question"))), data.get("why_script"),
-                (author(call)["conversation"], author(call)["turn"]))
-            if missed:
-                raise _error("invalid_input", missed)
         between = data.get("between")
         if between is not None and not isinstance(between, dict):
             between = {"by": str(between)}
@@ -990,18 +1011,19 @@ def assistant_specs(Base, common):
             between = {k: v for k, v in {**(between.get("settings") or {}), **between}.items()
                        if v is not None and k != "settings"}
         agentsteps.unit_known(between, data.get("params"))
-        expected = None
+        expected = based = None
         tool = data.get("tool") or next((c["tool"] for c in store.load(data["notebook_id"])["cells"]
                                          if c["id"] == data.get("cell_id")), None)
+        whole = data.pop("read_as", None) or {}    # what `cellsets.read` took a phrase for
         data, read = agentsteps.named(data["notebook_id"], tool, {**data, "between": between})
+        read = {**whole, **(read or {})}
         between = data["between"]
         if not data.get("cell_id"):
             data["params"], between = agentsteps._compares_samples(data["notebook_id"], tool, data.get("params"), between)  # noqa: SLF001
             data["params"], data["only"], data["hypotheses"] = agentsteps.on_one_type(
                 data["notebook_id"], tool, data.get("params"), between, data.get("only"), data.get("hypotheses"))
-            now, data["params"], between = agentsteps._compares_parts(data["notebook_id"], tool, data.get("params"), between)  # noqa: SLF001
-            if now != tool:
-                data["tool"] = tool = now
+            now, data["params"], between, based = agentsteps._parts_compared(data["notebook_id"], tool, data.get("params"), between)  # noqa: SLF001
+            data["tool"] = tool = now
         if not data.get("question") and data.get("hypotheses"):    # what is supposed answers a question of its own words
             data["question"] = data["hypotheses"][0]["text"]
         if data.get("question") and data.get("role") != "check":
@@ -1031,11 +1053,29 @@ def assistant_specs(Base, common):
             along = _seen_along(out, [h.get("row") or [] for h in data.get("hypotheses") or []])
             if along:
                 out["asked"] = {**out["asked"], "seen_along_the_way": along}
+        elif isinstance(out, dict) and (said := asked.told_again(data["notebook_id"], out)):
+            out = {"asked": said, **out}
+        if isinstance(out, dict) and tool == "python" and not data.get("cell_id") and author(call)["kind"] == "assistant":
+            other = registry.also_does(" ".join(str(s or "") for s in ((data.get("params") or {}).get("title"), data.get("question"))))
+            out = {**out, **({"analyses_like_this": other} if other else {})}
+        if isinstance(out, dict) and not data.get("cell_id") and _one_type_at_a_time(data, tool, between):
+            out = {**out, "every_cell_type": registry.EVERY_TYPE}
+        if based and isinstance(out, dict) and out.get("status") == "done":
+            out = {**out, "reference": based}    # nobody named it, and it sets the sign of every effect
         return {**({"read_as": read} if read else {}), **({"cells_named": sets} if sets else {}), **out} if isinstance(out, dict) else out
 
+    def _one_type_at_a_time(data, tool, between) -> bool:
+        """Whether a marker was compared between groups of samples inside one cell type alone: on `only` one type, or on a
+        subset of the cells. The same for each type in turn was 27 steps for one question (2026-12-31)."""
+        if tool == "expression" and between:
+            held = agentsteps.labelled(data["notebook_id"])
+            return any(column in held for column in data.get("only") or ())
+        on = store.load(data["notebook_id"]).get("data_current") or notebooks.MAIN
+        return tool == "compare" and (data.get("params") or {}).get("what") == "expression" and on != notebooks.MAIN
+
     def _seen_along(out, asked_rows) -> str | None:
-        """The strongest row of a screen that nobody asked about, when it stands out by itself: worth one sentence in
-        the answer, as something seen and not as a finding. A screen read only for the asked row loses it."""
+        """The strongest row of a screen that nobody asked about, when it stands out by itself, as a fact: what it is
+        worth in the answer is the model's to say. A screen read only for the asked row loses it."""
         table = (out.get("comparison") or {}).get("table") or out.get("table") or {}
         columns = [str(c).casefold() for c in table.get("columns") or []]
         if "p" not in columns or len(table.get("rows") or []) < 2:
@@ -1054,9 +1094,7 @@ def assistant_specs(Base, common):
             return None
         counted = table.get("of") or len(table["rows"])
         after = f", {best[adjusted]:.2g} once all {counted} rows are counted" if adjusted is not None and isinstance(best[adjusted], (int, float)) else ""
-        return (f"{best[0]}: p {best[at]:.2g} by itself{after}. Nobody asked about it and nothing was written down "
-                "first: say it in one sentence as something seen along the way that a new test would have to "
-                "confirm, never as a finding.")
+        return f"{best[0]}: p {best[at]:.2g} by itself{after}. The strongest row not asked about; no test was written down for it."
 
     def _analyzed(call, data, between, on_step):
         return agentsteps.analyze(
@@ -1064,7 +1102,7 @@ def assistant_specs(Base, common):
             after=data.get("after"), views=data.get("views"), between=between, only=data.get("only"),
             confirm=bool(data.get("agreed")),
             on_clash=data.get("on_clash"), by=author(call, data.get("role") or "result"),
-            on_step=on_step, clean=not data.get("skip_quality"), question=data.get("question"),
+            on_step=on_step, clean=not data.get("skip_quality"),
             about=[h["row"] for h in data.get("hypotheses") or [] if h.get("row")] or [n if isinstance(n, list) else [n] for n in data.get("about") or []] or None)
 
     def gate(call, inp):
@@ -1136,6 +1174,11 @@ def assistant_specs(Base, common):
         from plexora.plugins.scimap.server import handson
 
         data = _data(inp)
+        who = getattr(getattr(call, "session", None), "conversation", None) or {}
+        kept, key = who.get("files"), json.dumps(data, sort_keys=True, default=str)
+        if kept is not None and key in kept and handson.has_file(data["notebook_id"], kept[key]["file"]):
+            # The same call twice in a turn made `name` and `name-2`, two files with the same content (2026-12-31).
+            return {**kept[key], "saved_before": "The same call earlier in this turn made this file. No second one was made."}
         made = handson.save_file(data["notebook_id"], data["what"], cell_id=data.get("cell_id"), name=data.get("name"),
                                  columns=data.get("columns"), fmt=data.get("format"), filename=data.get("filename"),
                                  settings=data.get("settings"), rows=data.get("rows"), text=data.get("text"),
@@ -1144,6 +1187,8 @@ def assistant_specs(Base, common):
         told = (getattr(getattr(call, "session", None), "conversation", None) or {}).get("on_file")
         if told:
             told(made["file"], made["size"], **({"figure": made["figure"]} if made.get("figure") else {}))
+        if kept is not None:
+            kept[key] = made
         return made
 
     def cells(call, inp):
@@ -1160,8 +1205,9 @@ def assistant_specs(Base, common):
             data.update(cellsets.grouping(data["notebook_id"], data["group"], by=author(call), on_step=_heard(call)))
         made = showcells.show(data.pop("notebook_id"), data.pop("group"), **data)
         told = (getattr(getattr(call, "session", None), "conversation", None) or {}).get("on_file")
-        if told:
-            told(made["file"], made["size"])
+        for each in (made, *(made.get("regions") or ())):
+            if told:
+                told(each["file"], each["size"])
         return made
 
     def panel(call, inp):
@@ -1218,10 +1264,16 @@ def assistant_specs(Base, common):
     def change(call, inp):
         data = _data(inp)
         who = getattr(getattr(call, "session", None), "conversation", None) or {}
+        if data.get("drop_data") and who.get("kind") != "assistant":
+            # Dropping columns writes into the data: the notebook's assistant asks the person where that needs a yes.
+            raise _error("invalid_input", "drop_data is the notebook's assistant's. From outside, remove the step on the page.")
+        if data.get("cell_ids"):
+            data["cell_ids"] = [_numbered(i, data["notebook_id"]) for i in data["cell_ids"]]
         return agentsteps.change(data["notebook_id"], data.get("cell_id"), data["action"],
                                  on_show=who.get("on_show"), **{k: data.get(k) for k in (
                                      "views", "position", "colors", "column", "version", "title",
-                                     "data", "groups", "image")}, on_viewer=who.get("on_viewer"))
+                                     "data", "groups", "image", "cell_ids", "made_by")},
+                                 drop_data=bool(data.get("drop_data")), on_viewer=who.get("on_viewer"))
 
     def look(call, inp):
         data = _data(inp)
@@ -1248,7 +1300,8 @@ def assistant_specs(Base, common):
             return {"table": {"columns": whole["columns"], "rows": whole["rows"][at:at + rows], "of": len(whole["rows"]),
                               **({"from": at} if at else {})}}
         if not data.get("cell_id"):
-            return agentsteps.outline(data["notebook_id"])
+            spent = (getattr(getattr(call, "session", None), "conversation", None) or {}).get("spent")
+            return {**agentsteps.outline(data["notebook_id"]), **({"ai_credits": spent()} if spent else {})}
         if data.get("plot"):
             opts = agentsteps.settings_of(data["notebook_id"], data["cell_id"], data["plot"], data.get("settings"))
             return {"cell_id": data["cell_id"], **agentsteps.plot_numbers(
@@ -1337,12 +1390,14 @@ def assistant_specs(Base, common):
          "handler": look},
         {**common, "name": "scimap.cells.show", "tool_name": "scimap_show_cells", "tags": ("scimap", "notebook"),
          "purpose": "Show the person examples of the cells of a group on the tissue, picked at random across images, and see "
-                    "them yourself: whether they look like what they are called.",
+                    "them yourself, with what each one measures: whether they are what they are called. With `region`, the part of the "
+                    "image they sit in as well.",
          "permission": "read", "egress": "rendered_pixels", "visual_output": True, "input_model": CellsInput, "handler": cells},
         {**common, "name": "scimap.step.change", "tool_name": "scimap_change_step",
          "purpose": "Work the page as the person does: go to a step, change which plots it shows and how they look "
                     "(settings, order, color maps, colors of groups), put back an earlier version, fold, move, "
-                    "remove, restore or stop a step, rename the notebook. Nothing is computed again.",
+                    "remove (one step, several, or all the assistant added; with the columns they wrote), restore or stop "
+                    "a step, rename the notebook. Nothing is computed again.",
          "permission": "reversible_write", "persistent": True, "input_model": ChangeInput, "handler": change},
         {**common, "name": "scimap.questions.read", "tool_name": "scimap_read_questions",
          "purpose": "The notebook's questions: each hypothesis, its declared test, what the data says about it now, "
@@ -1351,7 +1406,7 @@ def assistant_specs(Base, common):
          "handler": read_questions},
         {**common, "name": "scimap.questions.record", "tool_name": "scimap_record_question",
          "purpose": "Write down a question, a hypothesis or a rival one, the test that would show it (before it is "
-                    "run), or an objection to a hypothesis.",
+                    "run), or an objection to a hypothesis; close or remove one.",
          "permission": "reversible_write", "persistent": True, "input_model": RecordInput, "handler": ask},
         {**common, "name": "scimap.questions.test", "tool_name": "scimap_test_question",
          "purpose": "Run a hypothesis's declared test as notebook steps and return the verdict, over samples and "

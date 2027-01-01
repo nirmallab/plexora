@@ -26,18 +26,18 @@ FIRM = {"status": "weak", "reasons": ["single_group"]}
     ({"status": "supported"}, FIRM, False, "one_cohort"),
     ({"status": "supported"}, {"status": "supported", "reasons": ["independent_replication"]}, False, "supported"),
     # Another explanation stands, or an objection is open: the notebook's own test cannot settle it.
-    ({"status": "supported"}, {"status": "weak", "reasons": ["single_group", "rival_standing:h_1"]}, False, "weak"),
+    ({"status": "supported"}, {"status": "weak", "reasons": ["single_group", "rival_standing:h_1"]}, False, "one_cohort"),
     ({"status": "supported"}, FIRM, True, "weak"),
     ({"status": "supported"}, {"status": "mixed", "reasons": ["sign_disagreement"]}, False, "mixed"),
     ({"status": "against"}, None, False, "against"),
     ({"status": "unsettled", "row": ROW, "sign": 1, "q": .06}, None, False, "weak"),
-    # Close to the line, but the other way; or nowhere near it.
-    ({"status": "unsettled", "row": ROW, "sign": -1, "q": .06}, None, False, "too_little"),
-    ({"status": "unsettled", "row": {**ROW, "p": .6}, "sign": 1, "q": .6}, None, False, "too_little"),
+    # Close to the line, but the other way; or nowhere near it: a test ran and did not show it.
+    ({"status": "unsettled", "row": ROW, "sign": -1, "q": .06}, None, False, "not_shown"),
+    ({"status": "unsettled", "row": {**ROW, "p": .6}, "sign": 1, "q": .6}, None, False, "not_shown"),
     ({"status": "too_few"}, None, False, "too_little"), ({"status": "seen_first"}, None, False, "untested"),
     # The record never raises what did not hold here.
     ({"status": "unsettled", "row": {**ROW, "p": .6}, "sign": 1, "q": .6},
-     {"status": "supported", "reasons": ["independent_replication"]}, False, "too_little")])
+     {"status": "supported", "reasons": ["independent_replication"]}, False, "not_shown")])
 def test_the_careful_source_gives_the_word(verdict, record, held, word):
     assert shown_of(verdict, record, held=held) == word
     assert words.why(word, verdict, record, held=held)
@@ -70,10 +70,10 @@ def test_a_page_says_why_and_a_person_can_pin_freeze_and_reject(world, tested): 
     assert [r["kind"] for r in why["for"]] == ["tested"] and not why["against"] and why["for"][0]["number"]
     assert [w["word"] for w in why["history"]] == ["Not tested", "Supported in one cohort"]
     assert any(d["text"] == "Each patient counted once" for d in why["decisions"])
-    # A rival nobody has ruled out takes it down, and it is listed.
+    # A rival nobody has ruled out is listed, and takes nothing from what the test showed.
     rival = questions.record(world.id, "hypothesis", question=q, role="rival", text="Responders have larger samples")["hypothesis"]
     now = world.get(f"/why/{h}").json["why"]
-    assert now["hypothesis"]["shown"] == "weak" and "has not been ruled out" in now["hypothesis"]["reason"]
+    assert now["hypothesis"]["shown"] == "one_cohort"
     assert [r["id"] for r in now["rivals"]] == [rival]
     for does, key in (("pin", "pinned"), ("freeze", "frozen")):
         said = world.post(f"/why/{h}", do=does).json["why"]["hypothesis"]
@@ -146,7 +146,10 @@ def test_a_question_about_a_group_rests_on_the_comparison_and_never_on_chance(wo
 
     def script(body, state):
         if state == 0:
-            return demo_assistant.call("", ("scimap_analyze", {"tool": "interaction", "params": {}, "between": BETWEEN}))
+            return demo_assistant.call("", ("scimap_analyze", {
+                "tool": "interaction", "params": {}, "between": BETWEEN, "question": "Do B cells sit next to CD4 T cells more in responders?",
+                "hypotheses": [{"text": "B cells and CD4 T cells are neighbors more often in responders", "row": ["B cell", "CD4 T cell"],
+                                "expect": "more", "group": "responder"}]}))
         got = demo_assistant.results(body)[0]
         return f"They do [step {got['comparison']['step']}]."
 
@@ -155,32 +158,21 @@ def test_a_question_about_a_group_rests_on_the_comparison_and_never_on_chance(wo
     world.settled(world.ask("Do B cells sit next to CD4 T cells more in responders?"))
     h, = _ledger(world)["questions"][0]["hypotheses"]
     assert h["text"].endswith("more often in responders") and h["test"]["group"] == "responder"
-    assert "over the" in h["said"] and "adjusted p" in h["said"]  # read after the table was made: every row counts
+    assert h["shown"] == "one_cohort" and "12 patients, p " in h["said"]
     why = research.why(world.id, h["id"])
-    assert all("chance" not in r["text"] for side in ("for", "against", "neither") for r in why[side])
+    assert all("chance" not in r["text"] for side in ("for", "against") for r in why[side])
 
 
-def test_objections_say_what_rules_each_out_and_the_move_for_it(world, tested, monkeypatch):  # noqa: F811
+def test_an_objection_says_who_raised_it_and_the_move_for_it(world, tested):  # noqa: F811
     q, h = tested
-    critic = {"id": "ob_batch", "text": "One staining batch holds most responders", "state": "open", "note": None,
-              "by": "critic", "rule_out": {"tool": "compare", "settings": {"groupBy": "batch"}}, "limits": None,
-              "answer": None}
-    monkeypatch.setattr(questions, "_critic", lambda nb, hid: [dict(critic)] if hid == h else [])
     questions.record(world.id, "critique", hypothesis=h, text="Responders were biopsied later")
     why = world.get(f"/why/{h}").json["why"]
     said = {o["text"]: o for o in why["objections"]}
-    one = said["One staining batch holds most responders"]
-    assert one["by"] == "Critic" and one["rule"] == "a Compare groups step, groupBy: batch" and one["word"] is None
-    assert one["move"]["by"] == "code" and not one["mine"]
     mine = said["Responders were biopsied later"]
     assert mine["by"] == "You" and mine["rule"] is None and mine["mine"] and mine["at"]
     assert mine["move"]["by"] == "model" and mine["move"]["message"]
     # Rivals are the other hypotheses only; objections have their own list.
     assert all(r["hypothesis"] for r in why["rivals"])
-    # Ruled out by a run, it says so and offers nothing more.
-    monkeypatch.setattr(questions, "_critic", lambda nb, hid: [{**critic, "state": "ruled_out"}] if hid == h else [])
-    again = {o["id"]: o for o in world.get(f"/why/{h}").json["why"]["objections"]}["ob_batch"]
-    assert again["word"] == "Ruled out" and again["move"] is None
 
 
 def test_the_question_s_next_is_the_agenda_s_first_move_for_it(world, tested):  # noqa: F811
@@ -191,3 +183,48 @@ def test_the_question_s_next_is_the_agenda_s_first_move_for_it(world, tested):  
     first = next(m for m in agenda["moves"] if m["question"] == q and not m.get("waiting"))
     assert shown["next"]["id"] == first["id"] and shown["next"]["tier_name"] and shown["next"]["why"]
     assert rival in {first.get("hypothesis"), None} or first["kind"] in ("predict", "check", "robust", "rival")
+
+
+def test_what_limits_a_hypothesis_is_what_was_counted_and_no_lecture_by_tool():
+    """The limits are facts of the test (its unit and count, what it was corrected for); what they mean is the reader's."""
+    row = {"n": 7, "unit": "patient", "against": "control"}
+    for tool in ("interaction", "compare", "anything_else"):
+        said = questions._limits({"status": "supported", "tool": tool, "row": row, "family": 3})  # noqa: SLF001
+        assert said == ["It counts 7 patients, not cells.", "Corrected for the 3 hypotheses of this question that were tested."]
+    assert "explain" not in questions.FROM_THESE_SAMPLES and "confirm" not in questions.FROM_THESE_SAMPLES
+
+
+def test_the_page_form_offers_either_way_and_the_sample_the_notebook_compares_by(world, monkeypatch):  # noqa: F811
+    from plexora.plugins.scimap.server import tools
+
+    world.clear()
+    offered = questions.forms(world.id)
+    assert all(["different", "different, either way"] in s["ways"] for s in offered["shapes"])
+    # The sample is the one the notebook's own comparisons start from, not the column whose name reads like a patient.
+    # Here each image is a sample, and `patient` has one value for each image: the same samples, by their own name.
+    assert offered["unit"] == "patient" == offered["patients"][0]
+    rows = tools._sample_rows(store.load(world.id))  # noqa: SLF001
+    first = next(iter(rows.values()))["patient"]
+    monkeypatch.setattr(tools, "_sample_rows", lambda document: {i: {**r, "patient": first} for i, r in rows.items()})
+    assert questions.forms(world.id)["unit"] is None, "each image is a sample and no column says the same: the form starts from none"
+    monkeypatch.setattr(tools, "replicate_for", lambda *a: "patient")
+    assert questions.forms(world.id)["unit"] == "patient", "images nest in it: the notebook's comparisons use it"
+    monkeypatch.setattr(tools, "replicate_for", lambda *a: 1 / 0)
+    assert "unit" not in questions.forms(world.id) and questions.forms(world.id)["patients"][0] == "patient"
+    monkeypatch.undo()
+
+    declared = questions.from_form(world.id, {"shape": "share", "column": offered["types"][0]["name"], "a": "Macrophage",
+                                              "way": "different", "by": "arm", "replicate": "patient", "group": "responder"})
+    assert declared["expect"] == "different" and declared["group"] is None and declared["between"] == BETWEEN
+    q = questions.record(world.id, "question", text="Do macrophages differ between the arms?")["question"]
+    h = questions.record(world.id, "hypothesis", question=q, text="Macrophages differ between the arms", role="main",
+                         test=declared)["hypothesis"]
+    questions.test(world.id, h, by={"kind": "person", "role": "result"})
+    row, = _ledger(world)["questions"][0]["hypotheses"]
+    assert row["expects"] == "Macrophage: different between arm groups, either way, by cell composition", row["expects"]
+    assert row["status"] in ("supported", "unsettled", "too_few"), "no direction was supposed, so none can be against it"
+    # Two cell types between groups, either way: the groups stay, though the analysis also tests against chance by itself.
+    pair = questions.from_form(world.id, {"shape": "neighbors_between", "column": offered["types"][0]["name"], "a": "B cell",
+                                          "b": "CD4 T cell", "way": "different", "by": "arm", "replicate": "patient"})
+    kept = questions._declared(world.id, pair)  # noqa: SLF001
+    assert kept["between"] == BETWEEN and kept["group"] is None

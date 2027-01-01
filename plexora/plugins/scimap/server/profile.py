@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 
 log = logging.getLogger(__name__)
@@ -73,6 +74,38 @@ def of(notebook_id) -> dict | None:
     except Exception:  # noqa: BLE001 -- the notebook works without its profile
         log.warning("the profile of %s was not read", notebook_id, exc_info=True)
         return None
+
+
+def told_then(notebook_id):
+    """`f(text, at)`: why an answer given at `at` no longer holds, or None: it names what the study was taken to be then
+    (by that name or another of the same tissue, "CRC"), and somebody has said since that it is something else."""
+    from plexora.intelligence.profile import _graph
+    from plexora.intelligence.profile import store as profiles
+
+    held = _store(notebook_id)
+    try:
+        was, now = (profiles.earlier(held), profiles.current(held) or {}) if held is not None else ([], {})
+    except Exception:  # noqa: BLE001 -- the answers show without it
+        log.warning("what the study was before was not read", exc_info=True)
+        was = []
+    graph = _markers() if was else None
+
+    def listed(value):
+        return [str(v) for v in (value if isinstance(value, (list, tuple)) else [value]) if v]
+
+    def why(text, at):
+        for w in was:
+            value = (now.get(w["field"]) or {}).get("value")
+            gone = [v for v in listed(w["value"]) if v.casefold() not in {x.casefold() for x in listed(value)}]
+            if (at or 0) >= w["until"] or not gone:
+                continue
+            said = {c for c, _ in _graph.contexts_in(graph, text)}
+            for v in gone:
+                if re.search(rf"(?<!\w){re.escape(v)}(?!\w)", text, re.I) or _graph.context_of(graph, v) in said:
+                    return f"The study's {w['field']} was {v} then. " + (
+                        f"It is {' and '.join(listed(value))} now." if value else "That was taken back.")
+        return None
+    return why
 
 
 def gaps(notebook_id, profile=None) -> list:
@@ -188,7 +221,7 @@ def _line(profile, name, label) -> dict:
 
 
 def about(notebook_id) -> dict | None:
-    """The card "What this study is": its six lines, and the first thing not known here. None with no record."""
+    """The card "What this study is": its lines (the six fields, and which columns are batches), and the first thing not known here. None with no record."""
     profile = of(notebook_id)
     if not profile:
         return None
@@ -199,7 +232,38 @@ def about(notebook_id) -> dict | None:
         head, _, rest = what.partition(". ")
         gap = {"index": 0, "text": head.rstrip(".") if rest else what.rstrip("."),
                "detail": rest.strip(), "lookup": found[0].get("then") == "lookup"}
-    return {"lines": [_line(profile, name, label) for name, label in NAMES], "gap": gap}
+    lines = []
+    for name, label in NAMES:
+        lines.append(_line(profile, name, label))
+        if name == "design":
+            lines.append(_batches(notebook_id, profile))
+    return {"lines": lines, "gap": gap}
+
+
+def _batches(notebook_id, profile) -> dict:
+    """The card's line for which sample columns are batches: what a person listed (none is an answer), else not said.
+    A column that splits the samples as the compared groups do holds a result at "Too little data" when it is listed
+    here, at "Weak" while nobody said, and not at all once a list was given without it."""
+    from plexora.plugins.scimap.server import designcheck
+
+    said = designcheck.declared(notebook_id).get("batches")
+    held = (profile or {}).get("design") or {}
+    read = (held.get("value") or {}).get("batches") or []
+    text = ", ".join(str(c) for c in said) if said else "None" if said is not None else ""
+    # Nobody said: the columns that read as batches are named as a guess, so "Not said" is not read as "there are none".
+    guess = "Not said. A guess: " + ", ".join(str(c) for c in read) if read else "Not said"
+    return {"field": "design", "key": "batches", "name": "Batches", "text": text or guess, "known": bool(text),
+            "from": "You said" if said is not None else "Columns made by how the samples were processed, not by what they are",
+            "at": held.get("at") if said is not None else None, "said": said is not None,
+            "edit": {"kind": "part", "part": "batches", "value": ", ".join(str(c) for c in (said if said is not None else read)),
+                     "hint": "Columns that are batches, or empty for none"}}
+
+
+def _sample_columns(notebook_id) -> dict:
+    """`{name as typed, folded: the column}` of the sample details."""
+    from plexora.plugins.scimap.server import designcheck, store, tools
+
+    return {str(c).casefold(): c for c in designcheck._columns(tools._sample_rows(store.load(notebook_id)))}  # noqa: SLF001
 
 
 def look_up(notebook_id, index=0) -> dict:
@@ -238,6 +302,14 @@ def correct(notebook_id, name, value, *, why="") -> dict:
     held = _store(notebook_id)
     if held is None:
         raise ValueError("This notebook has no study record yet.")
+    if name == "design" and isinstance(value, dict) and "batches" in value:
+        listed = value["batches"]
+        listed = [listed] if isinstance(listed, str) else list(listed or ())
+        known = _sample_columns(notebook_id)
+        missing = [str(c) for c in listed if str(c).strip().casefold() not in known]
+        if missing:
+            raise ValueError(f"No sample column is called {missing[0]}.")
+        value = {**value, "batches": list(dict.fromkeys(known[str(c).strip().casefold()] for c in listed))}
     profiles.set_field(held, name, value, by="person", why=why)
     return view(notebook_id)
 

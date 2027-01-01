@@ -109,8 +109,8 @@ def note_move(notebook_id, run, move) -> None:
         started = ended - seconds
         index = len((run or {}).get("moves") or ())
         entry = {"id": f"{(run or {}).get('id') or 'run'}:{index}:{int(started)}", "kind": move.get("kind") or "question",
-                 # A move code made (a step, no model) is not the analyst's, and the critic's call is its own.
-                 "role": {"code": "code", "critic": "critic"}.get(move.get("by"), "analyst"),
+                 # A move code made (a step, no model) is not the analyst's.
+                 "role": "code" if move.get("by") == "code" else "analyst",
                  "run": (run or {}).get("id"), "question": move.get("question"),
                  "conversation": (run or {}).get("conversation"), "notebook": notebook_id, "at": started,
                  "seconds": seconds, "credits": move.get("credits"),
@@ -142,7 +142,7 @@ def _last_turn_steps(notebook_id, cid) -> list:
 
 def _origin(chat, cid) -> str | None:
     for event in reversed(chat.store.events(cid, 0)):
-        if event.get("event") == "user_message":
+        if event.get("event") == "anchor":  # the turn's start says who began it; its message does not
             return event.get("origin")
     return None
 
@@ -294,22 +294,42 @@ def shared_for(notebook_id) -> list:
 
 
 def usage(notebook_id, conversation=None) -> dict:
-    """What the study's moves cost, by role and by kind, from the ledger; and what this notebook's conversations
-    cost by role, from their trace (calls the ledger has no move for included, the critic's and the reader's)."""
+    """The study's moves, by role and by kind, from its ledger of moves; and what this notebook was charged, in all
+    and by role, from its ledger of model calls (`totals.credits`, `calls`): every call, the reviewer's, the reader's
+    and the ones no move stands for included."""
     from plexora.intelligence.loop import ledger
     from plexora.intelligence.loop import usage as _usage
 
+    from plexora.plugins.scimap.server import spending
+
+    spending.settle(notebook_id)
     held, _ = _held(notebook_id)
     moves = ledger.moves(held, conversation=conversation) if held is not None else []
     path = _trace(notebook_id)
     calls = _usage.summary(path, conversation=conversation) if path is not None else None
-    return {"totals": ledger.totals(moves), "moves": moves[-MOST_MOVES:], "calls": calls}
+    return {"totals": _as_charged(ledger.totals(moves), calls), "moves": moves[-MOST_MOVES:], "calls": calls}
+
+
+def _as_charged(totals, calls) -> dict:
+    """The moves' totals with the credits and calls the notebook's ledger of model calls holds (spending.py): a move
+    knows its turn's own calls, and the ledger every call the gateway charged, a round of Ideas among them. One number
+    is shown everywhere. Credits by kind of move are left out: no move stands for the calls made outside one."""
+    if not calls:
+        return totals
+    out = {**totals, "credits": round(calls["credits"], 4), "calls": calls["calls"],
+           "by_role": {k: dict(v) for k, v in totals["by_role"].items()},
+           "by_kind": {k: {f: n for f, n in v.items() if f != "credits"} for k, v in totals["by_kind"].items()}}
+    for role in {*out["by_role"], *calls["by_role"]}:
+        paid = calls["by_role"].get(role) or {"credits": 0.0, "calls": 0}
+        into = out["by_role"].setdefault(role, {"moves": 0})
+        into.update(credits=round(paid["credits"], 4), calls=paid["calls"])
+    return out
 
 
 
 #: The roles of the usage page, in order, each with what it does. A role the trace names besides these shows under its
 #: own name, after them.
-ROLES = (("analyst", "Analyst", "Answers and runs the moves"), ("critic", "Critic", "Raises objections to results"),
+ROLES = (("analyst", "Analyst", "Answers and runs the moves"), ("reviewer", "Reviewer", "Reads a conclusion before you do"),
          ("reader", "Reader", "Reads papers"), ("scout", "Scout", "Finds opportunities"),
          ("keep_warm", "Keeping ready", "Holds what was read between calls"),
          ("code", "Code", "Steps run without a model"))
@@ -318,21 +338,30 @@ WEEK = 7 * 86400
 
 
 def spend(notebook_id, *, since=None) -> dict:
-    """The usage page: each role's calls, credits and failed calls this week, and the totals. Calls come from this
+    """The usage page: each role's calls, credits and failed calls this week, and the totals. A call the person stopped
+    is counted as stopped, never as failed. Calls come from this
     notebook's conversations (`loop.usage`); code moves, which call no model, from the study's ledger."""
     from plexora.intelligence import roles as _roles
     from plexora.intelligence.loop import ledger
     from plexora.intelligence.loop import usage as _usage
 
+    from plexora.plugins.scimap.server import spending
+
     start = time.time() - WEEK if since is None else float(since)
     path = _trace(notebook_id)
+    spending.settle(notebook_id)
     rows = _usage.calls(path, start=start) if path is not None and path.exists() else {"model": [], "tools": []}
-    tally = {}
+    tally, waiting, stopped = {}, 0, 0
     for row in rows["model"]:
+        if row.get("problem") == spending.UNSETTLED and row.get("charged_micro") is None:
+            waiting += 1    # a call a stop cut: the gateway charges it later, and its row says so, not 0
+            continue
         into = tally.setdefault(_usage.role_of(row.get("task"), row.get("kind")), {"calls": 0, "credits": 0.0, "failed": 0})
         into["calls"] += 1
         into["credits"] += float(row.get("charged_micro") or 0) / _usage.CREDIT_MICRO
-        if row.get("problem") or row.get("valid") == 0:
+        if row.get("problem") in (spending.STOPPED, spending.UNSETTLED):
+            stopped += 1    # the person pressed Stop: nothing failed
+        elif row.get("problem") or row.get("valid") == 0:
             into["failed"] += 1
     for row in rows["tools"]:
         if row.get("ok") == 0:
@@ -344,7 +373,7 @@ def spend(notebook_id, *, since=None) -> dict:
     if code:
         tally["code"] = {"calls": len(code), "credits": 0.0, "failed": 0}
     known = {key: (word, does) for key, word, does in ROLES}
-    order = [key for key, *_ in ROLES if key in tally or key in ("analyst", "critic", "reader", "scout", "code")]
+    order = [key for key, *_ in ROLES if key in tally or key in ("analyst", "reviewer", "reader", "scout", "code")]
     order += sorted(k for k in tally if k not in known)
     out = []
     for key in order:
@@ -352,14 +381,18 @@ def spend(notebook_id, *, since=None) -> dict:
         word, does = known.get(key, (key.replace("_", " ").capitalize(), ""))
         out.append({"role": key, "word": word, "does": does, "calls": got["calls"],
                     "credits": round(got["credits"], 1), "failed": got["failed"]})
-    return {"rows": out, "credits": round(sum(r["credits"] for r in out), 1), "calls": sum(r["calls"] for r in out),
-            "failed": sum(r["failed"] for r in out), "since": start}
+    total = {"credits": round(sum(r["credits"] for r in out), 1), "calls": sum(r["calls"] for r in out) + waiting,
+             "failed": sum(r["failed"] for r in out)}
+    if waiting:
+        out.append({"role": "stopped", "word": "Stopped, charge not yet known", "does": "The gateway charges a stopped call afterwards",
+                    "calls": waiting, "credits": None, "failed": 0})
+    return {"rows": out, **total, "since": start, **({"stopped": stopped + waiting} if stopped + waiting else {}),
+            **({"charge_not_yet_known": waiting} if waiting else {})}
 
 
 #: Where a lesson came from, by what raised it, else by its kind.
 FROM = {"claim_rejected": "You rejected a hypothesis", "doubt_settled": "You settled a doubt",
         "profile_corrected": "You corrected what the study is",
-        "critic_overturned": "A result did not hold in the check an objection named",
         "step_removed": "You removed a step the assistant added",
         "failed": "It did not work", "uninformative": "It told nothing", "misleading": "It misled",
         "not_measurable": "It could not be measured", "corrected": "You corrected it"}
@@ -378,11 +411,16 @@ def listing(notebook_id) -> list:
     from plexora.intelligence.lessons import Pool
     from plexora.intelligence.record import lookagain
 
-    from plexora.plugins.scimap.server import research
+    from plexora.plugins.scimap.server import notes, research
 
     harvest(notebook_id)
     held, study_id = _held(notebook_id)
     shared = pool()
+    # What the person told the assistant to keep: here so they can see how far each note reaches, and change it.
+    told = [{"id": n["id"], "text": n["text"], "from": "You told the assistant", "at": research._at(n.get("created_at")),  # noqa: SLF001
+             "scope": SCOPE_WORDS[reach], "can_widen": reach == "study", "look_again": None}
+            for reach, held_notes in (("study", notes.about_data(notebook_id)), ("everywhere", notes.people()))
+            for n in held_notes]
     entries = shared._read()  # noqa: SLF001 -- the page needs the entries' own studies and promotions
     out, matched = [], set()
     for node in (held.nodes("lesson") if held is not None else []):
@@ -403,13 +441,17 @@ def listing(notebook_id) -> list:
         out.append({"id": row["id"], "text": row["text"], "from": f"Kept in {n} studies" if n > 1 else "From another study",
                     "at": None, "scope": SCOPE_WORDS.get(row["props"].get("scope"), SCOPE_WORDS["data_kind"]),
                     "can_widen": False, "look_again": None})
-    return out
+    return told + out
 
 
 def widen(notebook_id, lesson_id, scope="data_kind") -> dict:
     """A person says one of this study's lessons holds beyond it: it is observed across studies first if it was not."""
     from plexora.plugins.scimap.server.adapter import RunError
 
+    if lesson_id.startswith("mem_"):
+        from plexora.plugins.scimap.server import notes
+
+        return notes.widen(notebook_id, lesson_id)
     held, study_id = _held(notebook_id)
     shared = pool()
     entry = _entry_of(shared._read(), lesson_id)  # noqa: SLF001
@@ -424,6 +466,10 @@ def widen(notebook_id, lesson_id, scope="data_kind") -> dict:
 
 def drop(notebook_id, lesson_id) -> bool:
     """A person takes a lesson away: from this study's record and from across studies."""
+    if lesson_id.startswith("mem_"):
+        from plexora.plugins.scimap.server import notes
+
+        return bool(notes._forget(notebook_id, lesson_id))  # noqa: SLF001
     held, _ = _held(notebook_id)
     shared = pool()
     entry = _entry_of(shared._read(), lesson_id)  # noqa: SLF001

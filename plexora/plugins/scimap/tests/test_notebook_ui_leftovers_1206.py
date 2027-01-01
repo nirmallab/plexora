@@ -130,7 +130,7 @@ def test_sample_details_footer_follows_the_sheet_being_typed():
 
 def test_a_subtitle_with_no_room_for_a_meaningful_part_is_hidden():
     cells = _js("scimapCells.js")
-    assert "const SUB_MIN = 80;" in cells and "cramp.observe(sub)" in cells
+    assert "!fitSub(el, e.contentRect.width)" in cells and "cramp.observe(sub)" in cells
     assert 'classList.toggle("is-cramped"' in cells
     # The title's tooltip keeps the full text, and the result's name.
     assert 'const told = [opts.sub, named]' in cells and 'parts[2].setAttribute("data-tooltip", told)' in cells

@@ -6,7 +6,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from plexora.plugins.scimap.server import agentsteps, headlines, labelbasis, notebooks, panelcheck, regions, results, samples, store, tools, workflow
+from plexora.plugins.scimap.server import agentsteps, cellsets, headlines, labelbasis, notebooks, panelcheck, regions, results, samples, store, tools, workflow
 from plexora.plugins.scimap.tests.test_assistant import World, made, world  # noqa: F401
 from plexora.plugins.scimap.tests.test_handson import _composition, _done, _images, hands  # noqa: F401
 
@@ -407,7 +407,8 @@ def test_a_quality_check_says_which_stains_look_wrong(tmp_path):
     said = results.stain_check(path, {"artifacts": {"column": "q_panel"}})
     assert [r[0] for r in said["table"]["rows"]] == ["CD20", "CK", "CD3"], "what looks wrong comes first"
     assert said["table"]["rows"][1][-1] == "b: the typical cell is 6.5 times the other images'"
-    assert said["notes"][0] == "Stained unlike the other images: CK in b (6.5 times as bright)." and "CD20 hardly rises" in said["notes"][1]
+    assert said["notes"][0] == "Stained unlike the other images: CK in b (6.5 times as bright)."
+    assert said["notes"][1] == "Bright cells under 1.5 times the dim ones: CD20 in 3 of 3 images.", "the numbers, no reading of them"
     assert results.stain_check(path, {}) is None and results.stain_check(path, {"artifacts": {"column": "none"}}) is None
 
 
@@ -581,8 +582,11 @@ def test_the_cells_of_any_group_are_drawn_from_a_few_images(monkeypatch, tmp_pat
     monkeypatch.setattr(registry, "invoke", lambda session, name, arguments=None, **kw: asked.append(arguments) or {
         "ok": True, "result": {"_images": [tile.getvalue()]}} if name == "gallery" else real(session, name, arguments, **kw))
     kind = next(c for c in work["columns"] if "type" in c["name"].lower())["categories"][0]
-    made = _done(hands("scimap_show_cells", group=str(kind).upper(), n=12))
-    assert made["group"] == str(kind) and len(asked) == 3 and all(a["n"] == 4 and a["channels"][1] == "DNA" for a in asked)
+    made = _done(hands("scimap_show_cells", group=str(kind).upper(), n=12, markers=work["markers"][:2]))
+    # Each image once for each marker, the same cells: two markers over each other mix into a color that is neither.
+    assert made["group"] == str(kind) and len(asked) == 6 and all(a["n"] == 4 and a["channels"][1] == "DNA" for a in asked)
+    assert all(len(a["channels"]) == 2 for a in asked) and asked[0]["cell_ids"] == asked[1]["cell_ids"]
+    assert asked[0]["channels"][0] != asked[1]["channels"][0] and len(set(made["colors"].values())) == len(made["colors"]) == 3
     assert made["shown_to_person"] and made["file"].endswith(".png")
     marker, before = work["markers"][0], len(asked)
     bright = _done(hands("scimap_show_cells", group=f"brightest {marker} cells", n=12))
@@ -692,7 +696,22 @@ def test_a_marker_is_compared_in_every_cell_type_by_one_test(hands):  # noqa: F8
     assert compared["status"] == "done", compared
     assert "Cell type" in compared["table"]["columns"] and "logged" in compared["table"]["columns"][1]
     assert len(store.load(hands.world.id)["cells"]) == before + 2, "one step and one test, however many types"
+    # Nobody named the reference, which sets the sign of every effect: the reply says which one code took.
+    base = compared["table"]["columns"][1].rpartition(" against ")[2]
+    assert said["reference"].startswith(f"Reference taken as {base} because none was given: every effect is "), said["reference"]
     assert all(h["why"].startswith(f"{marker} in {k}: ") for h, k in zip(said["asked"]["hypotheses"], kinds)), said["asked"]
+
+
+def test_a_reference_that_was_given_wins_and_one_that_was_taken_is_said():
+    from plexora.plugins.scimap.server import acrosstypes
+
+    assert acrosstypes.reference(["control", "treated"], "treated") == ("treated", None)
+    assert acrosstypes.reference(["Läsion", "Gesund"], "Läsion") == ("Läsion", None)
+    assert acrosstypes.reference(["treated", "control"]) == (
+        "control", "Reference taken as control because none was given: every effect is treated against control.")
+    # No name reads as a baseline: the first, or the last, and it is said the same way.
+    assert acrosstypes.reference(["Läsion", "Gesund"])[0] == "Läsion" and acrosstypes.reference(["Läsion", "Gesund"], last=True)[0] == "Gesund"
+    assert all(acrosstypes.reference(["Läsion", "Gesund"], last=last)[1].startswith("Reference taken as ") for last in (False, True))
 
 
 def test_a_judged_question_heads_the_comparison_with_what_was_written_down(hands):  # noqa: F811
@@ -843,17 +862,6 @@ def test_a_function_takes_its_distances_in_microns():
         functionstep._coerce(edge, "100 µm", None)
 
 
-def test_a_script_reasoned_once_is_not_asked_again_in_the_same_turn():
-    from plexora.plugins.scimap.server import registry
-
-    wanted = "T cells inside each tumor nest"
-    turn = ("c_test_reason", 1)
-    assert registry.not_considered(wanted, None, turn)
-    assert registry.not_considered(wanted, "expression pools the images", turn) is None
-    assert registry.not_considered(wanted, None, turn) is None
-    assert registry.not_considered(wanted, None, ("c_test_reason", 2))
-
-
 _HALVES = ("x = cells['x']; image = cells['image']\n"
            "mid = (x.groupby(image, observed=True).transform('min') + x.groupby(image, observed=True).transform('max')) / 2\n"
            "adata.obs['tissue_half'] = np.where(x < mid, 'Left', 'Right')")
@@ -871,6 +879,10 @@ def test_two_parts_of_each_image_are_compared_inside_the_image(hands):  # noqa: 
                                    {"text": "It is more common on the right.", "row": [kind], "expect": "more", "group": "Right"}]))
     assert said["status"] == "done" and said["tool"] == "composition" and "comparison" not in said, said
     assert "p" in said["table"]["columns"] and "Times Right" in said["table"]["columns"], said["table"]
+    assert said["reference"] == "Reference taken as Right because none was given: every effect is Left against Right.", said.get("reference")
+    given = agentsteps._parts_compared(hands.world.id, "compare", {"against": "Left"}, {"by": "tissue_half"})  # noqa: SLF001
+    assert given[1]["against"] == "Left" and given[3] is None, "the one the call names wins, and nothing is said of it"
+    assert agentsteps._parts_compared(hands.world.id, "compare", {}, {"by": "tissue_half", "reference": "Left"})[1]["against"] == "Left"  # noqa: SLF001
     held = {h["text"]: h for q in questions.ledger(hands.world.id)["questions"] for h in q["hypotheses"]}
     assert {h["status"] for h in held.values()} <= {"supported", "against", "unsettled", "too_few"}, held
     assert not {"failed", "untested"} & {h["status"] for h in held.values()}
@@ -1109,7 +1121,6 @@ def test_two_measures_of_each_sample_are_held_together_in_one_call(hands, monkey
         found = cellsets._amount(hands.world.id, document, work, phenostep.Names(work), asked, None)
         assert found["number"] and (column is None or found["column"] == column), found
     assert cellsets._amount(hands.world.id, document, work, phenostep.Names(work), "arm", None) is None
-    assert "share of T cell" in registry.not_considered("Correlate Treg density with macrophage density across patients", None)
     if install.has_function(bynumber.FUNCTION):
         monkeypatch.setattr(bynumber, "AN_AMOUNT", 2)    # few images here
         said = _done(hands("scimap_analyze", tool="composition", between={"by": f"share of {kinds[0]}"}))
@@ -1171,16 +1182,8 @@ def test_an_outline_that_drew_nothing_hides_no_region():
         cellsets._in_or_out({"columns": [empty]}, "inside nest", None)  # noqa: SLF001
 
 
-def test_a_script_for_what_words_say_is_answered_once():
-    from plexora.plugins.scimap.server import registry
-
-    why = "No notebook column marks macrophages near vs far from epithelium; expression needs one to compare."
-    first = registry.not_considered("Macrophages near epithelium", why, ("talk", 7))
-    assert "within 25 µm of" in first and registry.not_considered("Macrophages near epithelium", why, ("talk", 7)) is None
-
-
 def test_settings_beside_params_are_among_them(hands):  # noqa: F811
-    said = _done(hands("scimap_analyze", tool="python", packages=[], why_script="composition", params={"code": "print(1)"}))
+    said = _done(hands("scimap_analyze", tool="python", packages=[], params={"code": "print(1)"}))
     assert said["status"] == "done"
 
 
@@ -1522,7 +1525,7 @@ def test_groups_made_on_a_subset_are_read_among_all_the_cells(finer):
     # Nothing asked of the other cells: the subset is enough.
     alone = _done(hands("scimap_analyze", tool="expression", params={"source": "kinds", "markers": [marker]}))
     assert "cells_named" not in alone, alone
-    ran = _done(hands("scimap_analyze", tool="python", why_script="to read both", params={
+    ran = _done(hands("scimap_analyze", tool="python", params={
         "code": 'print(len(subsets["Macrophage"]["kinds"].dropna()), len(subsets["All cells"]) > len(cells))'}))
     assert ran["printed"].split()[1] == "True" and int(ran["printed"].split()[0]) > 0
     agentsteps._start_on(nb, notebooks.MAIN)    # the notebook is shared: the next test starts on every cell
@@ -1574,12 +1577,14 @@ def test_a_comparison_takes_the_number_it_names(finer):
     assert ran["tool"] == "compare" and ran["params"]["measure"] == "B cell, % of T cell", (ran["params"], said.get("comparison"))
 
 
-def test_a_question_about_patients_is_not_read_off_a_table(finer):
+@pytest.mark.parametrize("asked", ["Do patients with more macrophages have fewer T cells?", "Hay más macrófagos?"])
+def test_a_step_says_whether_it_tested_between_samples_whatever_was_asked(finer, asked):
+    """A fact of the step, not a reading of the question's words: which words mean "patients" is not code's to know."""
     hands, _column = finer  # noqa: F811
-    asked = "Do patients with more macrophages have fewer T cells?"
-    assert "between" in _done(hands("scimap_analyze", tool="composition", question=asked))["not_tested"]
+    alone = _done(hands("scimap_analyze", tool="composition", question=asked))
+    assert alone["tested_between_samples"] is False and "not_tested" not in alone
     told = _done(hands("scimap_analyze", tool="composition", question=asked, between={"by": "share of Macrophage"}))
-    assert "not_tested" not in told
+    assert told["comparison"]["tested_between_samples"] is True and "not_tested" not in told
 
 
 def test_an_action_said_as_a_yes(finer):
@@ -1701,12 +1706,24 @@ def test_large_and_small_regions_are_two_places_of_an_image(finer):
     said = _done(hands("scimap_analyze", tool="composition", only={"inside large follicles": True}))
     assert said["only"] == "Size of Follicle: Large Follicle", said["only"]
     assert said["cells_named"][0]["column"] == "Size of Follicle"
+    # "Large" is a definition nobody chose: it is said when the column is made and again whenever the word is used.
+    assert said["cells_named"][0]["rule"] == cellsets._SIZE_RULE and "more cells than the middle region" in cellsets._SIZE_RULE  # noqa: SLF001
+    again = _done(hands("scimap_analyze", tool="composition", only={"inside small follicles": True}))
+    assert {"column": "Size of Follicle", "rule": cellsets._SIZE_RULE} in again["cells_named"], again["cells_named"]  # noqa: SLF001
     sizes = _done(hands("scimap_analyze", tool="composition", params={"split_by": "size of Follicle"}))
     assert not any("nan" in c for c in sizes["table"]["columns"]) and sum("Follicle" in c for c in sizes["table"]["columns"]) == 3, sizes["table"]
     if tools.install_has("tl.compareGroups", "includeSamples"):
         both = _done(hands("scimap_analyze", tool="compare", params={"measure": "share of T cell", "by": "inside large Follicle"}))
         assert "Large Follicle vs Small Follicle" in both["result"] and "itself" in both["over"], both["result"]
         assert len([c for c in store.load(nb)["cells"] if (c.get("params") or {}).get("title", "").startswith("Large and small")]) == 1
+
+
+def test_a_hypothesis_sentence_is_never_read_for_cell_sets_or_reworded():
+    """Only the fields that name cells (`row`, `than`) are read; what the model supposes, in its own words, stays its own."""
+    text = "inside large Tumor nest"
+    given = {"hypotheses": [{"text": text, "row": ["T cell", text], "expect": "less"}]}
+    assert cellsets._texts(given).count(text) == 1  # noqa: SLF001
+    assert cellsets._reworded(given, {text: "Large Tumor nest"})["hypotheses"] == [{"text": text, "row": ["T cell", "Large Tumor nest"], "expect": "less"}]  # noqa: SLF001
 
 
 def test_a_measure_is_named_without_the_place_and_a_hypothesis_may_hold_the_groups():
@@ -1790,7 +1807,7 @@ def test_a_number_in_a_place_asked_as_a_comparison_is_one(finer):
 def test_one_test_is_not_counted_and_a_number_per_image_is_called_that(tmp_path, monkeypatch):
     from plexora.plugins.scimap.server import functionstep, pystep, reading
 
-    assert headlines.some_pass(1, 1) == " It passes a p below 0.05." and headlines.some_pass(3, 7, "pairs") == " 3 of 7 pairs pass an adjusted p below 0.05."
+    assert headlines.some_pass(1, 1) == " Its p is below 0.05." and headlines.some_pass(3, 7, "pairs") == " 3 of 7 pairs pass an adjusted p below 0.05."
     assert reading._passes(0, 1) == "It does not pass" and reading._passes(2, 4) == "2 of 4 pass an adjusted p below 0.05."
     columns = {"score": np.repeat([0.5, 1.25, 2.0], 4), "imageid": np.repeat(["a", "b", "c"], 4), "size": np.arange(12.0)}
     monkeypatch.setattr(results, "obs_column", lambda _path, name: columns[name])

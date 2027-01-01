@@ -123,6 +123,18 @@ def test_long_rows_are_whole_and_the_axis_takes_two_lines():
     assert data[0]["marker"]["color"] == [comparefigs.QUIET, "#b82531"]
 
 
+def test_the_axis_calls_the_interval_by_the_coverage_it_reached():
+    """5 against 6 samples reach 97%: the step said "97% interval" over an axis titled "(95% CI)" (live test, 2027-01-01)."""
+    compare = {"ends": None, "baseline": None, "level": 97}
+    assert comparefigs.effect_axis("Shift, Hodges-Lehmann (95% CI)", compare) == "Difference (97% CI)"
+    assert comparefigs.effect_axis("Difference (95% CI)", {**compare, "level": 95}) == "Difference (95% CI)"
+    assert comparefigs.effect_axis("Difference (95% CI)", {**compare, "level": 0}) == "Difference (CI)", "rows that differ"
+    assert comparefigs.interval_words("95% CI: %{customdata[2]}", compare) == "97% CI: %{customdata[2]}"
+    fig = {"data": [{"error_x": {"array": [float("nan")]}}], "layout": {"xaxis": {"title": {"text": "Difference (90% CI)"}}}}
+    figures._drawn_interval(fig)
+    assert fig["layout"]["xaxis"]["title"]["text"] == "Difference", "no interval drawn, none named"
+
+
 def test_three_groups_name_no_direction():
     said = comparefigs.effect_axis("Log2 share ratio (95% CI)", {"ends": None})
     assert said == "Log2 share ratio (95% CI)"
@@ -181,7 +193,8 @@ def test_one_test_of_every_group_says_so(staged, monkeypatch):
     forest = views.spec("compare", views.find("compare", "forest", c), c, {})
     assert forest["title"].endswith(": the group furthest from Adenoma")
     layout = figures.draw("compare", eff, staged, work, "forest", {})["figure"]["layout"]
-    assert layout["xaxis"]["title"]["text"] == "Log2 share ratio, against Adenoma (95% CI)"
+    # The interval this test reaches with these samples covers 96%: the axis says what the headline says.
+    assert "96% interval" in said and layout["xaxis"]["title"]["text"] == "Log2 share ratio, against Adenoma (96% CI)"
     keys = [k["key"] for k in body["table"]["columns"]]
     named = {r[0]: dict(zip(keys, r))["group"] for r in body["table"]["rows"]}
     for value, text in zip(layout["yaxis"]["tickvals"], layout["yaxis"]["ticktext"]):

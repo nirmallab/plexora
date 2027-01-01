@@ -9146,8 +9146,15 @@ as a person's.
   resumes it only if the `pick_up` job is on. With `keep_going` off and the
   page gone 90 s, a run pauses, ended `"page_closed"`. A move is not started
   when what is left of the budget is below the median cost of the run's moves
-  (`move_cost`), because a move limits new analyses, not one turn's cost. A
-  job's run (`job=...`) never writes the objective.
+  (`move_cost`), or below what a look and an answer can cost (`_least`).
+  Within a turn `Turn.within` counts each call before it is made
+  (`server/spending.py`: a conversation the provider let go of is paid for
+  from its first word) and stops before the budget, telling the model when a
+  call is the last one paid for. A job's run (`job=...`) never writes the
+  objective, works in a conversation of its own, and its turns are `alone`: a
+  call that needs a yes is turned away (`needs_person`). A person's message
+  or run ends it (`give_way`, ended `"gave_way"`); a stop is `"by_person"`; a
+  restart ends it `"closed"`.
 - `plexora/intelligence/`: the engine, host-free (the notebook is its host).
   `agenda/`: `moves.py` (the open moves in tiers, `pick` the next, `settled`),
   `stop.py` (the stop rules, `fingerprint`), `first_look.py` (`recipe`: the
@@ -9193,8 +9200,12 @@ as a person's.
   the asking conversation and calls `runs.after_task`. The assistant's tool is
   `scimap.task.ask` (`scimap_ask_person`), in `assistant.OWN`.
 - `server/jobs.py`: background jobs, each a switch, on by default, kept per
-  study in `jobs.json` (month limit, default 100 credits; hours any|nights;
-  ledger; `away_from`; `tried`; `move_cost`). Available: `keep_going`,
+  study in `jobs.json` (hours any|nights; ledger; `away_from`; `tried`;
+  `move_cost`). `ON_AT_FIRST` and `ideas.AUTO_AT_FIRST` are the defaults. The
+  month's limit (100 credits) and spending are one for all studies
+  (`studies/purse.json`, `charge`). `open_questions` does not start where the
+  notebook asks before each step, nor when one move can cost more than what
+  is left or `JOB_MOST`. Available: `keep_going`,
   `pick_up`, `rerun`, `open_questions`, `papers`; `files`, `rerate`,
   `lessons`, `public` are listed as not available, with why. A job never does
   what needs a yes; that waits in For you. `tick` skips a notebook whose page

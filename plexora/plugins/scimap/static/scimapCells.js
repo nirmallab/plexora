@@ -87,23 +87,32 @@ window.ScimapCells = (function () {
 
     // -- the head ------------------------------------------------------------
 
-    /** Under this width a cut settings summary says nothing ("Ch…", "4 pr…"): it is hidden, and the
-     *  title's tooltip still holds it. A summary that fits whole stays. */
-    const SUB_MIN = 80;
-    // The result-name chip likewise: "int…" names nothing; its tooltip holds the name.
+    // A result-name chip narrower than this is hidden: "int…" names nothing; its tooltip holds the name.
     const CHIP_MIN = 56;
     const cramp = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => entries.forEach((e) => {
         const el = e.target;
         if (!el.isConnected) { cramp.unobserve(el); return; }
         const chip = el.classList.contains("sm-code-chip");
-        el.classList.toggle("is-cramped", subCramped(e.contentRect.width, el.scrollWidth, chip ? CHIP_MIN : SUB_MIN));
+        el.classList.toggle("is-cramped", chip ? subCramped(e.contentRect.width, el.scrollWidth, CHIP_MIN) : !fitSub(el, e.contentRect.width));
         // A cut name says itself in full on hover.
         if (chip) el.toggleAttribute("data-tooltip", el.scrollWidth > el.clientWidth + 1);
         if (chip && el.hasAttribute("data-tooltip")) el.setAttribute("data-tooltip", el.textContent);
     })) : null;
 
     function subCramped(width, needed, min) {
-        return width < (min || SUB_MIN) && needed > Math.ceil(width) + 1;
+        return width < min && needed > Math.ceil(width) + 1;
+    }
+
+    /** The settings in short, as many whole ones as there is room for: "From phenotype · Median", never "Within 40 p…".
+     *  The title's tooltip has them all. False where not one fits. */
+    function fitSub(el, width) {
+        if (!el.dataset.full) el.dataset.full = el.textContent;
+        const parts = el.dataset.full.split(" · ");
+        for (let k = parts.length; k; k -= 1) {
+            el.textContent = parts.slice(0, k).join(" · ");
+            if (el.scrollWidth <= Math.ceil(width) + 1) return true;
+        }
+        return false;
     }
 
     /** A code chip in the head: hidden where only a stub of it would show. */
@@ -746,7 +755,7 @@ window.ScimapCells = (function () {
         // Several columns (Survival's Adjusted for), the ones the server offers.
         if (field.kind === "columns") {
             // Never one the step already reads as something else: the follow-up time, the event, the patient.
-            const taken = ["time", "event", "replicate"].map((n) => values[n] || (cell.choice_defaults || {})[n]);
+            const taken = ["time", "event", "replicate", "by", "patient"].map((n) => values[n] || (cell.choice_defaults || {})[n]);
             return ((cell.choices || {})[field.name] || []).map(String).filter((c) => !taken.includes(c));
         }
         if (field.of === "@markers") {
@@ -2082,9 +2091,14 @@ window.ScimapCells = (function () {
                 ? Object.fromEntries(rows.map((r) => [String(r.id), r.stability ? { call: r.stability } : null])) : null;
             hooks.related = (args) => window.ScimapRelated.render(Object.assign({ cell, ctx, colorOf, nameOf, stable }, args));
         }
+        // What a script printed is its result where it left no table, and stands under the table where it left one.
+        const printed = typeof body.printed === "string" && body.printed.trim()
+            ? () => h("pre.sm-details.sm-printed", { "aria-label": "Printed by the script", tabindex: "0" }, body.printed) : null;
         if (tool === "composition") hooks.table = () => compositionTable(cell, ctx, body);
         else if (body.table) hooks.table = () => plainTable(cell, ctx, body.table);
+        else if (printed) hooks.table = printed;
         const out = [window.ScimapViews.grid(cell, ctx, run, figs, hooks)];
+        if (printed && body.table) out.push(printed());
         if (tool === "neighborhoods" && body.niches && (body.niches.rows || []).length) out.push(nicheTable(cell, ctx, body.niches));
         if (tool === "cluster" && (body.names || []).length) out.push(namesTable(cell, ctx, body));
         if (body.mapping && body.groups) out.push(mappingTable(cell, ctx, body));
@@ -2786,6 +2800,10 @@ window.ScimapCells = (function () {
             // Retry, Settings and "Nothing was written" are the step's footer's (`failedBar`) when it holds Retry;
             // the block keeps the refusal and its own way forward, never a second primary.
             const inBar = retryInBar(cell, ctx);
+            // What a script printed before it failed, in the block printed output has (`sm-printed`), under the error.
+            const printed = cell.tool === "python" && err.detail && typeof err.detail.printed === "string" && err.detail.printed.trim()
+                ? h("div.sm-printed-before", null, h("div.sm-printed-label", null, "Printed before the error"),
+                    h("pre.sm-details.sm-printed", { "aria-label": "Printed before the error", tabindex: "0" }, err.detail.printed)) : null;
             return h("div.sm-failure.has-err", null, window.ScimapError.node(shown, {
                 // A study-size refusal: running again changes nothing, so its way forward leads.
                 ws: ctx.ws, where: "step", retry: err.code === "too_few_samples" || inBar ? null : () => ctx.run(cell.id),
@@ -2794,7 +2812,7 @@ window.ScimapCells = (function () {
                 extra: (inBar ? [] : [sharesInstead(cell, ctx, err), failSettings(cell, ctx)]).concat([button("Dismiss", { class: "sm-btn-sm",
                     onclick: () => ctx.op({ op: "dismiss_failure", id: cell.id }) })]).filter(Boolean),
                 note: inBar ? null : failNote(cell),
-            }));
+            }), printed);
         }
         const title = {
             license_required: "SCIMAP Pro's license does not allow this run.",

@@ -1,11 +1,11 @@
 """What to try next: hypotheses the notebook's findings suggest and nobody has tested yet (the Ideas page).
 
 An idea is never a result. It names the finding it comes from, the papers behind it when there are any, and how
-it could be tested here, or what is missing to test it. Three layers, each on top of the one before:
+it could be tested here, or what is missing to test it. Only a model words an idea: code never states a hypothesis.
+Three layers, each on top of the one before:
 
-- **from the steps, free** (`rules`): what a finding of a known shape usually leads to (two cell types that keep
-  apart may sit in different areas), and the analyses the notebook's own graph puts next (`more`). No model, no
-  network: a person working by hand gets these.
+- **from the steps, free** (`more`): the analyses the notebook's own graph puts next and that have not run, each
+  after the step it follows. A fact, not a hypothesis. No model, no network: a person working by hand gets these.
 - **from papers, free** (`_search`): SCIMAP Pro's literature search (`plexora.intelligence.lookups`, OpenAlex), asked
   in biology words only. What leaves the computer is the query, never data; every source it returns is kept in the
   notebook's own `sources.jsonl`.
@@ -14,15 +14,17 @@ it could be tested here, or what is missing to test it. Three layers, each on to
   from the findings and those notes (`chat.ideas`). Three calls, no tool loop, no conversation history: the
   findings travel as a digest of a few hundred tokens (`story.digest`).
 
-Nothing a model writes is taken as it comes: a figure the findings do not hold drops its sentence, a source no
-search returned or a quote its text does not hold drops the citation, a tool this notebook cannot run drops the
-test. It runs once per state of the findings (`key`), after an assistant's turn or when the person asks.
+What a model writes is held to what can be checked: a figure the findings do not hold is named beside the summary
+(its sentence stays), a source no search returned or a quote its text does not hold drops the citation, a tool this
+notebook cannot run drops the test. No sentence is dropped for a word in it. It runs when the person asks, and by
+itself after an assistant's turn only when there is something new to read (`why_not`): a tested result it has not read,
+never the same findings twice (`key`), never after a turn that was stopped or added no step.
 
 **An idea leads on, never round.** Thinking reads findings and writes ideas; nothing it writes is read back as a
 finding. So that the page cannot send anyone in circles:
 
-- an idea is never tested by the analysis that produced the finding it comes from (`kept_ideas`, `rules`), and an
-  analysis the notebook already ran is not offered again;
+- an idea is never tested by the analysis that produced the finding it comes from (`kept_ideas`), and an
+  analysis the notebook already ran is not offered again (`more`);
 - an idea that says what a finding, a hypothesis or an earlier idea already says is dropped, reworded or not
   (`alike`); every idea a person acted on is remembered with its words (`past`), hidden ones included;
 - an idea with neither a test nor a named need is dropped: it leads nowhere;
@@ -51,31 +53,21 @@ TASK_READ, TASK_WRITE = "chat.reading", "chat.ideas"
 MAX_QUERIES, PER_QUERY, MAX_READ, MAX_KEPT, MAX_IDEAS, MAX_PAPERS = 4, 6, 18, 6, 5, 6
 #: A samples column with more values than this names patients or images, not groups.
 MAX_GROUPS = 6
-#: Ideas from the steps shown beside written ones, and open ideas shown in all: a short list leads, a long one
-#: sends people wandering.
-STEP_IDEAS, OPEN_IDEAS = 2, 4
-#: Pairs of cell types the steps' own ideas are about: the ones that carry furthest.
-RULE_PAIRS = 2
 #: A search query's words, at most.
 MAX_WORDS = 12
-#: And from this many of its differences between sample groups.
-RULE_GROUPS = 2
-#: Rule ideas that open one analysis, at most.
-PER_TOOL = 2
 #: Earlier ideas a model is told not to repeat, and those remembered in all.
 PAST_TOLD, PAST_KEPT = 30, 300
 #: Characters of an abstract a screening call reads.
 ABSTRACT = 700
-KINDS = ("mechanism", "alternative", "confounder", "prediction", "follow")
+KINDS = ("mechanism", "alternative", "confounder", "prediction")
 KIND_WORDS = {"mechanism": "Could explain it", "alternative": "Another explanation", "confounder": "Could be an artifact",
-              "prediction": "If so, then", "follow": "Follows from it"}
+              "prediction": "If so, then"}
 STAGES = {"searching": "Looking for papers", "reading": "Reading the papers", "writing": "Writing the ideas"}
 #: Two sentences say the same when this share of their content words is shared (`alike`).
 ALIKE = 0.6
 _FILLER = frozenset("a an the of in on at to and or not is are was were be been do does did than then that this these "
                     "those it its with by from for as more less most some only also so too each their there here "
                     "cells cell tissue".split())
-_NOVELTY = re.compile(r"\b(novel|first (to|time|report|evidence)|never been|previously unknown|unprecedented)\b", re.I)
 _QUERY_WORD = re.compile(r"^[A-Za-z][A-Za-z0-9+/\-]*$")
 #: What a literature index returns that is not a paper to read: data deposits, post-publication notes, theses.
 _NOT_A_PAPER = re.compile(r"faculty opinions|figshare|zenodo|dryad|theses|protocols\.io|research ?square", re.I)
@@ -84,7 +76,7 @@ _NOT_A_TITLE = re.compile(r"^(data for|faculty opinions|supplement|correction|er
 _NOT_A_NAME = re.compile(r"^(cluster|group|neighbou?rhood|domain|region|roi|niche|community)\b", re.I)
 
 QUERY_SYSTEM = (
-    "You help a biologist find papers that bear on what an analysis of tissue images found. Write search queries "
+    "You help a biologist find papers that bear on what an analysis of single-cell tissue data found. Write search queries "
     "for a literature index.\n"
     "- Each query is four to eight plain biology words: cell types, the tissue or disease, a process. No numbers, "
     "sample names or file names: a query leaves the person's computer.\n"
@@ -112,18 +104,18 @@ READ_SCHEMA = {"type": "object", "properties": {"kept": {"type": "array", "maxIt
     "required": ["source", "finding", "says", "quote"]}}}, "required": ["kept"]}
 
 WRITE_SYSTEM = (
-    "You are a scientist reading a colleague's analysis of tissue images: what it found (F1, F2, each marked "
+    "You are a scientist reading a colleague's analysis of single-cell tissue data: what it found (F1, F2, each marked "
     "tested, trend or described), what was asked, notes from papers (each with a source id), and the analyses "
     "that can be run on this data.\n"
     "Write two things, in plain words a biologist reads easily, with no jargon the findings do not use.\n"
     "`summary`: 45 words at most, two or three sentences, on what the findings say about the tissue, the most "
     "important first: what the cells do and where they sit, as you would tell a colleague. Words before figures "
     "(\"about twice as often\", \"in every image\"): one figure in the whole summary at most, and only one the "
-    "findings give. No cell counts, no list of every finding. Say once, at the end, when these are trends in too "
-    "few samples to test. Say nothing the findings do not show.\n"
+    "findings give. No cell counts, no list of every finding. Claim no more than a finding's mark, or a "
+    "hypothesis's word, allows. Say nothing the findings do not show.\n"
     "`ideas`: three to five hypotheses worth testing next, the most useful first. An idea does not restate a "
-    "finding. It is what could explain one, what else could give the same pattern (an artifact of staining, "
-    "gating or tissue layout counts), or what it predicts elsewhere in this data. The person uses this list to "
+    "finding. It is what could explain one, what else could give the same pattern (a technical artifact "
+    "counts), or what it predicts elsewhere in this data. The person uses this list to "
     "decide what to do next, so prefer ideas this data can test. For each:\n"
     "- `text`: one sentence that could turn out wrong, 22 words at most. Never call anything novel or a first.\n"
     "- `question`: the same as a question, 14 words at most.\n"
@@ -133,8 +125,8 @@ WRITE_SYSTEM = (
     "- `sources`: the ids of the paper notes behind it; empty when it is your own reasoning.\n"
     "- `tool`: the id of the one analysis from CAN RUN HERE that would test it, or empty when none can.\n"
     "- `shows`: one short sentence on the result that would support it; empty with no tool.\n"
-    "- `a`, `b`, `expect`: only when the tool is `interaction`: the two cell types exactly as written under CELL "
-    "TYPES, and whether the idea expects them to be neighbors `more` or `less` than chance. Empty otherwise.\n"
+    "- `a`, `b`, `expect`: only when the idea says two cell types are neighbors more or less than chance: the two "
+    "types exactly as written under CELL TYPES, and `more` or `less`. Empty otherwise.\n"
     "- `needs`: when this data cannot test it, what is missing (a marker, more samples, an experiment), in one "
     "short sentence; empty otherwise.\n"
     "An idea must lead somewhere new. Never test one with the analysis its finding came from. Never propose what a "
@@ -143,7 +135,7 @@ WRITE_SYSTEM = (
     "is context for an idea, never proof of it.\n"
     "Reply with one JSON object matching the schema, nothing else.")
 _IDEA = {"type": "object", "properties": {
-    "text": {"type": "string"}, "question": {"type": "string"}, "kind": {"type": "string", "enum": list(KINDS[:4])},
+    "text": {"type": "string"}, "question": {"type": "string"}, "kind": {"type": "string", "enum": list(KINDS)},
     "why": {"type": "string"}, "findings": {"type": "array", "items": {"type": "string"}},
     "sources": {"type": "array", "items": {"type": "string"}}, "tool": {"type": "string"},
     "shows": {"type": "string"}, "a": {"type": "string"}, "b": {"type": "string"},
@@ -158,9 +150,13 @@ WRITE_SCHEMA = {"type": "object", "properties": {
 # -- what is kept ----------------------------------------------------------------------------
 
 
+#: Whether ideas are written, and papers read, after an answer before anybody switched that.
+AUTO_AT_FIRST = True
+
+
 def _empty() -> dict:
     return {"ideas": [], "sources": {}, "papers": [], "queries": [], "summary": None, "made": None,
-            "dismissed": [], "started": {}, "past": {}, "auto": True, "problem": None}
+            "dismissed": [], "started": {}, "past": {}, "auto": AUTO_AT_FIRST, "problem": None}
 
 
 def _content(text) -> frozenset:
@@ -240,101 +236,11 @@ def _tools(shown) -> list:
     return out
 
 
-def _made(text, *, question, kind, why, basis, tool=None, shows=None, needs=None, params=None) -> dict:
-    return {"id": idea_id(text), "text": text, "question": question, "kind": kind, "why": why, "basis": basis,
-            "sources": [], "tool": tool, "shows": shows, "params": params or {}, "declared": None, "needs": needs,
-            "by": "steps"}
-
-
-def rules(found, can, ran=(), groups=(), few=None) -> list:
-    """Ideas a finding of a known shape leads to. `can`: the analyses this notebook can run; `ran`: those it
-    already ran, never offered again (their findings speak instead); `groups`: its sample groups
-    (`questions.forms`); `few`: how many samples a test needs.
-
-    Each names another analysis than the one its finding came from. A type that gathers with its own kind leads
-    nowhere new on its own, so it gives no idea."""
-    from plexora.plugins.scimap.server.story import _cap, _cells, leading
-
-    def free(tool):
-        return tool in can and tool not in ran
-
-    out = []
-    for h in leading([h for h in found if h.get("pair") and not h["outdated"]
-                      and h["pair"]["a"] != h["pair"]["b"]], RULE_PAIRS):
-        pair = h["pair"]
-        a, b, more_ = pair["a"], pair["b"], pair["effect"] > 0
-        if a == b:
-            continue
-        A, B = _cap(_cells(a)), _cells(b)  # noqa: N806 -- the two cell types, as a sentence starts and goes on
-        why = f"{h['title']}: {h['detail'][:1].lower()}{h['detail'][1:]}"
-        basis = [h["cell_id"]]
-        if not more_ and free("neighborhoods"):
-            out.append(_made(f"{A} and {B} sit in different areas of the tissue.", kind="follow", why=why,
-                             question=f"Do {_cells(a)} and {B} sit in different areas of the tissue?", basis=basis,
-                             tool="neighborhoods", shows="They would fall in different recurring mixes of cells."))
-        if more_ and free("neighborhoods"):
-            out.append(_made(f"{A} and {B} share one area of the tissue.", kind="follow", why=why,
-                             question=f"Do {_cells(a)} and {B} share an area of the tissue?", basis=basis,
-                             tool="neighborhoods", shows="They would fall in the same recurring mix of cells."))
-        if free("distance"):
-            out.append(_made(f"{A} sit right beside {B}, closer than to other cells." if more_
-                             else f"{A} stay far from {B}, not only out of touch.", kind="follow", why=why,
-                             question=f"How far are {_cells(a)} from the nearest {b}?", basis=basis, tool="distance",
-                             shows=f"The nearest {b} would be {'closer than any other type' if more_ else 'many cells away'}."))
-        group = next(iter(groups or ()), None)
-        if group and h["strength"] == "tested" and free("compare"):
-            out.append(_made(f"How much {_cells(a)} and {B} {'sit together' if more_ else 'keep apart'} differs "
-                             f"between the {group['name'].replace('_', ' ')} groups.", kind="follow", why=why,
-                             question=f"Does it differ between the {group['name'].replace('_', ' ')} groups?",
-                             basis=basis, tool="compare", shows="One group would stand apart from the others.",
-                             params={"what": "result", "by": group["name"]}))
-        if h["strength"] == "trend" and few:
-            out.append(_made(f"{h['title']} in new samples too.", kind="follow", why=why,
-                             question=f"Does it hold in more samples: {h['title'][:1].lower()}{h['title'][1:]}?",
-                             basis=basis, needs=f"At least {few} samples to test it. Here: {h['over'] or 'fewer'}."))
-    # A cell type that differs between sample groups: where in the tissue the difference sits, and whether it
-    # goes with the outcome. Neither is the comparison the finding came from.
-    for h in leading([h for h in found if (h.get("groups") or {}).get("about") and h["strength"] == "tested"
-                      and not h["outdated"]], RULE_GROUPS):
-        said = h["groups"]
-        name, of, up = said["about"], str(said["of"]).replace("_", " "), h["way"] == "up"
-        N = _cap(_cells(name))  # noqa: N806 -- the cell type, as a sentence starts
-        why = f"{h['title']}: {h['detail'][:1].lower()}{h['detail'][1:]}"
-        basis = [h["cell_id"]]
-        if free("neighborhoods"):
-            out.append(_made(f"{N} are {'added to' if up else 'missing from'} one area of the tissue in {of}, "
-                             f"not {'spread' if up else 'thinned'} evenly.", kind="follow", why=why,
-                             question=f"Where in the tissue do {_cells(name)} differ in {of}?", basis=basis,
-                             tool="neighborhoods", shows="One recurring mix of cells would hold most of the difference."))
-        if free("survival"):
-            out.append(_made(f"Patients with {'more' if up else 'fewer'} {_cells(name)} live longer or shorter.",
-                             kind="follow", why=why, question=f"Do {_cells(name)} relate to survival?", basis=basis,
-                             tool="survival", shows="Survival would differ with how many a sample holds."))
-    # One idea from each finding in turn, and no analysis offered a third time: a page of ideas that all open
-    # the same step leads one way only.
-    by_finding = {}
-    for idea in out:
-        by_finding.setdefault(idea["basis"][0], []).append(idea)
-    seen, per_tool, kept = set(), {}, []
-    while any(by_finding.values()):
-        for mine in by_finding.values():
-            # This finding's next idea that is new and whose analysis is not offered twice already.
-            while mine:
-                idea = mine.pop(0)
-                if idea["id"] in seen or (idea["tool"] and per_tool.get(idea["tool"], 0) >= PER_TOOL):
-                    continue
-                seen.add(idea["id"])
-                per_tool[idea["tool"]] = per_tool.get(idea["tool"], 0) + 1
-                kept.append(idea)
-                break
-    return kept
-
-
 def more(shown, have_ideas=()) -> list:
     """The analyses the notebook's graph puts next, after its finished steps: `{tool, name, ask, why, params,
     after}`, without those a step or an idea already covers."""
     cells = shown["notebook"]["cells"]
-    have = {c["tool"] for c in cells} | {i["tool"] for i in have_ideas if i.get("tool")}
+    have = {c["tool"] for c in cells} | {(i.get("test") or {}).get("tool") for i in have_ideas} - {None}
     can = {t["id"] for t in _tools(shown)}
     out = []
     for cell in reversed(cells):
@@ -471,13 +377,11 @@ def can_pay() -> bool:
 
 
 class _Calls:
-    """The gateway calls of one round of thinking, and what they cost."""
+    """The model calls of one round of thinking, or of a second reading (review.py), and what they cost. Each is
+    written to the notebook's ledger as it is charged (`spending.ask`), under the conversation that led to it."""
 
-    def __init__(self, notebook_id, stamp):
-        from plexora.plugins.scimap.server import assistant
-
-        self.gateway = assistant._gateway()  # noqa: SLF001
-        self.id, self.stamp, self.charged, self.n = notebook_id, stamp, 0, 0
+    def __init__(self, notebook_id, stamp, conversation=None, turn=None):
+        self.id, self.stamp, self.charged, self.n, self.conversation, self.turn = notebook_id, stamp, 0, 0, conversation, turn
         #: Each call as it was served: `{task, model, credits, in, out}`, kept with what was made.
         self.served = []
 
@@ -485,13 +389,16 @@ class _Calls:
         from spatialagents import schema
         from spatialagents.wire import ModelRequest, text_block
 
+        from plexora.plugins.scimap.server import spending
+
         self.n += 1
         request = ModelRequest(
             capability=capability, system=[text_block(system)],
             messages=[{"role": "user", "content": [text_block(prompt)]}], max_tokens=max_tokens,
             output_schema=schema.structured(schema_), task=task,
             context={"feature": "chat", "agent": "ideas", "workflow": "notebook"})
-        response = self.gateway.messages(request, idempotency_key=f"ideas-{self.id}-{self.stamp}-{self.n}")
+        response = spending.ask(self.id, request, f"ideas-{self.id}-{self.stamp}-{self.n}", conversation=self.conversation,
+                                turn=self.turn)
         charged = int(getattr(response, "charged_micro", 0) or 0)
         self.charged += charged
         usage = getattr(response, "usage", None)
@@ -506,6 +413,15 @@ class _Calls:
 
 def _words(text, most) -> str:
     return " ".join(str(text or "").split())[:most].strip()
+
+
+#: The ids a model was given for the findings, where it wrote them into a sentence: "(F3, F5)". A person never saw them.
+_IDS = re.compile(r"\s*[(\[]\s*F\d+(?:\s*(?:,|and|&)\s*F\d+)*\s*[)\]]")
+
+
+def _plain(text, most) -> str:
+    """A written sentence without the findings' ids: those are named in `findings`, and shown as the steps they are."""
+    return _words(_IDS.sub("", str(text or "")), most)
 
 
 def _quoted(quote, source) -> bool:
@@ -534,13 +450,13 @@ def kept_notes(said, sources, found) -> list:
     return out[:MAX_KEPT]
 
 
-def kept_summary(text, allowed) -> str | None:
-    """A written summary without the sentences that carry a figure the findings do not."""
+def kept_summary(text, allowed) -> tuple:
+    """`(summary, unresolved)`: a written summary as it was written, and the figures in it that the findings do not
+    hold. Such a figure is not shown to be wrong, only not found: it is named beside the summary, and nothing is cut."""
     from plexora.plugins.scimap.server.story import numbers
 
-    sentences = re.split(r"(?<=[.!?])\s+", _words(text, 700))
-    held = [s for s in sentences if s and numbers(s) <= allowed and not _NOVELTY.search(s)]
-    return " ".join(held)[:520] or None
+    kept = _plain(text, 520) or None
+    return kept, sorted(numbers(kept) - set(allowed)) if kept else []
 
 
 def kept_ideas(said, found, notes, can, forms, known=()) -> list:
@@ -560,8 +476,8 @@ def kept_ideas(said, found, notes, can, forms, known=()) -> list:
     names = {str(v).casefold(): str(v) for v in (column or {}).get("values") or ()}
     out = []
     for raw in (said or {}).get("ideas") or ():
-        text = _words(raw.get("text"), 260)
-        if not text or _NOVELTY.search(text) or any(alike(text, k) for k in have):
+        text = _plain(raw.get("text"), 260)
+        if not text or any(alike(text, k) for k in have):
             continue
         basis = []
         for f in raw.get("findings") or ():
@@ -572,24 +488,26 @@ def kept_ideas(said, found, notes, can, forms, known=()) -> list:
         tool = tool if tool in can else None
         declared = None
         a, b = names.get(str(raw.get("a") or "").casefold()), names.get(str(raw.get("b") or "").casefold())
-        if tool == "interaction" and a and b and raw.get("expect") in ("more", "less") \
-                and any(s["id"] == "neighbors" for s in forms.get("shapes") or ()):
-            declared = {"shape": "neighbors", "column": column["name"], "a": a, "b": b, "way": raw["expect"],
-                        "why": _words(raw.get("why"), 240)}
+        # The test form of this notebook that a pair of cell types and a way fill, for this analysis.
+        shape = next((s for s in forms.get("shapes") or () if s.get("tool") == tool and s.get("pair")
+                      and not s.get("between")), None) if tool else None
+        if shape and a and b and raw.get("expect") in [w[0] for w in shape.get("ways") or ()]:
+            declared = {"shape": shape["id"], "column": column["name"], "a": a, "b": b, "way": raw["expect"],
+                        "why": _plain(raw.get("why"), 240)}
         if tool and any(tools_of.get(c) == tool for c in basis):
             # The analysis its finding came from: only another pair of cell types is a new question to it.
             asks_new = declared and not any(frozenset((a, b)) in pairs_of.get(c, ()) for c in basis)
             if not asks_new:
                 tool, declared = None, None
-        needs = _words(raw.get("needs"), 200) or None
+        needs = _plain(raw.get("needs"), 200) or None
         if not tool and not needs:
             continue
         have.append(text)
         kind = raw.get("kind") if raw.get("kind") in KINDS else "prediction"
-        out.append({"id": idea_id(text), "text": text, "question": _words(raw.get("question"), 160) or text,
-                    "kind": kind, "why": _words(raw.get("why"), 260), "basis": basis,
+        out.append({"id": idea_id(text), "text": text, "question": _plain(raw.get("question"), 160) or text,
+                    "kind": kind, "why": _plain(raw.get("why"), 260), "basis": basis,
                     "sources": [s for s in dict.fromkeys(str(s) for s in raw.get("sources") or ()) if s in noted],
-                    "tool": tool, "shows": _words(raw.get("shows"), 200) if tool else None, "params": {},
+                    "tool": tool, "shows": _plain(raw.get("shows"), 200) if tool else None, "params": {},
                     "declared": declared, "needs": needs if not tool or needs else None, "by": "assistant"})
     return out[:MAX_IDEAS]
 
@@ -618,9 +536,10 @@ def _at(notebook_id, name) -> None:
             _RUNNING[notebook_id]["stage"] = name
 
 
-def think(notebook_id, *, by="person", pay=None) -> dict:
+def think(notebook_id, *, by="person", pay=None, conversation=None) -> dict:
     """Look for papers and write ideas for the findings as they are now. `pay`: whether models are asked (None:
-    when they can be). What it kept; never raises for a model's or the network's sake."""
+    when they can be). `conversation`: the one whose turn led to this round, which its calls are counted under. What
+    it kept; never raises for a model's or the network's sake."""
     from plexora.plugins.scimap.server import notebooks, questions, story
 
     shown = notebooks.view(notebook_id)
@@ -636,12 +555,12 @@ def think(notebook_id, *, by="person", pay=None) -> dict:
     forms = questions.forms(notebook_id, shown)
     digest = story.digest(notebook_id, shown, found, asked, tools)
     calls, problem = None, None
-    queries, sources, order, notes, summary, written = free_queries(found), {}, [], [], None, []
-    was_read = False
+    queries, sources, order, notes, summary, written, unheld = free_queries(found), {}, [], [], None, [], []
+    was_read = searched = False
     lookup, why_not = searching()
     _at(notebook_id, "searching")
     if pays:
-        calls = _Calls(notebook_id, f"{now}-{int(time.time())}")
+        calls = _Calls(notebook_id, f"{now}-{int(time.time())}", conversation)
         if lookup:
             try:
                 said = calls.ask(TASK_READ, QUERY_SYSTEM, digest.split("CAN RUN HERE")[0], QUERY_SCHEMA, 400)
@@ -654,7 +573,7 @@ def think(notebook_id, *, by="person", pay=None) -> dict:
                 log.info("the queries were not written: %s", exc)
     if lookup and queries:
         sources, order, unread = _search(notebook_id, queries)
-        problem = problem or unread
+        problem, searched = problem or unread, not unread
     elif not lookup:
         problem = why_not
     if pays and calls is not None and not _refused(problem):
@@ -678,7 +597,7 @@ def think(notebook_id, *, by="person", pay=None) -> dict:
                 said = calls.ask(TASK_WRITE, WRITE_SYSTEM, digest + "\n\nPAPER NOTES:\n" + (noted or "none")
                                  + ("\n\nALREADY THOUGHT OF:\n" + "\n".join(known) if known else ""),
                                  WRITE_SCHEMA, 2200, capability="text_reasoning")
-                summary = kept_summary(said.get("summary"), story.numbers(digest))
+                summary, unheld = kept_summary(said.get("summary"), story.numbers(digest))
                 written = kept_ideas(said, found, notes, can, forms, known)
                 problem = None
             except Exception as exc:  # noqa: BLE001
@@ -695,7 +614,7 @@ def think(notebook_id, *, by="person", pay=None) -> dict:
         if written or not same:
             book["ideas"] = written
         if summary or not same:
-            book["summary"] = {"text": summary, "key": now} if summary else None
+            book["summary"] = {"text": summary, "key": now, "unresolved": unheld} if summary else None
         paid = bool(calls and calls.n and (written or summary))
         book["sources"] = {sid: {**{k: v for k, v in sources[sid].items() if k != "text"},
                                  **({"says": says[sid]["says"], "cell": says[sid]["cell"]} if sid in says else {})}
@@ -706,6 +625,10 @@ def think(notebook_id, *, by="person", pay=None) -> dict:
                         "credits": _credits(calls.charged) if calls and calls.n else (before.get("credits") or 0
                                                                                        if same else 0),
                         "read": len(order),
+                        # What a round that starts by itself looks at first (`why_not`).
+                        "asked": bool(calls and calls.n) or bool(same and before.get("asked")),
+                        "tested": tested(every) if calls and calls.n else before.get("tested") or [],
+                        "searched": searched,
                         "notes": len(notes) if was_read else (before.get("notes") or 0 if same else 0),
                         "calls": calls.served if calls else []}
         book["problem"] = problem
@@ -736,7 +659,7 @@ def _refused(problem) -> bool:
     return str(problem or "").startswith("refused:")
 
 
-def start(notebook_id, by="person", pay=None) -> bool:
+def start(notebook_id, by="person", pay=None, conversation=None) -> bool:
     """`think` on a thread of its own; False when it is already at it."""
     from plexora import _work
 
@@ -747,7 +670,7 @@ def start(notebook_id, by="person", pay=None) -> bool:
 
     def work():
         try:
-            think(notebook_id, by=by, pay=pay)
+            think(notebook_id, by=by, pay=pay, conversation=conversation)
         except Exception:  # noqa: BLE001 -- thinking never breaks the notebook
             log.exception("ideas were not made for %s", notebook_id)
             _change(notebook_id, lambda book: book.update(problem="The ideas could not be written this time."))
@@ -759,20 +682,55 @@ def start(notebook_id, by="person", pay=None) -> bool:
     return True
 
 
-def after_turn(notebook_id) -> None:
-    """The assistant finished a turn: think again when what the notebook found has changed since."""
-    from plexora import _work
+def tested(found) -> list:
+    """The findings a test stands behind, each by what it says: a round reads again when there is a new one."""
+    return sorted(hashlib.sha1(repr((h["cell_id"], h["title"], h["detail"])).encode()).hexdigest()[:12]
+                  for h in found if h.get("strength") == "tested")
+
+
+def why_not(notebook_id, *, stopped=False, steps=1, by_run=False) -> str | None:
+    """Why no round starts by itself after a turn, or None when one may: a round costs credits, so it needs something
+    new to read. The switch, and a person starting one by hand, are not asked here."""
     from plexora.plugins.scimap.server import story
+
+    if stopped:
+        return "the turn was stopped"
+    if by_run:
+        return "a run keeps to its budget"
+    if not steps:
+        return "the turn added no step"
+    book = load(notebook_id)
+    if not book["auto"]:
+        return "switched off"
+    if stage(notebook_id):
+        return "a round is under way"
+    found = story.highlights(notebook_id)
+    made = book.get("made") or {}
+    if made.get("key") == key(found) and (made.get("paid") or made.get("asked")):
+        return "it read the notebook as it is now"
+    if not set(tested(found)) - set(made.get("tested") or ()):
+        return "no new tested result"
+    if made.get("asked") and not made.get("read") and not (searching()[0] and made.get("searched")):
+        return "no papers can be read, and the last round read none"
+    if not can_pay():
+        return "no credits"
+    return None
+
+
+def after_turn(notebook_id, *, stopped=False, steps=1, by_run=False, conversation=None) -> None:
+    """The assistant finished a turn: think again when there is something new to read (`why_not`)."""
+    from plexora import _work
+
+    if stopped or by_run or not steps:
+        return
 
     def look():
         try:
-            book = load(notebook_id)
-            if not book["auto"] or stage(notebook_id):
-                return
-            found = story.highlights(notebook_id)
-            made = book.get("made") or {}
-            if found and not (made.get("key") == key(found) and made.get("paid")) and can_pay():
-                start(notebook_id, by="assistant")
+            why = why_not(notebook_id, steps=steps)
+            if why:
+                log.info("no ideas after the turn: %s", why)
+            else:
+                start(notebook_id, by="assistant", conversation=conversation)
         except Exception:  # noqa: BLE001 -- a turn ends whether or not ideas follow
             log.debug("no ideas after the turn", exc_info=True)
 
@@ -784,8 +742,8 @@ def after_turn(notebook_id) -> None:
 
 
 def state(notebook_id, shown=None, found=None, asked=None) -> dict:
-    """The Ideas page: the ideas worth testing (written ones first), the analyses that come next, the papers
-    read, the summary, and whether more thinking is going on or could be asked for."""
+    """The Ideas page: the written ideas worth testing, the analyses that come next and have not run (`more`), the
+    papers read, the summary, and whether more thinking is going on or could be asked for."""
     from plexora.plugins.scimap.server import agentsteps, notebooks, questions, story
 
     shown = shown or notebooks.view(notebook_id)
@@ -805,15 +763,11 @@ def state(notebook_id, shown=None, found=None, asked=None) -> dict:
     names = {t["id"]: _tool_name(t["id"]) for t in tools}
     tested = {" ".join(h["text"].casefold().split()): (q, h) for q in asked["questions"] for h in q["hypotheses"]}
     written = [i for i in book["ideas"] if i["id"] not in book["dismissed"]] if fresh else []
-    # What the steps alone suggest steps aside where a written idea already uses that analysis or says the same,
-    # and is never said twice: an idea acted on once (hidden, started, tested) does not come back reworded.
-    taken = {i.get("tool") for i in written if i.get("tool")}
+    # Never said twice: an idea set aside does not come back reworded.
     gone = [text for id_, text in book["past"].items() if id_ in book["dismissed"]]
-    from_steps = [i for i in _from_steps(notebook_id, shown, found, can)
-                  if not (i["tool"] and i["tool"] in taken) and not any(alike(i["text"], w["text"]) for w in written)]
     ideas, seen = [], set()
-    for idea in [*written, *from_steps[:STEP_IDEAS if written else OPEN_IDEAS]]:
-        if idea["id"] in seen or idea["id"] in book["dismissed"] or any(alike(idea["text"], g) for g in gone):
+    for idea in written:
+        if idea["id"] in seen or any(alike(idea["text"], g) for g in gone):
             continue
         seen.add(idea["id"])
         was = tested.get(" ".join(idea["text"].casefold().split()))
@@ -832,15 +786,15 @@ def state(notebook_id, shown=None, found=None, asked=None) -> dict:
             "tested": {"question": was[0]["id"], "hypothesis": was[1]["id"], "word": was[1]["word"],
                        "tone": was[1]["tone"]} if was else None,
             "step": {"cell_id": step[1]["id"], "number": step[0]} if step else None})
-    # An idea from the steps that was taken up: its analysis has run, so the steps no longer suggest it, and it
-    # stays as what led from its finding to that step.
+    # An idea that was taken up and is no longer among the written ones: it stays as what led from its finding to
+    # that step.
     for id_, was in book["started"].items():
         step = cells.get(was.get("cell"))
         if id_ in seen or not was.get("text") or step is None:
             continue
         seen.add(id_)
         ideas.append({"id": id_, "text": was["text"], "question": None, "kind": was.get("kind"), "why": None,
-                      "shows": None, "needs": None, "by": was.get("by") or "steps",
+                      "shows": None, "needs": None, "by": was.get("by") or "assistant",
                       "kind_word": KIND_WORDS.get(was.get("kind"), KIND_WORDS["prediction"]),
                       "basis": [{"cell_id": c, "number": cells[c][0], "title": (by_cell.get(c) or {}).get("title")
                                  or agentsteps.step_name(cells[c][1])} for c in was.get("basis") or () if c in cells],
@@ -853,30 +807,19 @@ def state(notebook_id, shown=None, found=None, asked=None) -> dict:
     lookup, why_not = searching()
     running = stage(notebook_id)
     problem = book.get("problem") if fresh else None
+    written_ = book.get("summary") if fresh and book.get("summary") else None
+    unheld = (written_ or {}).get("unresolved") or []
     return {"ideas": ideas,
             "more": [{**m, "name": names.get(m["tool"]) or m["tool"]} for m in more(shown, ideas)],
             "papers": papers, "queries": book["queries"] if fresh else [],
-            "summary": (book.get("summary") or {}).get("text") if fresh and book.get("summary") else None,
+            "summary": written_["text"] if written_ else None,
+            "summary_note": f"Not in the findings: {', '.join(unheld)}." if unheld else None,
             "made": {k: made.get(k) for k in ("at", "by", "paid", "credits", "read", "notes")} if fresh else None,
             "stale": bool(found) and bool(made) and not fresh, "found": len(found),
             "running": {"stage": running, "word": STAGES.get(running, "Thinking")} if running else None,
             "problem": None if _refused(problem) else problem, "out_of_credits": _refused(problem),
             "auto": bool(book["auto"]), "can_pay": can_pay(), "search": lookup, "search_why": why_not,
             "hidden": len(book["dismissed"])}
-
-
-def _from_steps(notebook_id, shown, found, can, every=False) -> list:
-    """The rule ideas of the notebook as it is. `every`: those whose analysis has run since, too: an idea a person
-    acts on is still there to be named while its step runs."""
-    from plexora.plugins.scimap.server import questions
-    from plexora.plugins.scimap.server.agentsteps import FEW_SAMPLES
-
-    ran = set() if every else {c["tool"] for c in shown["notebook"]["cells"] if c["state"] in ("done", "outdated")}
-    try:
-        groups = questions.forms(notebook_id, shown).get("groups") or []
-    except Exception:  # noqa: BLE001 -- no groups, no idea about groups
-        groups = []
-    return rules(found, can, ran, groups, FEW_SAMPLES)
 
 
 def _tool_name(tool_id) -> str:
@@ -897,15 +840,8 @@ def outline(notebook_id, limit=3) -> list:
 
 
 def find(notebook_id, id_) -> dict | None:
-    """One idea as it is kept: a written one, or one from the steps."""
-    from plexora.plugins.scimap.server import notebooks, story
-
-    book = load(notebook_id)
-    shown = notebooks.view(notebook_id)
-    found = story.highlights(notebook_id, shown)
-    can = {t["id"] for t in _tools(shown)}
-    return next((i for i in [*book["ideas"], *_from_steps(notebook_id, shown, found, can, every=True)]
-                 if i["id"] == id_), None)
+    """One idea as it is kept."""
+    return next((i for i in load(notebook_id)["ideas"] if i["id"] == id_), None)
 
 
 def act(notebook_id, id_, do, cell=None) -> dict:

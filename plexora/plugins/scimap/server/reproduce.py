@@ -46,7 +46,7 @@ def verdicts(notebook_id) -> tuple[list, list]:
             id=hid, question=h["question"], text=h["text"], row=v["row"], sign=v["sign"], family=v["family"],
             q_family=families.get(h["question"]), word=v["status"], populations=h["test"]["row"],
             supposed=bool((h.get("test") or {}).get("supposed")), held=(v.get("short") or [None])[0],
-            seen=v["status"] == "seen_first", outdated=v["status"] == "outdated", rerun=rerun))
+            seen=v["status"] == "seen_first", outdated=v["status"] == "outdated", rerun=rerun, same=bool(v.get("same"))))
     return out, left
 
 

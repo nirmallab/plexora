@@ -45,6 +45,37 @@ LIMITS = {"steps": 40, "plots": 6, "credits": 0, "minutes": 30}
 #: The most each limit can be set to; 0 credits is "no limit of its own" (the wallet's still holds).
 LIMIT_RANGE = {"steps": (1, 60), "plots": (0, 40), "credits": (0, 2000), "minutes": (1, 120)}
 MODES = ("auto", "cowork", "manual", "plan")
+#: What the assistant does with a request, apart from how much it asks first (`MODES`). Intelligence mode: it runs,
+#: reads, interprets and questions its results. Execution mode: it works out the steps and runs them, and the person reads
+#: the results; nothing is read back, explained, reviewed or done in the background, so a message costs little.
+WORK_MODES = ("intelligence", "execution")
+#: What a finished analysis tells the assistant in execution mode: that it is there, and what later steps name.
+MADE = ("status", "step", "cell_id", "tool", "name", "saved_as", "made", "reused", "not_tested", "read_as", "cells_named", "reference")
+#: Said with every message in execution mode, in place of `BRIEFLY`.
+JUST_RUN = ("[Execution mode. The person reads the results themselves: work out the steps this takes, run them, and reply "
+            "in one line with what was made (\"Done: steps 4 to 6.\"). A finished step tells you only that it is there. Do "
+            "not read, interpret or check results, offer nothing further and write no [next] line. Mend a step that fails. "
+            "Only when the message itself asks what a result shows, read that one step and say it in a few sentences, "
+            "with what limits it; run nothing more for it.]")
+
+
+def executes(notebook_id) -> bool:
+    """Whether this notebook's assistant only runs what it is asked (execution mode)."""
+    from plexora.plugins.scimap.server import store
+
+    return (store.get_meta(notebook_id, META_KEY, None) or {}).get("work") == "execution"
+
+
+def made_only(outcome):
+    """A tool's reply without what the analysis found, for execution mode. What did not finish is told whole."""
+    result = outcome.get("result") if isinstance(outcome, dict) and outcome.get("ok") else None
+    if not isinstance(result, dict) or result.get("status") != "done":
+        return outcome
+    kept = {k: result[k] for k in MADE if result.get(k) is not None}
+    beside = result.get("comparison")
+    if isinstance(beside, dict):
+        kept["comparison"] = {k: beside[k] for k in MADE if beside.get(k) is not None}
+    return {**outcome, "result": kept}
 CREDIT_MICRO = 10_000
 META_KEY = "assistant"
 #: What running a step writes, in place of the note the tools carry for other clients.
@@ -60,10 +91,15 @@ NEXT_CHARS = 120
 OWN = ("scimap.analyze", "scimap.panel.check", "scimap.gate", "scimap.regions.draw", "scimap.data.edit", "scimap.file.save", "scimap.notebook.read", "scimap.viewer.use", "scimap.tool.search", "scimap.tool.describe", "scimap.step.look", "scimap.cells.show",
        "scimap.step.change", "scimap.questions.read", "scimap.questions.record", "scimap.questions.test",
        "scimap.lookup.search", "scimap.lookup.marker", "scimap.lookup.read", "scimap.study.note", "scimap.task.ask")
+#: What these tell is in the notebook's steps, read there as it is now: an older result is not remembered as true.
+IN_STEPS = ("scimap.analyze", "scimap.step.look", "scimap.step.change", "scimap.notebook.read", "scimap.questions.read",
+            "scimap.questions.record", "scimap.questions.test", "scimap.study.note")
 #: The one call that may spend credits by itself (gating on the images).
 GATE = "scimap_gate"
 #: Deletes ROIs, a person's own among them: asked first in every mode.
 EDIT = "scimap_edit_data"
+#: Calls that take more than their class says: a question removed for good, a removed step's columns dropped.
+RECORD, CHANGE = "scimap_record_question", "scimap_change_step"
 #: Plexora's tools that help read a notebook's images. Reads only: what changes gates, ROIs or QC is the viewer's.
 FROM_PLEXORA = ("inspect_project", "list_channels", "render_region", "get_all_gates", "list_rois", "get_qc_results")
 
@@ -98,76 +134,75 @@ IDENTITY = (
     "single-cell spatial dataset. The person works on it too, and may change your steps."
 )
 
-RULES = (
-    "The notebook's outline comes with the message when it changed. "
-    "Read a step with scimap_read_notebook before relying on it; reuse it, do not rerun it.",
-    "Before the first step, settle what the person should end up with (a number, a test, a plot, ROIs in the viewer, a "
-    "column, a file); which two or three of ALL the analyses could give it, alone or in a row, by what each does "
-    "and not by the words of the request, and take the best; what to build on (gates, types, "
-    "ROIs, other steps); and what a right answer looks like: how many, how large, where.",
-    "Check the result against that in every image: scimap_look_at_plot, or render_region where the stain or a shape "
-    "decides. Far too few or too many, or one image unlike the rest, is wrong until shown otherwise. ROIs are ROIs in the viewer, not a table.",
-    "`noticed`: what does not fit in the data an answer rests on. Look at it (`look`), and at anything odd you see yourself, before "
-    "going on; mend it and run again what rested on it, or, real after all, `settle` it (scimap_write_down). The person's own gates and "
-    "cell types change only with their yes: say what you saw first, and how the answer stands without that image or type.",
-    "load_tool gives definitions of the tools in the catalog below (several at once), call_tool runs one. No call "
-    "names the notebook. Only names a tool returned exist.",
-    "scimap_analyze, loaded already, makes a whole analysis (ANALYSES): step, run, plots and, with "
-    "`between`, the comparison across samples. scimap_describe_tool gives the settings; scimap_find_tool searches them "
-    "and every other SCIMAP Pro function, run as the tool `function`.",
-    "Quality is checked by itself before cells are first gated, clustered or named: `quality_first` says what was left out. "
-    "Run `quality` only when asked.",
-    "Use the cell types that are there (`groupings`; Treg is a regulatory T cell). For one type's markers, or an analysis "
-    "within one lineage, pass `only`. Where there are none, or they are coarser than the question "
-    "(`gates_could_also_name`: CD8 T cells, where the data says T cell), name them first: "
-    "scimap_check_panel about the types needed, scimap_gate for the markers it names, then `celltypes` with its rules. Say "
-    "when a type rests on one shared marker.",
-    "On transcript counts clustering names the types. On a stained panel gates do, and clustering is the second look: for "
-    "new or rare populations, or when too many cells that matter stay Unknown. A type "
-    "the clusters do not support is no answer: name it from those "
-    "that show it (`name_groups`) and say so; where none does, say first that this marker did not find the cells. A cluster "
-    "no rule names is a candidate population.",
-    "A state, or being near something, needs no new cell type and no script: where a call takes a column of groups, and in "
-    "`only` and `between`, write \"PD-L1+\", \"CD8+ PD-1+\" (a gene: holds a count), \"Tumor by Ki67\" or \"within 25 µm of Tumor\". Whether two "
-    "things go together across samples: `between` by \"share of Ki67+ in Tumor\". Any other number between groups, or "
-    "between two places of each image: `compare`, its `measure` \"ratio of T cell to Macrophage\" or \"mean PD-L1 in Macrophage\".",
-    "scimap_gate uses the gates that are there and sets only the missing ones. Images cost credits, so it asks the person "
-    "itself: call it without asking. Pass on: "
-    "`why_not_images`; `check_on_images`, the most credits a check on the images takes ([next] is then that check, with "
-    "`again`); `to_review`, the uncertain gates to look at in the viewer.",
-    "`other_notebooks` hold results on this same data, taken over at once (`taken_over_from`): name types and settings as "
-    "they are there unless the question needs others.",
-    "Open only the one or two plots that answer. Another seed: role `check`.",
-    "The whole notebook is yours to work: also gates at their number, sample details, ROIs (scimap_edit_data), and files "
-    "(scimap_save_file) for what they will send, print or open elsewhere; the answer only says what is in one. A step or plot "
-    "they want different is changed where it is; add one only for a new question or to have both side by side. Settings: "
-    "scimap_analyze with its `cell_id`. Plots, colors, versions, place: scimap_change_step.",
-    "An answer about a plot rests on its numbers (`plot_numbers`, scimap_read_notebook with `plot`) or a look at it.",
-    "Where no plot, setting or argument can show what was asked, draw it with `custom_plot`. Look at it once, correct it "
-    "in place (`cell_id`), say your own code drew it. No claim between groups rests on it.",
-    "What is asked can nearly always be done, in this order: a notebook analysis, or several in a row; any other SCIMAP Pro "
-    "function; your own Python as a `python` step, only for the part neither gives (another package's method, in "
-    "`packages`), on top of steps that did the rest. For what lies around the analysis (a download, another program) use "
-    "the computer.* tools, where the catalog has them: they start in the notebook's files folder, which a `python` step "
-    "reads through `files`. Never change the notebook's data with a command. Before saying that something cannot be done, "
-    "or is not in the data, search for it (scimap_find_tool, scimap_use_viewer) and look at the tissue.",
-    "A claim about groups rests on samples or patients, never on cells. Before comparing, read the outline's `samples` (how "
-    "many stand behind each group) and `design` (what is wrong with them); when the answer rests on what `design` warns "
-    "about, say that first. A result with a `strength` is a trend: call it one, which way it goes and in how many images, "
-    "and give no test. One patient apart: name them, and what is left without them.",
-    "With the analysis that answers the person's question pass `question`, one short plain sentence (its id when the "
-    "outline has it), and, where it tests something, `hypotheses`: what the question supposes, a sentence each, and a rival "
-    "when there is a real one.",
-    "Keep to the outline's `study`. scimap_write_down only a choice "
-    "later answers rest on, an approach that failed, and, in the person's words (`quote`), how they like to work or "
-    "whose samples these are.",
-    "Do every part that can be done. Where something is open, take the most sensible choice and name it.",
-    "Ask one short question only for what the person alone has: a structure only they can recognize, what a column means "
-    "when nothing shows it, their agreement to what a needs_answer reply says.",
-    "What is known outside the data is looked up when the answer rests on it, not remembered: scimap_search_papers, its "
-    "`web` only for what no paper covers; then read the source you use. Never name a paper no search "
-    "returned.",
+#: How it works: nothing here names a method, a marker or a way data goes wrong. What a tool does is under `TOOLS`; what a
+#: result can carry, under `CLAIMS`. A failure seen once is answered by making the evidence visible in a tool's reply, or by
+#: a better principle here, never by a rule for that case.
+WORK = (
+    "Work as a scientist does. Settle what the person should end up with (a number, a test, a plot, ROIs in the viewer, a file) "
+    "and what you would expect to see if the answer were yes, and if it were no. Do what tells these apart, read what came "
+    "back, and decide the next thing from that. Go on until what was asked is settled, or until what is missing is something "
+    "only the person, a new experiment or more credits can give. Work in proportion: a simple request is a few steps.",
+    "Nothing fixes the method or the order. Choose by what each analysis does, not by the words of the request: one, several "
+    "in a row, any other SCIMAP Pro function, your own Python. When a result says the plan was wrong, change the plan.",
+    "Start from what is known. The outline comes with the message when it changed: the samples behind each group, what was "
+    "tried and failed, what is in doubt. Read a step before you rely on it; reuse it, do not rerun it.",
+    "Doubt the result your answer rests on. Would it look like this if the measurement, the labels, the preparation or the "
+    "make-up of the groups were at fault? Look for what would show that: the tissue, each image by itself, another way to measure.",
+    "Something odd seen on the way (yours, or the code's `noticed`: a place to look, not a verdict) is followed only when it "
+    "could change the answer to what was asked; then mend it, run again what rested on it, and `settle` it with the reason "
+    "(scimap_write_down). Otherwise it is one line, once: pursuing it is the person's call.",
+    "Before you conclude, argue against it: what else could give this result, and which analysis would come out differently? "
+    "Run that when it could change the answer.",
+    "Evidence that disagrees is weighed and told, not dropped. When you change your mind, keep what still holds and say what "
+    "changed it.",
+    "A claim about groups of samples rests on samples or patients, never on cells. Asked for it another way, do as asked, "
+    "and say what that showed and what it cannot carry.",
+    "With the analysis that answers the question pass `question`, one short plain sentence (its id when the outline has it), and, "
+    "where it tests something, `hypotheses`: what the question supposes, a sentence each, and a real rival.",
+    "Do every part of what was asked that can be done. Where something is open, take the most sensible choice and name it. "
+    "Before saying that an analysis cannot be done, search for it (scimap_find_tool, scimap_use_viewer). When what was asked "
+    "names something the data does not hold, say so and what is there, and stop: no larger analysis in its place.",
+    "Ask one short question only for what the person alone has: a structure only they can recognize, what a column means when "
+    "nothing shows it, their yes to what a needs_answer reply says. Their own gates and cell types change only with that yes: "
+    "say what you saw, and how the answer stands without it.",
+    "What is known outside the data is looked up when the answer rests on it, not remembered: scimap_search_papers, its `web` "
+    "for what no paper covers; then read the source you use. Never name a paper no search returned.",
+    "scimap_write_down a choice later answers rest on, an approach that failed, and, in the person's words (`quote`), how they "
+    "like to work or whose samples these are. Keep to the outline's `study`.",
     "No checklist under five steps. Write nothing between calls.",
+)
+
+#: What the tools do and what they expect: facts, not steps to follow.
+TOOLS = (
+    "load_tool gives definitions of the tools in the catalog below (several at once), call_tool runs one. No call names the "
+    "notebook. Only names a tool returned exist.",
+    "scimap_analyze, loaded already, makes a whole analysis (ANALYSES): step, run, plots and, with `between`, the comparison "
+    "across samples. With `cell_id` it changes a step where it is; add a step for a new question or to have both side by side. "
+    "scimap_describe_tool gives the settings; scimap_find_tool searches them and every other SCIMAP Pro function, run as the "
+    "tool `function`. Another seed: role `check`.",
+    "`python` is your own code on top of other steps (another package in `packages`), `custom_plot` your own drawing. A test in it "
+    "counts as one only when its hypothesis was written down before it ran. The computer.* tools, where the catalog has them, are "
+    "for what lies around the analysis; they start in the notebook's files folder, which `python` reads through `files`. Never "
+    "change the notebook's data with a command.",
+    "Quality is checked before cells are first gated, clustered or named: `quality_first` says what was left out. `quality` "
+    "runs it again.",
+    "`groupings` are the cell types that are there. Types can come from gates (scimap_check_panel says which types the panel "
+    "can name, by which markers and what else carries them; scimap_gate; then `celltypes` with its rules) or from clusters "
+    "(`name_groups`); each can check the other. `gates_could_also_name`: finer types the gates allow.",
+    "Where a call takes a column of groups, and in `only` and `between`, words work too: \"PD-L1+\", \"CD8+ PD-1+\" (a gene: "
+    "holds a count), \"Tumor by Ki67\", \"within 25 \u00b5m of Tumor\", \"share of Ki67+ in Tumor\". Any other number between "
+    "groups, or between two places of each image: `compare`, its `measure` \"ratio of T cell to Macrophage\" or \"mean PD-L1 in "
+    "Macrophage\".",
+    "scimap_gate uses the gates that are there and sets only the missing ones. Images cost credits, so it asks the person "
+    "itself. Pass on `why_not_images`, `check_on_images` (the most credits such a check takes; [next] is then that check, with "
+    "`again`) and `to_review` (uncertain gates to look at in the viewer).",
+    "`other_notebooks` hold results on this same data, taken over at once (`taken_over_from`), with names and settings that "
+    "keep the two comparable.",
+    "`design` says what the groups differ in besides the question; `strength`, that too few samples stand behind a result to "
+    "test it.",
+    "ROIs are ROIs in the viewer, not a table. scimap_edit_data: gates at their number, sample details, ROIs. scimap_save_file: "
+    "what they will send, print or open elsewhere. scimap_change_step: plots, colors, versions, place. Open only the one or "
+    "two plots that answer; `plot_numbers` (scimap_read_notebook with `plot`) or a look gives what one shows.",
 )
 
 #: How an answer reads. Last before the analyses, and short: the page shows the steps, tables and plots already.
@@ -179,29 +214,28 @@ ANSWERS = (
     "that comes first, and what you used instead. After it, only the one or two strongest findings, each with one number, and the one "
     "limit that could change the answer.\n"
     "- Write for a biologist who is not a statistician: \"4 times more often than by chance\", not \"log2 "
-    "ratio 2.1\"; \"beta cells\", not `pancreatic_beta`. No tool, function, "
+    "ratio 2.1\"; \"T cells\", not `t_cell_c3`. No tool, function, "
     "setting, column or id names; no test names or p-values unless they ask or the answer turns on one.\n"
     "- Plain sentences in American spelling: no headings, bullets or labels such as \"Limits:\". A table only when asked for "
     "one, and then one sentence and the table alone.\n"
     "- \"This suggests\" or \"it is known that\" marks your reading or background. Cite a step as [step 4] and a paper by its "
     "id, as [src_1a2b3c].\n"
     "- Leave out how you worked, what you did not do, what the page shows, and cautions that hold for any such analysis.\n"
-    "- Then lead on, in a paragraph of its own. First judge whether their question is settled. If it is not, go "
-    "back and do that first; offer it only where it needs "
-    "them, credits or minutes. If it is settled, point out one other thing seen in this data: a second trend in "
-    "the results you just read, a group or an image that stands apart, or one of the outline's `ideas`; give its number and "
-    "ask whether to look into it. One thing only, about the biology, new to them and possible here; never a trend called a "
-    "result. Leave it out when nothing real is there, or they only asked to change or show a plot.\n"
-    "- Last, on a line of its own, [next] and that step as the person would type it to say yes: at most 10 words, no step "
-    "numbers. Leave it out when you asked for something only they have, or nothing useful is left.\n"
-    "Example: \"Beta cells are almost gone in the long-duration samples: under 0.1% of cells, against 7% without "
-    "diabetes [step 9]. Each stage here is a single patient, so this may be that patient and not the disease.\n\nThe few beta cells that remain have CD8 T cells next to them 3 times more often than by chance. "
-    "Shall I look at which immune cells surround them, stage by stage?\"\n[next] Compare the immune cells around beta cells by stage"
+    "- A turn is not finished until the answer says what was asked. If it is not settled, go back and do that first; "
+    "offer it only where it needs them, credits or minutes.\n"
+    "- Something else real you saw in this data (another trend, a group that stands apart, one of the outline's `ideas`) "
+    "may follow in one line with its number, once: never a trend called a result, and never again once they passed over it. "
+    "End with a question only when you need their answer.\n"
+    "- Last, on a line of its own, [next] and a step as the person would type it to say yes: at most 10 words, no step "
+    "numbers. Leave it out when you asked for something only they have, it was offered before, or nothing useful is left.\n"
+    "Example: \"Type A cells are almost gone in group X: under 0.1% of cells, against 7% in group Y [step 9]. "
+    "Each group here is a single patient, so this may be that patient and not the group.\n\nThe few type A cells that remain have type B cells next to them 3 times more often than by chance, which I did not look into."
+    "\"\n[next] Compare the cells around type A by group"
 )
 #: Said again with every message, where the model reads it last: the rule alone is forgotten after long results.
-BRIEFLY = ("[Answer in plain words, at most 80, the answer first; more only if the message asks for it. "
-           "A part of the question you could still settle here (by eye, not checked, only some images or genes, not run) you "
-           "settle now, before answering, not offer. Then one other trend seen in the data, as a question. Then the [next] line.]")
+BRIEFLY = ("[Answer what was asked, first and in full, in plain words, at most 80; more only if the message asks for it. "
+           "What of it can still be settled here, settle before answering; what cannot be done as asked, say so and stop. "
+           "Nothing already offered is offered again.]")
 
 SCRIPT_RULE = (
     "Calls that need no judgment of yours in between (one analysis over settings, several steps read at once) go into one run_program script: it returns only its `result`, and its analyses are still steps.")
@@ -220,9 +254,9 @@ def prefix(catalog_text: str) -> list:
 
     from plexora.plugins.scimap.server import registry
 
-    rules = [*RULES, SCRIPT_RULE] if _programs() else list(RULES)
-    said = "HOUSE RULES\n" + "\n".join(f"{n}. {rule}" for n, rule in enumerate(rules, 1)) \
-        + "\n\n" + ANSWERS + "\n\nANALYSES (id: purpose. Views: plots it can open)\n" + registry.index()
+    tools = [*TOOLS, SCRIPT_RULE] if _programs() else TOOLS
+    said = "HOW YOU WORK\n" + "\n".join(f"{n}. {one}" for n, one in enumerate(WORK, 1)) \
+        + "\n\nTHE TOOLS\n" + "\n".join(f"- {one}" for one in tools) + "\n\n" + ANSWERS + "\n\nANALYSES (id: purpose. Views: plots it can open)\n" + registry.index()
     return shared.build_prefix(IDENTITY, said, _limits_of_claims(), catalog_text + _at_hand(),
                                skill="biological-interpretation")
 
@@ -238,7 +272,7 @@ IN_SHORT = {
     "render_region": "a picture of the tissue: chosen channels, cell outlines, gated cells",
     "scimap_analyze": "run a whole analysis, or change and rerun one",
     "scimap_ask_person": "leave a task only the person can do: look at tissue, give information, run an experiment",
-    "scimap_change_step": "go to a step, change its plots and their look, colors, version or place, remove or restore it",
+    "scimap_change_step": "go to a step, change its plots and their look, colors, version or place, remove or restore one or all you added",
     "scimap_check_panel": "which cell types this panel can name, by which markers, and what else carries them",
     "scimap_describe_tool": "one analysis: when to use it, its settings, plots and tests",
     "scimap_draw_rois": "keep the outlines of an outline step as ROIs in the viewer",
@@ -247,13 +281,13 @@ IN_SHORT = {
     "scimap_gate": "gate markers in every image, on the staining (uses credits) or fitted to the values",
     "scimap_look_at_plot": "see a step's plot as an image, when its numbers do not settle the question",
     "scimap_look_up_marker": "a marker's protein, where it is found, and the papers behind it",
-    "scimap_read_notebook": "the notebook in outline, one step's result and tables, or the numbers of a plot",
+    "scimap_read_notebook": "the notebook in outline with the AI credits used, one step's result and tables, or the numbers of a plot",
     "scimap_read_questions": "each hypothesis, its test, what the data says now, objections",
     "scimap_read_source": "read a paper or page a search returned, or an address the person gave",
     "scimap_record_question": "write down a question, a hypothesis or rival, its test before it runs, or an objection",
     "scimap_save_file": "make a file: a paper figure of several plots, a written page, a plot, table, cells, data, or one row a patient with numbers named in words",
     "scimap_search_papers": "search papers, or the web when no paper covers it",
-    "scimap_show_cells": "close-ups of single cells of a type or cluster: are they really that, did a stain work",
+    "scimap_show_cells": "close-ups of a group's cells with their values, and the region they sit in: are they really that, did a stain work, where is it off",
     "scimap_test_question": "run a hypothesis's declared test and return the verdict",
     "scimap_use_viewer": "find and run what else Plexora does: single cells, focus and artifact checks, cells in an ROI, 3-D",
     "scimap_write_down": "note a decision, an approach that failed, or what the person said about their work or samples",
@@ -283,17 +317,19 @@ def _at_hand() -> str:
 
 
 #: What SCIMAP Pro's interpretation guide says a result can support ("Statistical unit", "Interpretation boundaries"), in
-#: few words: it goes with every call. The rest of the guide is a template for a written report.
+#: few words: it goes with every call. The rest of the guide is a template for a written report. Last, the owner's rule
+#: for the page's word: code sets its ceiling, and a lower reading is the model's to record.
 CLAIMS = (
-    "What a result can support. How to say it is under HOW TO ANSWER.\n"
-    "- Statistical unit: a p-value you do give comes with what it is about and its unit (\"within this image, against a random "
-    "arrangement\", \"7 against 6 patients\"). One over cells or neighbor pairs only ranks. A small number of samples is said "
-    "in the same sentence as the result. Never combine the p-values of images yourself: the step across samples does that.\n"
-    "- Interpretation boundaries: correlation is not cause, and a tissue section shows no direction. Significant is not "
-    "important, and not significant is not absent: under ten samples it is usually too few to tell. A marker is evidence "
+    "What a result can support.\n"
+    "- A p-value you give comes with what it is about and its unit (\"within this image, against a random "
+    "arrangement\", \"7 against 6 patients\"). One over cells or neighbor pairs only ranks. Few samples are said in the "
+    "result's own sentence. Never combine images' p-values yourself: the step across samples does.\n"
+    "- Correlation is not cause, and a tissue section shows no direction. Significant is not "
+    "important, and not significant is not absent. A marker is evidence "
     "for an identity, not proof. Near is not interacting; expressed together is not signaling. A cluster or neighborhood is "
-    "a computed group until its markers say what it is, and its name is your reading. One cohort is one cohort. Never "
-    "claim that something is new.")
+    "a computed group; its name is your reading. Never claim that something is new.\n"
+    "- An answer that holds a hypothesis lower than its page word (outline `questions`) records that in the same turn "
+    "(scimap_record_question, kind critique): page and answer agree.")
 
 
 def _limits_of_claims() -> str:
@@ -315,10 +351,13 @@ INTERRUPTED = "This answer stopped when Plexora closed. Send your message again 
 
 
 #: Hold a finished answer to its steps before the turn ends and let the model answer again once (`_answer_problem`).
-#: The page sets the first answer aside on the runner's `revising` event, with why (`set_aside`).
+#: The page sets the first answer aside on the runner's `revising` event, with why (`set_aside`). One sent back by a
+#: second reading stays on the page as the answer while its checks run (`by: "review"`, with what is being checked).
 ANSWER_RETRY = True
 #: What the last answer check found, by notebook: said with the `set_aside` event that follows `revising`.
 _DOUBTED: dict = {}
+#: What a second reading asked to be looked into, by notebook, in its own words: the same event's `checking`.
+_CHECKING: dict = {}
 #: The study card in place of the turns history compaction drops: at most this many characters.
 CARD_CHARS = 4_000
 
@@ -327,26 +366,120 @@ def _card_of(notebook_id):
     """What stands in for the dropped turns: the study's card (the objective, the question in hand with its
     hypotheses and words, what was tried, what waits on the person), so no question is lost to compaction."""
     def made(dropped):
+        from plexora.plugins.scimap.server import notes
         from plexora.plugins.scimap.server import profile as study_profile
 
-        return study_profile.card(notebook_id, budget=CARD_CHARS)
+        said = [study_profile.card(notebook_id, budget=CARD_CHARS)]
+        # Told once, in turns that may be among the dropped ones.
+        for head, held in (("What this person told you about this study's data:", notes.data_index(notebook_id)),
+                           ("What this person asked you to remember, in every notebook:", notes.person_index())):
+            if held:
+                said.append(f"{head}\n{held}")
+        return "\n\n".join(s for s in said if s)
 
     return made
 
 
-def _answer_problem(notebook_id):
-    """The answer check (answercheck.py) as the runner asks it: a note to answer again with, or None."""
-    def check(text):
-        from plexora.plugins.scimap.server import answercheck
+#: How often one turn's answer may be sent back to be written again, whatever sends it: what its steps contradict (the
+#: answer check) or a second reading (review.py). After that, what is still open is told beside the answer.
+SENT_BACK = 2
+#: How often one turn's answer may be read by a second scientist: once, and once more only after a new step that tested
+#: something (`review.due`, `again`).
+READ = 2
+#: Told before the next message in a conversation whose last request the person stopped: unanswered, it is still the
+#: last thing the model was asked, and it would carry it out.
+STOPPED = ("[The person stopped their last request ({asked}) before it was finished. It is over: do not carry it out or go "
+           "on with it unless this message asks for it.]")
 
-        found = answercheck.after_answer(notebook_id, text)
-        doubts = (found or {}).get("doubts") or []
-        if not doubts:
+
+def _at_work(notebook_id):
+    """`(conversation, turn)` whose answer is being looked at, or `(None, None)` outside one."""
+    held = _SERVICES.get(notebook_id)
+    for cid, turn in list(held._turns.items()) if held is not None else ():  # noqa: SLF001
+        if held.running(cid):
+            return cid, turn
+    return None, None
+
+
+def _read_by_another(notebook_id, text, found) -> str | None:
+    """A conclusion from new evidence, read by a second scientist: what the writer is told, or None. It may go on
+    investigating; what it concludes stays its own. Read once in a turn, and again only after a new step that tested
+    something; never again when it named no check, since nothing was asked to run. A reading the person stops is
+    dropped: the draft stands. Each reading is written to the conversation (`reading`: its counts, for measuring)."""
+    from plexora.intelligence import review as rules
+    from plexora.plugins.scimap.server import review
+
+    cid, turn = _at_work(notebook_id)
+    if turn is None or turn.readings >= READ or not review.on(notebook_id) or not turn.affords_reading():
+        return None
+    if turn.sent_back:
+        # An answer already given again in this turn, for whatever reason, is not sent back once more: the two stacked
+        # to 19 credits on a first question, for an answer that already said it was not settled (live, 2027-01-01).
+        return None
+    steps = review.due(notebook_id, text, turn.steps[turn.read_to:], found.get("reach") or (), again=bool(turn.readings))
+    if not steps:
+        return None
+    chat = _SERVICES[notebook_id]
+    asked = next((e.get("text") for e in reversed(chat.store.events(cid)) if e.get("event") == "user_message"), "")
+    audit = [f"\"{d['text']}\" {d['why']}" for d in found.get("doubts") or ()]
+    # The page says so while it runs: the answer on it looked final for the 8 to 12 s a reading takes (live, 2027-01-01).
+    chat.store.append_event(cid, {"event": "checking", "on": True, "turn": turn.number})
+    try:
+        read = chat.unless_stopped(cid, lambda: review.look(notebook_id, asked, text, steps, audit, conversation=cid))
+    finally:
+        chat.store.append_event(cid, {"event": "checking", "on": False, "turn": turn.number})
+    if read is None:
+        return None
+    checks = sum(bool(p["check"]) for p in read["points"])
+    turn.readings, turn.read_to, turn.reading = turn.readings + 1 if checks else READ, len(turn.steps), read
+    chat.store.append_event(cid, {"event": "reading", "points": len(read["points"]), "checks": checks,
+                                  "left_out": len(read["left_out"]), "steps": len(turn.steps)})
+    note = rules.note(read, can_run=turn.has_room())
+    if note:
+        _CHECKING[notebook_id] = rules.checking(read)
+    return note
+
+
+def _answer_problem(notebook_id):
+    """What an answer meets before it is final, as the runner asks it: a note to go on with, or None. First the audit, by
+    code and free: only what the results contradict comes back. Then a second reading of a conclusion, by a model. The
+    two share one count (`SENT_BACK`): past it nothing is sent back, and nothing is paid to be read."""
+    def check(text):
+        from plexora.plugins.scimap.server import agentsteps, answercheck
+
+        cid, turn = _at_work(notebook_id)
+        if turn is not None and turn.sent_back >= SENT_BACK:
             return None
+        try:
+            facts = agentsteps.outline(notebook_id).get("data")
+        except Exception:  # noqa: BLE001 -- checked without what the outline says
+            facts = None
+        found = answercheck.after_answer(notebook_id, text, facts)
+        # Only what the results show to be wrong is sent back; what could not be settled is told beside the answer.
+        doubts = [d for d in (found or {}).get("doubts") or [] if d.get("outcome") == "contradicted"]
+        if not doubts:
+            # The page's word for what the answer rests on, where something was noticed beside it and nobody has recorded a
+            # reading: told once, and whether the answer holds it lower is the writer's to record. No word is lowered here.
+            told = answercheck.page_word(notebook_id, text, (cid, getattr(turn, "number", None))) if turn is not None and not executes(notebook_id) else None
+            if told:
+                turn.sent_back += 1
+                _DOUBTED[notebook_id] = [{"text": "", "why": "It may rate a result lower than the study's record does.",
+                                          "rule": "page_word"}]
+                return told["note"]
+            note = _read_by_another(notebook_id, text, found or {})
+            if note:
+                turn.sent_back += 1
+                _DOUBTED[notebook_id] = [{"text": p["about"], "why": p["problem"], "rule": "review"}
+                                         for p in (getattr(turn, "reading", None) or {}).get("points") or ()]
+            return note
+        if turn is not None:
+            turn.sent_back += 1
         _DOUBTED[notebook_id] = doubts[:4]
-        said = "; ".join(f"\"{d['text']}\" {d['why']}" for d in doubts[:4])
-        return ("[Before this answer is shown: the steps do not hold all of it. " + said + ". Answer again from the "
-                "steps, saying only what they hold; run nothing new.]")
+        said = " ".join(f"\"{d['text']}\": {d['why']}" for d in doubts[:4])
+        return ("[Before this answer is shown: the results contradict this in it. " + said + " Find out which of the two is right: "
+                "read the step again, or run what settles it. Then give the whole answer again. What nothing contradicts stays: "
+                "every other number, and every warning or doubt about the data. Nobody has seen this draft, so do not speak of "
+                "it or of the change.]")
 
     return check
 
@@ -373,7 +506,7 @@ def profile(notebook_id=None):
         if "summarize" in known:
             hooks["summarize"] = _card_of(notebook_id)
         if ANSWER_RETRY and "check_answer" in known:
-            hooks["check_answer"] = _answer_problem(notebook_id)
+            hooks["check_answer"], hooks["answer_retries"] = _answer_problem(notebook_id), SENT_BACK
     return ChatProfile(
         prefix=prefix, subagent_brief=subagent_brief, disclosure=DISCLOSURE, turn_task="chat.turn",
         subagent_task="chat.subagent", feature="chat",
@@ -396,6 +529,28 @@ class _Bound:
 
     def __getattr__(self, name):
         return getattr(self._session, name)
+
+
+#: How a refusal repeated in a turn goes on, for the model alone.
+AGAIN = " (Refused "
+#: Marks of text written for a caller that writes calls: a tool or a setting by its id, a value as it is sent.
+_FOR_A_CALLER = re.compile(r"`|scimap_|[{}\[\]]|\b(params|cell_id|notebook_id)\b|\w_\w*\(")
+
+
+def plainly(text) -> str | None:
+    """The opening sentences of a refusal that the person can read as they are, two at most: it stops at the first that
+    is written for a caller (`_FOR_A_CALLER`). None when the first one is."""
+    kept = []
+    for sentence in re.split(r"(?<=[.?!])\s+", " ".join(str(text or "").split())):
+        if not sentence or _FOR_A_CALLER.search(sentence) or len(kept) == 2:
+            break
+        kept.append(sentence if sentence.endswith((".", "?", "!")) else sentence + ".")
+    return " ".join(kept) or None
+
+
+#: What a background job hears of a call that needs the person's yes.
+NOBODY = ("This needs the person's yes, and nobody is here to give it. Go on without it, or leave it for them with "
+          "scimap_ask_person. They have not said no: do not write that they did.")
 
 
 def _backend_class():
@@ -474,11 +629,40 @@ def _backend_class():
             schema = json.loads(json.dumps(said["input_schema"]))
             for name in ("notebook_id", "confirm"):
                 (schema.get("properties") or {}).pop(name, None)
+            self._here(tool, schema)
             if "required" in schema:
                 schema["required"] = [r for r in schema["required"] if r not in ("notebook_id", "confirm")]
             return {**said, "description": words, "input_schema": schema}
 
+        def _here(self, tool, schema) -> None:
+            """A viewer tool's `project`, said as this notebook has it: one of its images, by name. As written it is "a name
+            `list_projects` returns", a tool this conversation does not have: asked for a picture of a region, the model read
+            that, left the tool alone and said it could not be made (2026-12-31)."""
+            given = (schema.get("properties") or {}).get("project")
+            if tool not in FROM_PLEXORA or given is None or self.chat is None:
+                return
+            from plexora.plugins.scimap.server import viewertools
+
+            names = viewertools.images(self.chat.notebook_id)
+            if not names:
+                return
+            given["description"] = "The image, as this notebook names it: " + ", ".join(names[:12]) + (
+                f", and {len(names) - 12} more" if len(names) > 12 else "") + "." + (
+                " Left out: this one." if len(names) == 1 else "")
+            if len(names) == 1 and "required" in schema:
+                schema["required"] = [r for r in schema["required"] if r != "project"]
+
         def permission(self, tool, arguments):
+            """What a call may do. During a background job nobody is here to say yes: a call that would wait for it is
+            turned away by `invoke` instead, at once."""
+            said = self._needs(tool, arguments)
+            return "read" if self._waits(said) else said
+
+        def _waits(self, needs) -> bool:
+            """Whether a call of this class would wait for a person who is not here."""
+            return self.chat is not None and self.chat.turn(self.cid).alone and self.chat.policy().asks(needs)
+
+        def _needs(self, tool, arguments):
             """Running a step writes into the working file: Plexora's own copy of the data unless the person chose to
             work in their file, or another notebook works in it too."""
             there = self._there(tool)
@@ -493,6 +677,10 @@ def _backend_class():
             if paid or (tool == EDIT and any(r.get("delete") for r in dict(arguments or {}).get("rois") or []
                                              if isinstance(r, dict))):
                 return "destructive"
+            if tool == RECORD and dict(arguments or {}).get("kind") == "remove":
+                return "destructive"    # a question and what was written under it, gone for good
+            if tool == CHANGE and dict(arguments or {}).get("drop_data"):
+                said = "source_file_write"    # columns go from the working file, as a step's run writes them
             if said == "source_file_write" and self.chat.own_copy():
                 return "reversible_write"
             return said
@@ -555,14 +743,32 @@ def _backend_class():
         # -- running a call
 
         def invoke(self, tool, arguments, *, policy, approved=False):
+            """The call, answered. What a refusal says to the person goes to the page by itself (`Turn.refusing`): the
+            reply is written for the model."""
+            return self.chat.turn(self.cid).refusing(tool, arguments, self._invoke(tool, arguments, policy=policy, approved=approved))
+
+        def _invoke(self, tool, arguments, *, policy, approved=False):
             from spatialagents.policy import elevated
 
             from plexora.agent import registry
-            from plexora.plugins.scimap.server import usage
+            from plexora.plugins.scimap.server import answercheck, usage
 
+            told = dict(self._agreed)    # a price is agreed when the person is asked, never by this look
+            alone = not approved and self._waits(self._needs(tool, arguments))
+            self._agreed = told
+            if alone:
+                arguments = self.declined(tool, arguments)
+                if arguments is None:
+                    return {"ok": False, "error": {"code": "needs_person", "message": NOBODY, "detail": None,
+                                                   "retryable": False}}
             there = self._there(tool)
             if there:
-                return self.chat.turn(self.cid).again(tool, there.invoke(tool, arguments, policy=policy, approved=approved))
+                self.chat.turn(self.cid).files.clear()
+                told = self.chat.turn(self.cid).again(tool, there.invoke(tool, arguments, policy=policy, approved=approved))
+                if tool == "scimap_analyze" and executes(self.chat.notebook_id):
+                    return made_only(told)
+                answercheck.given(self.chat.notebook_id, told)
+                return told
             try:
                 tool, arguments = self._meant(tool, arguments)
             except RunError as exc:
@@ -588,7 +794,7 @@ def _backend_class():
 
                 each = viewertools.on_every_image(self.chat.notebook_id, arguments) if tool != "render_region" else []
                 if each:
-                    said = {name: self.invoke(tool, {**given, "project": given["project"]}, policy=policy) for name, given in each}
+                    said = {name: self._invoke(tool, {**given, "project": given["project"]}, policy=policy) for name, given in each}
                     return {"ok": True, "result": {"by_image": {
                         name: s["result"] if s.get("ok") else {"error": (s.get("error") or {}).get("message")} for name, s in said.items()}}}
                 try:
@@ -598,6 +804,8 @@ def _backend_class():
             if "confirm" in fields:  # it reached here: the runner has asked where it had to
                 arguments["confirm"] = True
             turn = self.chat.turn(self.cid)
+            if cap.permission != "read" and cap.name != "scimap.file.save":
+                turn.files.clear()    # what a file is made from may have changed: the same call makes a new one
             if cap.name in ("scimap.analyze", "scimap.gate", "scimap.questions.test", "scimap.regions.draw", "scimap.data.edit"):
                 refused = turn.refusal()
                 if refused:
@@ -609,6 +817,7 @@ def _backend_class():
                                             "on_step": turn.made, "on_look": turn.watched,
                                             "on_show": turn.showed, "on_file": turn.saved, "on_viewer": turn.viewed, "typed": not turn.scripted,
                                             "said": lambda: self.chat.said(self.cid),
+                                            "files": turn.files, "spent": lambda: self.chat.spent(self.cid),
                                             # A gating call nobody was told a price of must not start spending.
                                             "credits_left": agreed if agreed is not None else
                                             0 if tool == GATE else turn.credits_left()})
@@ -623,6 +832,8 @@ def _backend_class():
                 turn.looked(outcome, time.monotonic() - began)
             turn.settle(outcome)
             told = turn.again(tool, outcome)
+            if cap.name not in IN_STEPS:
+                answercheck.given(self.chat.notebook_id, told)
             usage.answered(turn, cap.name, outcome, again=told is not outcome)
             return told
 
@@ -688,13 +899,50 @@ class Turn:
         self.call = 0  # what the last model call cost
         self.running = None
         self.stop_at = None
+        self.sent_back = self.readings = self.read_to = 0  # how often its answer came back or was read, and the steps read by then
+        self.reading = None  # what the last second reading said (review.py)
         self.scripted = False  # whether the call being made comes from a run_program script
+        self.budget = None  # what the whole turn may cost, in micro-USD, counted before each call (`within`)
+        self.last = False  # whether the budget pays for no call after the one being made
+        self.alone = False  # a background job's: nobody is here to agree to anything
+        self.files = {}  # {a scimap_save_file call's arguments: what it made}, until something else is changed
+
+    def within(self, request):
+        """The model call about to be made, held to the turn's budget: what it can cost is counted first, and one the
+        budget does not pay for ends the turn, keeping its steps (spending.py)."""
+        from spatialagents.runner import Halted
+
+        from plexora.plugins.scimap.server import spending
+
+        request, self.last = spending.fits(request, self.budget - self.charged, spending.rows_of(self.chat), self.cid,
+                                           spending.measured(self.chat, self.cid, request))
+        if request is None:
+            self.stop_at = f"{self.budget / CREDIT_MICRO:.0f} credits"
+            raise Halted()
+        return request
+
+    def _ahead(self) -> float:
+        """What reading another analysis and answering can cost."""
+        if self.budget is None:
+            return 2 * self.call
+        from plexora.plugins.scimap.server import spending
+
+        rows = spending.rows_of(self.chat)
+        return 2 * spending.next_one(rows, spending.size(rows, self.cid))
+
+    def affords_reading(self) -> bool:
+        """Whether the budget pays for a second reading and for what comes of it."""
+        if self.budget is None:
+            return True
+        from plexora.plugins.scimap.server import spending
+
+        return self.budget - self.charged > spending.a_reading(spending.rows_of(self.chat)) + self._ahead()
 
     def refusal(self) -> str | None:
         """Why no further analysis may start, worded for the model; None while there is room."""
         if len(self.steps) >= self.limits["steps"]:
             self.stop_at = f"{self.limits['steps']} steps"
-        elif self.limits["credits"] and self.charged + (2 * self.call if self.steps else 0) \
+        elif self.limits["credits"] and self.charged + (self._ahead() if self.steps else 0) \
                 >= self.limits["credits"] * CREDIT_MICRO:
             # Another analysis takes two more calls, one to read it and one to answer: they are part of the limit.
             self.stop_at = f"{self.limits['credits']} credits"
@@ -704,6 +952,14 @@ class Turn:
             return None
         return (f"This turn has reached its limit of {self.stop_at}. Start no more analyses: say what was found, what "
                 "is still open and what you would run next. The person can answer to go on.")
+
+    def has_room(self) -> bool:
+        """Whether another analysis may start: asked, not used up."""
+        before = self.stop_at
+        try:
+            return self.refusal() is None
+        finally:
+            self.stop_at = before
 
     def credits_left(self) -> float | None:
         """What this turn may still spend; None without a limit of its own."""
@@ -715,7 +971,9 @@ class Turn:
         """Gating on the images: what it cost counts for this turn, the wait for it does not."""
         spent = (outcome.get("result") or {}).get("credits") if outcome.get("ok") else None
         if spent:
-            self.charged += int(float(spent) * CREDIT_MICRO)
+            from plexora.plugins.scimap.server import spending
+
+            spending.noted(self.chat.notebook_id, int(float(spent) * CREDIT_MICRO), "gating", conversation=self.cid, turn=self.chat)
             self.started += seconds
 
     def placed(self, arguments) -> dict:
@@ -770,8 +1028,32 @@ class Turn:
         if self.refused[key] < 2:
             return outcome
         return {**outcome, "error": {**error, "message": error["message"] + (
-            f" (Refused {self.refused[key]} times in this turn for this reason. Do not send it again: read the settings with "
+            f"{AGAIN}{self.refused[key]} times in this turn for this reason. Do not send it again: read the settings with "
             "scimap_describe_tool, take another way, or tell the person what stopped you and what is in the notebook now.)")}}
+
+    def refusing(self, tool, arguments, outcome):
+        """`outcome` as the model reads it. A call that was refused is told to the person in one plain line, as an event
+        of its own: what was tried, and why it did not run where that can be said in the form's words."""
+        error = outcome.get("error") if isinstance(outcome, dict) and not outcome.get("ok") else None
+        if not isinstance(error, dict):
+            return outcome
+        detail = error.get("detail") if isinstance(error.get("detail"), dict) else {}
+        shown = detail.get("person") or str(error.get("message") or "").split(AGAIN)[0]
+        self.chat.store.append_event(self.cid, {"event": "refused", "tool": tool, "what": self._tried(tool, arguments),
+                                                "text": plainly(shown), "turn": self.number})
+        if "person" not in detail:
+            return outcome
+        return {**outcome, "error": {**error, "detail": {k: v for k, v in detail.items() if k != "person"} or None}}
+
+    def _tried(self, tool, arguments) -> str | None:
+        """The analysis a refused call was for, by the name its step has on the page."""
+        from plexora.plugins.scimap.server import store, tools
+
+        given = arguments if isinstance(arguments, dict) else {}
+        asked = given.get("tool") or given.get("analysis")
+        if not asked and given.get("cell_id"):
+            asked = next((c["tool"] for c in store.load(self.chat.notebook_id)["cells"] if c["id"] == given["cell_id"]), None)
+        return (tools.TOOLS.get(asked) or {}).get("name") if isinstance(asked, str) else None
 
     def watched(self, cell_id, stage, projects):
         """The images of `projects` are being gated in the viewer: the page shows it under the step while it goes on."""
@@ -818,11 +1100,21 @@ def _store_class():
         HOLDER = "another Plexora window"
         #: Told every event, to keep a turn's own count (`NotebookChat._heard`).
         heard = None
+        #: The words of an approval card, from the call it holds (`asking.words`).
+        asks = None
 
         def append_event(self, conversation_id, event):
+            if event.get("event") == "approval_requested" and self.asks is not None:
+                asked = self.asks(event.get("tool"), event.get("arguments"))
+                event = {**event, "asks": asked} if asked else event
             if event.get("event") in ("text", "done"):
-                text, following = parted(event.get("text"))
-                event = {**event, "text": text, **({"next": following} if following else {})}
+                said = str(event.get("text") or "")
+                text, following = parted(said)
+                event = {**event, "text": text, **({"next": following} if following else {"goes_on": True} if NEXT.search(said) else {})}
+            if event.get("event") in ("error", "paused"):
+                from plexora.plugins.scimap.server import credits
+
+                event = credits.plainly(event)
             numbered = super().append_event(conversation_id, event)
             if self.heard is not None:
                 self.heard(conversation_id, numbered)
@@ -843,11 +1135,17 @@ def _service_class():
             self._session = session
             store = _store_class()(self.root)
             store.heard = self._heard
+            from plexora.plugins.scimap.server import asking
+
+            store.asks = lambda tool, arguments: asking.words(notebook_id, tool, arguments)
             # The answer may be as long as the task allows (the runtime's own default is a quarter of it), and each
             # call is traced beside the conversations, on this computer: what a role or a move cost is counted there.
             runner_options = {"max_tokens": _turn_tokens(), **(runner_options or {})}
-            super().__init__(store, gateway_factory=gateway_factory or _gateway, backend_factory=self._backend_of,
-                             profile=profile(notebook_id), offload_root=self.root / "results",
+            from plexora.plugins.scimap.server import spending
+
+            super().__init__(store, gateway_factory=lambda: spending.Counted(self, (gateway_factory or _gateway)()),
+                             backend_factory=self._backend_of,
+                             profile=self._checks_while_paid(profile(notebook_id)), offload_root=self.root / "results",
                              runner_options=runner_options,
                              trace=_trace_at(self.root))
             self._turns: dict = {}
@@ -862,6 +1160,36 @@ def _service_class():
             self._telling: dict = {}
             #: Conversations this process has looked at for a turn a restart cut off (`close_cut_off`).
             self._looked_over: set = set()
+
+        def _checks_while_paid(self, given):
+            """An answer is not sent back to be written again when the budget pays for no second one."""
+            check = getattr(given, "check_answer", None)
+            if check is None:
+                return given
+
+            def held(text):
+                # Nor after Stop: nothing paid starts then, and the answer that is there stands.
+                over = any((turn.last or self.stopped(cid)) and self.running(cid) for cid, turn in list(self._turns.items()))
+                return None if over or executes(self.notebook_id) else check(text)
+
+            return dataclasses.replace(given, check_answer=held)
+
+        def stopped(self, cid) -> bool:
+            """Whether the person stopped the turn under way, or the one that ended last."""
+            return bool(self.store.control(cid).get("stopped"))
+
+        def unless_stopped(self, cid, work):
+            """What `work()` returns, or None as soon as the person stops the turn: a paid call made for an answer (a
+            second reading) must not hold Stop up. The call itself cannot be taken back: it ends by itself, and what it
+            was charged is in the ledger."""
+            box = {}
+            thread = threading.Thread(target=lambda: box.update(made=work()), name=f"scimap-aside-{cid}", daemon=True)
+            thread.start()
+            while thread.is_alive():
+                thread.join(0.1)
+                if self.stopped(cid):
+                    return None
+            return None if self.stopped(cid) else box.get("made")
 
         def note(self, conversation_id, text):
             """A note for the model's next turn, once: one still waiting is not queued again."""
@@ -917,22 +1245,27 @@ def _service_class():
             return True
 
         def ask(self, text, *, conversation_id=None, after=None, about=None, images=(), limits=None,
-                origin=None, question=None, said=None) -> dict:
+                origin=None, question=None, said=None, budget=None, alone=False) -> dict:
             """The person's message: started (a new conversation when there is none), placed in the notebook after
             the step it was asked at, with what changed since the model last looked. `said`: what the page shows for
-            a message the person did not write (a run's own instructions)."""
-            from plexora.plugins.scimap.server import notebooks, store
+            a message the person did not write (a run's own instructions). `budget`: the credits the whole turn
+            may cost, never passed. `alone`: a background job's message: it has a conversation of its own, so the
+            person's stays theirs (and a short new one costs less than a long one the provider has let go of), and
+            nothing in it waits for a yes. A person's message ends a background job that is under way."""
+            from plexora.plugins.scimap.server import notebooks, runs, store
 
             text = str(text or "").strip()
             if not text and not images:
                 raise RunError("invalid_input", "Write a message first.")
+            if origin != runs.ORIGIN:
+                runs.give_way(self.notebook_id)
             document = store.load(self.notebook_id)
             cells = [c["id"] for c in document["cells"]]
             if about and about not in cells:
                 about = None
             anchor = after if after in cells else (about or (cells[-1] if cells else None))
             policy = self.policy()
-            cid = conversation_id or self.current()
+            cid = conversation_id or (None if alone else self.current())
             if cid and not self.store.exists(cid):
                 cid = None
             if cid:
@@ -947,7 +1280,8 @@ def _service_class():
                 self.mark(cid, title=_title(said or text))
             self._renew(cid)
             number = int(self.store.load(cid).get("turns") or 0) + 1
-            self._turns[cid] = Turn(self, cid, number, anchor, limits or self.settings()["limits"])
+            turn = self._turns[cid] = Turn(self, cid, number, anchor, limits or self.settings()["limits"])
+            turn.budget, turn.alone = None if budget is None else float(budget) * CREDIT_MICRO, bool(alone)
             self._catch_up(cid, policy)
             if about:
                 cell = notebooks._find(document, about)  # noqa: SLF001
@@ -959,9 +1293,10 @@ def _service_class():
                                           **({"about": about} if about else {}),
                                           **({"origin": origin} if origin else {}), **({"said": said} if said else {}),
                                           **({"question": question} if question else {})})
-            self.note(cid, BRIEFLY)
+            self.note(cid, runs.BRIEFLY if origin == runs.ORIGIN else JUST_RUN if executes(self.notebook_id) else BRIEFLY)
             sent = self.send(cid, text, images, policy=policy)
-            self._remember(current=cid)
+            if not alone:
+                self._remember(current=cid)
             return sent
 
         def _renew(self, cid):
@@ -1048,6 +1383,11 @@ def _service_class():
                 self.note(cid, f"[What this person asked you to remember, in every notebook:\n{people}]" if people
                           else "[The notes about this person were removed.]")
                 facts["told_people"] = people
+            known = notes.data_index(self.notebook_id)
+            if known != (record.get("told_data") or ""):
+                self.note(cid, f"[What this person told you about this study's data. They know these samples; it is not "
+                               f"a result:\n{known}]" if known else "[The notes about this study's data were removed.]")
+                facts["told_data"] = known
             if facts:
                 self._telling[cid] = {**self._telling.get(cid, {}), **facts}
 
@@ -1058,6 +1398,29 @@ def _service_class():
                 held = self._turns[cid] = Turn(self, cid, number, None, self.settings()["limits"])
             return held
 
+        def spent(self, cid) -> dict:
+            """AI credits used by the message being answered and by the whole conversation so far, and what is left
+            where the last answer told it. Numbers only: the assistant is asked what the work cost. The conversation's
+            is read from the notebook's ledger (spending.py): every call made for it, whatever made it. A call is
+            charged when it ends, so the one that asks is not in them yet."""
+            from plexora.plugins.scimap.server import credits, spending
+
+            turn = self.turn(cid)
+            try:
+                spending.settle(self.notebook_id)
+                whole = spending.charged(self.notebook_id, conversation=cid)
+            except Exception:  # noqa: BLE001 -- a conversation with no call yet
+                whole = 0
+            waiting = spending.unknown(self.notebook_id, conversation=cid)
+            account = (credits._read.get("body") or {}).get("account") or {}  # noqa: SLF001
+            left = account.get("available_micro")
+            now = {"not_counted_yet": "the call being made" + (f", about {turn.call / CREDIT_MICRO:.1f}" if turn.call else "")} \
+                if self.running(cid) else {}
+            return {"this_message": round(turn.charged / CREDIT_MICRO, 1),
+                    "this_conversation": round(max(whole, turn.charged) / CREDIT_MICRO, 1), **now,
+                    **({"charge_not_yet_known": f"{waiting} stopped {'call' if waiting == 1 else 'calls'}"} if waiting else {}),
+                    **({"balance": round(int(left) / CREDIT_MICRO, 1)} if left is not None else {})}
+
         def _heard(self, cid, event):
             from plexora.plugins.scimap.server import credits
 
@@ -1067,7 +1430,11 @@ def _service_class():
                 credits.refused(event.get("reason"))
             if event.get("event") == "error" and event.get("code") == "rate_limited":
                 credits.refused("rate_limited", event.get("retry_after"))  # the ring reads the limit, not "offline"
-            if event.get("event") == "usage":
+            if event.get("event") == "usage" and event.get("aside"):
+                # A call made beside the conversation's own in this turn (spending.noted): it counts for the turn.
+                if self._turns.get(cid) is not None:
+                    self._turns[cid].charged += int(event.get("charged_micro") or 0)
+            elif event.get("event") == "usage":
                 credits.spent(event.get("balance_micro"))
                 told = None if event.get("agent") else self._telling.pop(cid, None)
                 if told:
@@ -1079,11 +1446,18 @@ def _service_class():
             if event.get("event") in ("text", "done"):
                 self._cited(cid, event.get("text"))
             if event.get("event") == "done":
-                self._checked(cid, event.get("text"))
+                if not executes(self.notebook_id):
+                    self._checked(cid, event.get("text"))
+                if not event.get("agent") and self.stopped(cid):
+                    # Stopped while its answer was being read a second time: the answer stands, and the page says it.
+                    self.store.append_event(cid, {"event": "stopped"})
             if event.get("event") == "revising" and not event.get("agent"):
-                # The first answer did not hold to its steps: the page sets it aside, saying why.
-                doubts = _DOUBTED.pop(self.notebook_id, [])
-                self.store.append_event(cid, {"event": "set_aside", "why": short_why(doubts), "doubts": doubts})
+                # The first answer did not hold to its steps: the page sets it aside, saying why. One a second
+                # reading sent back stays shown, with what is being checked.
+                doubts, checking = _DOUBTED.pop(self.notebook_id, []), _CHECKING.pop(self.notebook_id, None)
+                self.store.append_event(cid, {"event": "set_aside", "doubts": doubts,
+                                              **({"why": short_why(doubts)} if checking is None else
+                                                 {"why": "", "by": "review", "checking": checking})})
             self._asked(cid, event)
             if event.get("event") == "anchor":
                 self._over.discard(cid)
@@ -1094,8 +1468,11 @@ def _service_class():
                     summaries.after_turn(self.notebook_id, cid, self.store.events(cid))
                 except Exception:  # noqa: BLE001 -- the turn ends whatever becomes of its summary
                     log.warning("no summary was kept of a turn", exc_info=True)
-                self._over.add(cid)
                 held = self._turns.get(cid)
+                if held is not None and held.stop_at:
+                    self.store.append_event(cid, {"event": "limit", "reached": held.stop_at, "turn": held.number})
+                    held.stop_at = None
+                self._over.add(cid)  # the page stops listening here: what the turn has to say is said before
                 if held is not None:
                     from plexora.plugins.scimap.server import usage
 
@@ -1103,13 +1480,26 @@ def _service_class():
                     from plexora.plugins.scimap.server import learning
 
                     learning.note_turn(self.notebook_id, self, cid, held)  # the study's ledger; never raises
-                if held is not None and held.stop_at:
-                    self.store.append_event(cid, {"event": "limit", "reached": held.stop_at, "turn": held.number})
-                    held.stop_at = None
                 self._looked(cid)
-                from plexora.plugins.scimap.server import ideas
+                from plexora.plugins.scimap.server import ideas, runs
 
-                ideas.after_turn(self.notebook_id)
+                by_person = self.stopped(cid)
+                if by_person and event.get("state") == "stopped":
+                    self._stopped_request(cid)
+                if not executes(self.notebook_id):
+                    ideas.after_turn(self.notebook_id, stopped=by_person or event.get("state") == "stopped",
+                                     steps=len(held.steps) if held is not None else 0, conversation=cid,
+                                     by_run=self._origin(cid) == runs.ORIGIN)
+
+        def _origin(self, cid):
+            """Who began the conversation's last turn: None for a person."""
+            return next((e.get("origin") for e in reversed(self.store.events(cid)) if e.get("event") == "anchor"), None)
+
+        def _stopped_request(self, cid):
+            """The person stopped a request before it was answered: the next message says so (`STOPPED`)."""
+            asked = next((e.get("text") for e in reversed(self.store.events(cid)) if e.get("event") == "user_message"), "")
+            words = " ".join(str(asked or "").split())
+            self.note(cid, STOPPED.format(asked=json.dumps(words[:300] + ("…" if len(words) > 300 else ""), ensure_ascii=False)))
 
         def _asked(self, cid, event):
             """A task left for the person (`scimap_ask_person`): the conversation names it, so the page shows it there."""
@@ -1159,12 +1549,25 @@ def _service_class():
                 facts = (json.loads(self.store.load(cid).get("outline") or "{}") or {}).get("data")
             except (KeyError, ValueError):
                 facts = None
-            found = answercheck.after_answer(self.notebook_id, text, facts)
-            if not found or not found["sentences"]:
+            found = answercheck.after_answer(self.notebook_id, text, facts) or {"sentences": [], "doubts": []}
+            found = {**found, "doubts": [*found["doubts"], *self._unsettled(cid)]}
+            if not found["sentences"] and not found["doubts"]:
                 return
             self.store.append_event(cid, {"event": "checks", **found})
             if found["doubts"]:
                 self.mark(cid, doubts=[f"\"{d['text']}\" {d['why']}" for d in found["doubts"][:4]])
+
+        def _unsettled(self, cid) -> list:
+            """What a second reading asked and the turn did not settle, told beside the answer."""
+            from plexora.plugins.scimap.server import review
+
+            turn = self._turns.get(cid)
+            if turn is None or not turn.reading:
+                return []
+            points = review.keep(self.notebook_id, turn.reading, turn.steps[turn.read_to:])
+            turn.reading = None
+            return [{"text": p["about"], "rule": "review", "why": p["problem"], "outcome": "unresolved"}
+                    for p in points if p["state"] == "open"]
 
         def _looked(self, cid):
             """What the model knows of the notebook at the end of its turn: its own steps are not news to it."""
@@ -1195,6 +1598,7 @@ def _service_class():
             return {"mode": kept.get("mode") if kept.get("mode") in MODES else usual,
                     "limits": {**LIMITS, **{k: v for k, v in (kept.get("limits") or {}).items() if k in LIMITS}},
                     "commands": kept.get("commands") is not False,
+                    "work": kept.get("work") if kept.get("work") in WORK_MODES else WORK_MODES[0],
                     "instructions": str(kept.get("instructions") or ""), "current": kept.get("current")}
 
         def _remember(self, **fields):
@@ -1208,6 +1612,10 @@ def _service_class():
                 if given["mode"] not in MODES:
                     raise RunError("invalid_input", f"The mode is one of {', '.join(MODES)}.")
                 fields["mode"] = given["mode"]
+            if "work" in given:
+                if given["work"] not in WORK_MODES:
+                    raise RunError("invalid_input", f"It works in {' or '.join(WORK_MODES)} mode.")
+                fields["work"] = given["work"]
             if "instructions" in given:
                 fields["instructions"] = str(given["instructions"] or "")[:4000]
             if "commands" in given:

@@ -91,7 +91,9 @@ def test_apply_makes_one_step_and_a_second_apply_edits_it(nb):
     step = next(c for c in nb["doc"]["cells"] if c["id"] == first["subset"])
     plan = subsetstep.plan(nb["doc"], nb["work"], step["params"], step["id"])
     assert plan["kwargs"]["where"] == step["params"]["where"]
-    assert plan["conditions"] == ["QC review: left out Too small, Faint nucleus; 8 findings kept"]
+    gone = dict(r[:2] for r in nb["quality"]["review"]["applied"]["reasons"])
+    assert plan["conditions"] == [f"QC review: left out Too small ({gone['Too small']:,} cells), Faint nucleus "
+                                  f"({gone['Faint nucleus']:,} cells); 8 findings kept"]
     assert set(plan["inputs"].values()) == {f"{L}_small", f"{L}_dna"}
     kept = sm.tl.subset(nb["work"]["path"], where=step["params"]["where"], countOnly=True, streamData=False,
                         verbose=False)
@@ -100,7 +102,15 @@ def test_apply_makes_one_step_and_a_second_apply_edits_it(nb):
     assert status["state"] == "applied" and status["out"] == 2 and status["subset"] == first["subset"]
     # The step's check line says what the review did.
     line = workflow.check_line("quality", {"n_cells": 900, "flagged": 100}, nb["doc"], nb["quality"])
-    assert line["text"].startswith(f"Reviewed: {status['excluded']:,} cells left out")
+    assert line["text"].startswith(f"Reviewed: {status['excluded']:,} of {status['n']:,} cells left out (")
+    # What is left out is counted by reason and by image, where the card, the line before the next step and the
+    # assistant's reply read it (a check once read "4.8% flagged" over 79% of the cells left out, 2027-01-01).
+    applied = nb["quality"]["review"]["applied"]
+    assert [r[0] for r in applied["reasons"]] and {r[0] for r in applied["reasons"]} == {"Too small", "Faint nucleus"}
+    assert all(0 < n <= applied["excluded"] for _title, n, _rule in applied["reasons"])
+    assert sum(n for _title, n, _rule in applied["reasons"]) >= applied["excluded"], "a cell two findings leave out counts under both"
+    assert 0 < applied["images_kept"] <= applied["images"] and status["reasons"] == [r[:2] for r in applied["reasons"]]
+    assert qcreview.said(applied) in line["text"] and f"{applied['kept']:,} cells" in line["text"] and "go on" in line["text"]
     # The steps after no longer say they include flagged cells: the leave-out exists.
     assert notebooks._flagged_note(nb["doc"], nb["later"], "main", 3) is None
 

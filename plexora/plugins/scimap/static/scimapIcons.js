@@ -76,6 +76,9 @@ window.ScimapIcons = (function () {
         sizes: '<circle cx="6" cy="16" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="13" r="2.4" fill="currentColor" stroke="none"/><circle cx="18.5" cy="9" r="3.4" fill="currentColor" stroke="none"/>',
         refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
         stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+        // The assistant's two ways of working (its Settings): it thinks about results, or it only runs.
+        brain: '<path d="M12 5.5A2.5 2.5 0 0 0 7 5.6a3 3 0 0 0-2.4 3.6 3.2 3.2 0 0 0-.4 5.3A3 3 0 0 0 6.5 18 2.8 2.8 0 0 0 12 18z"/><path d="M12 5.5a2.5 2.5 0 0 1 5 .1 3 3 0 0 1 2.4 3.6 3.2 3.2 0 0 1 .4 5.3 3 3 0 0 1-2.3 3.5A2.8 2.8 0 0 1 12 18"/><path d="M12 5.5V18M8.5 11.5a2.5 2.5 0 0 0 3.5-1M15.5 11.5a2.5 2.5 0 0 1-3.5-1"/>',
+        playCircle: '<circle cx="12" cy="12" r="9"/><path d="M10 8.3v7.4l5.8-3.7z"/>',
         figure: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="18" height="8" rx="1"/>',
         // The message box: who added a step, how much it does by itself, send, "/" and a question.
         assistant: '<path d="M12 3v5M12 16v5M3 12h5M16 12h5"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/>',

@@ -208,7 +208,7 @@ def test_a_null_moves_nothing_when_it_is_stale_or_not_from_a_cohort_test_or_from
 
 def test_the_new_reasons_are_said_in_words_and_the_rules_have_a_new_version():
     told = assess.assess(CLAIM, [ev("r1"), ev("r2", "tests", group="g2")])
-    assert told["rule_version"] == "3"
+    assert told["rule_version"] == "4"
     assert [w["text"] for w in assess.words(told["reasons"])] == [
         "other patients, at least as many, did not show it", "a result from other patients did not show it (r2)"]
 
@@ -220,13 +220,14 @@ def test_an_open_assumption_and_an_untested_premise_cap_at_weak():
     assert assess.assess(CLAIM, links, premises={"p": "supported"})["status"] == "supported"
 
 
-def test_a_rival_explanation_caps_a_claim_at_weak_until_a_run_contradicts_it():
+def test_a_rival_nobody_tested_is_told_and_never_lowers_a_claim():
+    """Every result has other explanations: naming one is good practice, not a penalty (owner, 2026-12-31)."""
     links = [ev("r1"), ev("r2", group="g2")]
     assert assess.assess(CLAIM, links)["status"] == "supported"
     standing = assess.assess(CLAIM, links, rivals={"density": "untested"})
-    assert standing["status"] == "weak" and "rival_standing:density" in standing["reasons"]
-    assert assess.assess(CLAIM, links, rivals={"density": "weak"})["status"] == "weak"
-    assert assess.assess(CLAIM, links, rivals={"density": "contradicted"})["status"] == "supported"
+    assert standing["status"] == "supported" and "rival_standing:density" in standing["reasons"]
+    ruled_out = assess.assess(CLAIM, links, rivals={"density": "contradicted"})
+    assert ruled_out["status"] == "supported" and "rival_standing:density" not in ruled_out["reasons"]
     untested = assess.assess(CLAIM, [], rivals={"density": "untested"})
     assert untested["status"] == "untested" and "rival_standing:density" in untested["reasons"]
 
@@ -238,7 +239,7 @@ def test_a_rival_linked_or_ruled_out_reassesses_the_claim_it_competes_with(rig):
     fake(rig, [("Treg", 0.4, 0.01)], means=MEANS_UP, arguments={"groupBy": "response", "run": 1})
     actions.link(rig.store, "alternative_to", h1, rival)
     assert rig.status(h1) == "weak" and f"rival_standing:{rival}" in rig.reasons(h1)
-    # Only the rival's evidence moves; the claim is reassessed because its cap reads the rival.
+    # Only the rival's evidence moves; the claim is reassessed because its reasons name the rival.
     fake(rig, [("NK cells", -0.4, 0.01)], label="nk", means={"R": [0.1], "NR": [0.3]},
          arguments={"groupBy": "response", "run": 2})
     assert rig.status(rival) == "contradicted"

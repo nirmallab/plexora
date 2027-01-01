@@ -30,10 +30,10 @@ def _line(home, field):
     return next(ln for ln in home["about"]["lines"] if ln["field"] == field)
 
 
-def test_the_card_has_six_lines_each_with_where_it_came_from(here):
+def test_the_card_has_its_lines_each_with_where_it_came_from(here):
     home = here.get("/home").json["home"]
     lines = home["about"]["lines"]
-    assert [ln["name"] for ln in lines] == ["Measured", "Tissue", "Disease", "Species", "Design", "Panel"]
+    assert [ln["name"] for ln in lines] == ["Measured", "Tissue", "Disease", "Species", "Design", "Batches", "Panel"]
     for ln in lines:
         assert ln["text"] and isinstance(ln["from"], str) and ln["edit"]["kind"] in ("choice", "names", "part")
         assert not ln["said"]
@@ -70,7 +70,7 @@ def test_the_usage_page_lists_every_role_and_counts_the_week(here):
     here.settled(cid)
     page = here.get("/usage").json["page"]
     roles = [r["role"] for r in page["rows"]]
-    assert roles[:4] == ["analyst", "critic", "reader", "scout"] and "code" in roles
+    assert roles[:4] == ["analyst", "reviewer", "reader", "scout"] and "code" in roles
     analyst = page["rows"][0]
     assert analyst["word"] == "Analyst" and analyst["calls"] >= 1 and analyst["does"]
     assert page["calls"] == sum(r["calls"] for r in page["rows"])

@@ -19,8 +19,8 @@ A situation is what a host knows, as plain data:
     pinned, dismissed   move ids a person pinned or dismissed
 
 A move: `{id, kind, tier, question, hypothesis, title, why, by, do?, message?}`. `by` is who makes it: `code` (a step
-runs, no model and no credits), `model` (the assistant, with `message` telling it what to do), `person` (only they
-can). `id` is a digest of what the move is, so a pin or a dismissal holds while the move stays the same.
+runs, no model and no credits), `model` (the assistant; `message` is what the record shows, as a fact, and what to do
+about it is the assistant's call), `person` (only they can). `id` is a digest of what the move is, so a pin or a dismissal holds while the move stays the same.
 """
 
 from __future__ import annotations
@@ -30,11 +30,9 @@ from . import first_look
 
 TIERS = {0: "First look", 1: "Fix", 2: "Tell apart", 3: "Firm up", 4: "Fill in"}
 #: Words of the page a question's hypotheses can rest at.
-SETTLED = ("supported", "one_cohort", "against", "mixed", "too_little")
+SETTLED = ("supported", "one_cohort", "against", "mixed", "not_shown", "too_little")
 #: What the steps say when a declared test has not given a result yet.
 NOT_RUN = ("untested", "gone")
-#: Most rivals a question is framed with.
-RIVALS = 3
 #: Ways a declared row can go, by sign.
 UP, DOWN = ("more", "higher", "closer_together"), ("less", "lower", "farther_apart")
 WHO = ("code", "model", "person")
@@ -109,9 +107,8 @@ def _fix(q) -> list:
                 out.append(_move("check", 1, f"Find a check for: {o['text']}", "It could explain the result away, and "
                                  "nothing has tested it yet.", "model", question=q["id"], hypothesis=h["id"],
                                  extra={"objection": o["id"]},
-                                 message=f"An objection to \"{h['text']}\" is open: {o['text']}. Find the analysis "
-                                         "that could rule it out, say what it would show if the objection held, and "
-                                         "run it. If nothing here can test it, say so in one sentence.") | {"objection": o["id"]})
+                                 message=f"An objection to \"{h['text']}\" is open and nothing has tested it: "
+                                         f"{o['text']}") | {"objection": o["id"]})
     return out
 
 
@@ -119,29 +116,23 @@ def _tell_apart(q) -> list:
     rows, out = _live(q), []
     if not rows:
         if not (q.get("answer") and not q["answer"].get("untested")):
-            out.append(_move("frame", 2, "Frame the question", "What each explanation expects decides which analysis "
+            out.append(_move("frame", 2, f"Choose a test: {q['text']}", "What each explanation expects decides which analysis "
                              "can answer it.", "model", question=q["id"],
-                             message=f"Before running anything, record up to {RIVALS} hypotheses that could answer "
-                                     "this question, one of them technical (staining, segmentation, gating, batch or "
-                                     "the tissue edge could give the same result). For each, declare the test that "
-                                     "would show it and which way its row should go, so that the rivals expect "
-                                     "different results on the same test where they can."))
+                             message=f"No hypothesis is recorded for this question: {q['text']} A test counts for "
+                                     "or against a hypothesis only when it was declared before its result was seen."))
         return out
     rivals = [h for h in rows if h.get("role") == "rival"]
-    if not rivals and len(rows) < RIVALS:
+    if not rivals and len(rows) == 1:
         main = rows[0]
         out.append(_move("rival", 2, f"Add a rival to: {main['text']}", "A result counts for more once something else "
                          "that would give it is ruled out.", "model", question=q["id"], hypothesis=main["id"],
-                         message=f"\"{main['text']}\" has no rival. Record one other explanation of the same result, a "
-                                 "technical one if the data could produce it (staining, segmentation, gating, batch), "
-                                 "as a rival hypothesis, and declare what it expects on the same test before that "
-                                 "test runs. Run nothing else."))
+                         message=f"No rival explanation is recorded for \"{main['text']}\"."))
     for h in rows:
         if h.get("status") in NOT_RUN and not h.get("test"):
             out.append(_move("predict", 2, f"Choose a test for: {h['text']}", "A test chosen before its result is seen "
                              "can count for or against it.", "model", question=q["id"], hypothesis=h["id"],
-                             message=f"Declare the test of \"{h['text']}\": the analysis, the row of its result and "
-                                     "which way that row should go. Do not run it yet."))
+                             message=f"No test is declared for \"{h['text']}\". A test counts for or against it "
+                                     "only when it was declared before its result was seen."))
     apart = discriminating(q)
     for h in sorted((h for h in rows if h.get("status") in NOT_RUN and h.get("test")),
                     key=lambda h: (h["id"] not in apart, h.get("role") != "main")):
@@ -155,23 +146,22 @@ def _firm_up(q, holdout) -> tuple[list, list]:
     out, limits = [], []
     for h in _live(q):
         unasked = h.get("status") == "seen_first" or h.get("from_idea") or h.get("trend")
-        if unasked and h.get("shown") not in ("against", "too_little"):
+        if unasked and h.get("shown") not in ("against", "not_shown", "too_little"):
             if holdout:
                 out.append(_move("confirm", 3, f"Confirm in the patients set aside: {h['text']}", "It was read off the "
                                  "same patients that would test it; only others can confirm it.", "model",
                                  question=q["id"], hypothesis=h["id"],
-                                 message=f"\"{h['text']}\" was read off the patients it was seen in. Declare its test "
-                                         "first, then run it on the patients set aside for confirmation only."))
+                                 message=f"\"{h['text']}\" was read off the patients it was seen in. Patients were "
+                                         "set aside for confirmation, and nothing has tested it on them."))
             else:
                 limits.append({"question": q["id"], "hypothesis": h["id"],
                                "why": "It was read off these patients: only new patients would confirm it."})
         elif h.get("shown") == "one_cohort":
-            out.append(_move("robust", 3, f"Check how robust: {h['text']}", "It holds across these patients; it "
-                             "should not rest on one of them, or on one radius.", "model", question=q["id"],
+            out.append(_move("robust", 3, f"Check how robust: {h['text']}", "It holds across these patients; nothing "
+                             "has checked whether it rests on one of them.", "model", question=q["id"],
                              hypothesis=h["id"],
-                             message=f"\"{h['text']}\" holds in one cohort. Check whether it rests on one patient or one "
-                                     "setting: leave each patient out, or try another radius. Run at most two "
-                                     "analyses."))
+                             message=f"\"{h['text']}\" holds in one cohort. Nothing has checked whether it holds "
+                                     "without any one patient, or with other settings."))
     return out, limits
 
 
@@ -222,7 +212,7 @@ def compute(situation) -> dict:
     for gap in s.get("gaps") or ():
         moves.append(_move("lookup", 4, gap["text"], "The study does not know this yet; a search is free.", "model",
                            extra=gap.get("key") or gap["text"],
-                           message=f"Look this up before relying on it, with the free lookups: {gap['text']}"))
+                           message=f"The study does not know this yet, and a lookup is free: {gap['text']}"))
     for idea in s.get("ideas") or ():
         moves.append(_move("idea", 4, idea["text"], "It can be tested with this data.", "person", extra=idea["id"]))
     hidden = [m["id"] for m in moves if m["id"] in dismissed]
@@ -271,4 +261,4 @@ def first(moves, n: int = 3) -> list:
     return out
 
 
-__all__ = ["RIVALS", "SETTLED", "TIERS", "compute", "discriminating", "first", "pick", "settled"]
+__all__ = ["SETTLED", "TIERS", "compute", "discriminating", "first", "pick", "settled"]

@@ -365,6 +365,9 @@ def test_the_outline_says_how_many_patients_stand_behind_each_group(world):
     assert agentsteps.design(one_each) == ["stage: a 4 images from 1 patient, b 4 images from 1 patient, "
                                            "c 4 images from 1 patient"]
     assert agentsteps.design({}) == []
+    # Two columns with the same counts a group are not one split: how they cross is said.
+    crossed = {f"i{n}": {"status": "ko" if n < 7 else "wt", "run": "K2" if n in (0, 1, 2, 3, 7, 8, 9) else "X7"} for n in range(13)}
+    assert agentsteps.design(crossed)[-1] == "status with run, images: ko and K2 4, ko and X7 3, wt and K2 3, wt and X7 3"
 
 
 def test_the_model_is_not_told_a_step_changes_the_persons_file(world):
@@ -460,14 +463,28 @@ def test_it_works_on_its_own_and_is_told_to_answer_briefly(world):
     system = json.dumps(assistant.prefix(""))
     assert "HOW TO ANSWER" in system and "At most 80 words" in system
     # A settled question leads on to another trend, offered; one still open comes first (owner, 2026-12-28).
-    assert "First judge whether their question is settled" in system and "point out one other thing seen in this data" in system
+    assert "A turn is not finished until the answer says what was asked" in system and "may follow in one line" in system
+    # Another trend is offered when one was seen, once, never ordered; no answer has to close on a question; and no
+    # worked example names a tissue or a disease (owner, 2026-12-31, from live conversations).
+    assert "point out one other" not in system and "ask whether to look into it" not in system
+    note = assistant.BRIEFLY.casefold()
+    assert "what was asked" in note and "offered again" in note and len(assistant.BRIEFLY) < 270
+    assert not [w for w in ("trend", "question", "[next]", "shall") if w in note]
+    assert "Shall I" not in assistant.ANSWERS and "End with a question only when you need their answer" in assistant.ANSWERS
+    how = " ".join(assistant.WORK)
+    assert "in proportion" in how and "no larger analysis in its place" in how and "the person's call" in how
+    for word in ("beta cell", "diabetes"):
+        assert word not in (assistant.ANSWERS + assistant.BRIEFLY + assistant.CLAIMS).casefold(), word
+    assert "under ten samples" not in assistant.CLAIMS
     # SCIMAP Pro's guide is a template for a written report: only its rules on what a result supports are taken.
-    assert "Statistical unit" in system and "Interpretation boundaries" in system and "five" not in \
+    assert "what it is about and its unit" in system and "Correlation is not cause" in system and "five" not in \
         assistant._limits_of_claims().lower()[:200]
+    # A reading lower than the page's word is recorded in the turn that gives it (live test, 2027-01-01).
+    assert "lower than its page word" in assistant.CLAIMS and "kind critique" in assistant.CLAIMS
     conversation = world.ask("what is in here?")
     world.settled(conversation)
     sent = json.dumps(assistant.service(world.id).store.load_messages(conversation))
-    assert "Answer in plain words, at most 80" in sent
+    assert "Answer what was asked, first and in full" in sent
 
 
 def _backend(world):
@@ -477,25 +494,17 @@ def _backend(world):
     return chat._backend_of(conversation), chat.policy()  # noqa: SLF001
 
 
-def test_a_script_comes_after_the_analyses_that_could_do_it(world):
-    """The first way taken to "draw ROIs around the germinal centers" was a script, with an analysis for it in the list
-    (2026-12-29). The first try is answered with the closest analyses; naming one and what it lacks lets it through."""
+def test_a_script_runs_and_is_told_which_analyses_do_the_same(world):
+    """Its own method is the assistant's to choose (owner, 2026-12-31). It hears with the result what else could do it."""
     backend, policy = _backend(world)
     asked = {"tool": "python", "params": {"title": "Patches packed with one cell type",
                                           "code": "numbers = cells.groupby('image', observed=True).size().reset_index(name='n')"}}
-    before = len(world.cells())
     said = backend.invoke("scimap_analyze", asked, policy=policy)
-    assert not said["ok"] and "aggregates:" in said["error"]["message"] and "why_script" in said["error"]["message"]
-    assert len(world.cells()) == before
-    # A reason that names none of them is no reason.
-    said = backend.invoke("scimap_analyze", {**asked, "why_script": "a script is quicker"}, policy=policy)
-    assert not said["ok"]
-    said = backend.invoke("scimap_analyze", {**asked, "why_script": "aggregates counts patches, not cells"}, policy=policy)
     assert said["ok"] and said["result"]["status"] == "done", said
-    # Correcting its own script is not a new one.
+    assert any(a.startswith("aggregates:") for a in said["result"]["analyses_like_this"])
     again = backend.invoke("scimap_analyze", {"cell_id": said["result"]["cell_id"], "params": {
         "code": "numbers = cells.groupby('image', observed=True).size().reset_index(name='cells')"}}, policy=policy)
-    assert again["ok"], again
+    assert again["ok"] and "analyses_like_this" not in again["result"], again
 
 
 def test_the_way_from_a_question_to_rois_is_in_view(world):
@@ -503,6 +512,9 @@ def test_the_way_from_a_question_to_rois_is_in_view(world):
 
     said = "\n".join(b["text"] for b in assistant.prefix(""))
     assert "what the person should end up with" in said and "ROIs are ROIs in the viewer" in said
+    # How it works names no method, marker or way data goes wrong: those are for it to find (owner, 2026-12-31).
+    how = "\n".join(assistant.WORK).casefold()
+    assert not [w for w in ("batch", "cluster", "ki67", "cd3", "stain", "transcript", "confound", "p value") if w in how]
     if "outline" in tools.TOOLS:
         assert "scimap_draw_rois" in said and "\noutline: " in said
 
@@ -512,7 +524,7 @@ def test_what_goes_with_every_call_stays_short(world):
     from spatialagents.tools import one_line
 
     said = assistant.prefix("")
-    assert sum(len(b["text"]) for b in said) < 21_000
+    assert sum(len(b["text"]) for b in said) < 20_500
     # A line of the catalog is shown whole: cut at a full stop or a semicolon, half of what a tool does would be lost.
     assert all(one_line(words) == words for words in assistant.IN_SHORT.values())
     from plexora.agent import registry

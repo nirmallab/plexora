@@ -58,7 +58,7 @@ def test_a_follow_up_about_other_cell_types_asks_a_question_of_its_own(world):  
 
 
 def _supported(nb):
-    """Macrophages fewer in responders, written down and tested: the page says it holds (as test_critic_adapter)."""
+    """Macrophages fewer in responders, written down and tested: the page says it holds."""
     from plexora.plugins.scimap.server import agentsteps, asked
 
     between, by = {"by": "arm", "replicate": "patient"}, {"kind": "assistant"}
@@ -69,36 +69,20 @@ def _supported(nb):
     return held, out
 
 
-def test_the_answer_check_sends_back_a_verdict_the_page_does_not_show(world, monkeypatch):  # noqa: F811
-    """Live run, task difference: the page said "Supported in one cohort" and the answer "only a trend"."""
-    from plexora.plugins.scimap.server import answercheck, critic
+def test_what_was_noticed_in_the_labels_a_claim_rests_on_is_told_beside_its_verdict(world, monkeypatch):  # noqa: F811
+    """Live run, task wrong_labels: the run noticed the labels were doubtful, and the claim stayed supported. The numbers
+    reach whoever reads the verdict; whether they are an objection is theirs to record, never code's."""
+    from plexora.plugins.scimap.server import secondlook
 
-    monkeypatch.setattr(critic, "argue", lambda *a, **k: None)
-    held, out = _supported(world.id)
-    told, = held.ended(out)["hypotheses"]
-    assert told["verdict"].startswith("Supported")
-    wrong = answercheck.check(world.id, "Macrophages are only a trend in responders and no longer hold after adjustment.")
-    assert [d["rule"] for d in wrong["doubts"]] == ["verdict"]
-    assert "Supported" in wrong["doubts"][0]["why"]
-    right = answercheck.check(world.id, "Macrophages are fewer in responders: supported in one cohort, across patients.")
-    assert not [d for d in right["doubts"] if d["rule"] == "verdict"]
-
-
-def test_a_doubt_about_the_labels_a_claim_rests_on_holds_its_word_down(world, monkeypatch):  # noqa: F811
-    """Live run, task wrong_labels: the run noticed the labels were doubtful, and the claim stayed supported."""
-    from plexora.plugins.scimap.server import critic, secondlook
-
-    monkeypatch.setattr(critic, "argue", lambda *a, **k: None)
-    doubt = {"id": "d1", "seen": "phenotype: image_03: 40% of its 900 Macrophage look like Tumor (PanCK).", "look": ""}
+    doubt = {"id": "d1", "about": ["Macrophage"], "where": "", "seen": "phenotype: In every image, about 40% of the Macrophage look like Tumor (PanCK).", "look": ""}
     monkeypatch.setattr(secondlook, "of", lambda *a, **k: [doubt])
     held, out = _supported(world.id)
     told, = held.ended(out)["hypotheses"]
-    assert not told["verdict"].startswith("Supported")
-    book = questions.load(world.id)
-    assert [(c["text"], c["by"]["kind"], c["state"]) for c in book["critiques"]] == [
-        (f"Second look: {doubt['seen']}", "system", "open")]
-    held.ended(out)
-    assert len(questions.load(world.id)["critiques"]) == 1, "said once"
+    assert told["noticed"] == {"what": [doubt["seen"]]} and told["verdict"].startswith("Supported")
+    assert questions.load(world.id)["critiques"] == []
+    questions.record(world.id, "critique", hypothesis=held.ids[0], by={"kind": "assistant"}, text="40% of the macrophages look like tumor.")
+    told, = held.ended(out)["hypotheses"]
+    assert told["verdict"] == "Weak"
 
 
 def test_a_sentence_citing_no_step_is_not_set_aside_for_a_number_another_step_holds(world):  # noqa: F811

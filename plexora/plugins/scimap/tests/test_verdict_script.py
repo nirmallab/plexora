@@ -24,6 +24,8 @@ def _planted(path, **kw):
     table = ad.read_h5ad(path)
     n = table.obs["patient"].astype(str).str[1:].astype(int)
     table.obs["group"] = (n % 2 == 1).map({True: "g2", False: "g1"}).astype("category")
+    # One column for the split: two that split the samples alike hold the word at Weak (designcheck).
+    table.obs = table.obs.drop(columns=[c for c in ("arm",) if c in table.obs.columns])
     table.write_h5ad(path)
     return path
 
@@ -103,3 +105,15 @@ def test_without_the_steps_the_judgement_is_checked_from_the_numbers_as_read(not
     ran = _run(script, tmp_path)
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert ran.stdout.splitlines()[0].split("\t")[:3] == [entries[0]["id"], "supported", "as read"]
+
+
+def test_a_hypothesis_of_no_difference_reads_against_in_the_script_as_on_the_page(notebook, tmp_path):
+    """The same row, supposed to show no difference: the difference that passes is against it, in the script too."""
+    from plexora.intelligence.record import reproduce as engine
+
+    entries, _left = reproduce.verdicts(notebook)
+    script = tmp_path / "v.py"
+    script.write_text(engine.script([{**entries[0], "same": True, "held": None, "word": "against"}], title="t"), encoding="utf-8")
+    ran = _run(script, tmp_path)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert ran.stdout.splitlines()[0].split("\t")[:3] == [entries[0]["id"], "against", "as read"]

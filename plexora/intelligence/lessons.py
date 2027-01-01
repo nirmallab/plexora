@@ -13,15 +13,14 @@
 The signals, each read from the record's log with who did it (`harvest`):
 
     claim_rejected       a person rejected a hypothesis                 corrected    this study
-    doubt_settled        a person settled a doubt (dealt with, or not)  corrected    data of this kind
-    profile_corrected    a person corrected what the study is           corrected    data of this kind
-    critic_overturned    a claim did not hold in the run its objection  misleading   data of this kind
-                         named
+    doubt_settled        a person settled a doubt (dealt with, or not)  corrected    this study
+    profile_corrected    a person corrected what the study is           corrected    this study
     step_removed         a person removed a step the assistant added    corrected    this study
                          (the notebook says so: `removed_step`)
 
 A lesson is advice about how to work, never evidence: nothing here writes a claim, a link or a status, and the
-assessment never reads a lesson. It moves beyond its study only after two different studies kept it, or when a person
+assessment never reads a lesson. What a person said about their own samples is a fact about those samples and stays with
+its study. Any other lesson moves beyond its study only after two different studies kept it, or when a person
 says so (`Pool.promote`); until then other studies never see it. At most three that match the study's profile go into
 a card (`context.cards`), never into the system text.
 """
@@ -39,17 +38,16 @@ from .record.store import actorOf
 
 SIGNALS = {
     "claim_rejected": ("corrected", "study"),
-    "doubt_settled": ("corrected", "data_kind"),
-    "profile_corrected": ("corrected", "data_kind"),
-    "critic_overturned": ("misleading", "data_kind"),
+    "doubt_settled": ("corrected", "study"),
+    "profile_corrected": ("corrected", "study"),
     "step_removed": ("corrected", "study"),
 }
+#: What a person said about their own samples: true of no other study's, however many say something like it.
+ABOUT_SAMPLES = frozenset({"doubt_settled", "profile_corrected"})
 #: The preference that says how far the log was read.
 READ_TO = "lessons:read_to"
 #: How a person can settle a doubt without it holding.
 DID_NOT_APPLY = frozenset({"not_applicable", "does_not_apply", "dismissed", "irrelevant", "rejected"})
-#: An objection's answer when the claim did not hold in the run it named (`critic.rivals._answer`).
-DID_NOT_HOLD = "the claim did not hold in it"
 #: What a lesson may be `learned_from` (`record.graph`).
 LEARNED_FROM = ("question", "claim", "objective", "opportunity")
 #: Studies that must keep a lesson before others see it.
@@ -127,19 +125,6 @@ def _signals(reader, since, profile) -> list:
                                                                      if on else "") + f" was settled by a person: {said}.")
             out.append((event["event_id"], "doubt_settled", text, _test_function(reader, on["id"]) if on else None,
                         [node["id"], *([on["id"]] if on else [])], applies))
-        elif kind == "assumption" and node.get("kind") == "objection":
-            answer = (fields.get("props") or {}).get("answer") or {}
-            if answer.get("says") != DID_NOT_HOLD:
-                continue
-            props = node.get("props") or {}
-            claim = reader.claim(props.get("claim") or "")
-            tool = (props.get("rule_out") or {}).get("tool") or (props.get("rule_out") or {}).get("function")
-            text = ((f"\u201c{_quote(claim['text'], 100)}\u201d" if claim else "A claim") +
-                    f" did not hold when checked for \u201c{_quote(node['text'], 120)}\u201d" +
-                    (f" with {tool}" if tool else "") + ": check that before calling such a claim supported.")
-            out.append((event["event_id"], "critic_overturned", text,
-                        _test_function(reader, claim["id"]) if claim else None,
-                        [node["id"], *([claim["id"]] if claim else [])], applies))
         elif kind == "profile" and person:
             props = fields.get("props") or {}
             read, said = props.get("read") or {}, props.get("said") or {}
@@ -152,9 +137,25 @@ def _signals(reader, since, profile) -> list:
                 text = (f"What the study is: its {field_name} was read as {_quote(_said(before), 80)}, "
                         f"and a person said {_quote(_said(value), 80)}." if before not in (None, "", [], {}) else
                         f"What the study is: its {field_name} is {_quote(_said(value), 80)}, as a person said.")
-                out.append((f"profile:{name}:{digest(value, 6)}", "profile_corrected", text, None, [node["id"]],
+                out.append((f"profile:{name}:{event['event_id']}", "profile_corrected", text, None, [node["id"]],
                             applies))
     return out
+
+
+def _replaced(store, name, text, key) -> bool:
+    """A person corrected the same field again: what the earlier lesson said of it no longer holds, and is retired.
+    False when the lesson kept now says this very thing."""
+    old = [n["id"] for n in store.nodes("lesson") if (n.get("props") or {}).get("signal") == "profile_corrected"
+           and ((n.get("props") or {}).get("field") == name or
+                n["text"].startswith(f"What the study is: its {name.replace('_', ' ')} "))]
+    if any(store.node(i)["text"] == text for i in old):
+        return False
+    if old:
+        def work(tx):
+            for i in old:
+                tx.emit("node.updated", {"id": i, "fields": {"state": "replaced", "retired": True}})
+        store.transact(f"lesson:replaced:{key}:{store.revision()}", work, actor=actorOf("system"))
+    return True
 
 
 def harvest(store, *, profile=None, study_id=None, pool=None) -> list:
@@ -169,10 +170,13 @@ def harvest(store, *, profile=None, study_id=None, pool=None) -> list:
         kind, scope = SIGNALS[signal]
         # What a lesson is `learned_from` is a claim or a question; a doubt or the profile it rests on is a ref.
         nodes = [(i, (store.node(i) or {}).get("node_type")) for i in about]
+        if signal == "profile_corrected" and not _replaced(store, key.split(":")[1], text, key):
+            continue  # said already: each change of the study lists every correction made so far
         made = studies.learn(store, text, kind=kind, scope=scope, signal=signal, function=function,
                              about=[i for i, t in nodes if t in LEARNED_FROM],
                              refs=[f"{t}:{i}" for i, t in nodes if t not in LEARNED_FROM],
-                             applies=applies, key=f"{signal}:{key}", by="system")
+                             applies=applies, key=f"{signal}:{key}", by="system",
+                             more={"field": key.split(":")[1]} if signal == "profile_corrected" else None)
         if made.get("id"):
             kept.append({"id": made["id"], "new": made.get("new", False), "signal": signal})
     # Read to this very revision: the lessons just kept, and this mark, are not signals to read again.
@@ -284,6 +288,8 @@ class Pool:
         ever meant for)."""
         if entry.get("promoted"):
             return True
+        if entry.get("signal") in ABOUT_SAMPLES:
+            return False
         return len(set(entry.get("studies") or ())) >= STUDIES_TO_SHARE
 
     def shared(self, *, besides=None, limit: int = 50) -> list:

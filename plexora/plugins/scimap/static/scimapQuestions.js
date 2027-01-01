@@ -79,7 +79,7 @@ window.ScimapQuestions = (function () {
             // Questions, findings and ideas are one page: asked for by name, that page opens at its part.
             const part = PARTS.includes(mode) ? mode : null;
             if (part) mode = "research";
-            if (part === "questions" && !claim && this.all().length > CAPS.asked) this.wide.asked = true;
+            if (part === "questions" && !claim && this.all().length > Math.max(CAPS.asked, (this.ledger && this.ledger.settled) || 0)) this.wide.asked = true;
             if (part && part !== "questions") this.wide["open_" + part] = true;
             const main = this.ws.main;
             const was = this.mode + (this.claim ? " " + this.claim : "");
@@ -214,7 +214,7 @@ window.ScimapQuestions = (function () {
             const out = [];
             this.all().forEach((q) => q.hypotheses.forEach((x) => {
                 if (["supported", "against"].includes(x.status) && x.role === "main") {
-                    out.push({ text: x.text, word: x.word, cells: (x.steps || []).slice(-1).map((s) => s.cell_id), go: () => this.show("questions", x.id) });
+                    out.push({ text: x.text, word: x.word + (x.mark ? " \u00b7 " + x.mark.word : ""), cells: (x.steps || []).slice(-1).map((s) => s.cell_id), go: () => this.show("questions", x.id) });
                 }
             }));
             return out.slice(0, 3);
@@ -258,13 +258,17 @@ window.ScimapQuestions = (function () {
             const said = this.ledger.findings;
             const all = said.highlights;
             const asked = this.all();
-            const head = h("div.sm-q-title", null, h("div", null, h("h1", null, "Research"), h("p", null, "Questions this notebook works on")),
+            const head = h("div.sm-q-title", null, h("h1", null, "Research"),
                 h("span.sm-spacer"), this.draft ? null : button("New question", { icon: "plus", onclick: () => this.ask() }));
             if (!all.length && !asked.length && !this.draft) {
                 return [head, this.nextCard(), h("div.sm-empty.sm-q-empty", null, h("div", null, h("h2", null, "No question yet"),
                     h("p", null, "Ask one below, or write one and choose its test before it runs.")))];
             }
-            const shown = this.wide.asked ? asked : asked.slice(-CAPS.asked);
+            // In the server's order: what the data settled leads and is always shown, an answer that no longer holds is last.
+            const byId = new Map(asked.map((q) => [q.id, q]));
+            const order = (this.ledger.order || []).map((id) => byId.get(id)).filter(Boolean);
+            const first = Math.max(CAPS.asked, this.ledger.settled || 0);
+            const shown = this.wide.asked ? order : order.slice(0, first);
             // With no question yet, what the steps found is what there is to read.
             const open = (part) => (this.wide["open_" + part] === undefined ? !asked.length && part === "findings" : this.wide["open_" + part]);
             const fold = (part, label, count, body) => h("section.sm-q-fold", { "data-part": part },
@@ -274,14 +278,14 @@ window.ScimapQuestions = (function () {
             const ideas = this.ledger.ideas.ideas.filter((i) => !i.tested && !i.step).length;
             // How many comparisons passed, said once: in the first card with a tested hypothesis.
             const tried = this.ledger.tried;
-            const counted = tried && tried.tried > 1
+            const counted = tried && tried.tried > 1 && (tried.comparisons === undefined || tried.comparisons > 1)
                 ? (shown.find((q) => q.hypotheses.some((x) => x.steps && x.steps.length)) || {}).id : null;
             return [head,
                 this.ledger.why ? h("p.sm-q-none", null, this.ledger.why) : null,
                 this.nextCard(),
                 h("section.sm-q-list", { "data-part": "questions" }, this.draft ? this.composer() : null,
                     shown.map((q) => this.question(q, q.id === counted ? tried : null)),
-                    asked.length > CAPS.asked ? h("button.sm-q-link", { type: "button", onclick: () => { this.wide.asked = !this.wide.asked; this.paint(); } },
+                    asked.length > first ? h("button.sm-q-link", { type: "button", onclick: () => { this.wide.asked = !this.wide.asked; this.paint(); } },
                         this.wide.asked ? "Show fewer" : "Show all " + asked.length + " questions", icon(this.wide.asked ? "chevD" : "chevR", "xs")) : null),
                 all.length ? fold("findings", "Found in the steps", all.length, () => this.found_(said)) : null,
                 all.length ? fold("ideas", "Opportunities", ideas, () => this.next()) : null,
@@ -292,8 +296,7 @@ window.ScimapQuestions = (function () {
             const all = said.highlights;
             const wide = this.wide.found;
             return [said.short ? h("section.sm-f-short", null,
-                h("div.sm-f-short-head", null, h("h3", null, "In short"),
-                    h("span.sm-q-note", null, said.short.by === "assistant" ? "Written by AI from the findings below" : null)),
+                h("div.sm-f-short-head", null, h("h3", { "data-tooltip": said.short.by === "assistant" ? "Written by AI from the findings below" : null }, "In short")),
                 h("p.sm-f-lead", null, said.short.text),
                 said.short.note ? h("p.sm-f-caveat", null, said.short.note) : null) : null,
             wide && all.length > CAPS.found ? said.themes.map(([id, label]) => {
@@ -321,7 +324,7 @@ window.ScimapQuestions = (function () {
                         h("span.sm-f-foot", null, badge(word, tone), f.over ? h("span", null, f.over) : null, h("span", null, "Step " + f.number),
                             f.outdated ? badge("Out of date", "warn") : null))),
                 f.hypotheses.map((x) => h("button.sm-q-found-claim", { type: "button", onclick: () => this.show("questions", x.id) },
-                    h("span", null, x.text), badge(x.word, x.tone))));
+                    h("span", null, x.text), badge(x.word, x.tone), x.mark ? badge(x.mark.word, x.mark.tone) : null)));
         }
 
         // -- what to try next ------------------------------------------------------------------
@@ -335,7 +338,7 @@ window.ScimapQuestions = (function () {
             // The first idea is open, to show what one holds; any other opens when its line is pressed.
             if (this.openIdea === undefined && open.length) this.openIdea = open[0].id;
             return h("div.sm-f-theme", null,
-                h("div.sm-f-short-head", null, h("span.sm-q-note", null, "Noticed along the way, not yet followed"), h("span.sm-spacer"), this.ideasActions(s)),
+                h("div.sm-f-short-head", null, h("span.sm-spacer"), this.ideasActions(s)),
                 this.ideasNote(s),
                 open.length ? null : h("p.sm-q-none", null, s.can_pay ? "No idea yet. Look for ideas, or run another analysis." : "No idea yet. Another analysis may lead to one."),
                 shown.map((i) => this.idea(i)),
@@ -371,11 +374,11 @@ window.ScimapQuestions = (function () {
         ideasNote(s) {
             const m = s.made;
             const lines = [];
-            if (s.out_of_credits) lines.push("No credits left: these come from the steps alone.");
+            if (s.out_of_credits) lines.push("No credits left: ideas are written with credits.");
             else if (s.problem) lines.push(s.problem);
             if (s.stale) lines.push("The findings changed since ideas were last written.");
             else if (m && m.paid) lines.push("Read " + m.read + " paper" + (m.read === 1 ? "" : "s") + ", kept " + m.notes + " · " + (m.credits ? m.credits + " credit" + (m.credits === 1 ? "" : "s") + " · " : "") + ago(m.at));
-            else if (!s.can_pay) lines.push("From the steps alone. With BioCognia Intelligence, papers are read and more ideas written.");
+            else if (!s.can_pay) lines.push("With BioCognia Intelligence, papers are read and ideas written.");
             if (!s.search && s.search_why) lines.push(s.search_why);
             return lines.length ? h("p.sm-i-note", null, lines.join(" ")) : null;
         }
@@ -452,7 +455,9 @@ window.ScimapQuestions = (function () {
             // The answer's first lines carry it; the reasons and the cautions open on request.
             const open = this.opened && this.opened.has(q.id);
             const rest = said.slice(1);
-            return [h("p.sm-q-answer.is-lead", null, said[0], rest.length ? null : cites),
+            // Under a tested hypothesis the card's word is the test's: an answer that no longer holds says so itself.
+            return [h("p.sm-q-answer.is-lead" + (a.past ? ".is-past" : ""), { "data-tooltip": a.past || null },
+                a.past && q.hypotheses.length ? [badge("Out of date", "warn"), " "] : null, said[0], rest.length ? null : cites),
                 open ? rest.map((p, i) => h("p.sm-q-answer", null, p, i === rest.length - 1 ? cites : null)) : null,
                 rest.length ? h("button.sm-q-link", { type: "button", "aria-expanded": String(Boolean(open)), onclick: () => {
                     this.opened = this.opened || new Set();
@@ -467,6 +472,7 @@ window.ScimapQuestions = (function () {
             const inNext = q.next && this.nextShown().some((m) => m.id === q.next.id);
             return h("section.sm-q-card", { "data-question": q.id },
                 h("div.sm-q-card-head", null, h("h3", null, q.text), q.badge ? badge(q.badge.word, q.badge.tone) : null,
+                    q.badge && q.mark ? badge(q.mark.word, q.mark.tone) : null,
                     iconButton("dots", "Question menu", (e) => this.questionMenu(e.currentTarget, q))),
                 this.answer(q),
                 tried ? h("p.sm-n-tried", { "data-part": "tried", "data-tooltip": "Every comparison run in this study counts, replaced ones too." }, tried.text) : null,
@@ -481,13 +487,14 @@ window.ScimapQuestions = (function () {
         row(x) {
             const seen = x.status === "seen_first" || Boolean(x.test && x.test.seen_in);
             // The result is the one line under it; a prediction is on hover, and the tag says it was seen first.
-            const detail = x.status === "untested" ? null : String(x.said || "").replace(/ It was seen before the test was declared[^.]*\./, "") || null;
+            // What was noticed in what a word that holds rests on is said with its result, under a second chip.
+            const detail = x.status === "untested" ? null : [String(x.said || "").replace(/ It was seen before the test was declared[^.]*\./, ""), x.mark ? x.mark.text : null].filter(Boolean).join(" ") || null;
             return h("button.sm-q-row", { type: "button", onclick: () => this.show("questions", x.id),
                 "data-tooltip": x.status === "untested" && x.expects ? "Predicts " + x.expects : null },
                 h("span.sm-q-row-text", null, h("span", null, x.text, x.role === "rival" ? h("span.sm-q-role", null, "Rival") : null),
                     detail ? h("small", null, detail) : null),
                 seen ? h("span.sm-n-seen", { "data-tooltip": "Chosen after its result was on the page" }, "Seen first") : null,
-                badge(x.word, x.tone));
+                badge(x.word, x.tone), x.mark ? badge(x.mark.word, x.mark.tone) : null);
         }
 
         // -- what to do next (server/agenda.py) -------------------------------------------------
@@ -583,10 +590,13 @@ window.ScimapQuestions = (function () {
             this.watch();
         }
 
-        /** A model move: the assistant is told what to do, in the conversation; a run on now takes it as a steer. */
+        /** A model move: the assistant is told what the button asks (its title), then the fact of the record it
+         *  rests on, in the conversation; a run on now takes it as a steer. */
         startMove(m) {
             const a = this.ws.assistant;
-            const said = m.message || m.title;
+            const title = String(m.title || "").trim();
+            const fact = String(m.message || "").trim();
+            const said = title && fact && fact !== title ? `${title}${/[.?!]$/.test(title) ? "" : "."} ${fact}` : title || fact;
             this.show("steps");
             if (a.running_()) a.run.steer(said);
             else a.send(said, { origin: "next" });
@@ -739,7 +749,8 @@ window.ScimapQuestions = (function () {
                 form.column = form.column || (f.types[0] || {}).name;
                 if (s.between && f.groups.length) {
                     form.by = form.by || f.groups[0].name;
-                    form.replicate = form.replicate || f.patients[0] || null;
+                    // The sample the notebook's comparisons use (`unit`; null: each image is one), else the first offered.
+                    form.replicate = form.replicate || (f.unit !== undefined ? f.unit : f.patients[0]) || null;
                 }
                 if (s.marker !== Boolean(form.marker)) { form.a = null; form.b = null; form.marker = Boolean(s.marker); }
             })];
@@ -750,7 +761,7 @@ window.ScimapQuestions = (function () {
             else line.append(pick("a", "Cell type", types));
             if (shape.pair) line.append("next to", pick("b", "Cell type", types));
             line.append(pick("way", "Expect", shape.ways));
-            if (shape.between) {
+            if (shape.between && !["different", "same"].includes(form.way)) {    // either way, or no difference, names no group
                 const group = f.groups.find((g) => g.name === form.by) || f.groups[0];
                 line.append(pick("group", "Group", group ? group.values : []));
             }
@@ -803,7 +814,8 @@ window.ScimapQuestions = (function () {
                             { label: "Edit", icon: "rename", onSelect: () => this.edit({ hypothesis: x.id }, x.text, "Hypothesis") },
                             { label: "Remove", icon: "trash", danger: true, onSelect: () => { this.claim = null; this.say({ kind: "remove", hypothesis: x.id }); } }])))),
                 h("section.sm-q-card", null,
-                    h("div.sm-w-reason", null, badge(x.word, x.tone), h("span", null, x.reason || x.said),
+                    h("div.sm-w-reason", null, badge(x.word, x.tone),
+                        h("span", null, [x.reason || x.said, x.mark ? x.mark.text : null].filter(Boolean).join(" ")), x.mark ? badge(x.mark.word, x.mark.tone) : null,
                         x.test && ["untested", "outdated"].includes(x.status) && !set ? [h("span.sm-spacer"), button(x.status === "outdated" ? "Test again" : "Test this",
                             { kind: "primary", class: "sm-btn-sm", onclick: () => this.test(x.id) })] : null),
                     declare && !set ? h("div.sm-q-declare", null, x.status !== "untested" ? h("p.sm-q-said", null, x.said) : null, this.testForm(form.form, () => this.paint()), form.form.shape ? h("div.sm-as-actions", null,
@@ -941,7 +953,7 @@ window.ScimapQuestions = (function () {
             // A node keeps a width its words fit in: a narrow page scrolls the map sideways instead of squeezing it.
             return [h("div.sm-q-scroll", null, h("div.sm-q-map", { style: "--cols:" + columns.length }, this.lines,
                 columns.map((col) => h("div.sm-q-col", null, h("span.sm-q-col-name", null, title(col)), col.map(node))))),
-            h("div.sm-q-key", null, h("span.is-dot.is-good", null, "Tested, or supported"), h("span.is-dot.is-warn", null, "Trend"), h("span.is-dot.is-bad", null, "Against"),
+            h("div.sm-q-key", null, h("span.is-dot.is-good", null, "Tested, or supported"), h("span.is-dot.is-warn", null, "Trend, or worth checking"), h("span.is-dot.is-bad", null, "Against"),
                 h("span.is-dot.is-plain", null, "Seen, or nothing clear"), h("span.is-dot.is-idea", null, "Idea"), h("span.is-open", null, "Not tested yet"))];
         }
 

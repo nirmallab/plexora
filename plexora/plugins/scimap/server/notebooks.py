@@ -89,7 +89,8 @@ def attach_working(document, data=None) -> None:
     context, folder = document["context"], document["results_dir"]
     path, _mode = working.target(context, folder)
     users = []
-    if path and Path(path).is_file():
+    if path and Path(path).is_file() and (_mode == "in_place" or sharing.from_here(path)):
+        # Never a file another library prepared in the same folder: every step here would write into it.
         document["working"] = {"path": path, "file": Path(path).name,
                                "results_dir": folder, "mode": _mode, "reused": True}
         users = sharing.users(path, context_id=context["id"])
@@ -800,7 +801,7 @@ def view(notebook_id, guide=True, check=False, guide_catalog=False) -> dict:
             works[data_id] = (other, tools.column_roles(document, other) if other.get("exists") else {})
         return works[data_id]
 
-    cells = [_cell_view(c, document, *for_cell(c)) for c in document["cells"]]
+    cells = [_cell_seen(c, document, for_cell) for c in document["cells"]]
     for cell in cells:
         # The chip in the head (v3) and the Run button's "Run as v4".
         n = counts.get(cell["id"], 0)
@@ -1228,6 +1229,23 @@ def _public_work(work):
     return {k: v for k, v in work.items() if k not in hidden}
 
 
+def _cell_seen(cell, document, for_cell) -> dict:
+    """`_cell_view`, where a step nothing can read shows as failed and the rest of the notebook opens: one stored value
+    of the wrong shape kept a whole notebook shut (2027-01-01)."""
+    try:
+        return _cell_view(cell, document, *for_cell(cell))
+    except Exception as exc:  # noqa: BLE001 -- the page always opens
+        import logging
+
+        logging.getLogger(__name__).exception("step %s of %s cannot be shown", cell.get("id"), document.get("id"))
+        return {**cell, "state": "failed", "choices": {}, "choice_defaults": {}, "data_id": cell.get("data_id") or MAIN,
+                "unreadable": True,
+                "run": {"status": "failed", "error": {
+                    "code": "invalid_input", "title": "This step cannot be read",
+                    "message": f"Its stored settings could not be read ({type(exc).__name__}: {exc}). "
+                               "Delete the step and add it again."}}}
+
+
 def _cell_view(cell, document, work, roles):
     out = dict(cell)
     job = runner.get(cell["job_id"]) if cell.get("job_id") else None
@@ -1420,7 +1438,10 @@ def _cell_view(cell, document, work, roles):
             value = (cell.get("params") or {}).get(f["name"]) or (ran.get(f["name"]) if cell.get("run") else None)
             if f["kind"] == "representation" and value == tools.MARKER_VALUES:
                 continue  # the marker values are always there
-            if value and value not in out["choices"].get(f["name"], []):
+            if value and not isinstance(value, str):
+                # A stored value of the wrong shape (a list where one column goes): said on the field.
+                invalid.append({"field": f["name"], "value": str(value), "reason": f"{f.get('label') or f['name']} takes one value."})
+            elif value and value not in out["choices"].get(f["name"], []):
                 reason = (f"{value} is this step's own result." if value in mine
                           else "Split by a column other than the cell labels."
                           if f["name"] == "split_by" and value in tools.columns_for("splits", roles, work)
@@ -1699,7 +1720,8 @@ def review_status(document, cell) -> dict | None:
     out = {"state": "open", "reviewed": len(decided) if review.get("run_id") == run["run_id"] else 0}
     if applied:
         out.update(excluded=applied.get("excluded"), kept=applied.get("kept"), n=applied.get("n"),
-                   subset=applied.get("subset"),
+                   subset=applied.get("subset"), reasons=[r[:2] for r in applied.get("reasons") or []],
+                   images_kept=applied.get("images_kept"), images=applied.get("images"),
                    out=sum(1 for v in (applied.get("decisions") or {}).values() if v.get("choice") == "exclude"),
                    kept_findings=sum(1 for v in (applied.get("decisions") or {}).values()
                                      if v.get("choice") == "keep"))
@@ -1925,6 +1947,29 @@ def apply_ops(notebook_id, ops, expected_revision=None) -> dict:
     return view(notebook_id)
 
 
+def _after_last(order, before) -> int:
+    """Where a step goes in `order`: right after the last of the steps that stood before it."""
+    return max((order.index(i) + 1 for i in before if i in order), default=0)
+
+
+def _order_kept(document) -> list:
+    """The ids of the notebook's steps with the removed ones still among them, each where it stood: what a step is
+    restored by. Several removed and put back in another order each came back at the place it had held in a shorter
+    notebook: a UMAP that was step 4 returned as the last step (2027-01-01)."""
+    order = [c["id"] for c in document["cells"]]
+    for gone in document.get("deleted") or ():
+        if "before" in gone and gone["cell"]["id"] not in order:
+            order.insert(_after_last(order, gone["before"]), gone["cell"]["id"])
+    return order
+
+
+def _restored_at(document, gone) -> int:
+    """The index a removed step comes back at: after the last step there that stood before it when it was removed."""
+    if "before" not in gone:
+        return gone["index"]    # removed before the order was kept
+    return _after_last([c["id"] for c in document["cells"]], gone["before"])
+
+
 def is_unused(document, cell) -> bool:
     """A step the page added from the tool list that was never used: no
     run, no job, no setting changed, not moved. Picking another tool
@@ -2002,7 +2047,7 @@ def _apply(document, op):
         if isinstance(op.get("by"), dict):
             # Who added it, when it was not the person: the assistant, with its conversation and message
             # (agentsteps.py). The step is an ordinary one in every other way.
-            cell["by"] = {k: op["by"][k] for k in ("kind", "conversation", "turn", "role") if op["by"].get(k)}
+            cell["by"] = {k: op["by"][k] for k in ("kind", "conversation", "turn", "role", "input", "measure") if op["by"].get(k)}
         if isinstance(op.get("taken"), dict):
             # Another notebook on this data has this step's result: the run takes it over (elsewhere.py).
             cell["taken"] = dict(op["taken"])
@@ -2059,13 +2104,15 @@ def _apply(document, op):
         # written, and readers of the shown column were left Done while it stayed in the file.
         label = lineage.label_of(lineage.shown_run(cell) or cell.get("run"))
         index = next(i for i, c in enumerate(document["cells"]) if c["id"] == cell["id"])
+        before = _order_kept(document)
+        before = before[:before.index(cell["id"])]
         document["cells"] = [c for c in document["cells"] if c["id"] != cell["id"]]
         summaries.step_removed(document, cell["id"], index)
         # C8: a deleted step is kept with the notebook, so its Undo lasts
         # past a reload (the last DELETED_KEPT of them).
         kept = {k: v for k, v in cell.items() if k not in ("state", "job", "chips", "choices", "stale_view")}
         document["deleted"] = ([d for d in document.get("deleted") or [] if d["cell"]["id"] != cell["id"]]
-                               + [{"cell": kept, "index": index, "at": time.time(),
+                               + [{"cell": kept, "index": index, "before": before, "at": time.time(),
                                    "dropped": bool((label or cell["tool"] == "python") and op.get("drop_column"))}])[-DELETED_KEPT:]
         shown = lineage.shown_run(cell)
         for made in sorted(lineage.columns_made(shown) - {label}) if cell["tool"] == "python" else ():
@@ -2083,7 +2130,7 @@ def _apply(document, op):
         found = next((d for d in reversed(kept) if not op.get("id") or d["cell"]["id"] == op["id"]), None)
         if found is None:
             raise RunError("invalid_input", "There is no deleted step to restore.")
-        _apply(document, {"op": "restore_cell", "cell": found["cell"], "index": found["index"]})
+        _apply(document, {"op": "restore_cell", "cell": found["cell"], "index": _restored_at(document, found)})
         op["_restored"] = found["cell"]["id"]
     elif kind == "restore_cell":
         # Undo of a delete: the step comes back as it was, run and all. Its
@@ -3007,6 +3054,8 @@ def prepare_options(document, params) -> dict:
                 document["context"]["projects"], own),
             "file": params.get("file"),
             "path": own.get("path") if own.get("copied_from") else None,
+            # Prepared under another name, since the data's own was taken by someone else's file.
+            "beside": own.get("path") if own.get("beside") else None,
             "metadata": _sample_metadata(document)}
 
 
@@ -4129,10 +4178,13 @@ def _owned_files(document) -> list:
     its working file (never a table read in place -- that is the person's own
     file) and the subsets someone saved. Unsaved subsets are Plexora's cache
     and go with the notebook whatever is chosen."""
+    from plexora.plugins.scimap.server import sharing
+
     out = []
     work = document.get("working") or {}
     path = work.get("path")
-    if path and work.get("mode") != "in_place" and os.path.isfile(path):
+    if path and work.get("mode") != "in_place" and os.path.isfile(path) \
+            and (sharing.made_by(path) is None or sharing.from_here(path)):
         out.append({"kind": "working", "name": os.path.basename(path), "path": path, "size": os.path.getsize(path)})
     for obj in data_list(document):
         if obj.get("kind") != "subset" or not obj.get("saved"):

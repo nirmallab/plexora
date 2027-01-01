@@ -145,9 +145,9 @@ window.ScimapTasks = (function () {
         const t = home.tasks || { open: [], done: [] };
         const open = home.openDone;
         return [
-            h("div.sm-q-title", null, h("div", null, h("h1", null, "For you"),
-                h("p", null, t.open.length ? "It goes on with other work while these wait" : "Nothing waits for you"))),
-            t.open.map((one) => card(home, one)),
+            h("div.sm-q-title", null, h("h1", null, "For you"),
+                h("span.sm-spacer")),
+            t.open.length ? t.open.map((one) => card(home, one)) : h("p.sm-q-none", null, "Nothing waits for you."),
             t.done.length ? h("button.sm-q-fold-line", { type: "button", "aria-expanded": String(Boolean(open)), onclick: () => { home.openDone = !open; home.views.paint(); } },
                 icon(open ? "chevD" : "chevR", "xs"), h("span", null, many(t.done_count || t.done.length, "done", "done"))) : null,
             open ? h("section.sm-q-card.sm-s-card", null, t.done.map((d) => h("div.sm-s-row.is-done", null, icon(ICONS[d.kind] || "help", "sm"),

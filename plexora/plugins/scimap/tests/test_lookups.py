@@ -131,7 +131,10 @@ def test_a_paper_search_leads_with_the_most_cited_ones_about_it(world, wire, mon
     assert wire[0] == ('TITLE_ABS:"regulatory" AND TITLE_ABS:"T" AND TITLE_ABS:"cells" AND TITLE_ABS:"anti-PD-1"'
                        " AND PUB_YEAR:[2015 TO 3000] sort_cited:y")
     assert lookups._well_known('AUTH:"Smith J"', None) is None  # noqa: SLF001 -- its own syntax is left alone
+    # The words searched are the writer's: none is left out for what it means, and the query as written is sent too.
     long = "PD-1 blockade changes intratumoral regulatory T cells FOXP3 abundance after therapy"
-    assert lookups._well_known(long, None, short=True).count("TITLE_ABS") == 6  # noqa: SLF001
-    assert "abundance" not in lookups._well_known(long, None, short=True)  # noqa: SLF001
-    assert lookups._well_known("beta cell macrophage", None, short=True) is None  # noqa: SLF001 -- as it was
+    for word in long.split():
+        assert f'TITLE_ABS:"{word}"' in lookups._well_known(long, None)  # noqa: SLF001
+    del wire[:]
+    lookups.search(world.id, long)
+    assert len(wire) == 2 and "sort_cited" in wire[0] and long in wire[1] and not hasattr(lookups, "_ASIDE")

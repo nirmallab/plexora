@@ -112,8 +112,6 @@ def _line(value) -> str:
 def remember(*, type: str, title: str, text: str, why: str = "", how_to_apply: str = "",  # noqa: A002
              workspace_id: str | None = None) -> dict:
     """Keep one note; returns it. Refused past `MAX_NOTES` (forget one first)."""
-    import yaml
-
     if type not in TYPES:
         raise ValueError(f"type is one of {', '.join(TYPES)}, not {type!r}")
     title, text = _line(title), str(text or "").strip()
@@ -124,18 +122,37 @@ def remember(*, type: str, title: str, text: str, why: str = "", how_to_apply: s
     if len(text) + len(_line(why)) + len(_line(how_to_apply)) > MAX_CHARS:
         raise ValueError(f"a note is at most {MAX_CHARS} characters, with its why and how to apply")
     with _lock:
-        if len(list_notes()) >= MAX_NOTES:
+        # A study's notes are its own: ten studies never fill what is kept about the person.
+        mine = workspace_id if type == "study" else None
+        if sum(1 for n in list_notes() if (n["workspace_id"] if n["type"] == "study" else None) == mine) >= MAX_NOTES:
             raise ValueError(f"memory holds at most {MAX_NOTES} notes; forget one first")
         note = {"id": f"mem_{secrets.token_hex(6)}", "type": type, "title": title, "created_at": _now(),
                 "workspace_id": workspace_id if type == "study" else None, "why": _line(why),
                 "how_to_apply": _line(how_to_apply)}
-        folder = directory()
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{note['id']}.md"
-        partial = folder / f".{note['id']}.{os.getpid()}.tmp"
-        partial.write_text("---\n" + yaml.safe_dump(note, sort_keys=False, allow_unicode=True) + "---\n" + text + "\n",
-                           encoding="utf-8")
-        os.replace(partial, path)
+        _put(note, text)
+    return {**note, "text": text}
+
+
+def _put(note, text) -> None:
+    import yaml
+
+    folder = directory()
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{note['id']}.md"
+    partial = folder / f".{note['id']}.{os.getpid()}.tmp"
+    partial.write_text("---\n" + yaml.safe_dump(note, sort_keys=False, allow_unicode=True) + "---\n" + text + "\n",
+                       encoding="utf-8")
+    os.replace(partial, path)
+
+
+def rescope(note_id: str, *, workspace: str | None = None) -> dict:
+    """The note for one workspace only, or (without one) about the person, wherever they work. Who says so is the
+    caller's to check: a note widened reaches every study."""
+    with _lock:
+        note = get(note_id)
+        text = note.pop("text")
+        note.update(type="study" if workspace else "preference", workspace_id=workspace)
+        _put(note, text)
     return {**note, "text": text}
 
 

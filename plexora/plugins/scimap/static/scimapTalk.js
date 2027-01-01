@@ -4,7 +4,8 @@
 // them into turns: one message from the person, what was said and done about
 // it, and the steps it added. `placed` says where each part stands between
 // the notebook's steps: the message after the step it was asked at, a
-// sentence after the last step made before it was said. Both are plain
+// sentence after the last step made before it was said, and above the step
+// it led to wherever that step stands. Both are plain
 // functions of their arguments, so the page can be drawn again from the
 // events alone, and tests drive them with node.
 window.ScimapTalk = (function () {
@@ -115,14 +116,20 @@ window.ScimapTalk = (function () {
         const turn = state.turns[state.turns.length - 1];
         if (e.event === "anchor") {
             state.turns.push({ n: e.turn, after: e.after || null, about: e.about || null, origin: e.origin || null, said: e.said || null, text: "",
-                at: e.at || null, state: "running", items: [], cells: [], last: null, decided: null });
+                at: e.at || null, state: "running", items: [], cells: [], made: [], last: null, decided: null });
             return;
         }
         if (!turn) return;
         // The service did not answer and is asked again: said for as long as nothing else has happened.
         turn.retrying = e.event === "retrying" ? { until: (e.at || Date.now() / 1000) + (e.wait_s || 0) } : null;
         const last = turn.items[turn.items.length - 1];
-        const add = (item) => { item.after = turn.last; item.id = turn.n + "." + turn.items.length; turn.items.push(item); return item; };
+        const add = (item) => {
+            item.after = turn.last;
+            item.made = turn.made.length;
+            item.id = turn.n + "." + turn.items.length;
+            turn.items.push(item);
+            return item;
+        };
         switch (e.event) {
         case "user_message":
             turn.text = e.text || "";
@@ -158,9 +165,19 @@ window.ScimapTalk = (function () {
         case "set_aside": {
             const first = [...turn.items].reverse().find((i) => i.kind === "text" && i.aside);
             if (first) { first.aside.why = e.why || ""; first.aside.doubts = (e.doubts || []).slice(); }
+            // Sent back by a second reading: nothing in it was shown to be wrong, and it stands while the checks run.
+            if (first && e.by === "review") { first.aside.reading = true; first.aside.checking = e.checking || ""; }
             if (turn.revising) turn.revising.why = e.why || "";
             break;
         }
+        case "checking":
+            // A second reading of the answer runs (or ended): the status line says so while it does.
+            turn.reading = Boolean(e.on);
+            break;
+        case "done":
+            // The answer the turn ends on is written: what stood in for it gives way.
+            if (!e.agent) turn.answered = true;
+            break;
         case "task":
             // A task left for the person: shown where it was left, as well as under For you.
             if (turn.items.some((i) => i.kind === "task" && i.task === e.task)) break;
@@ -203,10 +220,17 @@ window.ScimapTalk = (function () {
             else add({ kind: "work", calls: [call] });
             break;
         }
+        case "refused": {
+            // What the server says of a call it refused, for the person: the call's own answer is written for the model.
+            const call = turn.items.flatMap((i) => i.kind === "work" ? i.calls : []).reverse().find((c) => c.tool === e.tool && c.ok === null);
+            if (call) call.said = { what: e.what || null, text: e.text || null };
+            break;
+        }
         case "tool_result":
             turn.items.forEach((i) => i.kind === "work" && i.calls.forEach((c) => {
                 if (c.id !== e.tool_use_id) return;
                 c.ok = e.ok !== false;
+                // Read for what held the call back (`held`), never shown: it is the model's copy.
                 c.why = e.ok === false ? String(e.message || (e.error && (e.error.message || e.error)) || e.summary || "") : null;
                 // Left out by the person, or kept for the plan: not a failure, and said where it was decided.
                 c.held = c.why ? (/^The user declined/.test(c.why) ? "declined" : /^Plan mode:/.test(c.why) ? "plan" : null) : null;
@@ -227,6 +251,7 @@ window.ScimapTalk = (function () {
                 break;
             }
             if (!turn.cells.includes(e.cell_id)) turn.cells.push(e.cell_id);
+            if (!turn.made.includes(e.cell_id)) turn.made.push(e.cell_id);
             turn.last = e.cell_id;
             turn.doing = e.stage === "started" ? e.cell_id : null;
             break;
@@ -255,7 +280,7 @@ window.ScimapTalk = (function () {
             // Not done yet: the card asks, and the line about it waits for the answer.
             const waits = turn.items.flatMap((i) => i.kind === "work" ? i.calls : []).reverse().find((c) => c.tool === e.tool && c.ok === null);
             if (waits) waits.held = "asked";
-            add({ kind: "approval", approval: e.approval_id, tool: e.tool, purpose: e.purpose || "", args: e.arguments || {}, status: "pending" });
+            add({ kind: "approval", approval: e.approval_id, tool: e.tool, purpose: e.purpose || "", args: e.arguments || {}, asks: e.asks || null, status: "pending" });
             break;
         }
         case "approval_decided":
@@ -264,10 +289,11 @@ window.ScimapTalk = (function () {
             break;
         case "paused":
             turn.state = "paused";
-            add({ kind: "paused", reason: e.reason || null, text: e.message || "" });
+            add({ kind: "paused", reason: e.reason || null, why: e.why || null, text: e.message || "" });
             break;
         case "stopped":
             turn.state = "stopped";
+            turn.reading = false;
             add({ kind: "note", text: "Stopped." });
             break;
         case "error":
@@ -286,6 +312,7 @@ window.ScimapTalk = (function () {
         }
         case "turn_finished":
             turn.doing = null;
+            turn.reading = false;
             turn.ended = e.at || null;
             turn.items.forEach((i) => { if (i.live) i.live = false; if (i.kind === "live") i.open = false; });
             if (turn.state === "running") turn.state = "done";
@@ -298,26 +325,41 @@ window.ScimapTalk = (function () {
      * The conversation's parts in reading order, each with the step it stands
      * after (null: before the first step). A step that is gone hands its place
      * to the part before it, so removing a step never loses what was said.
+     * The notebook's order is not the order things happened in (a step can be
+     * put between earlier ones), so a message, and a sentence that led to a
+     * step, stand above that step and never under it.
      */
     function placed(state, cellIds) {
         const have = new Set(cellIds);
+        const index = new Map(cellIds.map((id, i) => [id, i]));
+        // `at`, or the step before `cell` where `cell` stands at or before `at`.
+        const above = (at, cell) => {
+            if (at === null || !have.has(cell) || index.get(at) < index.get(cell)) return at;
+            return index.get(cell) ? cellIds[index.get(cell) - 1] : null;
+        };
         const out = [];
         let at = null;
         state.turns.forEach((turn, k) => {
             const home = turn.shown && !turn.cells.length && have.has(turn.shown) ? turn.shown : turn.after;
             if (home && have.has(home)) at = home;
-            const push = (kind, item, key) => out.push({ kind, item, turn, key: turn.n + ":" + key, after: at,
-                last: k === state.turns.length - 1 });
+            const cells = turn.cells.filter((c) => have.has(c));
+            at = above(at, cellIds.find((id) => cells.includes(id)));
+            const push = (kind, item, key, more) => out.push(Object.assign({ kind, item, turn, key: turn.n + ":" + key, after: at,
+                last: k === state.turns.length - 1 }, more));
             push("asked", null, "asked");
+            // Every answer set aside, as one line where the last of them stood.
+            const drafts = turn.items.filter((i) => i.kind === "text" && i.aside);
             turn.items.forEach((item) => {
                 if (item.after && have.has(item.after)) at = item.after;
+                // The step made next, when it was put before where this was said.
+                at = above(at, item.made === undefined ? null : turn.made.slice(item.made).find((c) => cells.includes(c)));
                 if (item.kind === "work" && !workWords(item)) return;
                 if (item.kind === "live" && !item.open) return;
-                push(item.kind, item, item.id);
+                if (item.aside && item !== drafts[drafts.length - 1]) return;
+                push(item.kind, item, item.id, item.aside ? { drafts } : null);
             });
             // What it adds still running: a step stands after everything said before it, so nothing follows here.
-            const cells = turn.cells.filter((c) => have.has(c));
-            if (cells.length) at = lastOf(cells, cellIds) || at;
+            if (cells.length) at = have.has(turn.last) ? turn.last : lastOf(cells, cellIds) || at;
             if (turn.state !== "running") push("end", null, "end");
             if (home && home === turn.shown && !turn.cells.length) beside(out, turn, home, cellIds);
         });
@@ -355,6 +397,17 @@ window.ScimapTalk = (function () {
         return line.charAt(0).toUpperCase() + line.slice(1);
     }
 
+    /** One call of a folded stretch of work, in a line for the person: what it was, and for one that was refused what
+     *  the server said of it in plain words. Never the call's own answer, which is written for the model. */
+    function callLine(c) {
+        const did = c.purpose || words(c.tool);
+        if (c.ok !== false) return did;
+        const said = c.said || {};
+        const what = said.what || (c.step ? (c.tool === "scimap_save_file" ? "A file" : "An analysis") : did.charAt(0).toUpperCase() + did.slice(1));
+        if (said.text) return what + ": " + said.text;
+        return what + (!c.step && !said.what ? ": it did not work." : c.tool === "scimap_save_file" ? " was not saved." : " did not run.");
+    }
+
     /** Whether a turn ends in a plan to agree to: work was held back for it, or its answer lists steps in order. */
     function plans(turn) {
         if (!turn || turn.state !== "done" || turn.cells.length) return false;
@@ -368,6 +421,30 @@ window.ScimapTalk = (function () {
         return (turn && [...turn.items].reverse().find((i) => i.kind === "text" && !i.aside)) || null;
     }
 
+    /**
+     * Whether a draft a second reading sent back stands as the answer: it is the last one written, and no answer has
+     * come after it. So it stays on the page while its checks run, and after Stop.
+     */
+    function stands(turn, item) {
+        const drafts = turn.items.filter((i) => i.kind === "text" && i.aside);
+        return Boolean(item && item.aside && item.aside.reading && !turn.answered && item === drafts[drafts.length - 1]);
+    }
+
+    /** The line under an answer that stands while it is checked, in the reader's own words. */
+    function checking(item) {
+        const said = String(((item || {}).aside || {}).checking || "").replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
+        return said ? "Checking: " + said + "." : "Checking this answer.";
+    }
+
+    /**
+     * Whether a part said after a check step tells of the checks: what was found and what comes next, work that made
+     * no step, a step used again. It folds away with them. An answer, a draft, a card or a message never does.
+     */
+    function narrates(p) {
+        if (p.kind === "say" || p.kind === "work" || p.kind === "used") return true;
+        return p.kind === "text" && !p.item.aside && !p.item.live && p.item !== closing(p.turn);
+    }
+
     /** A summary in one line: its first sentence, plain. */
     function lead(text) {
         const first = blocks(text).map((b) => b.kind === "p" ? b.parts : b.items ? b.items[0] : null).find(Boolean) || [];
@@ -375,13 +452,14 @@ window.ScimapTalk = (function () {
         return (/^.+?[.!?](?=\s+[A-Z0-9]|$)/.exec(said) || [said])[0];
     }
 
-    /** Runs of steps made as checks (`by.role`), which the page folds: `[{key, cells}]`. */
+    /** Runs of steps made as checks (`by.role`), which the page folds: `[{key, cells}]`. A step an analysis reads
+     *  (`by.input`: a measure, a column of places) checks nothing and stands by itself. */
     function checks(cells) {
         const out = [];
         let run = null;
         (cells || []).forEach((c) => {
             const by = c.by || {};
-            if (by.kind === "assistant" && by.role === "check") {
+            if (by.kind === "assistant" && by.role === "check" && !by.input) {
                 if (!run) { run = { key: c.id, cells: [] }; out.push(run); }
                 run.cells.push(c.id);
             } else run = null;
@@ -464,6 +542,53 @@ window.ScimapTalk = (function () {
     const KINDS = { observed: "Observed", tested: "Tested", reading: "Reading", assumed: "Assumed", known: "Known" };
     const plain = (text) => String(text || "").replace(/\[(?:steps?|src)[^\]]*\]/gi, "").replace(/[*`_]/g, "").replace(/\s+/g, " ").trim();
 
+    const bare = (text) => plain(text).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').toLowerCase();
+
+    /** A note cut short by the server, ended at its last whole sentence (or word). */
+    function whole(text) {
+        const said = String(text || "").replace(/\s+/g, " ").trim();
+        if (!said || /[.!?)\]"'\u201d\u2019\u2026]$/.test(said)) return said;
+        const ends = /^.*[.!?](?=\s)/.exec(said);
+        return ends ? ends[0] : said.replace(/\s+\S*$/, "") + "\u2026";
+    }
+
+    // A full stop after these ends no sentence.
+    const SHORTENED = /(?:\b(?:e\.g|i\.e|vs|etc|cf|approx|Fig|al)|\b[A-Z])\.$/;
+
+    /** The first sentences of a long note, at most `most` characters; null when all of it fits. */
+    function brief(text, most) {
+        if (text.length <= most) return null;
+        let end = 0;
+        const re = /[.!?](?=\s)/g;
+        let m;
+        while ((m = re.exec(text)) && m.index < most) if (!SHORTENED.test(text.slice(0, m.index + 1))) end = m.index + 1;
+        return end >= 40 ? text.slice(0, end) : text.slice(0, most).replace(/\s+\S*$/, "") + "\u2026";
+    }
+
+    /**
+     * What is doubted in the answer as it stands, for the page: `[{settled, why, short, quote}]` (`short`: its first
+     * sentences, when it is long). A point made about words that are no longer in the answer (an earlier draft's) is
+     * left out; one that quotes nothing stays. A number that its steps do not show is said as a sentence.
+     */
+    function doubts(item) {
+        const answer = bare(item && item.text);
+        return (((item || {}).checks || {}).doubts || []).filter((d) => {
+            const parts = bare(d.text).split(/\s*(?:\.{3}|\u2026)\s*/).filter((part) => part.length > 2);
+            return parts.every((part) => answer.includes(part));
+        }).map((d) => {
+            let why = whole(d.why);
+            const steps = d.steps || [];
+            if (d.rule === "number" && d.says && steps.length) {
+                const few = steps.length > 1;
+                why = "The answer says " + d.says + "; " + (few ? "steps " : "step ") + list(steps) + (few ? " do" : " does") + " not show that number."
+                    + (d.other ? " Step " + d.other.number + (d.other.name ? " (" + d.other.name + ")" : "") + " does." : "");
+            }
+            return { settled: d.outcome !== "unresolved", why, short: brief(why, 170), quote: String(d.text || "") };
+        }).filter((d) => d.why);
+    }
+
+    const list = (all) => (all.length > 1 ? all.slice(0, -1).join(", ") + " and " + all[all.length - 1] : String(all[0]));
+
     /**
      * A reader of an answer's checked sentences, for drawing it in order: `at(cell)` is the kind of the next sentence
      * that stands on that step, said once per sentence; `cut(text)` splits a stretch of text after each sentence that
@@ -495,5 +620,5 @@ window.ScimapTalk = (function () {
         };
     }
 
-    return { blank, reduce, size, onComputer, cut, placed, closing, lead, plans, checks, words, workWords, blocks, inline, statements };
+    return { blank, reduce, size, onComputer, cut, placed, closing, stands, checking, narrates, lead, plans, checks, words, workWords, callLine, blocks, inline, statements, doubts };
 })();

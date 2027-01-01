@@ -28,8 +28,8 @@ Rules this package keeps, whatever calls it:
   cohort's result never overwrites another's.
 - Change moves only along whitelisted dependencies (`graph.PROPAGATES`):
   evidence links, multi-premise inference rules, specialisation (reason
-  codes only), and competition: a claim stays at most weak while an
-  explanation competing with it has not been contradicted. `relevant_to` and the other navigation edges never move a
+  codes only), and competition: an explanation nobody has contradicted is
+  named with the claim and never lowers it. `relevant_to` and the other navigation edges never move a
   status. Cycles are refused or collapsed, never amplified.
 - Every change is an event in an append-only log, applied by a pure function;
   one transaction is one graph revision, idempotent on its key, and
@@ -38,12 +38,11 @@ Rules this package keeps, whatever calls it:
   keep the strongest contrary evidence, never the graph.
 - Nothing here calls a model, and nothing imports `_mcp`, `_harness`,
   spatialagents or mcp at module scope: `journal` is the one module that
-  reads a `Session`, lazily. The two packets (`packets`) are built and
-  checked here and sent by the harness.
+  reads a `Session`, lazily.
 """
 
 from __future__ import annotations
 
 SCHEMA_VERSION = 6
-RULE_VERSION = "3"
+RULE_VERSION = "4"
 GENERATOR_VERSION = "1"

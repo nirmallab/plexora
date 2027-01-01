@@ -109,7 +109,9 @@ window.ScimapStudy = (function () {
                 else this.views.show("questions", r.hypothesis || undefined);
             };
             return h("button.sm-s-row", { type: "button", onclick: go }, r.kind ? h("span.sm-s-kind", null, r.kind) : null, h("span.sm-s-text", null, r.text,
-                r.detail || other ? h("small", null, [r.detail, other ? "In " + this.said.titles[r.notebook] : null].filter(Boolean).join(" ")) : null), badge(r.badge));
+                r.detail || r.mark || other ? h("small", null, [r.detail, r.mark ? r.mark.text : null, other ? "In " + this.said.titles[r.notebook] : null].filter(Boolean).join(" ")) : null),
+            // Two chips stand one under the other: side by side they leave the words a column too narrow to read.
+            r.mark ? h("span.sm-s-badges", null, badge(r.badge), badge(r.mark)) : badge(r.badge));
         }
 
         // -- what this study is ------------------------------------------------------------
@@ -123,22 +125,25 @@ window.ScimapStudy = (function () {
 
         line(ln) {
             const name = h("span.sm-s-field", null, ln.name);
-            if (this.editing === ln.field) return h("div.sm-s-line.is-editing", { "data-field": ln.field }, name, this.editor(ln));
+            const key = ln.key || ln.field;
+            if (this.editing === key) return h("div.sm-s-line.is-editing", { "data-field": key }, name, this.editor(ln));
             const from = ln.said ? "You said" + (ln.at ? ", " + when(ln.at) : "") : ln.from;
-            return h("div.sm-s-line", { "data-field": ln.field }, name,
+            return h("div.sm-s-line", { "data-field": key }, name,
                 h("span.sm-s-text", { "data-tooltip": from || null }, h("span" + (ln.known ? "" : ".is-none"), null, ln.text)),
-                link("Correct", () => { this.editing = ln.field; this.views.paint(); }));
+                link("Correct", () => { this.editing = key; this.views.paint(); }));
         }
 
         editor(ln) {
             const e = ln.edit;
             const input = e.kind === "choice"
                 ? h("select.sm-input.sm-s-edit", { "aria-label": ln.name }, e.options.map(([v, w]) => h("option", { value: v, selected: v === e.value || null }, w)))
-                : h("input.sm-input.sm-s-edit", { type: "text", value: e.value, placeholder: e.hint || "", "aria-label": ln.name, "data-keep": "profile-" + ln.field, maxlength: "500" });
+                : h("input.sm-input.sm-s-edit", { type: "text", value: e.value, placeholder: e.hint || "", "aria-label": ln.name, "data-keep": "profile-" + (ln.key || ln.field), maxlength: "500" });
             const save = () => {
                 const said = input.value.trim();
                 const names = said.split(",").map((x) => x.trim()).filter(Boolean);
                 if (e.kind === "choice") return this.correct(ln, { value: said });
+                // An empty list of batches is an answer: there are none.
+                if (e.kind === "part" && e.part === "batches") return this.correct(ln, { value: { batches: names } });
                 if (e.kind === "part") return said ? this.correct(ln, { value: { [e.part]: e.part === "markers" ? names : said } }) : this.cancel();
                 return names.length ? this.correct(ln, { value: names }) : ln.said ? this.correct(ln, { clear: true }) : this.cancel();
             };
@@ -269,7 +274,7 @@ window.ScimapStudy = (function () {
     // What other files add: whole pages under the home, cards in its grid, buttons at its title.
     const PAGES = {
         opportunities: (home) => [
-            h("div.sm-q-title", null, h("div", null, h("h1", null, "Opportunities"), h("p", null, "Noticed along the way, not yet followed"))),
+            h("div.sm-q-title", null, h("h1", { "data-tooltip": "Noticed along the way, not yet followed" }, "Opportunities")),
             home.said.opportunities.length ? home.said.opportunities.map((o) => home.opportunity(o))
                 : h("p.sm-q-none", null, "Nothing noticed yet. Another analysis may lead to one.")],
     };
@@ -279,15 +284,15 @@ window.ScimapStudy = (function () {
         const rows = home.lessonRows;
         const lessonsNote = null;
         return [
-            h("div.sm-q-title", null, h("div", null, h("h1", null, "Usage and lessons"), h("p", null, home.said.study.title + " · this week"))),
+            h("div.sm-q-title", null, h("h1", null, "Usage and lessons")),
             h("section.sm-q-card.sm-s-card.sm-u-usage", null,
-                h("div.sm-w-head", null, h("h2", null, "Usage by role"), u ? h("span.sm-s-note", null,
-                    n1(u.credits) + " credits · " + many(u.calls, "call") + " · " + many(u.failed, "tool") + " failed") : null),
+                h("div.sm-w-head", null, h("h2", null, "Usage this week, by role"), u ? h("span.sm-s-note", null,
+                    n1(u.credits) + " credits · " + many(u.calls, "call") + " · " + many(u.failed, "tool") + " failed" + (u.stopped ? " · " + u.stopped + " stopped" : "")) : null),
                 !u ? h("p.sm-w-none", null, home.spentFailed || "Reading…")
                     : [h("div.sm-u-row.is-head", null, h("span.sm-u-role", null, "Role"), h("span.sm-u-num", null, "Calls"),
                         h("span.sm-u-num", null, "Credits"), h("span.sm-u-num", null, "Failed")),
                     u.rows.map((r) => h("div.sm-u-row", { "data-role": r.role }, h("span.sm-u-role.sm-s-text", { "data-tooltip": r.does || null }, r.word),
-                        h("span.sm-u-num", null, String(r.calls)), h("span.sm-u-num", null, n1(r.credits)), h("span.sm-u-num", null, String(r.failed))))]),
+                        h("span.sm-u-num", null, String(r.calls)), h("span.sm-u-num", null, r.credits == null ? "–" : n1(r.credits)), h("span.sm-u-num", null, String(r.failed))))]),
             h("section.sm-q-card.sm-s-card.sm-u-lessons", null,
                 h("div.sm-w-head", null, h("h2", { "data-tooltip": "Advice on how to work, never evidence" }, "Lessons"), lessonsNote),
                 !rows ? h("p.sm-w-none", null, home.lessonsFailed || "Reading…")

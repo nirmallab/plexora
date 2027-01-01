@@ -20,7 +20,8 @@ import json
 JUDGED = {"supported": "supported", "contradicted": "against", "insufficient replicates": "too_few",
           "not tested": "unsettled"}
 #: A design reason a supported or against verdict is held back for, and the status it then reads.
-HELD = {"groups": "unsettled", "images": "unsettled", "design": "unsettled", "patients": "too_few"}
+HELD = {"groups": "unsettled", "images": "unsettled", "design": "unsettled", "same_split": "unsettled",
+        "patients": "too_few"}
 #: Fewer images than this cannot be tested; when all go one way, the result leans that way.
 FEW_SAMPLES = 6
 #: Statuses of the work, not of what the data says.
@@ -45,8 +46,10 @@ def judge(row, populations, sign, *, family, q_family) -> str:
 def settle(items, *, short=None, turned=None) -> dict:
     """`{id: verdict}` for every item whose row was found.
 
-    `items`: `{id: {question, populations, sign, row, supposed, seen, state, ...}}`, the rest of each item kept as it
-    is. `short(id, verdict)` -> `(reason, sentence)` or None: a design reason the host checked itself (groups that
+    `items`: `{id: {question, populations, sign, row, supposed, seen, state, same, ...}}`, the rest of each item kept
+    as it is. `same`: the hypothesis supposes no difference, so a difference that passes, either way, is against it, and
+    one that does not pass leaves it unsettled (never supported: a test that finds nothing shows nothing).
+    `short(id, verdict)` -> `(reason, sentence)` or None: a design reason the host checked itself (groups that
     line up with batches, too few patients), asked only of a supported or against verdict. `turned(id, verdict)` ->
     `{text, ...}` or None: the difference going the other way in part of the samples, asked of a verdict that stands.
     """
@@ -65,6 +68,8 @@ def settle(items, *, short=None, turned=None) -> dict:
             if said.get("supposed") and row.get("q") is not None:
                 adjusted[hid], said["whole"] = row["q"], row.get("rows")
             status = judge(row, said["populations"], said["sign"], family=len(held), q_family=adjusted.get(hid))
+            if said.get("same") and status == "supported":
+                status = "against"
             if status in ("supported", "against"):
                 said["short"] = short(hid, said) if short else None
                 status = HELD.get((said["short"] or [None])[0], status)
@@ -73,7 +78,7 @@ def settle(items, *, short=None, turned=None) -> dict:
             if said.get("state") == "outdated":
                 status = "outdated"
             said.update(status=status, q=adjusted.get(hid), family=len(held))
-            if status in ("supported", "against", "unsettled") and not said.get("short") and turned:
+            if status in ("supported", "against", "unsettled") and not said.get("short") and turned and not said.get("same"):
                 found = turned(hid, said)
                 if found:
                     said["turns"] = found
@@ -84,7 +89,7 @@ def leans(verdict, few: int = FEW_SAMPLES) -> int:
     """1 or -1 when too few images to test all go one way, for the hypothesis or against it; else 0."""
     row = verdict.get("row") or {}
     above, of = row.get("agree") or (None, None)
-    if verdict.get("status") != "unsettled" or not of or not 3 <= of < few or above not in (0, of):
+    if verdict.get("status") != "unsettled" or verdict.get("same") or not of or not 3 <= of < few or above not in (0, of):
         return 0
     return 1 if (row.get("effect") or 0) * (verdict.get("sign") or 0) > 0 else -1
 
@@ -95,6 +100,7 @@ def kept(verdict) -> dict:
     out = {"status": verdict["status"], "sign": verdict.get("sign"), "q": verdict.get("q"),
            "family": verdict.get("family"), "whole": verdict.get("whole"), "short": verdict.get("short"),
            "turns": verdict.get("turns"), "why": verdict.get("why"), "cells": list(verdict.get("cells") or ()),
+           "same": bool(verdict.get("same")) or None,
            "row": {k: row[k] for k in ROW if row.get(k) is not None} or None}
     out["trend"] = leans(verdict)
     out = {k: v for k, v in out.items() if v not in (None, [], {})} | {"status": verdict["status"]}

@@ -16,7 +16,7 @@ never cut. The question goes last of all.
 
 from __future__ import annotations
 
-from ..belief import attempts, kinds
+from ..belief import attempts, kinds, shown
 from ..profile import infer, retrieve
 from ..profile._say import ended, sentences, whole
 from ..record import assess, exclusions, lookagain, study, views
@@ -38,8 +38,10 @@ GIVES_WAY = ("lessons", "tasks", "decisions", "left_out", "tried", "others", "st
 DROPPED = {"lessons": "lesson", "others": "other question", "tasks": "task", "decisions": "decision", "left_out": "exclusion", "tried": "line on what was tried",
            "study": "line on the data", "doubts": "doubt", "objective": "line on the objective",
            "hypotheses": "hypothesis", "question": "line of the question"}
-WORDS = {"untested": "Not tested", "insufficient": "Too little data", "weak": "Weak", "mixed": "Mixed",
-         "supported": "Supported", "contradicted": "Against"}
+#: The word every reader shows (`belief.shown`), said as the page says it.
+WORDS = {"supported": "Supported", "one_cohort": "Supported in one cohort", "weak": "Weak", "mixed": "Mixed",
+         "against": "Against", "not_shown": "Not shown", "too_little": "Too little data", "untested": "Not tested", "running": "Testing now",
+         "outdated": "Out of date", "failed": "Did not run", "gone": "Step removed", "rejected": "Rejected"}
 
 
 def card(reader, *, question_id=None, profile=None, budget: int = BUDGET, shared=()) -> str:
@@ -159,8 +161,7 @@ def _others(reader, question_id) -> list:
         row = views.ledgerRow(reader, question["id"])
         found = compiled.claimCard(reader, claims[0], rows=1)
         out.append(_line(question["text"], f"Where it stands: {row['state_words']}",
-                         f"{_word(found['status'])}: {found['proposition']}",
-                         _result(found["evidence"][0]) if found["evidence"] else ""))
+                         f"{_word(found['word'])}: {found['proposition']}", _decided(reader, claims[0], found)))
     return out
 
 
@@ -184,10 +185,35 @@ def _word(status) -> str:
 def _hypothesis(reader, claim_id) -> str:
     found = compiled.claimCard(reader, claim_id, rows=1)
     # The first reason is the rule that set the word; the run or claim it points at is an id, and says nothing here.
-    why = assess.words([str(r).partition(":")[0] for r in found["reasons"][:1]])
-    return _line(f"{_word(found['status'])} ({kinds.WORDS[kinds.forClaim(reader, claim_id)].lower()}): "
+    # A declared test sets it itself, and then only what keeps the word at weak is worth saying.
+    names = [str(r).partition(":")[0] for r in found["reasons"]]
+    if _verdict(reader, claim_id):
+        names = [r for r in names if r in shown.CAPS] if found["word"] == "weak" else []
+    why = assess.words(names[:1])
+    return _line(f"{_word(found['word'])} ({kinds.WORDS[kinds.forClaim(reader, claim_id)].lower()}): "
                  f"{found['proposition']}", f"Why: {why[0]['text']}" if why else "",
-                 _result(found["evidence"][0]) if found["evidence"] else "")
+                 _decided(reader, claim_id, found))
+
+
+def _verdict(reader, claim_id) -> dict:
+    return ((reader.node(claim_id) or {}).get("props") or {}).get("verdict") or {}
+
+
+def _decided(reader, claim_id, found) -> str:
+    """The numbers behind the word: the declared test's own, never the adjusted p of the table it stands in, which is
+    for the rows nobody asked about. A claim with no declared test: its first evidence."""
+    verdict, row = _verdict(reader, claim_id), _verdict(reader, claim_id).get("row") or {}
+    p = verdict.get("q") if verdict.get("q") is not None else row.get("p")
+    if p is None:
+        return _result(found["evidence"][0]) if found["evidence"] else ""
+    said = [f"effect {_number(row['effect'])}"] if row.get("effect") is not None else []
+    many = (verdict.get("family") or 1) > 1 and verdict.get("q") is not None
+    said.append(f"adjusted p {_number(p)} over the whole table" if verdict.get("whole")
+                else f"adjusted p {_number(p)} ({verdict['family']} tests)" if many else f"p {_number(p)}")
+    if row.get("n") is not None:
+        said.append(f"n {row['n']}" + (f" ({row['unit']})" if row.get("unit") else ""))
+    without = ((reader.node(claim_id) or {}).get("props") or {}).get("without") if verdict["status"] == "supported" else None
+    return ended(f"Its test: {', '.join(said)}") + (f" {without}" if without else "")
 
 
 def _number(value) -> str:
@@ -218,7 +244,7 @@ def _tried(reader, claims) -> list:
     if len(every) > len(found):
         out.append("In the whole study: " + attempts.sentence(attempts.tally(every)))
     for one in reversed(found):
-        numbers = ", ".join(f"{key} {_number(one[key])}" for key in ("effect", "q") if one.get(key) is not None)
+        numbers = ", ".join(f"{key} {_number(one[key])}" for key in ("effect", "p" if one.get("declared") and one.get("p") is not None else "q") if one.get(key) is not None)
         title = (reader.node(one["claim"]) or {}).get("title") or ""
         out.append(_line(f"{one['function']}, {one['outcome']}" + (f", {numbers}" if numbers else "")
                          + ("" if one["live"] else ", since replaced"), f"On: {title}" if len(claims) > 1 else ""))

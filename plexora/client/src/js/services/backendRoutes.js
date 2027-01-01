@@ -411,6 +411,7 @@
   {"class": "python", "endpoint": "scimap.dataview_table", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/dataview\\/table$"},
   {"class": "python", "endpoint": "scimap.objects_locate", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/objects\\/locate$"},
   {"class": "python", "endpoint": "scimap.objects_remove", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/objects\\/remove$"},
+  {"class": "python", "endpoint": "scimap.look_up_gap", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/profile\\/lookup$"},
   {"class": "python", "endpoint": "scimap.test_question", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/questions\\/test$"},
   {"class": "python", "endpoint": "scimap.regions_counts", "methods": ["GET"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/regions\\/counts$"},
   {"class": "python", "endpoint": "scimap.notebook_samples_import", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/samples\\/import$"},

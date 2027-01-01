@@ -8,12 +8,15 @@ What may be written by whom is decided here, by code:
 
     objective                a person, on the page only
     decide, reverse, learn   a person or the assistant, each with its reason; the record says who
-    remember, patients       the assistant only with the person's own words, quoted from this conversation: a note
-                             follows the person into every notebook, and who a patient is decides what counts as proof.
-                             Text the assistant read somewhere can therefore never write either.
+    remember, patients       the assistant only with the person's own words, quoted from this conversation: a note is
+                             taken as said by them, and who a patient is decides what counts as proof. Text the
+                             assistant read somewhere can therefore never write either.
 
-Notes about the person are the engine's one memory (`plexora.intelligence.memory`), one set for every notebook. The
-rest is the study's record (`study.store_of`).
+Notes are the engine's one memory (`plexora.intelligence.memory`). Each keeps how far it reaches: what was said about
+the data stays with its study (`workspace_id`), how the person wants to work goes with them everywhere. "Here these
+are normal crypts", said about one study, was once told to the assistant about another one's images (2026-12-31), so the
+study is what a note is for unless it is said otherwise, and a note naming this data is never about every study. Only
+the person widens one (`widen`). The rest is the study's record (`study.store_of`).
 """
 
 from __future__ import annotations
@@ -31,6 +34,8 @@ PATIENTS_SAID = {**{v: k for k, v in PATIENTS.items()}, "matched_same_specimen":
 #: Words a quote of the person needs: fewer are found in anything.
 QUOTE_WORDS = 3
 TOLD = 5
+#: What a note is about: this study's data, or how the person wants to work.
+ABOUT = ("data", "work")
 DOES = ("decide", "reverse", "learn", "settle", "remember", "forget", "patients")
 
 
@@ -135,11 +140,38 @@ def people() -> list:
         return []
 
 
+def about_data(notebook_id) -> list:
+    """What the person said about this study's data, newest first: never another study's."""
+    from plexora.plugins.scimap.server import study
+
+    try:
+        from plexora.intelligence import memory as _memory
+
+        mine = study.of(notebook_id)
+        return [{k: n.get(k) for k in ("id", "type", "title", "text", "why", "how_to_apply", "created_at")}
+                for n in _memory.list_notes(workspace=mine) if n.get("type") == "study"] if mine else []
+    except Exception:  # noqa: BLE001 -- told without them
+        return []
+
+
+def _index(held) -> str:
+    def line(n):
+        # A title nobody gave is the text's own beginning: said once.
+        if not n["how_to_apply"] and n["text"].startswith(n["title"].rstrip("\u2026")):
+            return f"- {n['text'][:240]} ({n['id']})"
+        return f"- {n['title']} ({n['id']}): {n['how_to_apply'] or n['text'][:160]}"
+
+    return "\n".join(line(n) for n in held[:20])
+
+
 def person_index() -> str:
     """What the assistant is told of the person's notes, "" when there is none. It changes when one is written."""
-    held = people()
-    lines = [f"- {n['title']} ({n['id']}): {n['how_to_apply'] or n['text'][:160]}" for n in held[:20]]
-    return "\n".join(lines)
+    return _index(people())
+
+
+def data_index(notebook_id) -> str:
+    """The same of what they said about this study's data."""
+    return _index(about_data(notebook_id))
 
 
 def told(notebook_id) -> dict | None:
@@ -159,10 +191,13 @@ def told(notebook_id) -> dict | None:
     if made:
         out["decided"] = [f"{d['text']} ({d['id']})" + (f": {d['why']}" if d.get("why") else "")
                           + (f" [Needs another look: {d['look_again']}]" if d.get("look_again") else "") for d in made]
-    if said["lessons"]:
-        out["did_not_work"] = [n["text"] + (f" ({n['applies']})" if n.get("applies") else "")
-                               + (f" [Needs another look: {n['look_again']}]" if n.get("look_again") else "")
-                               for n in said["lessons"][-TOLD:]]
+    # What a person put right is no failed approach, and is not told as one.
+    for name, kept in (("did_not_work", [n for n in said["lessons"] if n.get("kind") != "corrected"]),
+                       ("person_corrected", [n for n in said["lessons"] if n.get("kind") == "corrected"])):
+        if kept:
+            out[name] = [n["text"] + (f" ({n['applies']})" if n.get("applies") else "")
+                         + (f" [Needs another look: {n['look_again']}]" if n.get("look_again") else "")
+                         for n in kept[-TOLD:]]
     others = [o for o in study.get(study.of(notebook_id))["notebooks"] if o["id"] != notebook_id]
     if others:
         out["also_in_this_study"] = [f"{p['title']}: " + ({"same": "the same patients", "some": "some of the same patients",
@@ -195,7 +230,7 @@ def _asked(fn, *args, **kw):
 
 
 def say(notebook_id, do, *, text=None, why=None, instead=(), id=None, applies=None, quote=None, notebook=None,  # noqa: A002
-        patients=None, title=None, by=None, said=()) -> dict:
+        patients=None, title=None, about=None, by=None, said=()) -> dict:
     """One thing written down. `by`: who says so; `said`: what the person wrote in the conversation it comes from."""
     from plexora.intelligence.record import study as research
 
@@ -206,9 +241,9 @@ def say(notebook_id, do, *, text=None, why=None, instead=(), id=None, applies=No
         raise _bad("Only the person can say this. Give `quote`: their own words from this conversation, at least "
                    f"{QUOTE_WORDS} of them. If they did not say it, leave it out.")
     if do == "remember":
-        return _remember(text, title, why)
+        return _remember(notebook_id, text, title, why, about, f"{text or ''} {quote or ''}")
     if do == "forget":
-        return _forget(id)
+        return _forget(notebook_id, id)
     if do == "settle":
         return _settle(notebook_id, id, _text(text, "what it turned out to be"), by)
     held = _held(notebook_id, make=True)
@@ -233,23 +268,68 @@ def _settle(notebook_id, id_, text, by) -> dict:
     return {"id": id_, "settled": text}
 
 
-def _remember(text, title, why) -> dict:
+def _names_this_data(notebook_id, text) -> bool:
+    """Whether a note speaks of what this data holds by name: a marker, a cell type, an image, a group."""
+    from plexora.plugins.scimap.server import asked, door
+
+    try:
+        held = door.vocabulary(notebook_id)
+    except Exception:  # noqa: BLE001 -- the data unreadable now: its names cannot be looked for
+        return False
+    names = {str(v) for v in [*held["markers"], *held["sample_ids"], *(v for vs in held["levels"].values() for v in vs)]}
+    # A number, a letter or a yes names nothing by itself.
+    return bool(asked.named_in(text, sorted(n for n in names if len(n) > 1 and not n.replace(".", "").isdigit()
+                                            and n.casefold() not in ("yes", "no", "true", "false", "none", "other"))))
+
+
+def _remember(notebook_id, text, title, why, about, words) -> dict:
     from plexora.intelligence import memory as _memory
 
+    from plexora.plugins.scimap.server import study
+
+    if about not in (None, *ABOUT):
+        raise _bad(f"about is one of {', '.join(ABOUT)}.")
     text = _text(text, "what to remember", 600)
     title = " ".join(str(title or "").split()) or text
     title = title if len(title) <= _memory.TITLE_CHARS else title[:_memory.TITLE_CHARS - 1].rstrip() + "\u2026"
-    same = next((n for n in people() if n["text"].casefold() == text.casefold()), None)
+    everywhere = about == "work" and not _names_this_data(notebook_id, words)
+    reach = {"kept_for": "every study" if everywhere else "this study"}
+    same = next((n for n in [*people(), *([] if everywhere else about_data(notebook_id))]
+                 if n["text"].casefold() == text.casefold()), None)
     if same:
-        return {"id": same["id"], "new": False}
-    made = _asked(_memory.remember, type="preference", title=title, text=text, why=str(why or "")[:200])
-    return {"id": made["id"], "new": True}
+        return {"id": same["id"], "new": False, "kept_for": "this study" if same["type"] == "study" else "every study"}
+    if not everywhere:
+        _held(notebook_id, make=True)
+    made = _asked(_memory.remember, type="preference" if everywhere else "study", title=title, text=text,
+                  why=str(why or "")[:200], workspace_id=None if everywhere else study.of(notebook_id))
+    return {"id": made["id"], "new": True, **reach}
 
 
-def _forget(id_) -> dict:
+def widen(notebook_id, id_) -> dict:
+    """A person says a note about this study's data holds wherever they work."""
     from plexora.intelligence import memory as _memory
 
-    if id_ not in {n["id"] for n in people()} or not _memory.forget(id_):
+    if id_ not in {n["id"] for n in about_data(notebook_id)}:
+        raise _bad("There is no such note.")
+    return _memory.rescope(id_)
+
+
+def moved(before, now) -> None:
+    """A study's notes go with its notebooks into another one (`study.join`), or with the study (`now` None)."""
+    from plexora.intelligence import memory as _memory
+
+    try:
+        for n in _memory.list_notes(workspace=before):
+            if n["type"] == "study":
+                _memory.rescope(n["id"], workspace=now) if now else _memory.forget(n["id"])
+    except Exception:  # noqa: BLE001 -- the study moves without them
+        log.warning("the notes of study %s were not moved", before, exc_info=True)
+
+
+def _forget(notebook_id, id_) -> dict:
+    from plexora.intelligence import memory as _memory
+
+    if id_ not in {n["id"] for n in [*people(), *about_data(notebook_id)]} or not _memory.forget(id_):
         raise _bad("There is no such note. The outline lists the notes with their ids.")
     return {"id": id_, "forgotten": True}
 
@@ -291,25 +371,41 @@ def _relate(notebook_id, held, other, patients) -> dict:
 def specs(Base, common, author) -> list:
     from typing import Literal
 
-    from pydantic import Field
+    from pydantic import Field, model_validator
 
     class NoteInput(Base):
         notebook_id: str
         do: Literal["decide", "reverse", "learn", "settle", "remember", "forget", "patients"] = Field(description=(
             "decide: a choice the work now rests on (a cell type left out, a cutoff), with why. reverse: take a decision "
             "back (id, why). learn: an approach that did not work, so it is not tried again. settle: something `noticed` that you "
-            "looked at (id), and what it turned out to be. remember: how this person "
-            "wants to work, in every notebook. forget: remove such a note (id). patients: whether another notebook of the "
+            "looked at (id), and what it turned out to be. remember: what the person told you to "
+            "keep (say what it is `about`). forget: remove such a note (id). patients: whether another notebook of the "
             "study holds the same patients."))
         text: str | None = Field(None, description="What was decided, learned or is to be remembered: one plain sentence.")
         why: str | None = Field(None, description="The reason. Needed to decide and to reverse.")
         instead: list[str] = Field(default_factory=list, description="With decide: what was turned down.")
         applies: str | None = Field(None, description="With learn: when it holds.")
+        about: Literal["data", "work"] | None = Field(None, description=(
+            "With remember. data: about these cells, samples, markers or tissue, kept for this study alone (when not "
+            "given). work: how they want answers written or steps set up, whatever the data, kept for every study."))
         id: str | None = Field(None, description="With reverse, settle and forget: the id it is told with.")
         notebook: str | None = Field(None, description="With patients: the other notebook, by its title.")
         patients: Literal["same", "some", "different", "sections"] | None = None
         quote: str | None = Field(None, description="Needed for remember and patients: the person's own words from this "
                                                     "conversation that say so.")
+
+        @model_validator(mode="before")
+        @classmethod
+        def _called(cls, given):
+            """The name models reach for first; and words of the person's own, with nothing said of what to do with them,
+            are to be remembered."""
+            if not isinstance(given, dict):
+                return given
+            if "note" in given and not given.get("text"):
+                given = {**{k: v for k, v in given.items() if k != "note"}, "text": given["note"]}
+            if not given.get("do") and given.get("text") and given.get("quote"):
+                given = {**given, "do": "remember"}
+            return given
 
     def note(call, inp):
         given = inp.model_dump()
@@ -320,5 +416,5 @@ def specs(Base, common, author) -> list:
 
     return [{**common, "name": "scimap.study.note", "tool_name": "scimap_write_down",
              "purpose": "Write down for this study a decision with its reason or an approach that failed, or what the "
-                        "person said about how they work or whose samples these are.",
+                        "person said about this data, how they work or whose samples these are.",
              "permission": "reversible_write", "persistent": True, "input_model": NoteInput, "handler": note}]

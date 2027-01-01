@@ -38,7 +38,7 @@ the run left, by code, in `row["script"]`; without one it is an observation.
 
 from __future__ import annotations
 
-from . import cohorts, mapping, observe, planner, propagate
+from . import cohorts, mapping, observe, propagate
 from . import evidence as _evidence
 from ._text import digest, tokens
 
@@ -463,7 +463,7 @@ def record(session, store, row: dict, *, factsFor=None, aliasesFor=None, stamp: 
             if rerun:
                 replaced += observe.describedBy(tx, held["id"])
         if candidate is not None:
-            force = proposalTargets(tx, row) + list((targetsFor(row) if targetsFor else None) or ())
+            force = list((targetsFor(row) if targetsFor else None) or ())
             made = propagate.registerEvidence(tx, candidate, force=force, aliasesFor=aliasesFor)
             if made.get("existing"):
                 return None
@@ -477,7 +477,6 @@ def record(session, store, row: dict, *, factsFor=None, aliasesFor=None, stamp: 
                 described = observe.describe(tx, row, made["evidence"], summary=summary, superseded=replaced)
                 if described:
                     seeds.append(described)
-            _markGroups(tx, seeds, candidate)
         tx.store.maxCounter("invalidation_fanout", len(seeds))
         diff = propagate.reassess(tx, seeds, because=because)
         diff["notes"] = notes
@@ -491,32 +490,6 @@ def record(session, store, row: dict, *, factsFor=None, aliasesFor=None, stamp: 
                                                 "dataset_revision": row.get("dataset_revision_after"),
                                                 "workspace_revision": row.get("workspace_revision")})
     return published
-
-
-def proposalTargets(reader, row: dict) -> list:
-    """The claims a started proposal for this run was meant to test."""
-    out = []
-    arguments = row.get("arguments") or {}
-    for question in reader.nodes("question"):
-        for proposal in reader.proposals(question["id"], state="started"):
-            item = proposal.get("proposal") or {}
-            if item.get("function") != row.get("function"):
-                continue
-            if all(str(arguments.get(k)) == str(v) for k, v in (item.get("arguments") or {}).items()):
-                out += list(item.get("targets") or ())
-    return sorted(set(out))
-
-
-def _markGroups(tx, seeds, candidate) -> None:
-    """Remember which independence groups each affected question has seen
-    (so a planner's stop can tell genuinely new evidence)."""
-    for claim_id in seeds:
-        for question_id in tx.questionsOf(claim_id):
-            node = tx.node(question_id) or {}
-            seen = list((node.get("props") or {}).get("groups_seen") or ())
-            if candidate["independence_group"] not in seen and not (node.get("props") or {}).get("planner_stop"):
-                tx.emit("node.updated", {"id": question_id, "fields": {"props": {
-                    "groups_seen": seen + [candidate["independence_group"]]}}})
 
 
 def importExisting(session, store, *, factsFor=None, aliasesFor=None) -> int:
@@ -591,37 +564,6 @@ def settle(session, store, dataset: str, *, aliasesFor=None) -> dict | None:
     published, _ = store.transact(f"settle:{dataset}:{store.revision()}", work,
                                   actor={"kind": "system", "name": "scimappro"})
     return published
-
-
-class Probe(planner.Probe):
-    """The planner's questions about the data, answered by `_mcp._planning` on the open table."""
-
-    def __init__(self, session, dataset):
-        self.session = session
-        self.dataset = dataset
-
-    def _table(self):
-        return self.session.tableFor(self.dataset) if self.dataset else None
-
-    def prerequisites(self, function, arguments):
-        from .._scimappro import _planning
-
-        try:
-            table = self._table()
-            if table is None:
-                return {"ok": True, "missing": [], "requiredParamsMissing": []}
-            return _planning.checkPrerequisites(table, function, dict(arguments or {}))
-        except Exception as problem:  # noqa: BLE001 -- an unreadable requirement blocks the candidate
-            return {"ok": False, "missing": [{"key": str(problem)[:80]}], "requiredParamsMissing": []}
-
-    def cost(self, function, arguments):
-        from .._scimappro import _planning
-
-        try:
-            table = self._table()
-            return _planning.estimateCost(table, function, dict(arguments or {})) if table is not None else {}
-        except Exception:  # noqa: BLE001
-            return {"estimatedSeconds": None}
 
 
 _FACTS: dict = {}

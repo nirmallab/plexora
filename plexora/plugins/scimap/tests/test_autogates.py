@@ -237,7 +237,7 @@ def test_quality_gates_types_and_a_trend(world):  # noqa: F811
     passed = checked["passed_quality"]
     step = next(c for c in world.cells() if c["tool"] == "quality")
     assert step["params"]["strict"] == "lenient" and step["params"]["edge"] is False
-    assert passed["left_out"] + passed["kept"] == passed["of"] and passed["left_out"] < 0.05 * passed["of"]
+    assert 0 <= passed["left_out"] < 0.05 * passed["of"] and bool(passed["left_out"]) == ("go_on" in passed)
     gated = autogates.gate(world.id, ["CD3", "CD20"], by=BY)
     typed = agentsteps.analyze(world.id, "celltypes", {"rules": [{"name": "T cells", "rule": "CD3+, CD20-"},
                                                                 {"name": "B cells", "rule": "CD20+, CD3-"}]},
@@ -253,11 +253,12 @@ def test_quality_gates_types_and_a_trend(world):  # noqa: F811
             != notebooks.MAIN
 
 
-def test_few_images_read_as_a_trend_without_a_p_value():
+def test_few_images_are_told_with_what_they_show():
     pairs = [{"from": "a", "to": "b", "log_ratio": -1.5, "above": 0, "n_images": 4, "p_adjusted": 0.125}]
     few = {"unit": {"unit": "image", "n": 4}, "pairs": pairs}
-    assert agentsteps._few(few).startswith("A trend: only 4 images")  # noqa: SLF001
-    assert agentsteps._pair_rows(few)["columns"] == ["pair", "times chance", "above chance in"]  # noqa: SLF001
+    # The count, and no word on what a test over them can show: a paired design or a large effect can show a lot.
+    assert agentsteps._few(few) == "4 images behind this."  # noqa: SLF001
+    assert agentsteps._pair_rows(few)["rows"][0][-1] == 0.125, "nothing is kept from whoever weighs it"  # noqa: SLF001
     many = {"unit": {"unit": "image", "n": 12}, "pairs": pairs}
     assert agentsteps._few(many) is None and "adjusted p" in agentsteps._pair_rows(many)["columns"]  # noqa: SLF001
 
@@ -358,21 +359,21 @@ def test_its_own_clustering_does_not_stand_for_a_quality_check(world):  # noqa: 
 # -- clustering as the second look -------------------------------------------------------------
 
 
-def test_a_gate_is_doubted_from_its_images_alone():
+def test_the_share_above_a_gate_is_told_with_the_images_at_its_two_ends_and_no_cutoff_judges_it():
+    """A marker on nearly every cell, or on one in a thousand, is what some markers are: the shares are said, not doubted."""
     def rows(*shares):
-        return [{"marker": "A", "imageid": f"i{k}", "fraction": f} for k, f in enumerate(shares)]
+        return [{"marker": "A", "imageid": f"i{k}", "fraction": f, "cells": 100} for k, f in enumerate(shares)]
 
-    assert autogates._doubts("A", rows(0.20, 0.22, 0.26, 0.21)) == []  # noqa: SLF001
-    assert "i3 far from" in autogates._doubts("A", rows(0.12, 0.16, 0.17, 0.008))[0]  # noqa: SLF001
-    assert "almost no positive cells in i1" in autogates._doubts("A", rows(0.05, 0.0))[0]  # noqa: SLF001
-    assert "almost every cell positive in i0" in autogates._doubts("A", rows(0.99, 0.3))[0]  # noqa: SLF001
+    assert autogates._share(rows(0.99, 0.3, 0.0004), "fraction", "imageid") == "43.0% of cells (median image 30.0%, from 0.0% in i2 to 99.0% in i0)"  # noqa: SLF001
+    assert autogates._share(rows(0.2), "fraction", "imageid") == "20.0% of cells"  # noqa: SLF001
+    assert not hasattr(autogates, "_doubts") and not hasattr(autogates, "doubted")
 
 
-def test_clusters_are_offered_as_a_second_look_on_a_larger_panel_only():
+def test_a_panel_check_gives_no_advice_on_clustering():
     small, large = ["CD3", "CD20", "CD68"], ["CD3", "CD20", "CD68", "CD8", "CD4", "PanCK", "SMA", "CD31", "Ki67", "MPO", "CD45"]
-    assert "second_look" not in panelcheck.check(small, ["T cells"])
+    assert "too few for clusters" in panelcheck.check(small, ["T cells"])["why"]
     said = panelcheck.check(large, ["T cells"])
-    assert said["name_by"] == "gating" and "cluster" in said["second_look"]
+    assert said["name_by"] == "gating" and "second_look" not in said and said["panel"].startswith("11 markers")
 
 
 def test_clustering_after_the_types_sets_the_two_side_by_side(world):  # noqa: F811
@@ -381,25 +382,23 @@ def test_clustering_after_the_types_sets_the_two_side_by_side(world):  # noqa: F
     agentsteps.analyze(world.id, "celltypes", rules, confirm=True, by=BY)
     said = agentsteps.analyze(world.id, "cluster", {}, confirm=True, by=BY)
     against = said["against_cell_types"]
-    assert {t["type"] for t in against["types"]} == {"T cells", "B cells"} and all(t["cells"] for t in against["types"])
-    last = world.cells()[-1]
-    assert last["tool"] == "composition" and last["by"]["role"] == "check" and against["step"] == len(world.cells())
+    # Every label alike, the cells no rule named among them, in counts: no verdict on a type, and no step made for it.
+    assert {"T cells", "B cells"} <= {t["type"] for t in against["types"]} and all(t["cells"] for t in against["types"])
+    assert set(against) == {"types"} and all(set(t) == {"type", "cells", "found_in"} for t in against["types"])
+    assert sum(t["cells"] for t in against["types"]) == sum(r[1] for r in said["table"]["rows"])
+    assert world.cells()[-1]["tool"] == "cluster" and "not_supported" not in said
 
 
-def test_a_doubted_gate_brings_the_clusters_in_by_itself(world, monkeypatch):  # noqa: F811
+def test_naming_cells_by_fitted_gates_starts_no_analysis_of_its_own(world, monkeypatch):  # noqa: F811
+    """A cluster run nobody asked for costs time and adds steps: the shares are in the gate step's reply, to be read."""
     rules = {"rules": [{"name": "T cells", "rule": "CD3+, CD20-"}, {"name": "B cells", "rule": "CD20+, CD3-"}]}
-    autogates.gate(world.id, ["CD3", "CD20"], by=BY, clean=False)
+    gated = autogates.gate(world.id, ["CD3", "CD20"], by=BY, clean=False)
+    assert "doubt" not in gated and all(" of cells" in g["positive"] for g in gated["gates"])
     monkeypatch.setattr(panelcheck, "FEW", 2)
-    monkeypatch.setattr(autogates, "_doubts", lambda marker, rows, image: ["CD20: odd"] if marker == "CD20" and rows else [])
+    before = len(world.cells())
     said = agentsteps.analyze(world.id, "celltypes", rules, confirm=True, by=BY)
-    assert said["in_doubt"]["gates"] == ["CD20: odd"] and said["in_doubt"]["against_clusters"]["types"]
-    added = [c for c in world.cells() if c["tool"] in ("cluster", "composition")]
-    assert [c["by"]["role"] for c in added] == ["check", "check"]
-    # The types stay the answer's cells: what they are saved as is what the reply names.
-    assert said["saved_as"] and said["tool"] == "celltypes"
-    # On a small panel clusters settle nothing, and nothing is run for them.
-    monkeypatch.setattr(panelcheck, "FEW", 100)
-    assert autogates.doubted(world.id, said["cell_id"]) == []
+    assert "in_doubt" not in said and said["saved_as"] and said["tool"] == "celltypes"
+    assert [c["tool"] for c in world.cells()[before:]] == ["celltypes"]
 
 
 def test_the_page_is_told_what_was_found_and_what_comes_next(world, monkeypatch):  # noqa: F811
@@ -415,7 +414,7 @@ def test_the_page_is_told_what_was_found_and_what_comes_next(world, monkeypatch)
     line = narration.between(world.id, typed, gated)
     monkeypatch.setattr("plexora.plugins.scimap.server.notebooks.summary",
                         lambda *a, **k: {"flagged": 0, "n_cells": 100})
-    assert narration.between(world.id, gated, checked).startswith("Quality looks good: every cell stays.")
+    assert narration.between(world.id, gated, checked).startswith("No cell is flagged. Every cell stays.")
     assert "CD3" in line and line.endswith("Next, I'll name the cells by those gates: T cells and B cells.")
 
 

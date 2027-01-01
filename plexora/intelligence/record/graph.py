@@ -12,10 +12,10 @@ moves a status:
                            conclusion is reassessed when a premise changes
     specializes            the general claim is told (reason codes only);
                            its status is never set from the specific one
-    alternative_to         competition: a claim stays at most weak while a
-                           rival is not contradicted, so a change in one is
+    alternative_to         competition: a rival not contradicted is named
+                           with the claim, so a change in one is
                            reassessed in the other; drives
-                           `competing_explanations_remain` and the planner
+                           `competing_explanations_remain`
     corresponds_to         a cross-modal mapping; context, never proof
 
 `closure` walks what depends on a set of changed claims, in an order where
@@ -39,7 +39,7 @@ EDGE_CONTRACTS = {
     "predicts": (("claim",), ("prediction",), False, "an observable implication of a claim"),
     "tested_by": (("prediction", "claim"), ("proposal", "evidence"), False, "an analysis that tests it"),
     "confounded_by": (("claim",), ("assumption", "claim"), False, "a confound a person raised"),
-    "recommends": (("question", "claim"), ("proposal",), False, "the planner's next analysis"),
+    "recommends": (("question", "claim"), ("proposal",), False, "a next analysis"),
     "relevant_to": (NODE_TYPES, NODE_TYPES, False, "related, for finding one's way only"),
     "premise_of": (("claim", "assumption"), ("claim",), True, "joint premise of an inference rule"),
     "specializes": (("claim",), ("claim",), True, "a narrower scope of the same claim"),
@@ -96,7 +96,7 @@ def premises(reader, claim: str) -> set:
 
 def affected(reader, claim: str) -> set:
     """What a change in `claim` must reassess: its dependents and its rivals,
-    whose cap reads its status. Rivals are not dependents: an inference rule
+    whose reasons name its status. Rivals are not dependents: an inference rule
     may join them without closing a cycle (`wouldCycle`)."""
     return dependents(reader, claim) | set(reader.alternativesOf(claim))
 

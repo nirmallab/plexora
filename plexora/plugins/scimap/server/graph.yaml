@@ -523,7 +523,7 @@ tools:
       - {when: {images: {max: 1}}, reason: One image cannot be compared, instead: composition}
 
   association:
-    ask: Do these shares relate to the outcome?
+    ask: Do these shares tell two groups of samples apart?
     calls: [cl.responseAssociation, tl.cellDensity]
     needs:
       - id: images
@@ -922,6 +922,7 @@ functions:
     pp.coordinatesFromObsm: positions held in obsm (settings.py)
     pp.micronCoordinates: spatial steps on images in pixels of different sizes (units.py, WP29)
     tl.addMetadata: Sample details (samples.py)
+    tl.checkLabels: the second look holds each image's labels against the other images' (secondlook.py)
     tl.cellDensity: Cell composition's cells per mm² view, on an in-memory copy of four obs columns (results.py, WP33); and what Compare groups, Association and Survival test as Cells per mm²
     im.segment: Segment & Quantify segments an image (plugins/segquant/worker.py)
     im.quantify: Segment & Quantify measures each cell from its mask (plugins/segquant/worker.py)

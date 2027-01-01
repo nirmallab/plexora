@@ -24,11 +24,14 @@ window.ScimapAssistant = (function () {
     const FOLD_MS = 280;
     //: No assistant for this account: the box starts as its strip.
     const WITHOUT = new Set(["no_access", "unavailable"]);
+    // What each asks before doing, as the server holds it (spatialagents policy.ASKS): Automatic waits only for what cannot
+    // be undone, Co-working also for a write to the person's own file, Manual for every step or change. A step in the
+    // notebook's own copy, and removing one (it can be restored), are neither.
     const MODES = [
-        ["auto", "Automatic", "Auto", "Does the work and reports back. Asks before anything that cannot be undone."],
-        ["cowork", "Co-working", "Co-work", "Does the work. Asks when a choice would change the answer, and before writing to your file."],
-        ["manual", "Manual", "Manual", "Reads results. Asks before every step."],
-        ["plan", "Plan Mode", "Plan", "Writes the whole plan first and runs it once you agree."],
+        ["auto", "Automatic", "Auto", "Asks only before what cannot be undone"],
+        ["cowork", "Co-working", "Co-working", "Asks before writing to your file, and before what cannot be undone"],
+        ["manual", "Manual", "Manual", "Asks before every step and every change"],
+        ["plan", "Plan Mode", "Plan", "Writes a plan. Runs nothing until you agree"],
     ];
 
     /** The last child that takes room. */
@@ -70,8 +73,8 @@ window.ScimapAssistant = (function () {
         cell(id) { return this.cells().find((c) => c.id === id) || null; }
         number(id) { return this.cells().findIndex((c) => c.id === id) + 1; }
         usable() { return Boolean(this.state && this.state.available); }
-        /** Whether a run (scimapRun.js) is on. */
-        running_() { return Boolean(this.run && this.run.active()); }
+        /** Whether a run (scimapRun.js) is on that takes what is typed. */
+        running_() { return Boolean(this.run && this.run.steers()); }
         canSend() { return !this.credits || this.credits.can_send; }
         /** No message can be sent (no credits, a limit reached, AI off): the box says so and there is nothing to type in. */
         locked() { return this.usable() && !this.canSend() && !this.running; }
@@ -507,9 +510,13 @@ window.ScimapAssistant = (function () {
 
         /** After `id`'s node ("" for the top): what was said there. */
         place(id, anchor) {
+            // What tells of a run of checks folds away with its steps.
+            const g = this.groups.get(id);
+            const away = Boolean(g && !this.open.has("checks:" + g.key));
             (this.plan.get(id) || []).forEach((p) => {
                 const said = this.entry(p);
                 if (said) anchor = this.put(p.key, said.sig, said.draw, anchor, said.slide);
+                if (said) anchor.classList.toggle("is-tucked", away && Talk.narrates(p));
                 if (said && anchor.smLive) anchor.smLive.show(p.item.projects);
             });
             return anchor;
@@ -564,7 +571,7 @@ window.ScimapAssistant = (function () {
         summary(s) {
             const open = !s.collapsed;
             const lead = Talk.lead(s.text);
-            return { sig: JSON.stringify([open, s.text, this.citeKey(s), s.look_again || ""]), slide: true, draw: () => {
+            return { sig: JSON.stringify([open, s.text, this.citeKey(s), s.look_again || "", this.doubtKey(s)]), slide: true, draw: () => {
                 const node = h("section.sm-cell.sm-as-summary" + (open ? ".is-open" : ".is-folded"), { "aria-label": "Summary", "data-summary": s.id },
                     h("div.sm-cell-head.is-toggle", null, icon("summary"), h("h2.sm-cell-title", null, "Summary"),
                         h("span.sm-cell-sub", null, open ? "" : lead),
@@ -642,7 +649,7 @@ window.ScimapAssistant = (function () {
             if (p.kind === "summary") return this.summary(p.summary);
             if (p.kind === "text" && item.aside) return this.setAside(p, item);
             if (p.kind === "text") {
-                return { sig: JSON.stringify([item.live ? "live" : item.text, this.citeKey(item), item.look || ""]),
+                return { sig: JSON.stringify([item.live ? "live" : item.text, this.citeKey(item), item.look || "", this.doubtKey(item)]),
                     draw: () => h("div.sm-as-text", { "aria-live": item.live ? "polite" : null }, this.prose(item), this.lookAgain(item.look)) };
             }
             if (p.kind === "task") return this.taskCard(item);
@@ -678,8 +685,11 @@ window.ScimapAssistant = (function () {
                 return { sig: JSON.stringify([open, item.calls]), draw: () => h("div.sm-as-work", null,
                     h("button.sm-as-fold", { type: "button", "aria-expanded": String(open), onclick: () => this.toggle(key) },
                         icon(open ? "chevD" : "chevR", "xs"), h("span", null, Talk.workWords(item))),
-                    open ? h("ul.sm-as-calls", null, item.calls.filter((c) => !c.held && (!c.step || c.ok === false)).map((c) => h("li", { class: c.ok === false ? "is-bad" : null },
-                        c.on && c.on.what ? [c.on.says || Talk.words(c.tool), " ", h("code", null, c.on.what)] : c.purpose || Talk.words(c.tool), c.why ? h("span", null, " · " + c.why) : null))) : null) };
+                    // The same refusal twice in a row is said once.
+                    open ? h("ul.sm-as-calls", null, item.calls.filter((c) => !c.held && (!c.step || c.ok === false))
+                        .filter((c, k, all) => !(k && c.ok === false && all[k - 1].ok === false && Talk.callLine(c) === Talk.callLine(all[k - 1])))
+                        .map((c) => h("li", { class: c.ok === false ? "is-bad" : null },
+                        c.on && c.on.what ? [c.on.says || Talk.words(c.tool), " ", h("code", null, c.on.what), c.ok === false ? " · " + ((c.said && c.said.text) || "did not run") : null] : Talk.callLine(c)))) : null) };
             }
             if (p.kind === "approval") return this.approval(p, item);
             if (p.kind === "paused") return this.paused(p, item);
@@ -723,17 +733,23 @@ window.ScimapAssistant = (function () {
             const keeps = gate && /keep them as they are/.test(item.purpose);
             const paid = gate && /credits/.test(item.purpose);
             const [yes, no] = paid ? ["Gate on the images", fits ? "Fit to the data" : keeps ? "Keep them" : "Skip"] : [gate ? "Gate" : "Run", "Skip"];
-            const title = fits ? name.replace(/^Gate /, "How should ") + " be gated?" : gate ? name + "?" : "Run " + name + "?";
+            // What the call does, in its own words (server/asking.py): "Remove 4 steps?", never "Run changed a step?".
+            // A call with no words of its own is asked as what it is, by name: its past-tense line is not a title.
+            const asks = gate ? null : item.asks || (tool ? null : { title: "Allow this?", done: "Allowed: " + Talk.words(item.tool) + ".",
+                skipped: "Not run: " + String(item.tool || "").replace(/^(scimap|scimappro|plexora)_/, "").replace(/[_.]/g, " ") + "." });
+            const title = asks ? asks.title : fits ? name.replace(/^Gate /, "How should ") + " be gated?" : gate ? name + "?" : "Run " + name + "?";
             const params = Object.entries(args.params || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) =>
                 k.replace(/_/g, " ") + " " + (typeof v === "object" ? JSON.stringify(v) : v)).slice(0, 4).join(" · ");
             const between = args.between ? "Compared by " + args.between.by + (args.between.replicate ? ", one sample is one " + args.between.replicate : "") : "";
             return { sig: JSON.stringify([item.status, live]), draw: () => (item.status === "pending" && (live || this.running)
                 ? h("section.sm-as-card", { role: "group", "aria-label": title },
                     h("div.sm-as-card-head", null, h("strong", null, title), h("span.sm-as-wait", null, "Waiting for you")),
-                    gate ? h("p", null, item.purpose) : params || between ? h("p", null, [params, between].filter(Boolean).join(". ")) : null,
+                    gate ? h("p", null, item.purpose) : params || between ? h("p", null, [params, between].filter(Boolean).join(". "))
+                        : asks && !item.asks && item.purpose ? h("p", null, item.purpose) : null,
                     h("div.sm-as-actions", null, button(yes, { kind: "primary", onclick: () => this.answer(item, true) }),
                         button(no, { onclick: () => this.answer(item, false) })))
-                : h("div.sm-as-line", null, h("span", null, item.status === "approved" ? "You agreed to " + (gate ? name.replace(/^G/, "g") + (paid ? " on the images" : "") : name) + "."
+                : h("div.sm-as-line", null, h("span", null, asks ? (item.status === "approved" ? asks.done : asks.skipped)
+                    : item.status === "approved" ? (gate ? "You agreed to " + name.replace(/^G/, "g") + (paid ? " on the images" : "") : "You agreed to run " + name) + "."
                     : fits ? "You chose to fit the gates to the data." : keeps ? "The gates stay as they are." : "Not run: " + name + "."))) };
         }
 
@@ -741,7 +757,7 @@ window.ScimapAssistant = (function () {
             const c = this.credits || {};
             const ready = this.canSend();
             const money = !item.reason || c.state !== "ok" || /credit|payment|limit|ai_|licen/.test(item.reason);
-            const text = !p.last ? "Paused here." : ready ? "Paused here. The steps above are kept and it can go on."
+            const text = !p.last ? "Paused here. " + (item.why ? item.why + "." : item.text) : ready ? "Paused here. The steps above are kept and it can go on."
                 : "Paused. " + (c.message || item.text) + (p.turn.cells.length ? " The " + (p.turn.cells.length === 1 ? "step" : p.turn.cells.length + " steps")
                     + " above are kept." : "");
             return { sig: JSON.stringify([text, ready, p.last, this.running]), draw: () => h("section.sm-as-card", null,
@@ -794,7 +810,9 @@ window.ScimapAssistant = (function () {
                 if (x.t === "step") {
                     const id = item.cites && item.cites[x.s];
                     if (id && this.cell(id)) return this.stepLink(id, "sm-as-cite", true, kinds.at(id));
-                    return h("span.sm-as-cite.is-gone", { "data-tooltip": id ? "This step was removed" : null }, "step " + x.s);
+                    // A citation is of a step, not of a place in the list: once its step is gone it names no number, which
+                    // by then is another step's.
+                    return h("span.sm-as-cite.is-gone", { "data-tooltip": id ? "This step was deleted" : null }, id ? "deleted step" : "step " + x.s);
                 }
                 if (x.t === "src") {
                     const s = (item.sources || {})[x.s];
@@ -805,7 +823,26 @@ window.ScimapAssistant = (function () {
                 const cut = kinds.cut(x.s);
                 return cut.length > 1 ? cut.map((s, i) => (i % 2 ? h("span.sm-as-kind", null, s) : s)) : x.s;
             };
-            const parts = (list) => list.map(part);
+            // The mark that ends a sentence stays with the citation before it: a period alone on the next line otherwise.
+            const parts = (list) => {
+                const out = [];
+                let chip = -1;
+                list.forEach((x) => {
+                    if (x.t === "step" || x.t === "src") {
+                        const node = part(x);
+                        if (node) chip = out.push(node) - 1;
+                        return;
+                    }
+                    const mark = chip >= 0 && x.t === "text" ? /^[.,;:!?)\u201d\u2019]+/.exec(x.s) : null;
+                    if (mark) {
+                        out[chip] = h("span.sm-as-tied", null, out[chip], mark[0]);
+                        x = { t: "text", s: x.s.slice(mark[0].length) };
+                    }
+                    chip = -1;
+                    if (x.s) out.push(part(x));
+                });
+                return out;
+            };
             const nodes = Talk.blocks(item.text).map((b) => {
                 if (b.kind === "ul" || b.kind === "ol") return h(b.kind, null, b.items.map((i) => h("li", null, parts(i))));
                 if (b.kind === "h") return h("p.sm-as-h", null, h("strong", null, parts(b.parts)));
@@ -817,12 +854,26 @@ window.ScimapAssistant = (function () {
                 return h("p", null, parts(b.parts));
             });
             if ((item.unfounded || []).length) nodes.push(h("p.sm-as-unfounded", null, "Not checked: this answer " + item.unfounded.join("; it ") + "."));
-            const doubts = (item.checks || {}).doubts || [];
-            if (doubts.length) {
-                nodes.push(h("div.sm-as-doubts", { role: "note" }, h("div.sm-as-doubts-head", null, "Doubts about this answer"),
-                    doubts.map((d) => h("p", { "data-tooltip": d.text ? "“" + d.text + "”" : null }, d.why))));
-            }
+            // What the results show to be wrong, apart from what could not be settled (answercheck.py): only what is
+            // about the words shown here. A long point shows its first sentences and opens whole.
+            const all = Talk.doubts(item);
+            [["Doubts about this answer", all.filter((d) => d.settled)], ["Worth checking", all.filter((d) => !d.settled)]].forEach(([head, doubts]) => {
+                if (!doubts.length) return;
+                nodes.push(h("div.sm-as-doubts", { role: "note" }, h("div.sm-as-doubts-head", null, head),
+                    doubts.map((d) => {
+                        const key = "doubt:" + (item.id || "") + ":" + d.why;
+                        const open = this.open.has(key);
+                        return h("p", { "data-tooltip": d.quote ? "About: \u201c" + d.quote + "\u201d" : null },
+                            h("span", null, d.short && !open ? d.short : d.why), d.short ? h("button.sm-as-doubts-more", { type: "button", "aria-expanded": String(open),
+                                onclick: (e) => { e.stopPropagation(); this.toggle(key); } }, open ? "Less" : "More") : null);
+                    })));
+            });
             return nodes;
+        }
+
+        /** Which of an answer's long points stand open: part of what it is drawn from. */
+        doubtKey(item) {
+            return [...this.open].filter((k) => k.startsWith("doubt:" + (item.id || "") + ":"));
         }
 
         /** "Needs another look", with why: a step the words rest on no longer reads as it did (summaries.look_again). */
@@ -832,21 +883,53 @@ window.ScimapAssistant = (function () {
                 h("span.sm-as-look-why", null, why));
         }
 
-        /** An answer that did not hold to its steps: while the next is written, a line says so; then the first folds
-         *  to one line, shown again on asking. Never left showing as the answer. */
+        /** Answers written again. One a second reading sent back stands as the answer while its checks run, with a
+         *  line saying what is checked, and after Stop, marked as not checked. One its steps contradict is never left
+         *  showing as the answer: a line says it is checked again. Once the answer is there, every draft of the turn
+         *  folds to one line, shown again on asking. */
         setAside(p, item) {
+            const turn = p.turn;
+            const running = turn.state === "running";
+            const stands = Talk.stands(turn, item);
+            const drafts = (p.drafts || [item]).filter((d) => !(stands && d === item));
             const why = item.aside.why;
-            const checking = p.turn.revising && p.turn.state === "running";
-            const key = "aside:" + p.key;
+            const checking = !stands && turn.revising && running;
+            // The last one was written again only if an answer came after it.
+            const again = drafts.length - (stands || Talk.closing(turn) ? 0 : 1);
+            const line = again ? "Rewritten " + (again === 1 ? "once" : again + " times") + (stands || Talk.closing(turn) ? "." : ", then set aside.")
+                : "Answer set aside" + (why ? ": " + why : "") + ".";
+            const key = "aside:" + turn.n;
             const open = this.open.has(key);
-            return { sig: JSON.stringify([checking, why, open, item.text]), draw: () => checking
-                ? h("div.sm-as-revising", { role: "status" }, h("span.sm-as-revising-dot", { "aria-hidden": "true" }),
-                    h("span", null, "Checking its answer again" + (why ? ": " + why : "")))
-                : h("div.sm-as-aside", null,
-                    h("div.sm-as-aside-line", null, h("span", null, "First answer set aside" + (why ? ": " + why : "") + "."),
-                        h("button.sm-as-aside-show", { type: "button", "aria-expanded": String(open), onclick: () => this.toggle(key) }, open ? "Hide it" : "Show it")),
-                    open ? h("div.sm-as-aside-text", null, Talk.blocks(item.text).map((b) => h("p", null, (b.parts || []).map((x) => x.t === "step" ? "step " + x.s : x.t === "src" ? "" : x.s).join("")
-                        || (b.items || []).map((i) => i.map((x) => x.s).join("")).join("; ") || b.text || ""))) : null) };
+            const words = (text) => Talk.blocks(text).map((b) => h("p", null, (b.parts || []).map((x) => x.t === "step" ? "step " + x.s : x.t === "src" ? "" : x.s).join("")
+                || (b.items || []).map((i) => i.map((x) => x.s).join("")).join("; ") || b.text || ""));
+            // What a draft was set aside for, where the line above does not say it already.
+            const reason = (d, k) => {
+                const said = d.aside.reading ? d.aside.checking : d.aside.why;
+                if (drafts.length > 1) return "Draft " + (k + 1) + (said ? ": " + said + "." : "");
+                return again && said ? said.charAt(0).toUpperCase() + said.slice(1) + "." : "";
+            };
+            const fold = () => h("div.sm-as-aside", null,
+                h("div.sm-as-aside-line", null, h("span", null, line),
+                    h("button.sm-as-aside-show", { type: "button", "aria-expanded": String(open), onclick: () => this.toggle(key) },
+                        open ? "Hide" : drafts.length > 1 ? "Show drafts" : "Show it")),
+                open ? drafts.map((d, k) => h("div.sm-as-aside-draft", null,
+                    reason(d, k) ? h("div.sm-as-aside-why", null, reason(d, k)) : null,
+                    h("div.sm-as-aside-text" + (d.aside.reading ? ".is-read" : ""), null, words(d.text)))) : null);
+            const sig = JSON.stringify([checking, why, open, line, stands, running, turn.state, drafts.map((d) => [d.text, d.aside.why, d.aside.checking]),
+                stands ? [item.text, item.aside.checking, this.citeKey(item), this.doubtKey(item)] : null]);
+            if (!stands) {
+                return { sig, draw: () => checking
+                    ? h("div.sm-as-revising", { role: "status" }, h("span.sm-as-revising-dot", { "aria-hidden": "true" }),
+                        h("span", null, "Checking its answer again" + (why ? ": " + why : "")))
+                    : fold() };
+            }
+            return { sig, draw: () => h("div.sm-as-stands", null,
+                h("div.sm-as-text", null, this.prose(item)),
+                running ? h("div.sm-as-revising", { role: "status" }, h("span.sm-as-revising-dot", { "aria-hidden": "true" }),
+                    h("span", null, Talk.checking(item)))
+                    : h("div.sm-as-unchecked", null, h("span.sm-as-look-tag", { tabindex: "0", "data-tooltip": turn.state === "stopped"
+                        ? "A check of this answer was stopped before it finished." : "A check of this answer did not finish." }, "Not checked")),
+                drafts.length && !running ? fold() : null) };
         }
 
         // -- tasks left in the conversation (server/tasks.py, the For you page in scimapTasks.js) ----------------
@@ -1059,8 +1142,8 @@ window.ScimapAssistant = (function () {
             this.viewers = this.ws.questions ? ["", ".is-out"].map((kind) => h("button.sm-as-view" + kind, { type: "button", "aria-haspopup": "menu",
                 onclick: (e) => this.ws.questions.views(e.currentTarget) })) : [];
             this.ring = h("button.sm-as-ring", { type: "button", "aria-haspopup": "dialog", onclick: (e) => this.creditCard(e.currentTarget),
-                html: '<svg viewBox="0 0 18 18" aria-hidden="true"><circle class="sm-as-ring-track" cx="9" cy="9" r="7"/>'
-                    + '<circle class="sm-as-ring-fill" cx="9" cy="9" r="7" pathLength="100"/></svg>' });
+                html: '<svg viewBox="0 0 18 18" aria-hidden="true"><circle class="sm-as-ring-track" cx="9" cy="9" r="7.6"/>'
+                    + '<circle class="sm-as-ring-fill" cx="9" cy="9" r="2.8" pathLength="100"/></svg>' });
             this.ring.hidden = true;
             this.mode = h("button.sm-as-mode", { type: "button", "aria-haspopup": "menu", onclick: (e) => this.modeMenu(e.currentTarget) });
             this.go = h("button.sm-as-send", { type: "button", onclick: () => (this.running && !this.input.value.trim() && !this.running_() ? this.stop() : this.send(this.input.value)) });
@@ -1071,10 +1154,14 @@ window.ScimapAssistant = (function () {
             // Whose words these are, beside the credits. Pressed, it shows how to use it.
             this.brand = h("button.sm-as-brand", { type: "button", hidden: true, "aria-haspopup": "dialog", "aria-label": "How to use " + NAME,
                 "data-tooltip": "How to use it", onclick: () => this.howTo() }, window.ScimapIcons.intelligence(), h("span", null, NAME));
+            // Execution mode, said on the box: nothing else on the page tells it apart. Pressed, it opens Settings.
+            this.work = h("button.sm-as-exec", { type: "button", hidden: true, "aria-haspopup": "dialog", "aria-label": "Execution mode. Open Settings",
+                "data-tooltip": "Execution mode: runs what you ask, explains nothing. Change in Settings.", onclick: () => this.settings() },
+            icon("playCircle", "sm"), h("span", null, "Execution"));
             this.box = h("div.sm-as-box", { onclick: (e) => { if (e.target === e.currentTarget || e.target.classList.contains("sm-as-row")) this.input.focus(); } },
                 this.input, this.tab, iconButton("chevD", "Close " + NAME, () => this.fold(true, { chosen: true }), "sm-as-close"),
                 this.money,
-                h("div.sm-as-row", null, this.addButton, this.slash, this.viewers[0] || null, this.chip, h("span.sm-spacer"), this.brand, this.top, this.ring, this.mode, this.go));
+                h("div.sm-as-row", null, this.addButton, this.slash, this.viewers[0] || null, this.chip, h("span.sm-spacer"), this.work, this.brand, this.top, this.ring, this.mode, this.go));
             this.foot = h("p.sm-as-foot", { hidden: true });
             this.body = h("div.sm-as-body", null, this.notice, this.status, this.box, this.foot);
             this.strip = h("button.sm-as-strip", { type: "button", "aria-expanded": "false",
@@ -1219,13 +1306,15 @@ window.ScimapAssistant = (function () {
             const done = this.cells().filter((c) => c.tool !== "prepare" && at(c)).sort((a, b) => at(b) - at(a));
             const last = done.length ? at(done[0]) : 0;
             const asks = this.usable() && this.canSend();
+            // Execution mode takes orders: a research question is no example of one.
+            const orders = this.executes();
             if (asks && !turn && !done.length) {
-                const first = this.starters()[0];
+                const first = orders ? null : this.starters()[0];
                 return first ? { text: first } : null;
             }
             if (asks && turn && turn.ended >= last && turn.decided !== "discarded") {
                 if (!today(turn.ended) || turn.asks) return null;
-                if (turn.next) return { text: turn.next };
+                if (turn.next && !(orders && /\?\s*$/.test(turn.next))) return { text: turn.next };
             }
             if (!today(last)) return null;
             const has = (n) => this.cells().some((c) => window.ScimapCells.isNext(c, n));
@@ -1234,9 +1323,15 @@ window.ScimapAssistant = (function () {
                 const found = ((view.next_by_cell || {})[cell.id] || []).find((n) => n.ask && !has(n) && a[n.tool] && a[n.tool].enabled
                     && this.ws.tools[n.tool]);
                 // Without the assistant the box takes an analysis by its name.
-                if (found) return { text: asks ? found.ask : this.ws.tools[found.tool].name, tool: found.tool, params: found.params || {}, after: cell.id };
+                const name = this.ws.tools[found && found.tool] && this.ws.tools[found.tool].name;
+                if (found) return { text: orders ? "Run " + name : asks ? found.ask : name, tool: found.tool, params: found.params || {}, after: cell.id };
             }
             return null;
+        }
+
+        /** Whether it only runs what it is asked (Settings, Execution mode). */
+        executes() {
+            return this.usable() && Boolean(this.state.settings) && this.state.settings.work === "execution";
         }
 
         /** Questions to open a new notebook with, in its data's own words. */
@@ -1272,7 +1367,8 @@ window.ScimapAssistant = (function () {
         paintHint() {
             this.offered = this.running_() || this.locked() ? null : this.following();
             const words = this.running_() ? this.run.hint() : this.offered ? this.offered.text : this.running ? "Add something while it works"
-                : this.usable() ? (this.askedBack() ? "Write a reply" : "What would you like to work on today?") : "Which analysis would you like to run?";
+                : this.usable() ? (this.askedBack() ? "Write a reply" : this.executes() ? "What should it run? For example: cluster the cells and draw a UMAP"
+                    : "What would you like to work on today?") : "Which analysis would you like to run?";
             if (this.input.placeholder !== words) this.input.placeholder = words;
             const shown = Boolean(this.offered) && !this.input.value;
             this.tab.hidden = !shown;
@@ -1338,6 +1434,7 @@ window.ScimapAssistant = (function () {
             this.foot.hidden = !this.usable();
             this.foot.textContent = (this.state && this.state.disclosure) || "";
             this.brand.hidden = !this.usable();
+            this.work.hidden = !this.executes() || this.locked();
             this.paintMoney();
             this.paintChip();
             this.paintSend();
@@ -1392,6 +1489,7 @@ window.ScimapAssistant = (function () {
                 const left = Math.round(turn.retrying.until - Date.now() / 1000);
                 return "The AI service is busy. Trying again" + (left > 4 ? " in " + window.ScimapDom.clock(left) : "");
             }
+            if (turn && turn.reading) return "Checking the answer";
             if (turn && turn.doing && this.cell(turn.doing)) return "Running " + this.stepName(turn.doing);
             if (open) {
                 return Talk.words(open.tool).replace(/^./, (c) => c.toUpperCase()).replace(/^Read /, "Reading ").replace(/^Looked /, "Looking ")
@@ -1562,10 +1660,10 @@ window.ScimapAssistant = (function () {
 
         modeMenu(anchor) {
             const now = this.state.settings.mode;
-            const item = ([id, label, , what]) => ({ label, icon: id === now ? "check" : null, current: id === now, title: what,
+            const item = ([id, label, , what]) => ({ label, icon: id === now ? "check" : null, current: id === now, tip: what,
                 onSelect: () => this.configure({ mode: id }) });
             this.ws.menu(anchor, [{ label: "Before it asks you", heading: true }, ...MODES.slice(0, 3).map(item), { sep: true }, item(MODES[3]),
-                { sep: true }, { label: "Limits and instructions…", onSelect: () => this.settings() }]);
+                { sep: true }, { label: "Settings…", onSelect: () => this.settings() }]);
         }
 
         /** How to use it: one example, from the question to the answer. */
@@ -1619,19 +1717,45 @@ window.ScimapAssistant = (function () {
             const look = this.state.lookups || {};
             const online = h("input", { type: "checkbox", checked: look.on || null, disabled: look.can_change ? null : true });
             const commands = h("input", { type: "checkbox", checked: s.commands || null });
+            // How it works, apart from how much it asks first: it thinks about what it runs, or it only runs.
+            let work = s.work === "execution" ? "execution" : "intelligence";
+            const ways = [["intelligence", "brain", "Intelligence mode", "Runs, interprets, and critically evaluates results.", "Default"],
+                ["execution", "playCircle", "Execution mode", "Runs requested analyses without interpreting results. Uses fewer AI credits."]];
+            const picks = ways.map(([key, glyph, name, says, badge]) => h("button.sm-as-way", { type: "button", role: "radio", "data-way": key,
+                onclick: () => { work = key; mark(); } }, h("span.sm-as-way-icon", null, icon(glyph)),
+            h("span.sm-as-way-text", null, h("strong", null, name, badge ? h("span.sm-as-way-badge", null, badge) : null), h("small", null, says)),
+            h("span.sm-as-way-dot", { "aria-hidden": "true" })));
+            const mark = () => picks.forEach((node) => {
+                const on = node.dataset.way === work;
+                node.classList.toggle("is-on", on);
+                node.setAttribute("aria-checked", on ? "true" : "false");
+                // One stop for Tab; the arrows move between the two and choose.
+                node.tabIndex = on ? 0 : -1;
+            });
+            mark();
+            const arrows = (e) => {
+                const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+                if (!step) return;
+                e.preventDefault();
+                const to = picks[(picks.findIndex((node) => node.dataset.way === work) + step + picks.length) % picks.length];
+                work = to.dataset.way;
+                mark();
+                to.focus();
+            };
             return {
-                nodes: [h("strong.sm-as-set-title", null, "One message may use"), h("p.sm-nbs-scope", null, "In this notebook."),
+                nodes: [h("div.sm-as-ways", { role: "radiogroup", "aria-label": "How it works", onkeydown: arrows }, picks),
+                    h("strong.sm-as-set-title", { "data-tooltip": "For this notebook" }, "One message may use"),
                     h("div.sm-as-limits", null, field("steps", "Steps"), field("plots", "Open plots"), field("minutes", "Time", "min"), field("credits", "Credits")),
                     h("strong.sm-as-set-title", null, "Always keep in mind"), words,
-                    h("label.sm-as-online", null, online, h("span", null, h("strong", null, "Look things up online"),
-                        h("small", null, look.can_change || look.on ? "Papers, markers and web pages, for every notebook. Search words are sent, never your data."
-                            : (look.why || "Not available") + "."))),
-                    this.state.can_command ? h("label.sm-as-online", null, commands, h("span", null, h("strong", null, "Use this computer"),
-                        h("small", null, "Commands and files, for this notebook. It asks before anything risky. Commands cannot be undone."))) : null].filter(Boolean),
+                    // What each switch does is on hover: no second line under it.
+                    h("label.sm-as-online", { "data-tooltip": look.can_change || look.on ? "Papers, markers and web pages, for every notebook. Search words are sent, never your data."
+                        : (look.why || "Not available") + "." }, online, h("span", null, h("strong", null, "Look things up online"))),
+                    this.state.can_command ? h("label.sm-as-online", { "data-tooltip": "Commands and files, for this notebook. It asks before anything risky. Commands cannot be undone." },
+                        commands, h("span", null, h("strong", null, "Use this computer"))) : null].filter(Boolean),
                 read: () => {
                     const limits = {};
                     Object.entries(inputs).forEach(([k, node]) => { limits[k] = Number(node.value) || 0; });
-                    return { limits, instructions: words.value, commands: commands.checked, ...(online.checked !== Boolean(look.on) ? { lookups: online.checked } : {}) };
+                    return { work, limits, instructions: words.value, commands: commands.checked, ...(online.checked !== Boolean(look.on) ? { lookups: online.checked } : {}) };
                 },
             };
         }

@@ -35,7 +35,7 @@
 
 .sm-as-dock.is-folded:not(.is-moving) { pointer-events: none; }
 .sm-as-dock.is-in { animation: sm-as-in 320ms ease-out; }
-.sm-as-dock[hidden], .sm-as-body[hidden], .sm-as-rest[hidden], .sm-as-chip[hidden], .sm-as-notice[hidden], .sm-as-status[hidden], .sm-as-ring[hidden], .sm-as-mode[hidden], .sm-as-foot[hidden], .sm-as-money[hidden], .sm-as-top[hidden], .sm-as-brand[hidden], .sm-as-send[hidden], .sm-as-box textarea[hidden] { display: none; }
+.sm-as-dock[hidden], .sm-as-body[hidden], .sm-as-rest[hidden], .sm-as-chip[hidden], .sm-as-notice[hidden], .sm-as-status[hidden], .sm-as-ring[hidden], .sm-as-mode[hidden], .sm-as-foot[hidden], .sm-as-money[hidden], .sm-as-top[hidden], .sm-as-brand[hidden], .sm-as-exec[hidden], .sm-as-send[hidden], .sm-as-box textarea[hidden] { display: none; }
 
 .sm-as-inner {
     margin: 0 auto;
@@ -286,10 +286,12 @@
 }
 
 .sm-as-ring:hover, .sm-as-ring.is-open { background: var(--sm-hover); color: var(--sm-primary); }
+/* A meter, not a spinner: a thin whole circle, and inside it a disc that is as full as the credits left (its wedge is a
+   wide stroke on a small circle, from the top). An open arc with round ends reads as something loading. */
 .sm-as-ring svg { height: 18px; transform: rotate(-90deg); width: 18px; }
-.sm-as-ring circle { fill: none; stroke-width: 2.2; }
-.sm-as-ring-track { stroke: #dfe4ec; }
-.sm-as-ring-fill { stroke: currentColor; stroke-linecap: round; transition: stroke-dasharray 400ms var(--sm-ease); }
+.sm-as-ring circle { fill: none; }
+.sm-as-ring-track { stroke: #b9c2d0; stroke-width: 1.4; }
+.sm-as-ring-fill { stroke: currentColor; stroke-width: 5.6; transition: stroke-dasharray 400ms var(--sm-ease); }
 .sm-as-ring.is-low { color: var(--sm-warn-dot); }
 .sm-as-ring.is-out .sm-as-ring-track { stroke: #e2a39d; }
 
@@ -322,6 +324,10 @@
 }
 
 .sm-as-brand:hover { background: var(--surface-2); color: var(--text-secondary); }
+/* Execution mode is on: one quiet mark on the box, which opens Settings. */
+.sm-as-exec { align-items: center; background: none; border: 0; border-radius: 7px; color: var(--text-secondary); cursor: pointer; display: inline-flex; flex: none; font: inherit; font-size: 12px; font-weight: 500; gap: 5px; height: 26px; padding: 0 7px; white-space: nowrap; }
+.sm-as-exec:hover { background: var(--surface-2); color: var(--sm-ink); }
+.sm-as-exec:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
 .sm-as-brand:focus-visible { box-shadow: var(--sm-focus-ring); outline: none; }
 
 /* How to use it: the example's question, its steps and its answer. */
@@ -341,7 +347,7 @@
 .sm-as-top > a { flex: none; }
 .sm-as-row { container: sm-as-row / inline-size; }
 @container sm-as-row (max-width: 700px) { .sm-as-low { display: none; } }
-@container sm-as-row (max-width: 560px) { .sm-as-brand > span { display: none; } }
+@container sm-as-row (max-width: 560px) { .sm-as-brand > span, .sm-as-exec > span { display: none; } }
 .sm-as-low { color: var(--text-secondary); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-as-box.is-locked { cursor: default; }
 
@@ -511,7 +517,10 @@ a.sm-as-cite.is-source:hover { background: #eef2f7; }
 .sm-as-unfounded { color: var(--text-secondary); font-size: 12.5px; line-height: 18px; }
 .sm-as-look { margin: 0; padding: 6px 12px; color: var(--text-secondary); font-size: 12.5px; line-height: 18px; border-top: 1px solid var(--border-subtle, var(--border)); }
 .sm-as-look strong { color: var(--text-primary); font-weight: 600; }
-.sm-as-cite.is-gone { cursor: default; opacity: 0.6; text-decoration: line-through; }
+.sm-as-cite.is-gone { cursor: default; opacity: 0.6; }
+/* A citation and the mark that ends its sentence, on one line. */
+.sm-as-tied { white-space: nowrap; }
+.sm-as-tied > .sm-as-cite { margin-right: 0; }
 
 .sm-as-fold, .sm-as-checks {
     align-items: center;
@@ -558,6 +567,8 @@ a.sm-as-cite.is-source:hover { background: #eef2f7; }
 
 .sm-as-checks strong { color: var(--sm-ink); font-weight: 500; }
 .sm-cell.is-tucked, .sm-cell-after.is-tucked { display: none; }
+/* What was said of a folded run of checks is folded with it. */
+.sm-as-say.is-tucked, .sm-as-text.is-tucked, .sm-as-work.is-tucked, .sm-as-used.is-tucked { display: none; }
 
 .sm-as-line { align-items: center; color: var(--text-secondary); display: flex; flex-wrap: wrap; font-size: 13px; gap: 8px; padding: 0 4px; }
 .sm-as-line.is-bad { color: var(--sm-fail-ink); }
@@ -640,15 +651,27 @@ a.sm-as-cite.is-source:hover { background: #eef2f7; }
 
 /* -- limits and instructions ---------------------------------------------------------------------- */
 
+.sm-as-ways { border: 1px solid var(--border-color, #d9dee7); border-radius: 12px; display: grid; grid-auto-rows: 1fr; margin-bottom: 18px; overflow: hidden; }
+.sm-as-way { align-items: center; background: none; border: 0; cursor: pointer; display: flex; font: inherit; gap: 14px; padding: 14px 16px; text-align: left; width: 100%; }
+.sm-as-way + .sm-as-way { border-top: 1px solid var(--border-color, #d9dee7); }
+.sm-as-way:hover { background: var(--sm-press, rgba(0, 0, 0, 0.03)); }
+.sm-as-way:focus-visible { outline: 2px solid var(--sm-primary, #2b324b); outline-offset: -2px; }
+.sm-as-way-icon { align-items: center; background: var(--sm-press, rgba(0, 0, 0, 0.05)); border-radius: 10px; color: var(--text-secondary); display: flex; flex: none; height: 38px; justify-content: center; width: 38px; }
+.sm-as-way-icon .sm-ic { height: 20px; width: 20px; }
+.sm-as-way.is-on .sm-as-way-icon { background: var(--sm-primary, #2b324b); color: #fff; }
+.sm-as-way-text { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+.sm-as-way-text strong { align-items: center; color: var(--sm-ink); display: flex; font-size: 13.5px; font-weight: 600; gap: 8px; }
+.sm-as-way-text small { color: var(--text-secondary); font-size: 12px; line-height: 17px; }
+.sm-as-way-badge { background: var(--sm-press, rgba(0, 0, 0, 0.06)); border-radius: 999px; color: var(--text-secondary); font-size: 10.5px; font-weight: 600; padding: 1px 8px; }
+.sm-as-way-dot { border: 1.5px solid #aab3c2; border-radius: 50%; flex: none; height: 16px; width: 16px; }
+.sm-as-way.is-on .sm-as-way-dot { border: 5px solid var(--sm-primary, #2b324b); }
 .sm-as-set-title { color: var(--sm-ink); display: block; font-size: 13px; font-weight: 600; margin: 4px 0 8px; }
 .sm-as-limits { display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 18px; }
 .sm-as-limit { color: var(--text-secondary); display: flex; flex-direction: column; font-size: 12px; gap: 5px; }
 .sm-as-limit-in { align-items: center; display: flex; gap: 6px; }
 .sm-as-limit-in input { min-width: 0; width: 100%; }
-.sm-as-online { align-items: flex-start; cursor: pointer; display: flex; gap: 9px; margin-top: 16px; }
-.sm-as-online input { margin-top: 3px; }
+.sm-as-online { align-items: center; cursor: pointer; display: flex; gap: 9px; margin-top: 14px; width: fit-content; }
 .sm-as-online strong { display: block; font-size: 13px; font-weight: 600; }
-.sm-as-online small { color: var(--text-secondary); font-size: 12px; line-height: 17px; }
 .sm-as-words { font: inherit; font-size: 13px; height: auto; line-height: 19px; padding: 8px 10px; resize: vertical; width: 100%; }
 
 @media (max-width: 900px) {
@@ -799,8 +822,10 @@ a.sm-as-cite.is-source:hover { background: #eef2f7; }
 .sm-m-node.is-idea.is-taken { border-style: solid; }
 .sm-m-node.is-idea .sm-m-dot, .sm-q-key span.is-dot.is-idea::before { background: transparent; border: 1.5px dashed #8d98aa; }
 .sm-m-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.sm-m-text strong { color: var(--sm-ink); display: -webkit-box; font-size: 12.5px; font-weight: 600; line-height: 17px; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-.sm-m-text span { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A node is as tall as its words: a title cut after three lines was read by guessing. */
+.sm-m-text strong { color: var(--sm-ink); font-size: 12.5px; font-weight: 600; line-height: 17px; overflow-wrap: anywhere; }
+/* What it is ("Supported in one cohort", "Tested, nothing clear · step 10") is read whole: it wraps, never cut. */
+.sm-m-text span { font-size: 11.5px; overflow-wrap: anywhere; }
 .sm-q-col { gap: 10px; }
 .sm-q-key span.is-dot::before { border-radius: 50%; box-sizing: border-box; height: 9px; width: 9px; }
 .sm-q-key span.is-open::before { background: repeating-linear-gradient(90deg, #b7c0ce 0 4px, transparent 4px 8px); }
@@ -816,6 +841,7 @@ a.sm-as-cite.is-source:hover { background: #eef2f7; }
 
 .sm-q-link { align-items: center; align-self: flex-start; background: none; border: 0; color: var(--text-secondary); cursor: pointer; display: inline-flex; font: inherit; font-size: 12.5px; font-weight: 500; gap: 4px; padding: 2px 0; }
 .sm-q-link:hover { color: var(--sm-ink); }
+.sm-q-card > .sm-q-answer.is-past { opacity: .7; }
 .sm-q-card > .sm-q-answer.is-lead { color: var(--sm-ink); font-size: 14px; line-height: 22px; }
 .sm-q-card > .sm-q-link { margin-bottom: 8px; }
 
@@ -910,6 +936,7 @@ button.sm-f-card { cursor: pointer; font: inherit; font-size: 13px; text-align: 
 .sm-q-title { align-items: flex-start; display: flex; gap: 12px; padding: 4px 0 2px; }
 .sm-q-title > div:first-child { min-width: 0; }
 .sm-q-title h1 { color: var(--sm-ink); font-size: 18px; font-weight: 600; line-height: 24px; margin: 0; overflow-wrap: anywhere; }
+.sm-q-title:has(> h1) { align-items: center; }
 .sm-q-title p { color: var(--text-secondary); font-size: 13px; line-height: 20px; margin: 2px 0 0; }
 .sm-q-list, .sm-q-fold { display: flex; flex-direction: column; gap: 14px; }
 .sm-q-list:empty { display: none; }
@@ -963,6 +990,7 @@ button.sm-w-row:hover .sm-w-text { color: var(--sm-ink); }
 .sm-body.is-study .sm-as-inner { max-width: 992px; }
 .sm-s-row > .sm-ic { color: var(--text-secondary); flex: none; }
 .sm-s-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sm-s-badges { align-items: flex-end; display: flex; flex: none; flex-direction: column; gap: 4px; }
 .sm-s-notebooks { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; }
 .sm-s-sheet { display: flex; flex-direction: column; gap: 12px; }
 .sm-s-sheet label > span { color: var(--text-secondary); display: block; font-size: 12.5px; margin-bottom: 4px; }
@@ -989,9 +1017,9 @@ button.sm-w-row:hover .sm-w-text { color: var(--sm-ink); }
 .sm-insp-found.is-changed li:first-child { border-top: 0; padding-top: 0; }
 .sm-insp-changed { background: none; border: 0; color: var(--text-primary); display: block; font: inherit; font-size: 13px; line-height: 19px; padding: 0; text-align: left; width: 100%; }
 button.sm-insp-changed { cursor: pointer; }
-button.sm-insp-changed:hover span { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
-.sm-insp-changed span { display: block; overflow-wrap: anywhere; }
-.sm-insp-changed small { color: var(--text-secondary); font-size: 12.5px; }
+button.sm-insp-changed:hover .sm-insp-changed-text { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.sm-insp-changed-text { display: block; overflow-wrap: anywhere; }
+.sm-insp-changed .sm-q-badge { display: inline-block; font-size: 11.5px; line-height: 18px; margin-bottom: 3px; padding: 0 7px; }
 
 /* A run (scimapRun.js): its strip at the top of the message box, and the sheet that starts it. */
 .sm-r-bar { align-items: center; border-bottom: 1px solid var(--sm-line, #e4e7ee); display: flex; gap: 10px; margin: -4px -2px 10px -6px; min-height: 34px; padding: 0 0 9px 0; }
@@ -1079,26 +1107,26 @@ button.sm-insp-changed:hover span { text-decoration: underline; text-decoration-
 .sm-j-cost { color: var(--text-secondary); font-size: 12.5px; white-space: nowrap; }
 .sm-j-row.is-later .sm-j-name { color: var(--text-secondary); }
 .sm-j-month.is-off, .sm-j-list.is-off { opacity: .6; }
-.sm-j-foot { color: var(--text-secondary); font-size: 12.5px; margin: 4px 0 0; }
 
-.sm-j-away { background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.07); display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; padding: 14px 18px 6px; }
+.sm-j-away { background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.07); display: flex; flex-direction: column; margin-bottom: 8px; padding: 4px 8px 4px 12px; }
 /* The study pages show the same tasks and jobs: the card is for the notebook. */
 .sm-body.is-study .sm-j-away { display: none; }
-.sm-j-away-head { align-items: flex-start; display: flex; justify-content: space-between; }
-.sm-j-away-head h2 { color: var(--sm-ink); font-size: 16px; font-weight: 600; margin: 0; }
-.sm-j-away-head p { color: var(--text-secondary); font-size: 12.5px; margin: 2px 0 0; }
-.sm-j-away-rows { background: none; border: 0; box-shadow: none; gap: 0; padding: 0; }
-.sm-j-away-row { align-items: center; border-top: 1px solid var(--border-subtle); display: flex; gap: 12px; min-height: 58px; padding: 8px 0; }
+.sm-j-away-head { align-items: center; display: flex; gap: 8px; }
+.sm-j-away-line { align-items: center; background: none; border: 0; color: var(--sm-ink); cursor: pointer; display: flex; flex: 1; font: inherit; font-size: 13.5px; font-weight: 500; gap: 8px; min-height: 32px; min-width: 0; padding: 0; text-align: left; }
+.sm-j-away-rows { border-top: 1px solid var(--border-subtle); max-height: 34vh; overflow-y: auto; padding: 0 6px; }
+.sm-j-away-rows[hidden] { display: none; }
+.sm-j-away-row { align-items: center; border-top: 1px solid var(--border-subtle); display: flex; gap: 12px; min-height: 44px; padding: 6px 0; }
 .sm-j-away-row:first-child { border-top: 0; }
 .sm-j-away-row .sm-s-text { color: var(--sm-ink); font-size: 13.5px; line-height: 19px; }
-.sm-j-away-row small { color: var(--text-secondary); display: block; font-size: 12.5px; }
 .sm-j-badge { background: var(--sm-desk, #f4f5f8); border-radius: 6px; color: var(--text-secondary); flex: none; font-size: 12px; line-height: 20px; padding: 0 8px; }
 .sm-j-badge.is-changed { background: #e0f2fe; color: #075985; }
 
 /* Conversation and set-aside (intelligence engine boards) */
 .sm-as-doubts { background: none; border-radius: 0; border-top: 1px solid var(--sm-line, #e4e7ee); color: var(--sm-ink); font-size: 13px; line-height: 20px; margin-top: 10px; padding: 9px 0 0; }
 .sm-as-doubts-head { color: var(--text-secondary); font-size: 12px; font-weight: 500; margin-bottom: 4px; }
-.sm-as-doubts p { margin: 0; }
+.sm-as-doubts p { margin: 0; overflow-wrap: anywhere; }
+.sm-as-doubts p + p { margin-top: 4px; }
+.sm-as-doubts-more { background: none; border: 0; color: var(--sm-ink); cursor: pointer; font-family: inherit; font-size: 12.5px; font-weight: 500; margin-left: 6px; padding: 0; text-decoration: underline; text-underline-offset: 2px; }
 .sm-as-look { align-items: center; border-top: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0 0; padding: 0; }
 .sm-as-look-row { padding: 6px 16px 0; }
 .sm-as-look-tag { align-items: center; background: #fff; border: 1px solid var(--sm-line-strong, #ccd2dd); border-radius: 5px; color: var(--sm-ink); display: inline-flex; flex: none; font-size: 12px; font-weight: 500; gap: 5px; line-height: 18px; padding: 0 7px; white-space: nowrap; }
@@ -1113,6 +1141,15 @@ button.sm-insp-changed:hover span { text-decoration: underline; text-decoration-
 .sm-as-aside-show:hover { color: var(--sm-ink); }
 .sm-as-aside-text { border-left: 2px solid var(--sm-line, #e4e7ee); color: var(--text-secondary); font-size: 13px; line-height: 20px; margin-top: 6px; padding: 2px 0 2px 12px; text-decoration: line-through; }
 .sm-as-aside-text p { margin: 0 0 4px; }
+.sm-as-aside-draft { margin-top: 8px; }
+/* An answer a second reading sent back: it stands while its checks run, and after Stop. */
+.sm-as-aside-text.is-read { text-decoration: none; }
+.sm-as-stands > .sm-as-revising, .sm-as-stands > .sm-as-unchecked { margin-top: 8px; }
+.sm-as-stands > .sm-as-revising { align-items: flex-start; }
+.sm-as-stands > .sm-as-revising .sm-as-revising-dot { margin-top: 7px; }
+.sm-as-unchecked { padding: 0 4px; }
+.sm-as-stands > .sm-as-aside { margin-top: 6px; }
+.sm-as-aside-why { color: var(--sm-ink); font-size: 12.5px; font-weight: 500; line-height: 19px; }
 .sm-as-task { align-items: flex-start; background: #fff; border: 1px solid var(--sm-line-strong, #ccd2dd); border-radius: 12px; display: flex; gap: 12px; padding: 12px 16px; }
 .sm-as-task-tag { background: var(--sm-desk, #f1f3f7); border-radius: 5px; color: var(--text-secondary); flex: none; font-size: 11.5px; font-weight: 500; line-height: 18px; margin-top: 1px; padding: 0 7px; }
 .sm-as-task-body { flex: 1; min-width: 0; }

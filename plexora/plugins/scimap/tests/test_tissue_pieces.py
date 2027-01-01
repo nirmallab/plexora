@@ -181,6 +181,10 @@ def test_what_was_found_per_image_and_the_fragments(tmp_path):
     # Under 20 cells there is no fragment: the test flags nothing.
     none = pieces.fragment_finding(str(path), CHECKS, 20)
     assert int(_where.mask(qcledger.ObsTable(str(path)), none["test"]).sum()) == 0
+    # An image's largest part is the tissue, however small: at a size above every part, neither image goes whole.
+    wide = pieces.fragment_finding(str(path), CHECKS, 100_000)
+    gone = _where.mask(qcledger.ObsTable(str(path)), wide["test"])
+    assert 0 < int(gone.sum()) < len(gone) and set(_obs_.loc[~gone, "imageid"].astype(str)) == {"A", "B"}
 
 
 def test_no_positions_no_fragments_said_plainly(monkeypatch):
