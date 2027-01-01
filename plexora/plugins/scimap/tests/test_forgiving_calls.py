@@ -1582,7 +1582,8 @@ def test_a_step_says_whether_it_tested_between_samples_whatever_was_asked(finer,
     """A fact of the step, not a reading of the question's words: which words mean "patients" is not code's to know."""
     hands, _column = finer  # noqa: F811
     alone = _done(hands("scimap_analyze", tool="composition", question=asked))
-    assert alone["tested_between_samples"] is False and "not_tested" not in alone
+    # Described by group with enough samples for a test: said as a fact of the step (2027-01-01).
+    assert alone["tested_between_samples"] is False and alone["not_tested"].endswith("can be tested; none was run.")
     told = _done(hands("scimap_analyze", tool="composition", question=asked, between={"by": "share of Macrophage"}))
     assert told["comparison"]["tested_between_samples"] is True and "not_tested" not in told
 

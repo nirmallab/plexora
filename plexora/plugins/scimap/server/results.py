@@ -4188,10 +4188,20 @@ def fold_change_summary(path, label, work, eff):
     inputs = (eff or {}).get("inputs") or {}
     image = (work or {}).get("image_column") or "imageid"
     by = k.get("imageId") or params.get("imageId") or image
+    tally = None
+    if by != image:
+        # How many images each group set side by side holds: whether a test across them could have run.
+        try:
+            held, images = obs_column(path, by).astype(str), obs_column(path, image).astype(str)
+            tally = {str(v): int(len(np.unique(images[held == str(v)])))
+                     for v in dict.fromkeys([*(params.get("fromGroup") or k.get("fromGroup") or ()),
+                                             *(str(r["sample"]) for r in records)])}
+        except KeyError:
+            tally = None
     made = headlines.fold_change(records, {**params, "fromGroup": params.get("fromGroup") or k.get("fromGroup"),
                                            "normalize": normalize, "imageId": by},
                                  pooled=by != image, sample_word=headlines._words(work).get("sample") or "image",  # noqa: SLF001
-                                 column=inputs.get("source"))
+                                 column=inputs.get("source"), tally=tally)
 
     def log2(ratio):
         if ratio is None or ratio <= 0 or ratio == math.inf:

@@ -403,6 +403,11 @@ def digest(notebook_id, cell_id, *, rows=TABLE_ROWS, about=None) -> dict:
         + ([everyimage.NAME] if everyimage.table(notebook_id, body) else []),
         "saved_as": (((notebooks._shown_run(cell) or {}).get("effective") or {}).get("label")),  # noqa: SLF001
     }
+    gap = contract.get("not_tested") if isinstance(contract.get("not_tested"), dict) else {}
+    if gap.get("testable") and not out["tested_between_samples"]:
+        # A fact, as it stands: the groups were set side by side, a test across them could run, and none did.
+        names = [str(g) for g in gap["groups"]]
+        out["not_tested"] = f"A comparison between {', '.join(names[:-1])} and {names[-1]} can be tested; none was run."
     unit = body.get("unit") if isinstance(body.get("unit"), dict) else {}
     if out["tested_between_samples"] and (unit.get("n_images") or 0) > 1:
         from plexora.plugins.scimap.server import headlines, tools
@@ -2400,6 +2405,7 @@ def analyze(notebook_id, tool=None, params=None, *, cell_id=None, after=None, vi
         if out["comparison"].get("status") == "done" and not (out["comparison"].get("notes") or [""])[0].startswith("Describes"):
             # The step's own words say it made no test; the test is the comparison's.
             out["result"] = re.sub(r"\s*No test: [^.]*\(describes only\)\.", "", out.get("result") or "") or None
+            out.pop("not_tested", None)
         caution = _caution(notebook_id, settings) if out["comparison"].get("status") != "failed" else None
         if caution:
             out = {"design": caution, **out}

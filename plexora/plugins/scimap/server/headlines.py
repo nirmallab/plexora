@@ -2137,7 +2137,15 @@ def _mixed_notes(fitted, notes, contract, column, one, sample_word) -> list:
     return [{"text": t, "kind": "caveat"} for t in notes]
 
 
-def fold_change(rows, params, *, pooled=False, sample_word="image", column=None) -> dict:
+def untested(by, tally) -> dict:
+    """The fact of groups of samples set side by side with no test between them: the column, how many samples each
+    group holds, and whether a test across them could run (`ACROSS_MIN` a group). The headline says it, and the
+    assistant is told it as it stands."""
+    tally = {str(g): int(n) for g, n in (tally or {}).items()}
+    return {"by": by, "groups": tally, "testable": len(tally) >= 2 and min(tally.values()) >= ACROSS_MIN}
+
+
+def fold_change(rows, params, *, pooled=False, sample_word="image", column=None, tally=None) -> dict:
     """Fold change: the largest ratio of shares among cell types common enough to read (KIND_FLOOR's share in both
     the sample and the reference, when shares are known), which way and by how much, with the two shares; the
     next two; the cell types absent from the reference (no ratio); and that it is one against another, no test.
@@ -2188,6 +2196,10 @@ def fold_change(rows, params, *, pooled=False, sample_word="image", column=None)
     if bits:
         rest += "; then " + ", ".join(bits)
     rest += "."
+    # In the sentence itself: a ratio between two groups reads as a finding unless it says no test was made.
+    rest += f" Not tested: {'the cells of each group are pooled' if pooled else f'one {sample_word} against another'}."
+    if pooled and tally:
+        contract["not_tested"] = untested(params.get("imageId"), tally)
     if absent:
         rest += (f" Absent from the reference, so no ratio: {_and(absent[:4])}"
                  + (f" and {len(absent) - 4} more" if len(absent) > 4 else "") + ".")
@@ -3355,6 +3367,7 @@ def composition(body, sample_word="image", column=None) -> dict:
         said = " vs ".join(f"{n} {g}" for g, n in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0])))
         rest += f" No test: {said} {plural(sum(tally.values()), sample_word)} (describes only)."
         contract["by"] = body.get("by")
+        contract["not_tested"] = untested(body.get("by"), tally)
     density = body.get("density") or {}
     every = [row[0] for row in density.get("per_mm2") or [] if row and row[0] is not None]
     if every:
@@ -3484,7 +3497,7 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None, lost=None, d
             "notes": [{"text": t, "kind": "caveat"} for t in notes]}
 
 
-__all__ = ["ALPHA", "COUNT_FLOOR", "LABEL_SHUFFLE", "SHUFFLE_SAID", "chance_model", "not_tested", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "association",
+__all__ = ["ALPHA", "untested", "COUNT_FLOOR", "LABEL_SHUFFLE", "SHUFFLE_SAID", "chance_model", "not_tested", "DISTANCE_NULL", "DOUBT_ALL", "HAND_NOTE", "INTERACTION_NULL", "KIND_FLOOR", "association",
            "compare", "compare_described", "composition", "feature_name", "floored", "rank_compare", "step_words", "survival", "survival_groups",
            "count", "distance", "doubt_sentence", "gate", "interaction", "labels", "markers", "niche_hypothesis",
            "niche_sentence", "niche_verdicts", "p_text", "plural", "region_enrichment",
