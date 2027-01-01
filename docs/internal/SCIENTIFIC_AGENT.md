@@ -62,7 +62,7 @@ A run (`server/runs.py`) is the same loop, repeated in stretches.
 
 | Kept | Why it is not a judgment |
 |---|---|
-| A number must be in the evidence (unresolved, never blocks) | read off the result |
+| A number must be in the evidence (unresolved, never blocks). A tested row's effect and interval count on every scale they can be told on (times, a share more, log2, log10, ln): the row states its scale (`questions.tested_rows`), and a column its base | read off the result |
 | A direction told backwards (sent back), only where the row says which way its number runs (`way`: amount or distance) | read off the result |
 | Significance where no test ran (sent back). A test over few samples is a test: the reply gives the count | whether a test ran is a fact |
 | A claim's own row given the page's word for one that holds, above its ceiling (unresolved: read from words, shown beside the answer) | the ceiling is the owner's decision |
@@ -75,7 +75,7 @@ A run (`server/runs.py`) is the same loop, repeated in stretches.
 | A test on enough samples that did not pass gives "Not shown" (near the line and the expected way: "Weak") | whether a test ran and passed is a fact; it is not ruled out |
 | A hypothesis of no difference (`expect: same`) reads "Against" when a difference passes, either way, and "Not shown" otherwise; never supported | a test that finds nothing shows nothing |
 | The Research page lists a question only with a hypothesis, or when a person or the assistant wrote it down on purpose | a step's purpose and a message are not research questions; nothing is read from their words |
-| Groups that are each their own batch give "Too little data", only for a column a person listed as a batch (the card's Batches line) | a person said what it is; the rest is logic |
+| Groups that are each their own batch give "Too little data", only for a column a person listed as a batch (the card's Batches line, or said in chat and recorded with their own words: `scimap_write_down`, `do: design`) | a person said what it is; the rest is logic |
 | Another column that splits the samples exactly as the groups do, which nobody said anything of, gives "Weak" and is named | read off the values, whatever the column is called; a person's list of batches that leaves it out lifts it |
 | A column that sits inside the groups (finer, several images a value) lowers nothing: the count is given | what it is (a patient, a block) is the model's to read, or a person's to say |
 | A hypothesis with a declared test is what the test says (row, groups, direction); its sentence is not read | structure, not words |
@@ -141,9 +141,6 @@ A test in `test_assistant.py` fails if `WORK` names a method, a marker or a way 
   that holds a test that counted images. A person's unit (the card's Design line) comes first, and a column of any
   name that the images share is counted in the verdict's sentence. Proposed: the model passes the column as the
   test's `between.replicate`, and the name fallback goes.
-- The assistant cannot write what a person tells it about the design (the unit, the batches): only a person writes
-  the profile (`profile/store.set_field`). It needs a route that records the person's own words with the turn they
-  were said in.
 - Column names still pick defaults that cap nothing: the patient counted in `few_patients`, `profile/infer._design`
   (the card's guess), the preselection in `tools.py`.
 - A hypothesis with no declared test, and the record's own intake, are still read by the keyword tables of
@@ -151,6 +148,15 @@ A test in `test_assistant.py` fails if `WORK` names a method, a marker or a way 
   direction, and the scope's condition, tissue and outcome. Proposed: the tier from the data's own names only, else
   unknown.
 - The generalized stress test (unseen composed faults, reviewer on against off) is specified but not yet run.
+
+## What a person says in chat about the design
+
+"Plate is a batch", "the patient is in MRN": the assistant records it with `scimap_write_down` (`do: design`; `unit`,
+`batches`, `not_batches`, and `quote`, the person's own words from the conversation, checked by code). It is written
+where the study card writes it (`profile.correct`), so the card shows it as said by the person and every verdict reads
+it (`designcheck.declared`). Columns are checked against the sample details. Batches are added to the card's list and
+taken off it one by one; the reply names a pair of columns that lost its hold because the new list leaves one out.
+In Manual mode the call waits on a card like any other write, and the card is the question (`assistant.MANUAL`).
 
 ## Execution mode
 

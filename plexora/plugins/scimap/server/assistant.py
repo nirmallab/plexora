@@ -290,7 +290,7 @@ IN_SHORT = {
     "scimap_show_cells": "close-ups of a group's cells with their values, and the region they sit in: are they really that, did a stain work, where is it off",
     "scimap_test_question": "run a hypothesis's declared test and return the verdict",
     "scimap_use_viewer": "find and run what else Plexora does: single cells, focus and artifact checks, cells in an ROI, 3-D",
-    "scimap_write_down": "note a decision, an approach that failed, or what the person said about their work or samples",
+    "scimap_write_down": "note a decision, an approach that failed, or what the person said: their work, their samples, which column is the patient or a batch",
 }
 
 #: Used in nearly every turn: their definitions are in the prefix, so no turn spends a call on loading them.

@@ -310,6 +310,12 @@ def correct(notebook_id, name, value, *, why="") -> dict:
         if missing:
             raise ValueError(f"No sample column is called {missing[0]}.")
         value = {**value, "batches": list(dict.fromkeys(known[str(c).strip().casefold()] for c in listed))}
+    if name == "design" and isinstance(value, dict) and str(value.get("unit") or "").strip():
+        # A patient column the samples do not have counted nothing, and the card still read "You said".
+        known = _sample_columns(notebook_id)
+        if str(value["unit"]).strip().casefold() not in known:
+            raise ValueError(f"No sample column is called {value['unit']}.")
+        value = {**value, "unit": known[str(value["unit"]).strip().casefold()]}
     profiles.set_field(held, name, value, by="person", why=why)
     return view(notebook_id)
 

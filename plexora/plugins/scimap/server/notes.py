@@ -8,9 +8,11 @@ What may be written by whom is decided here, by code:
 
     objective                a person, on the page only
     decide, reverse, learn   a person or the assistant, each with its reason; the record says who
-    remember, patients       the assistant only with the person's own words, quoted from this conversation: a note is
-                             taken as said by them, and who a patient is decides what counts as proof. Text the
-                             assistant read somewhere can therefore never write either.
+    remember, patients,      the assistant only with the person's own words, quoted from this conversation: a note is
+    design                   taken as said by them, and who a patient is, or which column is a batch, decides what counts
+                             as proof. Text the assistant read somewhere can therefore never write any of them.
+                             `design` is kept where the study card keeps it (`profile.correct`): one store, and the
+                             card shows it as what the person said.
 
 Notes are the engine's one memory (`plexora.intelligence.memory`). Each keeps how far it reaches: what was said about
 the data stays with its study (`workspace_id`), how the person wants to work goes with them everywhere. "Here these
@@ -36,7 +38,7 @@ QUOTE_WORDS = 3
 TOLD = 5
 #: What a note is about: this study's data, or how the person wants to work.
 ABOUT = ("data", "work")
-DOES = ("decide", "reverse", "learn", "settle", "remember", "forget", "patients")
+DOES = ("decide", "reverse", "learn", "settle", "remember", "forget", "patients", "design")
 
 
 def _person(by) -> bool:
@@ -230,20 +232,22 @@ def _asked(fn, *args, **kw):
 
 
 def say(notebook_id, do, *, text=None, why=None, instead=(), id=None, applies=None, quote=None, notebook=None,  # noqa: A002
-        patients=None, title=None, about=None, by=None, said=()) -> dict:
+        patients=None, title=None, about=None, unit=None, batches=None, not_batches=None, by=None, said=()) -> dict:
     """One thing written down. `by`: who says so; `said`: what the person wrote in the conversation it comes from."""
     from plexora.intelligence.record import study as research
 
     if do not in DOES:
         raise _bad(f"do is one of {', '.join(DOES)}.")
     mine = _person(by)
-    if do in ("remember", "patients") and not mine and not quoted(quote, said):
+    if do in ("remember", "patients", "design") and not mine and not quoted(quote, said):
         raise _bad("Only the person can say this. Give `quote`: their own words from this conversation, at least "
                    f"{QUOTE_WORDS} of them. If they did not say it, leave it out.")
     if do == "remember":
         return _remember(notebook_id, text, title, why, about, f"{text or ''} {quote or ''}")
     if do == "forget":
         return _forget(notebook_id, id)
+    if do == "design":
+        return _design(notebook_id, unit, batches, not_batches, quote)
     if do == "settle":
         return _settle(notebook_id, id, _text(text, "what it turned out to be"), by)
     held = _held(notebook_id, make=True)
@@ -255,6 +259,49 @@ def say(notebook_id, do, *, text=None, why=None, instead=(), id=None, applies=No
     if do == "learn":
         return _asked(research.learn, held, _text(text, "what did not work"), applies=str(applies or ""), by=_actor(by))
     return _relate(notebook_id, held, notebook, patients)
+
+
+def _design(notebook_id, unit, batches, not_batches, quote) -> dict:
+    """What the person said of the samples' design, kept as the study card keeps it: the column that names the patient
+    (`unit`), columns that are batches (added to the card's list) and columns that are not (taken off it). A list leaves
+    out what it does not name: once there is one, a column that is not on it is read as no batch, so the reply names the
+    columns that lost their hold that way."""
+    from plexora.plugins.scimap.server import designcheck, profile, store, tools
+
+    known = profile._sample_columns(notebook_id)  # noqa: SLF001
+
+    def column(name):
+        found = known.get(str(name).strip().casefold())
+        if found is None:
+            raise _bad(f"No sample column is called {name}. " + (
+                "The sample columns: " + ", ".join(map(str, known.values())) + "." if known else "The samples have no details yet."))
+        return found
+
+    add, drop = [column(c) for c in batches or ()], [column(c) for c in not_batches or ()]
+    if set(add) & set(drop):
+        raise _bad(f"{sorted(set(add) & set(drop))[0]} is in both batches and not_batches.")
+    value = {"unit": column(unit)} if str(unit or "").strip() else {}
+    before = designcheck.declared(notebook_id)
+    if add or drop:
+        value["batches"] = [c for c in dict.fromkeys([*(before.get("batches") or ()), *add]) if c not in drop]
+    if not value:
+        raise _bad("Say which column: `unit` for the patient, `batches` or `not_batches`.")
+    _held(notebook_id, make=True)
+    if profile.of(notebook_id) is None:
+        raise _bad("This study has no card to keep it on yet.")
+    _asked(profile.correct, notebook_id, "design", value, why="Said in chat: " + " ".join(str(quote or "").split()))
+    now = designcheck.declared(notebook_id)
+    rows = tools._sample_rows(store.load(notebook_id))  # noqa: SLF001
+    held = designcheck.warnings(rows, now)
+    out = {k: now[k] for k in ("unit", "batches") if k in now}
+    out["design"] = [w["text"] for w in held if w["level"] in ("high", "medium")]
+    # What the list decided without naming it: a pair held while nobody had said, and not held now.
+    was = {frozenset(w["columns"]) for w in designcheck.warnings(rows, before) if (w["id"], w["level"]) == ("same_split", "medium")}
+    lifted = [w["columns"] for w in held if (w["id"], w["level"]) == ("same_split", "low") and frozenset(w["columns"]) in was
+              and not set(w["columns"]) & set(drop)]
+    if lifted:
+        out["not_a_batch_by_this_list"] = lifted
+    return out
 
 
 def _settle(notebook_id, id_, text, by) -> dict:
@@ -375,12 +422,13 @@ def specs(Base, common, author) -> list:
 
     class NoteInput(Base):
         notebook_id: str
-        do: Literal["decide", "reverse", "learn", "settle", "remember", "forget", "patients"] = Field(description=(
+        do: Literal["decide", "reverse", "learn", "settle", "remember", "forget", "patients", "design"] = Field(description=(
             "decide: a choice the work now rests on (a cell type left out, a cutoff), with why. reverse: take a decision "
             "back (id, why). learn: an approach that did not work, so it is not tried again. settle: something `noticed` that you "
             "looked at (id), and what it turned out to be. remember: what the person told you to "
             "keep (say what it is `about`). forget: remove such a note (id). patients: whether another notebook of the "
-            "study holds the same patients."))
+            "study holds the same patients. design: what the person said a sample column is (`unit`, `batches`, "
+            "`not_batches`), kept on the study card."))
         text: str | None = Field(None, description="What was decided, learned or is to be remembered: one plain sentence.")
         why: str | None = Field(None, description="The reason. Needed to decide and to reverse.")
         instead: list[str] = Field(default_factory=list, description="With decide: what was turned down.")
@@ -391,8 +439,12 @@ def specs(Base, common, author) -> list:
         id: str | None = Field(None, description="With reverse, settle and forget: the id it is told with.")
         notebook: str | None = Field(None, description="With patients: the other notebook, by its title.")
         patients: Literal["same", "some", "different", "sections"] | None = None
-        quote: str | None = Field(None, description="Needed for remember and patients: the person's own words from this "
-                                                    "conversation that say so.")
+        unit: str | None = Field(None, description="With design: the sample column that names the patient (or animal, donor).")
+        batches: list[str] | None = Field(None, max_length=20, description=(
+            "With design: sample columns the person said are batches, added to those listed."))
+        not_batches: list[str] | None = Field(None, max_length=20, description="With design: columns they said are no batch.")
+        quote: str | None = Field(None, description="Needed for remember, patients and design: the person's own words from "
+                                                    "this conversation that say so.")
 
         @model_validator(mode="before")
         @classmethod
@@ -416,5 +468,6 @@ def specs(Base, common, author) -> list:
 
     return [{**common, "name": "scimap.study.note", "tool_name": "scimap_write_down",
              "purpose": "Write down for this study a decision with its reason or an approach that failed, or what the "
-                        "person said about this data, how they work or whose samples these are.",
+                        "person said about this data, how they work, whose samples these are, or which sample column "
+                        "is the patient or a batch.",
              "permission": "reversible_write", "persistent": True, "input_model": NoteInput, "handler": note}]

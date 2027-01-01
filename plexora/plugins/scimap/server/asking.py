@@ -93,6 +93,8 @@ def words(notebook_id, tool, arguments) -> dict | None:
             named = [word for key, word in EDITS if arguments.get(key) not in (None, "", [], {})]
             if len(named) == 1:
                 return _said("Change", "Changed", named[0])
+        if tool == "scimap_write_down" and arguments.get("do") == "design":
+            return _said("Record", "Recorded", _design(arguments))
         if tool in ACTS:
             return _said(*ACTS[tool])
     except Exception:  # noqa: BLE001 -- a card is still asked, in the page's own words
@@ -100,6 +102,20 @@ def words(notebook_id, tool, arguments) -> dict | None:
 
         logging.getLogger(__name__).warning("the card of %s was not worded", tool, exc_info=True)
     return None
+
+
+def _design(arguments) -> str:
+    """What a person said a sample column is, as the card asks it: one thing by name, several as "the design"."""
+    said = [(key, [str(c) for c in ([given] if isinstance(given, str) else given)])
+            for key in ("unit", "batches", "not_batches") if (given := arguments.get(key))]
+    if len(said) != 1:
+        return "the design of the samples"
+    key, columns = said[0]
+    names = columns[0] if len(columns) == 1 else ", ".join(columns[:-1]) + " and " + columns[-1]
+    if key == "unit":
+        return f"{names} as the patient column"
+    many = len(columns) > 1
+    return f"{names} as " + (("batches" if many else "a batch") if key == "batches" else ("no batches" if many else "no batch"))
 
 
 def _analysis(notebook_id, tool, arguments) -> dict | None:
