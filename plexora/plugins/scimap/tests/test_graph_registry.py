@@ -445,7 +445,8 @@ IMAGE_FUNCTIONS = ("im.editMask", "im.exportMask", "im.fineTune", "im.importMask
 
 
 #: Hotspots of several at once, 2026-12-26. Its views are offered only where SCIMAP Pro draws them.
-NEW_FIGURES = ("pl.spatialHotspots", "pl.spatialAggregate", "pl.roiContrast", "sp.spatialRegions", "tl.sampleSize")
+NEW_FIGURES = ("pl.spatialHotspots", "pl.spatialAggregate", "pl.roiContrast", "sp.spatialRegions", "tl.sampleSize",
+               "tl.checkLabels")
 
 
 def _expected() -> int:
