@@ -98,6 +98,7 @@ def carried(notebook_id) -> dict | None:
             made["by"] = {"kind": made["by"].get("kind") or "person"}
     for q in out["questions"]:
         q.pop("turns", None)
+        q.pop("stopped", None)
         if q.get("answer"):
             q["answer"] = {k: q["answer"][k] for k in ("text", "steps", "at") if k in q["answer"]}
     return out
@@ -530,6 +531,26 @@ def in_turn(notebook_id, question_id, turn) -> None:
             q["turns"].append(list(turn))
 
     _change(notebook_id, work)
+
+
+def stopped_in(notebook_id, question_id, turn) -> None:
+    """A turn about a question that the person stopped before it answered: `[conversation, turn]`."""
+    def work(book):
+        q = _question(book, question_id)
+        if list(turn) not in q.setdefault("stopped", []):
+            q["stopped"].append(list(turn))
+
+    _change(notebook_id, work)
+
+
+def _only_stopped(q, book) -> bool:
+    """Whether everything about a question was written in turns the person stopped before an answer: nobody parked it,
+    and nobody went on with it. A hypothesis or an objection from the page or from a later turn means somebody did."""
+    turns, stopped = [list(t) for t in q.get("turns") or ()], q.get("stopped") or ()
+    if not turns or q.get("answer") or not all(t in stopped for t in turns):
+        return False
+    said = [q, *(book["hypotheses"][h] for h in q["hypotheses"]), *(c for c in book["critiques"] if c["hypothesis"] in q["hypotheses"])]
+    return all([(one.get("by") or {}).get("conversation"), (one.get("by") or {}).get("turn")] in stopped for one in said)
 
 
 def out_of_turn(notebook_id, question_id, turn) -> None:
@@ -1014,8 +1035,8 @@ def _said(h, v) -> str:
     p = f"p {_p(v.get('q'))}" if v.get("q") is not None else "no p-value"
     if v.get("whole"):
         p = f"adjusted {p} over the {v['whole']} {'pairs' if len(h['test']['row']) > 1 else 'rows'} compared"
-    elif v.get("family", 1) > 1:
-        p += f" for the {v['family']} tested together"
+    elif v.get("family", 1) > 1 and v.get("q") is not None:
+        p = f"adjusted {p} ({v['family']} tests)"
     line = f"{row['label']}: {size}, across {n}, {p}."
     if row.get("agree") and row["agree"][0] is not None:
         line = f"{row['label']}: {size}, above it in {row['agree'][0]} of {row['agree'][1]} images, {p}."
@@ -1155,7 +1176,7 @@ def ledger(notebook_id, shown=None) -> dict:
             answer["untested"] = any(_described_only(notebook_id, cells[s["cell_id"]]) for s in answer["steps"])
         out.append({**{k: q.get(k) for k in ("id", "text", "by", "at", "state", "note")}, "hypotheses": rows,
                     "answer": answer, "status": _state(q, rows, answer), "trend": _trend(rows),
-                    "badge": _badge(q, rows, answer),
+                    "badge": _badge(q, rows, answer), "stopped": _only_stopped(q, book), "mark": _mark(rows),
                     "few": bool(not rows and answer and answer["untested"]), "next": None})
     try:
         _nexts(notebook_id, out)
@@ -1227,6 +1248,14 @@ def _badge(q, rows, answer) -> dict | None:
     if answer and (answer.get("past") or any(s["outdated"] for s in answer["steps"])):
         return words.badge("outdated")
     return None if answer or q.get("state") == "closed" else words.badge("untested")
+
+
+def _mark(rows) -> dict | None:
+    """What stands beside a question's word: the mark of the main hypothesis the word is read from, where it has one."""
+    from plexora.plugins.scimap.server import words
+
+    word = words.question(rows) if rows else None
+    return next((r["mark"] for r in rows if r["role"] == "main" and r.get("mark") and r["shown"] == word), None)
 
 
 def _described_only(notebook_id, cell) -> bool:
@@ -1309,8 +1338,10 @@ def graph(notebook_id, shown=None, asked=None, found=None, thinking=None) -> dic
         found = story.highlights(notebook_id, shown, findings(notebook_id, shown, book))
     nodes, edges, used = [], [], []
     for q in book["questions"]:
+        beside = q.get("mark")
         nodes.append({"id": q["id"], "column": "question", "text": q["text"], "status": q["status"],
-                      "badge": q["badge"]})
+                      "badge": {**q["badge"], "word": f"{q['badge']['word']} \u00b7 {beside['word']}", "tone": beside["tone"]}
+                      if beside and q["badge"] else q["badge"]})
         tested = {s["cell_id"] for h in q["hypotheses"] for s in h["steps"]}
         for step in (q["answer"] or {}).get("steps") or ():
             if step["cell_id"] not in tested:
@@ -1347,6 +1378,9 @@ def graph(notebook_id, shown=None, asked=None, found=None, thinking=None) -> dic
     for h in found:
         said.setdefault(h["cell_id"], []).append(h)
     kept.update(said)
+    # A step with no finding of its own that a claim does not stand on (the number a comparison was made from) is not
+    # listed as found: its name is no finding.
+    kept -= {cid for cid in kept if cid not in said and cid not in used}
     for i, c in enumerate(shown["notebook"]["cells"], 1):
         if c["id"] in kept:
             first = (said.get(c["id"]) or [None])[0]
@@ -1441,7 +1475,7 @@ def findings(notebook_id, shown=None, asked=None) -> list:
         for h in q["hypotheses"]:
             for s in h["steps"][-1:]:
                 steps.add(s["cell_id"])
-                claims.setdefault(s["cell_id"], []).append({k: h[k] for k in ("id", "text", "word", "tone", "mark")})
+                claims.setdefault(s["cell_id"], []).append({k: h[k] for k in ("id", "text", "word", "tone", "mark", "role")})
         for s in steps:
             about.setdefault(s, []).append({"id": q["id"], "text": q["text"]})
     out = []
@@ -1522,8 +1556,8 @@ def brief(notebook_id, shown=None) -> list:
     of the data ("P05, which image had a fold" came back as a fold in P05)."""
     out = []
     for q in ledger(notebook_id, shown)["questions"]:
-        said = "; ".join(f"[{h['id']}] {h['text']} ({h['role']}): {h['word'].lower()}. {h['said']}"
-                         for h in q["hypotheses"])
+        said = "; ".join(f"[{h['id']}] {h['text']} ({h['role']}): {h['word'].lower()}"
+                         + (f", {h['mark']['word'].lower()}" if h.get("mark") else "") + f". {h['said']}" for h in q["hypotheses"])
         out.append(f"[{q['id']}] asked: \u201c{q['text']}\u201d ({q['status']})" + (f" -- {said}" if said else ""))
     return out
 

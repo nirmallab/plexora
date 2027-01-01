@@ -69,6 +69,8 @@ A run (`server/runs.py`) is the same loop, repeated in stretches.
 | An open objection, recorded by a person or the assistant, keeps a claim at "Weak" | somebody judged it; what the second look noticed is numbers and holds nothing by itself |
 | An untested premise keeps its conclusion at "Weak" | logic |
 | What the second look noticed in what a claim rests on is shown beside a word that holds ("Worth checking", with the numbers), until somebody records an objection or looks at it | a fact told beside the verdict is shown beside it; it lowers nothing |
+| A claim that carries "Worth checking" is not listed as established, and an answer that cites a step behind it is told the page's word once in its turn (`answercheck.page_word`, within `SENT_BACK`) | whether the answer holds it lower is the model's to record; code lowers nothing |
+| Two numbers told side by side under a citation, found in one row of another step and in no row of the cited one, are said to be from that step, and the sentence reads as that step does (tested or not) | read off the tables; a number alone is matched nowhere |
 | Too few samples per arm gives "Too little data" | the test cannot run |
 | A test on enough samples that did not pass gives "Not shown" (near the line and the expected way: "Weak") | whether a test ran and passed is a fact; it is not ruled out |
 | A hypothesis of no difference (`expect: same`) reads "Against" when a difference passes, either way, and "Not shown" otherwise; never supported | a test that finds nothing shows nothing |

@@ -41,7 +41,8 @@ def test_each_result_linked_to_a_claim_is_one_attempt_oldest_first(rig):
     assert all(a["live"] and a["claim"] == claim and a["function"] == "tl.compareGroups" for a in found)
     assert [a for a in attempts.of(rig.store) if a["claim"] == claim] == found
     counts = attempts.tally(found)
-    assert counts == {"tried": 3, "passed": 1, "against": 1, "null": 1, "declared": 0, "found": 1}
+    assert counts == {"tried": 3, "passed": 1, "against": 1, "null": 1, "declared": 0, "found": 1,
+                      "comparisons": 3, "comparisons_passed": 1}
     assert attempts.sentence(counts) == "1 of 3 comparisons passed."
 
 

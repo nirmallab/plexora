@@ -286,10 +286,12 @@
 }
 
 .sm-as-ring:hover, .sm-as-ring.is-open { background: var(--sm-hover); color: var(--sm-primary); }
+/* A meter, not a spinner: a thin whole circle, and inside it a disc that is as full as the credits left (its wedge is a
+   wide stroke on a small circle, from the top). An open arc with round ends reads as something loading. */
 .sm-as-ring svg { height: 18px; transform: rotate(-90deg); width: 18px; }
-.sm-as-ring circle { fill: none; stroke-width: 2.2; }
-.sm-as-ring-track { stroke: #dfe4ec; }
-.sm-as-ring-fill { stroke: currentColor; stroke-linecap: round; transition: stroke-dasharray 400ms var(--sm-ease); }
+.sm-as-ring circle { fill: none; }
+.sm-as-ring-track { stroke: #b9c2d0; stroke-width: 1.4; }
+.sm-as-ring-fill { stroke: currentColor; stroke-width: 5.6; transition: stroke-dasharray 400ms var(--sm-ease); }
 .sm-as-ring.is-low { color: var(--sm-warn-dot); }
 .sm-as-ring.is-out .sm-as-ring-track { stroke: #e2a39d; }
 
@@ -627,10 +629,8 @@ a.sm-as-cite.is-source:hover { background: #eef2f7; }
 .sm-as-limit { color: var(--text-secondary); display: flex; flex-direction: column; font-size: 12px; gap: 5px; }
 .sm-as-limit-in { align-items: center; display: flex; gap: 6px; }
 .sm-as-limit-in input { min-width: 0; width: 100%; }
-.sm-as-online { align-items: flex-start; cursor: pointer; display: flex; gap: 9px; margin-top: 16px; }
-.sm-as-online input { margin-top: 3px; }
+.sm-as-online { align-items: center; cursor: pointer; display: flex; gap: 9px; margin-top: 14px; width: fit-content; }
 .sm-as-online strong { display: block; font-size: 13px; font-weight: 600; }
-.sm-as-online small { color: var(--text-secondary); font-size: 12px; line-height: 17px; }
 .sm-as-words { font: inherit; font-size: 13px; height: auto; line-height: 19px; padding: 8px 10px; resize: vertical; width: 100%; }
 
 @media (max-width: 900px) {
@@ -949,6 +949,7 @@ button.sm-w-row:hover .sm-w-text { color: var(--sm-ink); }
 .sm-body.is-study .sm-as-inner { max-width: 992px; }
 .sm-s-row > .sm-ic { color: var(--text-secondary); flex: none; }
 .sm-s-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sm-s-badges { align-items: flex-end; display: flex; flex: none; flex-direction: column; gap: 4px; }
 .sm-s-notebooks { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; }
 .sm-s-sheet { display: flex; flex-direction: column; gap: 12px; }
 .sm-s-sheet label > span { color: var(--text-secondary); display: block; font-size: 12.5px; margin-bottom: 4px; }

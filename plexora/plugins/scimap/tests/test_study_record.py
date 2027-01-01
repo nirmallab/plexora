@@ -247,7 +247,9 @@ def test_the_ledger_counts_what_was_tried_and_what_passed(world):  # noqa: F811
     ledger = questions.ledger(world.id)
     tried = ledger["tried"]
     assert tried["tried"] >= 2 and tried["passed"] >= 1 and tried["against"] >= 1
-    assert tried["text"] == f"{tried['passed']} of {tried['tried']} comparisons passed."
+    # The two hypotheses read one row of one result: comparisons are counted, not the hypotheses read off them.
+    assert tried["comparisons"] < tried["tried"]
+    assert tried["text"] == f"{tried['comparisons_passed']} of {tried['comparisons']} comparison{'' if tried['comparisons'] == 1 else 's'} passed."
     rows = {h["id"]: h for q in ledger["questions"] for h in q["hypotheses"]}
     assert record.tried(world.id) == tried
     # The word decides a live test: one held down by an open objection is not counted as passed.

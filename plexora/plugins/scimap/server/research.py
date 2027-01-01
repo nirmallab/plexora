@@ -49,6 +49,17 @@ LESSON_WORDS = {"failed": "Did not work", "uninformative": "Told nothing", "misl
                 "not_measurable": "Could not be measured", "corrected": "You corrected it"}
 
 
+def _marked(notebook_id, asked=None) -> dict:
+    """`{hypothesis: (shown, mark)}` for this notebook's hypotheses whose word carries a mark ("Worth checking")."""
+    from plexora.plugins.scimap.server import questions
+
+    try:
+        rows = (asked or questions.ledger(notebook_id))["questions"]
+    except Exception:  # noqa: BLE001 -- what changed is told without the marks
+        return {}
+    return {h["id"]: (h["shown"], h["mark"]) for q in rows for h in q["hypotheses"] if h.get("mark")}
+
+
 def changed(notebook_id, asked=None, *, everywhere=False) -> list:
     """`[{text, detail, at, hypothesis?, idea?, notebook}]`, newest first. A first word counts from "not tested"."""
     from plexora.plugins.scimap.server import words
@@ -58,18 +69,25 @@ def changed(notebook_id, asked=None, *, everywhere=False) -> list:
         return []
     mine = lambda n: everywhere or (n.get("props") or {}).get("notebook") == notebook_id  # noqa: E731
     out = []
+    marked = _marked(notebook_id, asked)
     for n in held.nodes("claim"):
         props = n.get("props") or {}
         if not mine(n) or not props.get("words"):
             continue
-        was = "untested"
+        was, last = "untested", None
         for w in props["words"]:
             if w["shown"] != was:
-                out.append({"kind": "word", "text": n["text"], "was": words.SHOWN[was][0], "at": w["at"],
-                            "now": words.badge(w["shown"]),
-                            "detail": f"{words.SHOWN[was][0]}, now {words.SHOWN[w['shown']][0].lower()}",
-                            "hypothesis": n["id"], "notebook": props.get("notebook")})
+                last = {"kind": "word", "text": n["text"], "was": words.SHOWN[was][0], "at": w["at"],
+                        "now": words.badge(w["shown"]),
+                        "detail": f"{words.SHOWN[was][0]}, now {words.SHOWN[w['shown']][0].lower()}",
+                        "hypothesis": n["id"], "notebook": props.get("notebook")}
+                out.append(last)
             was = w["shown"]
+        mark = marked.get(n["id"])
+        if last and mark and mark[0] == last["now"]["shown"]:
+            # The word it carries now, as the page shows it: never without what stands beside it there.
+            last["now"] = {**last["now"], "word": f"{last['now']['word']} \u00b7 {mark[1]['word']}", "tone": mark[1]["tone"]}
+            last["detail"] = f"{last['detail']}. {mark[1]['text']}"
     for n in held.nodes("opportunity"):
         if mine(n) and n["state"] == "open":
             out.append({"kind": "idea", "text": n["text"], "detail": "Added to opportunities", "at": _at(n["created_at"]),
@@ -304,7 +322,9 @@ def home(notebook_id) -> dict:
     established, open_ = [], []
     for one, rows in asked.items():
         for q in rows:
-            settled = [h for h in q["hypotheses"] if h["role"] == "main" and not h["held"]
+            # Established: a word that holds with nothing noticed beside it. One that carries "Worth checking" is open
+            # until somebody judges what was noticed.
+            settled = [h for h in q["hypotheses"] if h["role"] == "main" and not h["held"] and not h.get("mark")
                        and h["shown"] in ("supported", "one_cohort", "against")]
             for h in settled:
                 established.append({"text": h["text"], "detail": h["said"], "notebook": one, "hypothesis": h["id"],
@@ -316,8 +336,13 @@ def home(notebook_id) -> dict:
             main = next((h for h in q["hypotheses"] if h["role"] == "main" and h not in settled), None)
             if settled and main is None:
                 continue
+            # Every turn about it was stopped before an answer: nobody left it open on purpose. It stays on the Research
+            # page; here it is listed once something about it holds.
+            if q.get("stopped") and not (main and main.get("mark")):
+                continue
             open_.append({"text": q["text"], "detail": main["said"] if main and main["status"] != "untested" else None,
                           "notebook": one, "question": q["id"], "hypothesis": (main or {}).get("id"),
+                          "mark": (main or {}).get("mark"),
                           "badge": {k: main[k] for k in ("shown", "word", "tone")} if main else q["badge"]})
     established.sort(key=lambda r: (not r["pinned"], words.ORDER.index(r["badge"]["shown"])))
     count, unit = _patients(mine["notebooks"])

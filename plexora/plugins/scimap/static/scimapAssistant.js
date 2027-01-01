@@ -24,11 +24,14 @@ window.ScimapAssistant = (function () {
     const FOLD_MS = 280;
     //: No assistant for this account: the box starts as its strip.
     const WITHOUT = new Set(["no_access", "unavailable"]);
+    // What each asks before doing, as the server holds it (spatialagents policy.ASKS): Automatic waits only for what cannot
+    // be undone, Co-working also for a write to the person's own file, Manual for every step or change. A step in the
+    // notebook's own copy, and removing one (it can be restored), are neither.
     const MODES = [
-        ["auto", "Automatic", "Auto", "Does the work and reports back. Asks before anything that cannot be undone."],
-        ["cowork", "Co-working", "Co-work", "Does the work. Asks when a choice would change the answer, and before writing to your file."],
-        ["manual", "Manual", "Manual", "Reads results. Asks before every step."],
-        ["plan", "Plan Mode", "Plan", "Writes the whole plan first and runs it once you agree."],
+        ["auto", "Automatic", "Auto", "Asks only before what cannot be undone"],
+        ["cowork", "Co-working", "Co-working", "Asks before writing to your file, and before what cannot be undone"],
+        ["manual", "Manual", "Manual", "Asks before every step and every change"],
+        ["plan", "Plan Mode", "Plan", "Writes a plan. Runs nothing until you agree"],
     ];
 
     /** The last child that takes room. */
@@ -1107,8 +1110,8 @@ window.ScimapAssistant = (function () {
             this.viewers = this.ws.questions ? ["", ".is-out"].map((kind) => h("button.sm-as-view" + kind, { type: "button", "aria-haspopup": "menu",
                 onclick: (e) => this.ws.questions.views(e.currentTarget) })) : [];
             this.ring = h("button.sm-as-ring", { type: "button", "aria-haspopup": "dialog", onclick: (e) => this.creditCard(e.currentTarget),
-                html: '<svg viewBox="0 0 18 18" aria-hidden="true"><circle class="sm-as-ring-track" cx="9" cy="9" r="7"/>'
-                    + '<circle class="sm-as-ring-fill" cx="9" cy="9" r="7" pathLength="100"/></svg>' });
+                html: '<svg viewBox="0 0 18 18" aria-hidden="true"><circle class="sm-as-ring-track" cx="9" cy="9" r="7.6"/>'
+                    + '<circle class="sm-as-ring-fill" cx="9" cy="9" r="2.8" pathLength="100"/></svg>' });
             this.ring.hidden = true;
             this.mode = h("button.sm-as-mode", { type: "button", "aria-haspopup": "menu", onclick: (e) => this.modeMenu(e.currentTarget) });
             this.go = h("button.sm-as-send", { type: "button", onclick: () => (this.running && !this.input.value.trim() && !this.running_() ? this.stop() : this.send(this.input.value)) });
@@ -1620,7 +1623,7 @@ window.ScimapAssistant = (function () {
 
         modeMenu(anchor) {
             const now = this.state.settings.mode;
-            const item = ([id, label, , what]) => ({ label, icon: id === now ? "check" : null, current: id === now, title: what,
+            const item = ([id, label, , what]) => ({ label, icon: id === now ? "check" : null, current: id === now, tip: what,
                 onSelect: () => this.configure({ mode: id }) });
             this.ws.menu(anchor, [{ label: "Before it asks you", heading: true }, ...MODES.slice(0, 3).map(item), { sep: true }, item(MODES[3]),
                 { sep: true }, { label: "Settings…", onSelect: () => this.settings() }]);
@@ -1704,11 +1707,11 @@ window.ScimapAssistant = (function () {
                     h("strong.sm-as-set-title", null, "One message may use"),
                     h("div.sm-as-limits", null, field("steps", "Steps"), field("plots", "Open plots"), field("minutes", "Time", "min"), field("credits", "Credits")),
                     h("strong.sm-as-set-title", null, "Always keep in mind"), words,
-                    h("label.sm-as-online", null, online, h("span", null, h("strong", null, "Look things up online"),
-                        h("small", null, look.can_change || look.on ? "Papers, markers and web pages, for every notebook. Search words are sent, never your data."
-                            : (look.why || "Not available") + "."))),
-                    this.state.can_command ? h("label.sm-as-online", null, commands, h("span", null, h("strong", null, "Use this computer"),
-                        h("small", null, "Commands and files, for this notebook. It asks before anything risky. Commands cannot be undone."))) : null),
+                    // What each switch does is on hover: no second line under it.
+                    h("label.sm-as-online", { "data-tooltip": look.can_change || look.on ? "Papers, markers and web pages, for every notebook. Search words are sent, never your data."
+                        : (look.why || "Not available") + "." }, online, h("span", null, h("strong", null, "Look things up online"))),
+                    this.state.can_command ? h("label.sm-as-online", { "data-tooltip": "Commands and files, for this notebook. It asks before anything risky. Commands cannot be undone." },
+                        commands, h("span", null, h("strong", null, "Use this computer"))) : null),
                 h("div.sm-dialog-foot", null, button("Cancel", { onclick: close }), button("Save", { kind: "primary", onclick: async () => {
                     const limits = {};
                     Object.entries(inputs).forEach(([k, node]) => { limits[k] = Number(node.value) || 0; });

@@ -352,8 +352,14 @@ def in_short(found) -> dict | None:
     # noticed beside it: the lines above are the steps' own, and never say more than the page does.
     less = [c for h in best for c in h.get("hypotheses") or () if c.get("tone") != "good" or c.get("mark")]
     if less:
+        # With a rival that does not hold, the hypothesis it stood against is said first, whatever its word: "the same in
+        # both groups: against" alone does not say what was found.
+        told = [c for h in best if any(c in less for c in h.get("hypotheses") or ())
+                for c in sorted(h["hypotheses"], key=lambda c: c.get("role") == "rival")
+                if c in less or c.get("role") == "main"]
         note = " ".join(dict.fromkeys(
-            f"{c['text'].rstrip('.')}: {c['word'].lower()}." + (f" {c['mark']['text']}" if c.get("mark") else "") for c in less[:2]))
+            f"{c['text'].rstrip('.')}: {c['word'].lower()}" + (f", {c['mark']['word'].lower()}. {c['mark']['text']}" if c.get("mark") else ".")
+            for c in told[:2]))
     elif cautions:
         note = cautions[0]
     elif trends and not any(h["strength"] == "tested" for h in found):
