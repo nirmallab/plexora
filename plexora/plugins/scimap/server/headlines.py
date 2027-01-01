@@ -796,12 +796,12 @@ def say_pairs(made, rows, tested, params, column=None) -> None:
         return
     name = _capital(feature_name(rows[0].get("feature"), column))
     if not pairs:
-        text = f"{name}: no pair of groups differs on its own, of {len(lead)} tested."
+        text = f"{name}: no pair of groups differs on its own, of {len(lead)} tested (adjusted p < {ALPHA:g})."
     elif len(pairs) == len(lead):
-        text = f"{name} differs between all {len(lead)} pairs of groups."
+        text = f"{name} differs between all {len(lead)} pairs of groups (adjusted p < {ALPHA:g})."
     else:
         text = f"{name} differs between {len(pairs)} of {len(lead)} pairs of groups" + (
-            ": " + " and ".join(f"{said.get(a, a)} vs {said.get(b, b)}" for a, b in pairs) if len(pairs) <= 2 else "") + "."
+            ": " + " and ".join(f"{said.get(a, a)} vs {said.get(b, b)}" for a, b in pairs) if len(pairs) <= 2 else "") + f" (adjusted p < {ALPHA:g})."
     made["headline"]["rest"] = f"{made['headline']['rest']} {text}"
 
 
@@ -1529,7 +1529,7 @@ def _patches(found, contract, within, sample_word, column) -> dict:
             rest = f": {name(lead)} the most, a median {of} {over}."
     elif read:
         strong = "No sign that a cell type gathers in patches more than by chance"
-        rest = f" across {across['n']} {plural(across['n'], across['unit'])}."
+        rest = f" across {across['n']} {plural(across['n'], across['unit'])} (adjusted p < {ALPHA:g})."
     else:
         strong = f"{_capital(name(lead))} is furthest above chance"
         rest = f": {of}" + (f", the median of {count(lead['scored'], sample_word)}." if lead["scored"] > 1 else ".")
@@ -1978,7 +1978,7 @@ def region_edge(rows, across, *, focus, shares=(), reach="", foreign=None, sampl
         headline = {"strong": _edge_said(lead, focus, labels, first=True),
                     "rest": f", the largest difference at the edge in "
                             f"{'this ' + sample_word if lead['n'] == 1 else str(lead['n']) + ' ' + sample_word + 's'}. "
-                            "Not tested: too few to test across."}
+                            f"Not tested: a test across {sample_word}s needs {ACROSS_MIN}."}
         if units and across.get("min_p") is not None:
             headline["rest"] = (f", the largest difference at the edge. With {units} the smallest possible p is "
                                 f"{across['min_p']:.3g}, so none can pass.")
@@ -2363,7 +2363,7 @@ def svg_cohort(frame, word, params, across, *, features="genes", n_images=1, uni
         if across and across.get("min_p") is not None:
             rest += f" With {units} the smallest possible p is {across['min_p']:.3g}, so none can pass."
         elif n_units < ACROSS_MIN and n_units > 1:
-            rest += " Not tested: too few to test across."
+            rest += f" Not tested: {units}, and a test across them needs {ACROSS_MIN}."
     notes = []
     if not n_controls:
         notes.append(f"This data has no control probes: a {one} is held against random placement alone, which nearly "
@@ -3386,7 +3386,7 @@ def batch(rows, n, by, work, *, method=None, labels=None, rep=None, lost=None, d
             strong = f"{what} {'rose' if a - b > BATCH_STEP else 'fell' if b - a > BATCH_STEP else 'barely changed'}: {said}"
         rest = f" (100% = as if the {many} were shuffled)."
         if b >= WELL_MIXED:
-            rest += " There is little to correct: the uncorrected values will do."
+            rest += f" Mixing of {100 * WELL_MIXED:.0f}% or more before correction is read as little to correct."
         notes.append(f"Mixing compares each cell's nearest neighbors with the same cells after the {many} are shuffled"
                      f"{' inside each cell type' if labels else ''}.")
     elif mixing:

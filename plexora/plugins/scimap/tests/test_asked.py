@@ -29,9 +29,13 @@ def scripts():
 
 
 @pytest.mark.parametrize("said, asks", [
-    ("need to find out if CD8 is higher in responders", "Is CD8 higher in responders?"),
-    ("can you check if there is a link between B cells and T cells?", "Is there a link between B cells and T cells?"),
-    ("i want to know whether B cells and T cells interact", "Do B cells and T cells interact?"),
+    ("need to find out if CD8 is higher in responders", "If CD8 is higher in responders"),
+    ("can you check if there is a link between B cells and T cells?", "If there is a link between B cells and T cells"),
+    ("i want to know whether B cells and T cells interact", "Whether B cells and T cells interact"),
+    # The person's words are never turned around: by its first verb this read "Do the cells that express PD1 are exhausted?".
+    ("check whether the cells that do express PD1 are exhausted", "Whether the cells that do express PD1 are exhausted"),
+    ("Compare CD8 between arms", None), ("Compara las células T CD8 entre los grupos", None),
+    ("¿Hay más células T CD8 en los respondedores?", "¿Hay más células T CD8 en los respondedores?"),
     ("Thanks. Which cells sit next to the tumor?", "Which cells sit next to the tumor?"),
     ("Investigate how the tumor differs in responders and find out what drives it",
      "How the tumor differs in responders"),
@@ -69,7 +73,7 @@ def test_what_was_asked_is_there_with_its_answer(world, scripts):  # noqa: F811
     world.settled(world.ask(f"Can you check if {a} and {b} are neighborly?"))
     said = _ledger(world, "?map=1&findings=1")
     q, = said["questions"]
-    assert q["text"].startswith("Are ") and q["answer"]["text"] == "They sit apart. More follows.\n\nA second paragraph."
+    assert q["text"] == f"If {a} and {b} are neighborly" and q["answer"]["text"] == "They sit apart. More follows.\n\nA second paragraph."
     step = next(c for c in world.cells() if c["tool"] == "interaction")
     assert [s["cell_id"] for s in q["answer"]["steps"]] == [step["id"]]
     assert q["hypotheses"] == [], "what it supposes is said before a run, never read into the question's words"
@@ -115,6 +119,29 @@ def test_a_hypothesis_sent_with_an_analysis_is_declared_before_it_runs(world, sc
     assert h["status"] in ("supported", "against", "unsettled", "too_few") and h["steps"][0]["cell_id"] == step["id"]
     # The model is told what came of it, and what could not be written down.
     assert seen["asked"]["hypotheses"][0]["verdict"] == h["word"] and len(seen["asked"]["not_written"]) == 1
+
+
+@pytest.mark.parametrize("said, question", [
+    ("Compara las células entre los grupos y dime qué ves", "¿Qué células están juntas más de lo esperado por azar?"),
+    ("Compare the neighbors across the images", "Which cells are neighbors more often than chance?")])
+def test_the_question_on_record_is_the_one_the_model_passed_in_any_language_or_mood(world, scripts, said, question):  # noqa: F811
+    """A Spanish message and an imperative: the words of neither read as a question (`question_in`), and the question
+    the model passed with its call is the one written down, with the answer."""
+    assert asked.question_in(said) is None
+    scripts(r"Compar", lambda body, state: demo_assistant.call("", ("scimap_analyze", {"tool": "interaction", "question": question}))
+            if state == 0 else "Se agrupan [step 2].")
+    world.settled(world.ask(said))
+    q, = _ledger(world)["questions"]
+    assert q["text"] == question and q["answer"]["text"] == "Se agrupan."
+
+
+def test_a_move_s_button_is_never_read_as_a_question_of_the_person_s(world, scripts):  # noqa: F811
+    """The page sends a move's title and the fact it rests on: the question inside it is one that is already there."""
+    scripts(r"Choose a test", lambda body, state: demo_assistant.call("", ("scimap_analyze", {"tool": "interaction"}))
+            if state == 0 else "Done [step 2].")
+    world.settled(world.ask("Choose a test: Do they sit together? No hypothesis is recorded for this question: Do they sit together?",
+                            origin="next"))
+    assert _ledger(world)["questions"] == []
 
 
 def test_findings_need_no_assistant(world):  # noqa: F811

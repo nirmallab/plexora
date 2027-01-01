@@ -24,8 +24,9 @@ log = logging.getLogger("plexora.scimap.asked")
 
 #: The last event read of each conversation.
 READ_KEY = "asked_turns"
-#: Messages the page sends for the person (a run's move, an opportunity's quick check): never read as a question.
-MADE_BY_PAGE = ("run", "check")
+#: Messages the page sends for the person (a run's move, an opportunity's quick check, a move's button): never read
+#: as a question.
+MADE_BY_PAGE = ("run", "check", "next")
 #: Steps that get the data ready: an answer rests on others.
 SETUP = frozenset({"prepare", "quality", "subset", "gate", "gating", "normalize", "pca", "batch", "umap", "regions",
                    "name_groups"})
@@ -41,8 +42,6 @@ _LEAD = re.compile(
 _WHETHER = re.compile(r"^(?:if|whether)\s+", re.I)
 _ASKING = re.compile(r"^(?:is|are|was|were|do|does|did|can|could|which|what|where|who|when|why|how|has|have|whether|if)\b",
                      re.I)
-#: The verb a yes-or-no question starts with, once found inside "if CD8 is higher in responders".
-_VERB = re.compile(r"^((?:\S+\s+){1,8}?)(is|are|was|were|has|have|can|does|do|did)\s+(.*)$", re.I)
 #: "how the tumor differs": told, not asked, so it takes no question mark ("How does ...", "How many ..." do).
 _TOLD = re.compile(r"^(?:how|why|where|when)\s+(?!(?:is|are|was|were|do|does|did|can|could|will|would|should|has|have|many|much|"
                    r"far|often|close|common|likely|strong\w*|well|long)\b)", re.I)
@@ -51,7 +50,13 @@ _ERRAND = re.compile(r",?\s+and\s+(?:then\s+)?(?:find out|check|see|tell me|show
 
 
 def question_in(text) -> str | None:
-    """The question a message asks, in its own words; None for an instruction ("make the plot larger")."""
+    """The question a message asks, in its own words; None where none is found ("make the plot larger"). A question
+    mark is read in any language, the words that lead up to a question in English alone.
+
+    Only for a turn whose calls named no question (`_keep`): the question on record is the one the model passed with
+    its call, in any language. The words are the person's, never turned around: "if CD8 is higher" stays a clause
+    (turned into "Is CD8 higher?" by its first verb, "whether the cells that do express it are exhausted" came out
+    as another question)."""
     said = " ".join(str(text or "").split())
     if not said:
         return None
@@ -66,25 +71,10 @@ def question_in(text) -> str | None:
         rest = _ERRAND.sub("", rest.rstrip(" .?!"))
         if len(rest.split()) < 3:  # "Why?" is about the answer before it
             continue
-        there = re.match(r"^(?:if|whether) there (is|are|was|were)\s+(.*)$", rest, re.I)
-        if there:
-            rest = f"{there[1]} there {there[2]}"
-        whether = _WHETHER.match(rest)
-        if whether:
-            return _as_question(rest[whether.end():])[:500]
+        if _WHETHER.match(rest):
+            return (rest[:1].upper() + rest[1:])[:500]
         return (rest[:1].upper() + rest[1:])[:499] + ("" if lead["seek"] and _TOLD.match(rest) else "?")
     return None
-
-
-def _as_question(clause) -> str:
-    """"CD8 is higher in responders" as "Is CD8 higher in responders?"; left a clause where that cannot be told."""
-    verb = _VERB.match(clause)
-    if verb:
-        return f"{verb[2].capitalize()} {verb[1]}{verb[3]}?"
-    first = clause.split(" and ")[0].split()
-    if " and " in clause or first[:1] and first[0].endswith("s"):
-        return f"Do {clause}?"
-    return "Whether " + clause
 
 
 # -- names, as people write them --------------------------------------------------------------

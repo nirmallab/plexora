@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import re
+
 import types
 
 import pytest
@@ -38,7 +40,8 @@ def test_an_unasked_row_at_the_threshold_is_said_and_one_above_it_is_not():
     seen, at = _function(), capabilities.SEEN_ALONG_P
     said = seen(_table(["B cell", 0.4, 0.5], ["Macrophage", at, 0.03]), [["B cell"]])
     assert said.startswith("Macrophage: p 0.005 by itself, 0.03 once all 7 rows are counted.")
-    assert "never as a finding" in said
+    assert said.endswith("The strongest row not asked about; no test was written down for it.")
+    assert not re.search(r"\b(say|never|must|should)\b", said, re.I), "a fact, with no order in it"
     assert seen(_table(["B cell", 0.4, 0.5], ["Macrophage", at * 1.01, 0.03]), [["B cell"]]) is None
 
 

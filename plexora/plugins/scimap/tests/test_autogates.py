@@ -369,11 +369,11 @@ def test_the_share_above_a_gate_is_told_with_the_images_at_its_two_ends_and_no_c
     assert not hasattr(autogates, "_doubts") and not hasattr(autogates, "doubted")
 
 
-def test_clusters_are_offered_as_a_second_look_on_a_larger_panel_only():
+def test_a_panel_check_gives_no_advice_on_clustering():
     small, large = ["CD3", "CD20", "CD68"], ["CD3", "CD20", "CD68", "CD8", "CD4", "PanCK", "SMA", "CD31", "Ki67", "MPO", "CD45"]
-    assert "second_look" not in panelcheck.check(small, ["T cells"])
+    assert "too few for clusters" in panelcheck.check(small, ["T cells"])["why"]
     said = panelcheck.check(large, ["T cells"])
-    assert said["name_by"] == "gating" and "cluster" in said["second_look"]
+    assert said["name_by"] == "gating" and "second_look" not in said and said["panel"].startswith("11 markers")
 
 
 def test_clustering_after_the_types_sets_the_two_side_by_side(world):  # noqa: F811

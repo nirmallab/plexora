@@ -186,7 +186,7 @@ def _declared(notebook_id, given) -> dict | None:
         raise RunError("invalid_input", f"The result of {registry.record(tool)['name']} is not compared between "
                                         "groups.")
     group = str(given.get("group") or "") or None
-    if between and not group and _tests_alone(tool):
+    if between and not group and expect != EITHER and _tests_alone(tool):
         between = None    # said of the result itself ("next to each other more than by chance"), which this step tests
     if between and bynumber.follows(notebook_id, between["by"]):
         # A number of each patient has no groups: more of it goes with more of the row, or with less.
@@ -1459,7 +1459,7 @@ def brief(notebook_id, shown=None) -> list:
 def forms(notebook_id, shown=None) -> dict:
     """What the page's test form offers: the shapes of an expectation, with this notebook's cell types, markers and
     groups to fill them. Anything else is declared by the assistant, or tested with an ordinary step."""
-    from plexora.plugins.scimap.server import notebooks
+    from plexora.plugins.scimap.server import notebooks, store, tools
 
     shown = shown or notebooks.view(notebook_id)
     work = shown["working"]
@@ -1470,24 +1470,39 @@ def forms(notebook_id, shown=None) -> dict:
     samples = [n for n in columns if roles.get(n) == "samples" and n != images]
     groups = [{"name": n, "values": columns[n]} for n in samples if 2 <= len(columns[n]) <= 6]
     patients = [n for n in samples if len(columns[n]) > 2 and n not in {g["name"] for g in groups}]
-    patients.sort(key=lambda n: not re.search(r"patient|donor|subject|case|animal|mouse", n, re.I))
+    # The sample the notebook's own comparisons start from (`tools.replicate_for`, read off how the images nest): that
+    # column first. Where each image is a sample, a column with one value for each image is the same samples under the
+    # person's name for them; without one, `unit` is None. The column's name is read only where none of this is known.
+    unit = {}
+    try:
+        document = store.load(notebook_id)
+        found = tools.replicate_for(document, work, tools.column_roles(document, work))
+        if found not in patients:
+            rows = [r for r in tools._sample_rows(document).values() if isinstance(r, dict)]  # noqa: SLF001
+            held = {n: [str(r.get(n) or "").strip() for r in rows] for n in patients}
+            found = next((n for n in patients if rows and all(held[n]) and len(set(held[n])) == len(rows)), None)
+        unit = {"unit": found}
+        patients.sort(key=lambda n: n != found)
+    except Exception:  # noqa: BLE001 -- the form still offers every column
+        patients.sort(key=lambda n: not re.search(r"patient|donor|subject|case|animal|mouse", n, re.I))
     typed = [{"name": n, "values": v[:120]} for n, v in columns.items()
              if roles.get(n) in ("labels", "clusters", "neighborhoods") and len(v) >= 2]
     typed.sort(key=lambda c: roles.get(c["name"]) != "labels")
     shapes = []
+    either = [EITHER, "different, either way"]    # no direction supposed: it names no group
+    between = [["higher", "higher in"], ["lower", "lower in"], either]
     if typed:
         shapes.append({"id": "neighbors", "name": "Two cell types are neighbors", "tool": "interaction", "pair": True,
-                       "ways": [["more", "more than chance"], ["less", "less than chance"]]})
+                       "ways": [["more", "more than chance"], ["less", "less than chance"], either]})
         if groups:
             shapes += [{"id": "neighbors_between", "name": "Two cell types are neighbors more in one group",
-                        "tool": "interaction", "pair": True, "between": True,
-                        "ways": [["higher", "higher in"], ["lower", "lower in"]]},
+                        "tool": "interaction", "pair": True, "between": True, "ways": between},
                        {"id": "share", "name": "A cell type takes a larger share in one group", "tool": "composition",
-                        "between": True, "ways": [["higher", "higher in"], ["lower", "lower in"]]}]
+                        "between": True, "ways": between}]
     if groups and typed and work.get("markers"):
         shapes.append({"id": "marker", "name": "A marker is higher in one group", "tool": "expression",
-                       "marker": True, "between": True, "ways": [["higher", "higher in"], ["lower", "lower in"]]})
-    return {"shapes": shapes, "types": typed, "groups": groups, "patients": patients,
+                       "marker": True, "between": True, "ways": between})
+    return {"shapes": shapes, "types": typed, "groups": groups, "patients": patients, **unit,
             "markers": list(work.get("markers") or [])[:400]}
 
 
@@ -1506,5 +1521,5 @@ def from_form(notebook_id, given) -> dict:
              "expect": given.get("way"), "why": given.get("why")}
     if shape.get("between"):
         test_["between"] = {k: v for k, v in (("by", given.get("by")), ("replicate", given.get("replicate"))) if v}
-        test_["group"] = given.get("group")
+        test_["group"] = None if given.get("way") == EITHER else given.get("group")
     return test_

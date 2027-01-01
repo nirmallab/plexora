@@ -15,6 +15,8 @@ Nothing here knows a tool by name. What a tool is, takes, draws and tests is
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import copy
 import json
 import logging
@@ -1460,6 +1462,7 @@ def _test_of(tool, between) -> tuple:
     test = str(given.pop("test", None) or _AUTO)
     if test == "association" and test not in said.get("also", ()) and said["tool"] == "compare":
         test = "compare"    # the same question between the same groups, asked by the test that reads this result
+        _read_otherwise("test association", f"compare: the test that reads {registry.record(tool)['name']}")
     if test != said["tool"] and test not in said.get("also", ()):
         _refuse(f"{test} does not read this result; use {', '.join([said['tool'], *said.get('also', ())])}."
                 + (f" {test} is also an analysis of its own: tool {test!r}." if test in _GROUPS_IN else ""))
@@ -1476,7 +1479,9 @@ def _by_number(notebook_id, tool, params, between) -> tuple:
     if not column or not bynumber.follows(notebook_id, column):
         return tool, params, between
     settings = {**{k: v for k, v in (between or {}).items() if k not in ("by", "test")}, **(params or {})}
-    return (*bynumber.step(notebook_id, tool, settings, column), None)
+    made = bynumber.step(notebook_id, tool, settings, column)
+    _read_otherwise(tool, f"{made[1]['arguments']['method']} correlation with {column}: a number of each sample, not groups")
+    return (*made, None)
 
 
 def _comparison(notebook_id, cell_id, tool, between) -> tuple:
@@ -2338,6 +2343,31 @@ def telling(notebook_id, work, tool=None):
         raise
 
 
+#: What a call asked for and what ran in its place, while a call is heard (`rerouted`).
+_REROUTED = contextvars.ContextVar("scimap_rerouted", default=None)
+
+
+@contextlib.contextmanager
+def rerouted():
+    """`{asked: ran}` of every place this call was read as another analysis or another setting than it named, for the
+    reply's `read_as`. The call still runs: what ran is a fact the model needs to read its result."""
+    held = _REROUTED.get()
+    if held is not None:    # a call inside a call (the comparison of a step) tells the one that is listening
+        yield held
+        return
+    token = _REROUTED.set({})
+    try:
+        yield _REROUTED.get()
+    finally:
+        _REROUTED.reset(token)
+
+
+def _read_otherwise(asked, ran) -> None:
+    held = _REROUTED.get()
+    if held is not None:
+        held[str(asked)] = ran
+
+
 #: What belongs beside `params`, and is often written inside it.
 _BESIDE = ("only", "between", "views", "after", "cell_id")
 
@@ -2379,6 +2409,7 @@ def placed_right(tool, given) -> dict:
     if tool == "outline" and isinstance(only, dict) and len(only) == 1 and not (set(read) & {"celltype", "marker"}):
         # "Outline, on the endothelial cells only": they are what the structure is made of, among all the cells.
         column, values = next(iter(only.items()))
+        _read_otherwise("only", f"outline of {column} {values} among all cells: no subset was made")
         read, moved, given = {**read, "source": column, "celltype": values}, {k: v for k, v in moved.items() if k != "only"}, {
             k: v for k, v in given.items() if k != "only"}
     if tool == "outline" and not read.get("celltype"):
@@ -2463,6 +2494,7 @@ def _said_otherwise(tool, params) -> dict:
             fits = [f["name"] for f in free if f["name"] in also] or [f["name"] for f in free if words(key) and words(key) == words(f.get("label"))]
             if len(fits) == 1 and not registry.check(tool, {fits[0]: value}):
                 name = fits[0]
+                _read_otherwise(key, f"setting {name}")
         out[name] = value
     return out
 
@@ -2496,6 +2528,7 @@ def _switched_on(tool, params) -> dict:
             if value not in (None, "", [], {}) and key in fields and key not in params and allowed \
                     and fields[key].get("default") not in allowed:
                 out[key] = allowed[0]
+                _read_otherwise(key, f"{allowed[0]}, not its default {fields[key].get('default')}: {name} is read only then")
     return out
 
 
@@ -2567,6 +2600,7 @@ def _within_plot(notebook_id, tool, params, only, views, between) -> tuple:
     if (params or {}).get("source", column) != column \
             or column not in tools.columns_for("labels", tools.column_roles(document, work), work):
         return params, only, views
+    _read_otherwise("only", f"plot setting within {values[0]}: the step ran on all cells, grouped by {column}")
     return {**(params or {}), "source": column}, None, [{**v, "settings": {**(v.get("settings") or {}), "within": str(values[0])}} for v in named]
 
 
@@ -2586,6 +2620,8 @@ def _compares_samples(notebook_id, tool, params, between) -> tuple:
         asked = {"by": column, **({"groups": groups} if len(groups) == 2 else {}),
                  **({"reference": groups[-1]} if given.get("reference") else {})}
         left = {k: v for k, v in given.items() if k not in ("source", "target", "reference") and v != column}
+        _read_otherwise("target, reference", f"between {column}: a sample column, so groups of samples were compared"
+                + ("" if len(groups) == 2 else ", all of its groups"))
         return left, {**asked, **(between or {})}
     if given.get("source") not in tools.columns_for("parts", tools.column_roles(document, work), work):
         _refuse("Two groups of samples are compared with `between`, not with target and reference: "
@@ -2613,6 +2649,8 @@ def inside_images(notebook_id, given) -> dict:
         # "The CD8 to Treg ratio, tumor against stroma": one number of each sample, and it is the number that is compared.
         rest = {k: v for k, v in params.items() if k in ("replicate", "groups", "reference")}
         asked = {"by": asked} if isinstance(asked, str) else {**(asked.get("settings") or {}), **{k: v for k, v in asked.items() if k not in ("settings", "test")}}
+        _read_otherwise(given["tool"], f"compare: {measure} is one number of each sample, compared between {asked.get('by')}; "
+                               f"no {given['tool']} step was made")
         return {**given, "tool": "compare", "between": None, "views": None,
                 "params": {**rest, **{k: v for k, v in asked.items() if v is not None}, "measure": measure}}
     said = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
@@ -2632,6 +2670,7 @@ def inside_images(notebook_id, given) -> dict:
     if isinstance(kinds, str) and kinds not in held and not only:    # one type, not the column of them
         column = next((c for c, values in held.items() if kinds in values), None)
         only = {column: [kinds]} if column else only
+    _read_otherwise(acrosstypes.FUNCTION, f"expression: {by} is inside every image, so its two values were compared inside each image")
     return {**given, "tool": "expression", "only": only, "views": None, "params": {
         "source": by, **{k: said[k] for k in ("target", "reference") if said.get(k)},
         **({"by_type": True, "labels": kinds} if kinds in held else {"by_type": False} if not only else {})}}
@@ -2659,6 +2698,8 @@ def _parts_compared(notebook_id, tool, params, between) -> tuple:
             or by not in tools.columns_for("parts", tools.column_roles(document, work), work):  # noqa: SLF001
         return tool, params, between, None
     if tool == "compare" and given.get("what") == "measure":
+        if (between or {}).get("by"):
+            _read_otherwise("between", f"paired inside each image: {by} is part of every image")
         return tool, {**given, "by": by}, None if (between or {}).get("by") else between, None    # a number of each part, paired inside each image
     does = _IN_PLACES.get(given.get("what")) if tool == "compare" else tool if tool in ("composition", "expression") else None
     held = [str(v) for v in tools._category_info(work).get(by) or ()]  # noqa: SLF001
@@ -2676,11 +2717,17 @@ def _parts_compared(notebook_id, tool, params, between) -> tuple:
     if does == "composition":
         kept.update(split_by=by, **({"against": reference} if reference else {}),
                     **({"measure": "density"} if given.get("what") == "density" else {}))
+        _in_each_image(tool, does, by)
         return does, kept, None, based
     if len(groups) != 2:
         _refuse(f"{by} has {len(groups)} values ({', '.join(groups[:8])}): name the two to compare, as `groups`.")
     kept.update(source=by, target=next(g for g in groups if g != str(reference)), reference=str(reference))
+    _in_each_image(tool, does, by)
     return does, kept, None, based
+
+
+def _in_each_image(tool, does, by) -> None:
+    _read_otherwise(tool if tool != does else "between", f"{does}: {by} is part of every image, so its parts were compared inside each")
 
 
 def _caution(notebook_id, settings) -> str | None:
