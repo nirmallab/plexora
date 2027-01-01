@@ -36,18 +36,18 @@
     "util": "^0.12.5"
   },
   "devDependencies": {
-    "@babel/core": "^8.1.4",
-    "@babel/plugin-transform-class-properties": "^8.0.1",
-    "@babel/plugin-transform-runtime": "^8.1.2",
-    "@babel/preset-env": "^8.1.4",
-    "@babel/preset-typescript": "^8.0.7",
-    "@babel/runtime": "^8.1.4",
+    "@babel/core": "^8.1.9",
+    "@babel/plugin-transform-class-properties": "^8.1.5",
+    "@babel/plugin-transform-runtime": "^8.1.6",
+    "@babel/preset-env": "^8.1.5",
+    "@babel/preset-typescript": "^8.1.8",
+    "@babel/runtime": "^8.1.8",
     "@httptoolkit/proxy-agent": "^5.0.1-socks-lookup-fix.0",
     "@types/chai": "^5.2.3",
     "@types/jquery": "^4.0.1",
     "@types/karma-fixture": "^0.2.8",
     "@types/mocha": "^10.0.10",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/openseadragon": "^6.0.0",
     "@types/sinon-chai": "^4.0.1",
     "babel-loader": "^10.1.1",
@@ -64,12 +64,12 @@
     "karma-sinon-chai": "^2.0.2",
     "karma-webpack": "^5.0.1",
     "mocha": "^12.0.3",
-    "mockttp": "^4.7.0",
+    "mockttp": "^4.8.0",
     "sinon": "^22.1.0",
     "sinon-chai": "^4.0.1",
     "style-loader": "^4.0.0",
-    "typescript": "^7.0.2",
-    "webpack": "^5.113.0",
-    "webpack-cli": "^7.3.1"
+    "typescript": "^7.1.2",
+    "webpack": "^5.114.4",
+    "webpack-cli": "^8.0.0"
   }
 }
