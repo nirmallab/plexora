@@ -293,16 +293,16 @@ def _without(low, names) -> tuple:
     return found, low
 
 
-def _compares(sentence, groups) -> bool:
+def _compares(sentence, groups, grouped=False) -> bool:
     """Whether it sets groups of samples against each other. "The largest group of cells" does not. `groups`: their
-    names from the data (`_groups`, and the groups of the steps behind the sentence)."""
+    names from the data (`_groups`, and the groups of the steps behind the sentence). `grouped`: a step the sentence
+    cites set groups side by side, so the sentence need not spell their names as the data does ("R" for responders)."""
     from scimappro.catalog import scope as _scope
     from scimappro.catalog import claims as _claims
 
     named, rest = _without(_name(sentence), groups)
-    words = set(re.findall(r"[a-z0-9]+", rest))
-    arms = {w for w in _claims.GROUP_WORDS if w.startswith(("respond", "nonrespond", "treated", "untreated", "control", "arm"))}
-    return bool(named or words & arms) and bool((words - arms) & ((_scope.COMPARISON - _claims.GROUP_WORDS) | _COMPARES))
+    return (named or grouped) and bool(
+        set(re.findall(r"[a-z0-9]+", rest)) & ((_scope.COMPARISON - _claims.GROUP_WORDS) | _COMPARES))
 
 
 def check(notebook_id, text, facts=None) -> dict:
@@ -371,7 +371,8 @@ def check(notebook_id, text, facts=None) -> dict:
                                "it ran." if any(s.script for s in behind) else
                   "It speaks of significance, and the step behind it tested nothing.")
         own_groups = {_name(g) for s in behind for g in (s.body.get("contract") or {}).get("groups") or ()}
-        if _claims.isCausal(sentence) or _compares(_CITE.sub("", sentence), groups | own_groups) \
+        grouped = any((s.body.get("contract") or {}).get("groups") for s in steps)
+        if _claims.isCausal(sentence) or _compares(_CITE.sub("", sentence), groups | own_groups, grouped) \
                 and not any(s.between for s in behind):
             reach += [s.number for s in behind]
     # An answer that cites no step is held to the steps of the claims it may speak of.

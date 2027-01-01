@@ -119,6 +119,10 @@ def test_groups_are_named_by_the_data_and_no_list_hides_them(world, monkeypatch)
     assert not compares("Tumor samples have 27% CD8 T cells."), "a group is named and nothing is compared"
     assert not compares("CD8 T cells are the largest group of cells."), "no group of samples is named"
     assert not compares("Abnormal cells are higher here."), "a name inside another word is not the group"
+    # Groups the data calls R and NR: no list of arm words finds "responders", the step the sentence cites does.
+    assert not answercheck._compares("Macrophages are lower in responders.", frozenset())  # noqa: SLF001
+    assert answercheck._compares("Macrophages are lower in responders.", frozenset(), True)  # noqa: SLF001
+    assert not answercheck._compares("Responders have 27% macrophages.", frozenset(), True), "nothing is compared"  # noqa: SLF001
 
 
 def test_what_the_writer_was_told_about_the_data_needs_no_step(steps):
