@@ -62,6 +62,27 @@ def resolve_level(verbose=False, env=None, default=logging.WARNING):
     return level if isinstance(level, int) else default
 
 
+class _StderrHandler(logging.StreamHandler):
+    """Writes to whatever `sys.stderr` is when a record arrives.
+
+    A plain `StreamHandler(sys.stderr)` keeps the object it was given, so the
+    handler a second `configure()` reuses went on writing to a stream that had
+    since been replaced or closed (a host that redirects stderr after start-up,
+    a test runner's capture): every record then became a "Logging error".
+    """
+
+    def __init__(self):
+        logging.Handler.__init__(self)
+
+    @property
+    def stream(self):
+        return sys.stderr
+
+    @stream.setter
+    def stream(self, value):  # StreamHandler.setStream() assigns it; ignored
+        pass
+
+
 def _our_handler(root):
     for handler in root.handlers:
         if getattr(handler, _HANDLER_TAG, False):
@@ -73,9 +94,11 @@ def configure(level=None, *, verbose=False, fmt=None, everything=False):
     """Send log records to stderr at the resolved level; return that level.
 
     Idempotent: a second call reuses its handler and only changes the level
-    and format. `fmt` defaults to the short terminal form, or the timestamped
-    one at DEBUG. `everything` applies the level to every library's loggers as
-    well, which is what the desktop server's log file has always had.
+    and format, and the handler follows `sys.stderr` rather than keeping the
+    one the first call saw. `fmt` defaults to the short terminal form, or the
+    timestamped one at DEBUG. `everything` applies the level to every
+    library's loggers as well, which is what the desktop server's log file
+    has always had.
     """
     resolved = resolve_level(verbose) if level is None else level
     if fmt is None:
@@ -85,7 +108,7 @@ def configure(level=None, *, verbose=False, fmt=None, everything=False):
     root = logging.getLogger()
     handler = _our_handler(root)
     if handler is None:
-        handler = logging.StreamHandler(sys.stderr)
+        handler = _StderrHandler()
         setattr(handler, _HANDLER_TAG, True)
         root.addHandler(handler)
     handler.setFormatter(logging.Formatter(fmt, datefmt))

@@ -229,7 +229,12 @@ class _HeldReads(io.RawIOBase):
     "SuspendError: trying to suspend JS frames" ended it on a 349 GB .ims over
     SFTP (0.0.52). Plexora's own chunk reads (`_StreamRaw`) use the stream
     itself and keep their concurrent fetches. Closing this leaves the stream
-    open: `_close_file` closes it after the file."""
+    open: `_close_file` closes it after the file.
+
+    They are also called with h5py's process-wide lock held, and wait for
+    another thread to fetch: `held_wait.held()` keeps the garbage collector
+    from freeing an h5py object on that thread meanwhile -- which waits for
+    the same lock, for good -- and bounds the wait (server/utils/held_wait.py)."""
 
     def __init__(self, stream):
         super().__init__()
@@ -248,27 +253,27 @@ class _HeldReads(io.RawIOBase):
         return self._stream.tell()
 
     def seek(self, offset: int, whence: int = 0) -> int:
-        from plexora.server.utils import no_suspend
+        from plexora.server.utils import held_wait, no_suspend
 
-        with no_suspend.held():
+        with no_suspend.held(), held_wait.held():
             return self._stream.seek(offset, whence)
 
     def readinto(self, buffer) -> int:
-        from plexora.server.utils import no_suspend
+        from plexora.server.utils import held_wait, no_suspend
 
-        with no_suspend.held():
+        with no_suspend.held(), held_wait.held():
             return self._stream.readinto(buffer)
 
     def read(self, n: int = -1) -> bytes:
-        from plexora.server.utils import no_suspend
+        from plexora.server.utils import held_wait, no_suspend
 
-        with no_suspend.held():
+        with no_suspend.held(), held_wait.held():
             return self._stream.read(n)
 
     def readall(self) -> bytes:
-        from plexora.server.utils import no_suspend
+        from plexora.server.utils import held_wait, no_suspend
 
-        with no_suspend.held():
+        with no_suspend.held(), held_wait.held():
             return self._stream.readall()
 
 

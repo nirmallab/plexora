@@ -230,6 +230,77 @@ def test_a_dropped_connection_is_an_error_not_a_hang(served, http_store):
         source.close()
 
 
+def test_a_collection_while_h5py_waits_for_the_network_does_not_stop_the_read(
+        served, http_store, monkeypatch):
+    """h5py frees its objects under the lock a read holds while it waits for
+    zarr's loop to fetch. The collector starting on the loop's thread then,
+    with an h5py object in the garbage, left both waiting for good -- the
+    dropped-connection test above hung a full run that way (2027-01-01)."""
+    import gc
+    import threading
+
+    import h5py
+
+    from plexora.server.utils import held_wait
+
+    assert gc.isenabled()
+    ims_files.write_ims(served / "stack.ims", _stack(), chunks=(4, 64, 64))
+    server = http_store()
+    source = open_volume(server.url("stack.ims"))
+    # Were it to come back, the test fails in seconds instead of hanging.
+    monkeypatch.setattr(held_wait, "LIMIT_S", 10.0)
+    spare = [h5py.h5s.create_simple((1,))]
+    seen = []
+    fetch = remote_store.ChunkCacheStore._fetch
+
+    async def fetch_with_garbage(self, key, byte_range):
+        if spare and held_wait.waiting():
+            # On the loop's thread, while the reader is inside h5py: garbage
+            # that holds an h5py object, then enough new objects that the
+            # collector runs here if it is allowed to.
+            loop = {"id": spare.pop()}
+            loop["self"] = loop
+            del loop
+            seen.append(threading.current_thread().name)
+            _filler = [[] for _ in range(20000)]
+        return await fetch(self, key, byte_range)
+
+    monkeypatch.setattr(remote_store.ChunkCacheStore, "_fetch", fetch_with_garbage)
+    try:
+        block = source.read_block(0, 0, 2, 8, 11, slice(0, HEIGHT), slice(0, WIDTH))
+        assert block.shape == (4, HEIGHT, WIDTH)
+        assert seen and seen[0] != threading.current_thread().name
+        assert gc.isenabled() and not held_wait.waiting()
+    finally:
+        source.close()
+
+
+def test_a_read_inside_h5py_does_not_wait_for_ever(served, http_store, monkeypatch):
+    """The wait h5py's lock is held across has an end, whatever holds the
+    answer up: the read fails, and the next one works."""
+    from plexora.server.providers.base import RemoteUnreachable
+    from plexora.server.utils import held_wait
+
+    ims_files.write_ims(served / "stack.ims", _stack(), chunks=(4, 64, 64))
+    server = http_store()
+    source = open_volume(server.url("stack.ims"))
+
+    def read():
+        return source.read_block(0, 0, 2, 8, 11, slice(0, HEIGHT), slice(0, WIDTH))
+
+    try:
+        monkeypatch.setattr(held_wait, "LIMIT_S", 0.2)
+        server.delay = 1.0
+        with pytest.raises(RemoteUnreachable, match="did not answer within 0.2 s"):
+            read()
+        server.delay = 0.0
+        monkeypatch.setattr(held_wait, "LIMIT_S", 60.0)
+        assert read().shape == (4, HEIGHT, WIDTH)
+    finally:
+        server.delay = 0.0
+        source.close()
+
+
 def _cached_ranges(cache_root):
     """Every byte range the chunk cache holds, as (start, end)."""
     out = []
