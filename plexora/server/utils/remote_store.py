@@ -75,7 +75,7 @@ from zarr.storage import WrapperStore
 
 from plexora import _work
 from plexora.server.providers.base import RemoteUnreachable, is_remote_locator
-from plexora.server.utils import read_pace
+from plexora.server.utils import held_wait, read_pace
 
 _log = logging.getLogger(__name__)
 
@@ -1994,7 +1994,20 @@ class ChunkCacheStore(WrapperStore):
 
             return list(await asyncio.gather(*(one(span) for span in spans)))
 
-        return sync(run())
+        # Called from inside h5py (a remote .ims), this thread holds the lock
+        # every h5py call in the process needs: the wait has an end.
+        limit = held_wait.limit()
+        if limit is None:
+            return sync(run())
+        work = run()
+        try:
+            return sync(work, timeout=limit)
+        except TimeoutError as exc:
+            if work.cr_frame is None:
+                raise  # the fetch's own timeout, not the wait's
+            raise RemoteUnreachable(
+                f"{host_of(self.root_url)} did not answer within {limit:g} s",
+                self.root_url) from exc
 
     def read_many_ranges(self, items, *, concurrency: int = 16) -> list:
         """`read_ranges` across several files: `[(key, (start, end))]` in, bytes out."""
