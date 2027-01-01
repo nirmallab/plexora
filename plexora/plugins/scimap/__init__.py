@@ -34,7 +34,7 @@ from pathlib import Path
 
 from plexora.api.plugin import NavItem, Plugin, Requires
 
-VERSION = "20261231_one_memory"
+VERSION = "20261231_guide_hover"
 
 
 def _blueprint():
