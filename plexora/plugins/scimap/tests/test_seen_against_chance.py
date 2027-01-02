@@ -1,6 +1,6 @@
 """A result set against chance inside each image is told as what was seen, on every surface, through one key of its
 contract (`headlines.seen_against`): a zone, patches, hotspots that meet, a share of the tissue, as a pair of cell
-types is. Nearly any real tissue passes such a test (owner, 2027-01-01), so its p is no evidence and is never the
+types is. Unrelated types often pass such a test (owner, 2027-01-01), so its p is no evidence and is never the
 finding; a comparison between groups of patients keeps its p."""
 import json
 

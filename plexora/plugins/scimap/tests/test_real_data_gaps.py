@@ -26,7 +26,7 @@ def test_the_test_across_images_of_pairs_is_recorded_as_a_description(world, too
     how = body["how_tested"]
     assert how["describes"] is True and how["chance_model"] == headlines.LABEL_SHUFFLE and how["against"] == "Against shuffled labels"
     assert how["test_words"] == "Wilcoxon signed-rank test" and how["n"] == 12 and how["unit_words"] == "image"
-    # No p in the record or its line: inside images nearly any pair of real tissue passes it (owner, 2027-01-01).
+    # No p in the record or its line: inside images unrelated types often pass it (owner, 2027-01-01).
     assert joined in how["feature"] and how["p"] is None and how["p_adjusted"] is None and how["tests_in_family"] > 1
     assert how["text"].startswith(f"Against shuffled labels in each image. {how['feature']}: ") and " p " not in how["text"]
     assert f" Across 12 images, " in how["text"] and (" pairs are closer than with shuffled labels and " if tool == "distance" else

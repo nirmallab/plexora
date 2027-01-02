@@ -366,7 +366,7 @@ PAIR_P = "p against chance inside images (nearly any pair passes: not evidence)"
 
 def _pair_rows(body, limit=TABLE_ROWS) -> dict | None:
     """The pairs of cell types a spatial step set against chance, furthest from it first: its matrix as rows. The p is
-    of the pair against chance inside images, which nearly any pair of real tissue passes: its column says so, and the
+    of the pair against chance inside images, which unrelated types often pass: its column says so, and the
     rows are not ranked by it."""
     pairs = body.get("pairs")
     if body.get("table") or not isinstance(pairs, list) or not pairs or "log_ratio" not in (pairs[0] or {}):

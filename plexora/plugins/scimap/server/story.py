@@ -98,7 +98,7 @@ def _stands_out(row, trend) -> bool:
     q = row.get("q") if row.get("q") is not None else row.get("p")
     small = row.get("scale") == "log2" and abs(row["effect"]) < TESTED_FLOOR
     if row.get("of") == "chance" and row.get("chance"):
-        # Set against chance inside each image: its p picks out nothing (nearly any pair of real tissue passes), so a
+        # Set against chance inside each image: its p picks out nothing (unrelated types often pass), so a
         # pair leads by how far from chance it was seen.
         return q is not None and not small
     return q is not None and q <= ALPHA and not small

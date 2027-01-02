@@ -370,7 +370,7 @@ def test_pairs_the_test_finds_stay_in_the_headline():
     across = {"n": 8, "unit": "image", "column": "imageid", "min_p": 0.0078, "can_reach_alpha": True,
               "n_tested": 2}
     # What was seen, counted without the p (owner, 2027-01-01): it read "1 pair differs from chance at an adjusted p
-    # below 0.05: A next to B (2x)", and inside images nearly any pair of real tissue passes that.
+    # below 0.05: A next to B (2x)", and inside images unrelated types often pass that.
     found = " Across 8 images, 2 of 2 pairs are neighbors more often than with shuffled labels and 0 less often."
     other = found.replace("with shuffled labels", "under the chance model")
     # Under any chance model the pairs that pass are a note, never the finding: SCIMAP Pro's other model is

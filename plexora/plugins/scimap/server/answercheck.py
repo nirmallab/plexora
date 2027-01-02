@@ -32,8 +32,8 @@ and None for a sentence that states nothing (a next step, a question). What is d
     direction   a difference told the wrong way round, where the row says which way its number runs
     overstated  a claim's own row given a word the page keeps for a claim that holds, where the page shows less
                 (unresolved: it is read from words)
-    pair_p      a p, or significance, told of a pair of cell types set against chance inside images (unresolved): nearly
-                any pair of real tissue passes that test, so it is no evidence for the pair
+    pair_p      a p, or significance, told of a pair of cell types set against chance inside images (unresolved):
+                unrelated types often pass that test, so it is no evidence for the pair
 
 Everything else about an answer is a judgment: whether it says more, or less, than its evidence carries, what confounds it,
 what a limit in the record does to it, what to run next. Words cannot be matched for that. It is the writer's, and a second
@@ -531,10 +531,10 @@ def check(notebook_id, text, facts=None) -> dict:
         elif (said_p or _claims.hasStatistic(sentence)) and any(s.chance_pairs for s in tests) and not re.search(r"\bnot? (?:statistically )?significan", sentence, re.I) \
                 and not any(not s.chance_pairs and (not said_p or any(_near(v, d, s.numbers(), False) for v, d, _ in said_p))
                             for s in tests):
-            # A pair's p against chance inside images, told as evidence: nearly any pair of real tissue passes it.
+            # A pair's p against chance inside images, told as evidence: unrelated types often pass it.
             inside = [s.number for s in tests if s.chance_pairs]
-            doubt("pair_p", f"Step {_and(inside)} is set against chance inside each image. Nearly any real tissue passes "
-                            "that, so its p is no evidence; a comparison between groups of patients is.", steps=inside)
+            doubt("pair_p", f"Step {_and(inside)} is set against chance inside each image. Unrelated cell types often "
+                            "pass that, so its p is no evidence; a comparison between groups of patients is.", steps=inside)
         elif said_p and not any(_near(v, d, s.numbers(), False) for v, d, _ in said_p for s in tests):
             # A p a script printed, told beside a tested step: the test behind the sentence did not give it.
             doubt("statistic", f"p {said_p[0][2]} is not a p of the test in step {_and([s.number for s in tests])}.",

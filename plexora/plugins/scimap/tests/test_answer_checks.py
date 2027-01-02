@@ -79,7 +79,7 @@ def test_what_the_steps_do_not_hold_is_doubted(steps, text, rule, words):
     "Tumor cells significantly avoid each other [step {interaction}].",
     "Tumor cells avoid each other, with an adjusted p of 0.004 across the patients [step {interaction}]."])
 def test_a_pairs_p_against_chance_told_as_evidence_is_doubted(steps, text):
-    """Inside images nearly any pair of real tissue passes that test (owner, 2027-01-01): the reader is told, and the
+    """Inside images unrelated types often pass that test (owner, 2027-01-01): the reader is told, and the
     answer is not sent back."""
     said = steps[0](text)
     assert [(d["rule"], d["outcome"]) for d in said["doubts"]] == [("pair_p", "unresolved")], said
