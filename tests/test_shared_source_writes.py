@@ -52,13 +52,15 @@ def test_another_process_waits_for_the_lock(tmp_path, monkeypatch):
     target = tmp_path / "shared.h5ad"
     child = ("import sys, time; from plexora import paths; "
              "from plexora.server.utils import source_writes as s; "
-             "t = time.monotonic(); "
-             "lock = s.locked(sys.argv[1]); lock.acquire(); "
+             "lock = s.locked(sys.argv[1]); print('ready', flush=True); "
+             "t = time.monotonic(); lock.acquire(); "
              "print(round(time.monotonic() - t, 2)); lock.release()")
     env = {**os.environ, "PLEXORA_DATA_PATH": str(data), "PLEXORA_TELEMETRY": "off"}
     with source_writes.locked(target):
         process = subprocess.Popen([sys.executable, "-c", child, str(target)],
                                    stdout=subprocess.PIPE, text=True, env=env)
+        # Its clock starts once Python and Plexora have loaded, however long a busy machine takes.
+        assert process.stdout.readline().strip() == "ready"
         time.sleep(1.5)
         assert process.poll() is None
     waited = float(process.communicate(timeout=60)[0].strip())

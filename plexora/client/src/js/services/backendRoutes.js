@@ -421,6 +421,7 @@
   {"class": "python", "endpoint": "scimap.assistant_run_control", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/assistant\\/run$"},
   {"class": "python", "endpoint": "scimap.objects_check", "methods": ["GET"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/objects\\/check$"},
   {"class": "python", "endpoint": "scimap.regions_setup", "methods": ["GET"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/regions\\/setup$"},
+  {"class": "python", "endpoint": "scimap.research_plot", "methods": ["GET"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/research\\/plot$"},
   {"class": "python", "endpoint": "figure_builder.add_asset", "methods": ["POST"], "pattern": "^\\/plugins\\/figure_builder\\/api\\/figures\\/([^/]+)\\/assets$"},
   {"class": "python", "endpoint": "figure_builder.start_export", "methods": ["POST"], "pattern": "^\\/plugins\\/figure_builder\\/api\\/figures\\/([^/]+)\\/export$"},
   {"class": "python", "endpoint": "scimap.notebook_marker_names", "methods": ["POST"], "pattern": "^\\/plugins\\/scimap\\/api\\/notebooks\\/([^/]+)\\/marker_names$"},
