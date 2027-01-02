@@ -330,3 +330,13 @@ def test_an_empty_switch_asks_for_the_default(nb):
     made = qcreview.apply("nb_r", "q", {}, use_suggestions=True, switch=[])
     step = next(c for c in nb["doc"]["cells"] if c["id"] == made["subset"])
     assert step["switch_after"] == ["c"]   # an empty list asks for the default
+
+
+def test_a_review_applied_before_images_were_counted_still_reads():
+    """Older notebooks have no image counts in the applied review (owner's server log, 2027-01-02: the workflow state
+    failed on every refresh)."""
+    from plexora.plugins.scimap.server import qcreview
+    old = {"excluded": 1621, "kept": 443, "n": 2064, "reasons": None, "images_kept": None, "images": None}
+    assert qcreview.said(old) == "1,621 of 2,064 cells left out; 443 cells go on"
+    new = dict(old, reasons=[["Tissue fragments", 1621, ""]], images_kept=2, images=11)
+    assert qcreview.said(new).endswith("(Tissue fragments 1,621); 443 cells in 2 of 11 images go on")

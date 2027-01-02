@@ -322,7 +322,9 @@ def said(applied) -> str:
     if not (applied or {}).get("excluded"):
         return ""
     why = ", ".join(f"{title} {n:,}" for title, n, *_rule in applied.get("reasons") or [])
-    images = f" in {applied['images_kept']:,} of {applied['images']:,} images" if applied.get("images", 0) > 1 else ""
+    # A review applied before images were counted (2027-01-01) has None for both.
+    of = applied.get("images") or 0
+    images = f" in {applied.get('images_kept') or 0:,} of {of:,} images" if of > 1 else ""
     return (f"{applied['excluded']:,} of {applied['n']:,} cells left out" + (f" ({why})" if why else "")
             + f"; {applied['kept']:,} cells{images} go on")
 
