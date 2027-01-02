@@ -713,6 +713,9 @@ def tested_rows(tool, body) -> list:
             lo, hi = value("lo"), value("hi")
             row.update(effect=value("auc") - .5, lo=None if lo is None else lo - .5, hi=None if hi is None else hi - .5,
                        of=contract.get("responder"), against=contract.get("non_responder"), scale="separation")
+            a, b = value("med_r"), value("med_o")
+            if a is not None and b is not None and "%" in str(table["columns"][at["med_r"]].get("label")):
+                row.update(medians=[a, b], measure="separation of shares")    # its size in words is the two shares'
         elif value("hr"):
             import math
 
@@ -1270,7 +1273,7 @@ def _judged(v) -> dict | None:
             "turns": (v.get("turns") or {}).get("text"),
             "row": {k: row[k] for k in ("label", "names", "effect", "lo", "hi", "scale", "of", "against", "p", "n", "smallest",
                                         "unit", "agree", "way", "test", "groups", "place", "size", "rows", "measure",
-                                        "held_equal") if row.get(k) is not None} if row else None}
+                                        "held_equal", "medians") if row.get(k) is not None} if row else None}
 
 
 def _looked_at(notebook_id) -> dict:

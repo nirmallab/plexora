@@ -1,7 +1,7 @@
 id: proximity
 tool: proximity
 title: Score where cell types meet
-summary: How much of each {sample} lies where the chosen {unit} types all meet, and whether that is more than chance.
+summary: How much of each {sample} lies where the chosen {unit} types all meet, set against chance.
 done_when: {cell: {tool: proximity, is: result}}
 intro:
   what: >-
@@ -56,7 +56,7 @@ steps:
       look: >-
         Two shares per {sample}: of all {units}, how many sit in the zone; of the chosen types' {units},
         how many do. A small first share with a large second one is few {units} of a type, nearly all at
-        the interface. **Samples** says whether the zone is more than chance across {sample}s, **By radius**
+        the interface. **Samples** sets the zone against chance in each {sample}, **By radius**
         whether that holds at other radii.
     advance: manual
   - id: next

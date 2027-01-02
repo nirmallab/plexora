@@ -8,7 +8,7 @@ views:
     note:
       observed: Each dot = one patient (or {sample}), the share of a type's {units} in a patch of their own minus the
         share chance gives, in points; the large point is the median with its 95% interval. The dashed line is chance.
-      hypothesis: Dots on the right of the line, in most patients, are what the test finds.
+      hypothesis: A type on the right of the line in most patients is a lead to test between groups of patients.
     patterns:
     - see: The median well to the right.
       may_mean: The type stands together in most patients.
@@ -37,7 +37,7 @@ views:
       or: A few {sample}s lead the group; Compare groups tests it.
     cannot_conclude: A difference between groups; Compare groups tests that.
     mistakes: Reading the {sample} with the largest share as the one that gathers most.
-    next: Samples for the test across them.
+    next: Samples for all of them at once.
   byimage:
     question: Which {sample}s have patches of which type?
     note:
@@ -111,7 +111,7 @@ views:
     - see: One type colors nearly the whole tissue.
       may_mean: That type is most of the tissue.
       or: 'A purity too low: any majority wins its own neighborhood.'
-    cannot_conclude: That a patch is more than chance; Samples tests that, over the {sample}s.
+    cannot_conclude: That a patch is more than chance gives; Samples shows that, over the {sample}s.
     mistakes: Reading 'non-significant' as a test result; it means below the purity threshold.
     next: Raise the purity for dense cores; {Unit} composition by the aggregate column.
   table:

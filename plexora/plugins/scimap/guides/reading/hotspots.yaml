@@ -46,7 +46,7 @@ views:
     question: Whose hotspots are in the same places more often than by chance?
     note:
       observed: Color = how many {units} are hot for both, over how many would be by chance (log2). 0 is chance, 1 is
-        twice as often. Gray pairs do not pass the test across {sample}s.
+        twice as often.
       hypothesis: A red block of several types is a candidate niche.
     patterns:
     - see: Nearly every pair is red.
@@ -63,7 +63,7 @@ views:
     note:
       observed: Each dot = one patient (or {sample}); the large point is the median with its 95% interval. The
         dashed line is chance.
-      hypothesis: Dots on one side of the line, in most patients, are what the test finds.
+      hypothesis: A pair on one side of the line in most patients is a lead to test between groups of patients.
     patterns:
     - see: The median is above 0 and the interval clear of it.
       may_mean: The two share places in most patients.

@@ -539,6 +539,26 @@ def behind(notebook_id, shown=None):
     return read
 
 
+def _same_result(h) -> tuple | None:
+    """What makes a Compare groups step's finding and an Association's the same test: the same row between the same
+    groups on the same cells, with the same test, p, corrected p and count. None for any other step, and for one that
+    is out of date."""
+    row = h.get("row") or {}
+    if h["strength"] != "tested" or h["tool"] not in ("compare", "association") or h.get("outdated") or row.get("p") is None:
+        return None
+    return tuple(row.get(k) for k in ("label", "of", "against", "p", "q", "n", "test")) + (row["effect"] > 0, h.get("on"))
+
+
+def _add_step(card, other) -> None:
+    """A second step that found what `card` says: named beside the first in the evidence, its doubts kept."""
+    rows = {r["label"]: r for r in card["evidence"]["rows"]}
+    more = [s for r in other["evidence"]["rows"] if r["label"] == "From" for s in r["steps"]]
+    if "From" in rows:
+        rows["From"]["steps"] += [s for s in more if s not in rows["From"]["steps"]]
+    card["checks"] = _unique([*card["checks"], *other["checks"]])
+    card["earlier"] = card["earlier"] or other["earlier"]
+
+
 def build(asked, found, thinking, behind=None) -> dict:
     """`{findings, ideas: {sections}, counts}`. `asked`: the ledger; `found`: story.highlights, in the order they
     lead; `thinking`: ideas.state; `behind`: what each card's step holds (`behind(notebook_id)`)."""
@@ -562,6 +582,7 @@ def build(asked, found, thinking, behind=None) -> dict:
         if not q["hypotheses"] and q.get("answer"):
             cards.append(_answer_card(q))
         questions += _asked_cards(q)
+    once: dict = {}
     settled = {h["id"] for q in asked["questions"] for h in q["hypotheses"] if not _waits(h)}
     for h in found:
         mine = [c for c in h.get("hypotheses") or () if c["id"] in settled]
@@ -569,7 +590,15 @@ def build(asked, found, thinking, behind=None) -> dict:
         # A step's finding that a hypothesis is about is that hypothesis's card: the same result is not said twice.
         if (row and (h["cell_id"], row.get("label")) in claimed) or (mine and not row):
             continue
-        cards.append(_step_card(h, checks, earlier, titles, behind))
+        card = _step_card(h, checks, earlier, titles, behind)
+        # Compare groups and Association on the same groups find the same thing: one card, from both steps.
+        key = _same_result(h)
+        first = once.setdefault(key, {h["tool"]: card}) if key else {h["tool"]: card}
+        if h["tool"] not in first and all(c["shown"] == card["shown"] for c in first.values()):
+            _add_step(next(iter(first.values())), card)
+            first[h["tool"]] = card
+            continue
+        cards.append(card)
     cards.sort(key=lambda c: (bool(c["marks"]) and c["marks"][0]["word"] == "Out of date", ORDER.index(c["shown"])))
     ideas = [_idea_card(i) for i in thinking.get("ideas") or () if not i.get("tested") and not i.get("step")]
     sections = [{"id": "asked", "title": dict(SECTIONS)["asked"], "cards": questions}] + [

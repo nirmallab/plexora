@@ -1,7 +1,7 @@
 id: aggregates
 tool: aggregates
 title: Find patches of one cell type
-summary: Patches where one {identity} fills most of each {unit}'s neighborhood, and whether that is more than chance.
+summary: Patches where one {identity} fills most of each {unit}'s neighborhood, set against chance.
 done_when: {cell: {tool: aggregates, is: result}}
 intro:
   what: >-
@@ -53,7 +53,7 @@ steps:
     complete: {when: {cell: {ref: "@add", is: result}}, on: click}
     advance: auto
   - id: samples
-    title: More than chance?
+    title: Against chance
     target: {anchor: cell.figure, cell: "@add", panel: samples}
     text:
       look: >-

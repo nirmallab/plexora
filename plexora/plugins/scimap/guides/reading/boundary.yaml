@@ -69,7 +69,7 @@ views:
       observed: Each dot = one patient (or {sample}), the share of the edge where the {identity} is at least 1.5 times as
         common as on the rest of that side, minus the share chance gives, in points. The large point is the median with its
         95% interval. The dashed line is chance.
-      hypothesis: Dots on the right of the line, in most patients, are what the test finds.
+      hypothesis: A type on the right of the line in most patients is a lead to test between groups of patients.
     patterns:
     - see: An {identity} on the line in At the edge, and to the right here.
       may_mean: It gathers along part of the edge and is missing from the rest, which an average hides.

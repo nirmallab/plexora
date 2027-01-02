@@ -24,8 +24,7 @@ steps:
       more: >-
         The labels are also shuffled within each {sample}, 20 times by default (**Shuffles**, under
         More settings), for the distance expected by chance. Against chance divides one by the
-        other. With 3 or more {sample}s each pair is tested across them; **Count each** says what is
-        counted once, such as the patient.
+        other. **Count each** says what is counted once, such as the patient.
     complete: {when: {cell: {tool: distance, is: present}}, on: click}
     bind: {cell: {tool: distance, pick: new}}
     advance: auto

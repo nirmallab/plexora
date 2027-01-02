@@ -133,10 +133,21 @@ def number(row) -> str | None:
     if scale == "adjusted":
         return f"adjusted difference {effect:+.2g}" + (f", likely {lo:+.2g} to {hi:+.2g}" if both else "")
     if scale == "separation":
-        return f"separation {abs(effect) * 2:.2f} of 1"
+        a, b = row.get("medians") or (None, None)
+        return (f"median {_figure(a)}% against {_figure(b)}%, " if a is not None and b is not None else "") \
+            + f"separation {abs(effect) * 2:.2f} of 1"
     if scale == "score":
         return f"mean score {effect:+.2g}"
     return f"{effect:+.2g}" + (f", likely {lo:+.2g} to {hi:+.2g}" if both else "")
+
+
+def _of_medians(row) -> float | None:
+    """One group's median share over the other's, for a row told by its separation; None where either is zero, they are
+    about the same, or they go the other way than the separation does: its direction is then all there is to say."""
+    a, b = row.get("medians") or (None, None)
+    if not a or not b or a < 0 or b < 0 or (a > b) != (row["effect"] > 0) or 1 / NEAR < a / b < NEAR:
+        return None
+    return a / b
 
 
 def of_row(row, kind="high") -> dict | None:
@@ -151,6 +162,8 @@ def of_row(row, kind="high") -> dict | None:
         said = ratio(2 ** effect, kind)
     elif scale == "points":
         said = points(effect, kind)
+    elif scale == "separation" and (x := _of_medians(row)) is not None:
+        said = ratio(x, kind)
     elif effect == 0:
         said = (words["near"], "as")
     else:

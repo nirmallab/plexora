@@ -2399,6 +2399,8 @@ window.ScimapCells = (function () {
         const fmt = (v) => v === null || v === undefined ? "—" : typeof v !== "number" ? String(v) : v === 0 ? "0"
             // 0.0496 is not said as 0.05.
             : v > 0 && v < 0.0001 ? "< 0.0001" : Math.abs(v - 0.05) < 0.0005 && v !== 0.05 ? said(v, Number(v.toPrecision(3)) === 0.05 ? 5 : 3) : said(v, 2);
+        // A p is read at three digits first, as the step's line and its plot read it (headlines.p_text): 0.3748 is 0.38 on all.
+        const isP = (c) => /^(plain_)?p(adj|val(_adj)?)?$/.test((c || {}).key || "");
         const head = h("tr", null, table.columns.map((c, i) => h("th.is-sortable" + (c.num ? ".is-num" : ""), {
             "aria-sort": sort && sort.i === i ? (sort.dir > 0 ? "ascending" : "descending") : null,
             onclick: () => { local.plainSort = { i, dir: sort && sort.i === i ? -sort.dir : (c.num ? -1 : 1) }; ctx.rerender(cell.id); },
@@ -2411,7 +2413,7 @@ window.ScimapCells = (function () {
         const body = h("tbody", null, rows.slice(0, limit).map((r) => h("tr", null,
             r.map((v, i) => h("td" + (table.columns[i] && table.columns[i].num ? ".is-num" : ""), null,
                 // A p of 0.00001 is not 0.
-                v === 0 && /^p(adj)?$/.test((table.columns[i] || {}).key || "") ? "< 0.0001" : fmt(v),
+                !isP(table.columns[i]) || typeof v !== "number" ? fmt(v) : v === 0 ? "< 0.0001" : fmt(Number(v.toPrecision(3)) === 0.05 ? v : Number(v.toPrecision(3))),
                 i === groupAt && named ? nameTag(nameOf(v), { focusable: false }) : null)))));
         return h("div.sm-stack", null, named ? inferredNote() : null,
             h("div.sm-plain-scroll", null, h("table.sm-table", null, h("thead", null, head), body)),

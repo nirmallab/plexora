@@ -8,7 +8,7 @@ views:
     note:
       observed: Each dot = one patient (or {sample}), its zone over the zone chance gives (log2); the large point is
         the median with its 95% interval. The dashed line is chance. The first row is all of them together.
-      hypothesis: Dots on the right of the line, in most patients, are what the test finds.
+      hypothesis: A zone on the right of the line in most patients is a lead to test between groups of patients.
     patterns:
     - see: All together, and every pair, far to the right.
       may_mean: They gather in one niche.
@@ -17,9 +17,9 @@ views:
     - see: All together to the right, the pairs near the line.
       may_mean: The three meet as a group.
       or: Few {units} of the rarest type; look at the {sample}s behind it.
-    - see: The median is close to the line but passes.
+    - see: The median is just right of the line.
       may_mean: A small excess that is in nearly every patient.
-      or: Small; read how far it is, not only the p-value.
+      or: Types that only share a compartment; that alone puts a row right of the line.
     cannot_conclude: That types avoid each other where a row is left of the line; {units} of one type sit in clumps,
       and that alone moves a row a little.
     mistakes: Counting two images of one patient twice; Count each sets what counts once.
@@ -39,7 +39,7 @@ views:
       or: They hold fewer {units}; a ratio of small numbers swings further.
     cannot_conclude: A difference between groups; Compare groups tests that.
     mistakes: Reading the largest zone as the strongest meeting.
-    next: Samples for the test across them.
+    next: Samples for all of them at once.
   byradius:
     question: Does the answer hold at other radii?
     note:
@@ -86,7 +86,7 @@ views:
       or: A rare type whose few {units} happen to sit beside a common one.
     cannot_conclude: That the types meet more than chance; both shares follow how many of the {units} there are.
     mistakes: Comparing runs made at different radii; reading a difference between {sample}s as a cohort finding.
-    next: Against chance and Samples for the test; Tissue map to see the zone.
+    next: Against chance and Samples; Tissue map to see the zone.
   tissue:
     question: Where is the zone?
     note:
@@ -100,7 +100,7 @@ views:
     - see: The marked {units} are scattered.
       may_mean: Mixing of the chosen types through the tissue.
       or: A radius large enough that most neighborhoods hold every type.
-    cannot_conclude: That the zone is more than chance; Samples tests that.
+    cannot_conclude: That the zone is more than chance gives; Samples shows that.
     mistakes: Reading a large zone as a strong meeting; it follows how many of the {units} there are.
     next: Samples view; try a smaller radius.
   table:

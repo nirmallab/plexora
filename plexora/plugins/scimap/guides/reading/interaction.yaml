@@ -69,8 +69,8 @@ views:
       may_mean: A real strong association.
       or: Noise from few cells; check its count first.
     cannot_conclude: Signaling or cause. Being neighbors more often than chance is not proof that the cells
-      signal to each other. Nor significance from the color alone (within one image nearly every pair passes;
-      Significant only tests across images), nor a condition effect.
+      signal to each other. Nor that two kinds are related, as kinds that only share a compartment often stand
+      above chance too. Nor a condition effect.
     mistakes: Calling a red square an interaction; reading the color of a hatched square.
     next: Across radii; By image; check the pair on the tissue; Compare groups (A spatial result) to compare the
       per-image scores between conditions; test signaling with ligand-receptor data or functional {features}.
@@ -120,7 +120,7 @@ views:
       observed: Each dot = one patient (or {sample}), the share of its tissue where the two are neighbors at least 1.5
         times as often as by chance, minus the share chance gives, in points. The large point is the median with its 95%
         interval. The dashed line is chance.
-      hypothesis: Dots on the right of the line, in most patients, are what the test finds.
+      hypothesis: A pair on the right of the line in most patients is a lead to test between groups of patients.
     patterns:
     - see: A small share, on the right of the line in most patients.
       may_mean: The two types meet in a few places, and those places recur.

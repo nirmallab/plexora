@@ -106,7 +106,8 @@ def _stands_out(row, trend) -> bool:
 
 #: What a highlight keeps of the row it was read from: what the Research page words its size and its evidence from.
 _ROW = ("label", "names", "effect", "lo", "hi", "scale", "of", "against", "p", "q", "n", "smallest", "unit", "agree",
-        "way", "test", "groups", "place", "size", "tests", "measure", "held_equal", "chance", "together", "tested_unit")
+        "way", "test", "groups", "place", "size", "tests", "measure", "held_equal", "chance", "together", "tested_unit",
+        "medians")
 
 
 def _kept(row) -> dict:
@@ -131,12 +132,15 @@ def _pair(row, unit) -> dict:
 def _between(row) -> dict | None:
     """One thing higher or lower in a group than in the other."""
     of, against = row.get("of"), row.get("against")
-    if not of or row.get("scale") not in ("log2", "difference", "points"):
+    if not of or row.get("scale") not in ("log2", "difference", "points", "separation"):
         return None
     more = row["effect"] > 0
     name = _tidy(row["label"])
     than = f" than in {against}" if against and against != of else ""
-    if row["scale"] == "log2":
+    if row["scale"] == "separation":
+        # An Association's own number: how well the two groups come apart, 0.5 to 1, told for the higher side.
+        size = f"Separation {abs(row['effect']) + .5:.2f}"
+    elif row["scale"] == "log2":
         size = _times(abs(row["effect"]))
     else:
         size = f"{abs(row['effect']):.2g}" + (" points" if row["scale"] == "points" else "")
@@ -149,8 +153,9 @@ def _between(row) -> dict | None:
         title = f"{_cap(name)} is {'higher' if more else 'lower'} in {of}{than}"
     # The number is the ratio itself, as a pair's is to chance: "0.45x in responder" cannot be read as a rise.
     return {"title": title,
-            "detail": f"{size} {'higher' if more else 'lower'}" + (f", across {n} {row.get('unit', 'sample')}s." if n else "."),
-            "stat": {"value": _times(row["effect"]) if row["scale"] == "log2" else ("+" if more else "\u2212") + size.split()[0],
+            "detail": (size if row["scale"] == "separation" else f"{size} {'higher' if more else 'lower'}")
+            + (f", across {n} {row.get('unit', 'sample')}s." if n else "."),
+            "stat": {"value": size.split()[1] if row["scale"] == "separation" else _times(row["effect"]) if row["scale"] == "log2" else ("+" if more else "\u2212") + size.split()[0],
                      "label": f"in {of}"}, "way": "up" if more else "down",
             "groups": {"of": of, "against": against, "about": name if not beside and typed(name) else None},
             "row": _kept(row)}
@@ -368,7 +373,8 @@ def highlights(notebook_id, shown=None, found=None) -> list:
                          **said,
                          **({"clear": False} if unclear else {}),
                          **{k: f[k] for k in ("strength", "over", "outdated", "by", "questions")},
-                         **({"chance": f["chance"]} if f.get("chance") else {}), "hypotheses": []})
+                         **({"chance": f["chance"]} if f.get("chance") else {}),
+                         **({"on": f["on"]} if f.get("on") else {}), "hypotheses": []})
         # A hypothesis stands under the highlight that names its cell types, else under the step's first.
         for claim in f["hypotheses"]:
             text = claim["text"].casefold()

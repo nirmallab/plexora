@@ -81,9 +81,7 @@ steps:
           more: >-
             With several {sample}s the matrix shows the median of their ratios; **By image** shows
             each {sample}'s own for the leading pairs, the {sample}s side by side by a sample column
-            such as the condition. With 3 {sample}s or more, **Significant only** grays out the pairs
-            whose ratios do not differ from chance across them (a signed-rank test, each {sample} or
-            patient counted once).
+            such as the condition. Kinds that only share a compartment stand above chance too, so a pair here is a lead.
             Whether a pair differs between conditions is Compare groups' question, with **What** set
             to A spatial result.
       - when: {images: {max: 1}}
