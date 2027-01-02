@@ -1088,7 +1088,7 @@ def assistant_specs(Base, common):
         columns = [str(c).casefold() for c in table.get("columns") or []]
         if "p" not in columns or len(table.get("rows") or []) < 2:
             return None
-        at, adjusted = columns.index("p"), columns.index("adjusted p") if "adjusted p" in columns else None
+        at, adjusted = columns.index("p"), next((columns.index(k) for k in ("adjusted p", "corrected p") if k in columns), None)
         asked = [[str(n).casefold() for n in row] for row in asked_rows if row]
 
         def is_asked(label):

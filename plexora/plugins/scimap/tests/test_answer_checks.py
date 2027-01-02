@@ -83,7 +83,7 @@ def test_a_pairs_p_against_chance_told_as_evidence_is_doubted(steps, text):
     answer is not sent back."""
     said = steps[0](text)
     assert [(d["rule"], d["outcome"]) for d in said["doubts"]] == [("pair_p", "unresolved")], said
-    assert "no evidence for a pair" in said["doubts"][0]["why"] and said["doubts"][0]["steps"] == [steps[1]["interaction"]]
+    assert "its p is no evidence" in said["doubts"][0]["why"] and said["doubts"][0]["steps"] == [steps[1]["interaction"]]
 
 
 def test_a_p_of_pairs_compared_between_groups_is_not_doubted(steps):
@@ -315,3 +315,32 @@ def test_a_column_is_read_on_the_scale_its_name_states(name, value, held):
     else:
         assert answercheck._near(held, 3, numbers, False), numbers  # noqa: SLF001
         assert name == "logFC" or not answercheck._near({8.0: 1000.0, 100.0: 4.0, 2.718281828: 2.0}[held], 3, numbers, False), numbers  # noqa: SLF001
+
+
+def test_a_zone_against_chance_told_as_significant_is_doubted_as_a_pair_is(made, monkeypatch):  # noqa: F811
+    """Any step set against chance inside each image, by the key its contract carries (`headlines.seen_against`)."""
+    from tests.helpers import use_data_root
+
+    from plexora.plugins.scimap.server import headlines
+
+    world, root = made
+    use_data_root(monkeypatch, root)
+    cell, _ = demo_cohort.step(world.id, "proximity", {"types": ["B cell", "CD4 T cell"], "radius": 30, "replicate": "patient"})
+    try:
+        body = notebooks.summary(world.id, cell)
+        if not body["contract"].get("chance_model"):
+            pytest.skip("this SCIMAP Pro does not set a zone against chance")
+        assert body["contract"]["chance_model"] == headlines.REACH and "p_adjusted" not in body["contract"]
+        line = body["headline"]["strong"] + body["headline"]["rest"]
+        assert "what chance gives" in line and " p " not in line and headlines.INSIDE_SAID in [n["text"] for n in body["notes"]]
+        digest = agentsteps.digest(world.id, cell)
+        assert digest["tested_between_samples"] is False and " p " not in digest["result"]
+        assert not [c for c in digest["table"]["columns"] if str(c).casefold() in ("p", "adjusted p")]
+        number = [c["id"] for c in world.cells()].index(cell) + 1
+        said = answercheck.check(world.id, f"B cells and CD4 T cells significantly share a zone [step {number}].")
+        assert [(d["rule"], d["outcome"]) for d in said["doubts"]] == [("pair_p", "unresolved")], said
+        assert said["doubts"][0]["why"].startswith(f"Step {number} is set against chance inside each image.")
+        plain = answercheck.check(world.id, f"The zone where B cells and CD4 T cells meet is larger than chance gives [step {number}].")
+        assert "pair_p" not in _rules(plain), plain
+    finally:
+        notebooks.apply_ops(world.id, [{"op": "remove_cell", "id": cell}])

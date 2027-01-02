@@ -1264,6 +1264,9 @@ def _survival(tool_id, view_id, body, opts, entry, mode):
     else:
         p = _fact(f"{_passes(0, contract.get('n_tests') or len(rows))} an adjusted p below 0.05; that does not "
                   "show they do not matter.")
+    if contract.get("adjusted") and p and "adjusted p" in p.get("text", ""):
+        # "adjusted for stage" and "adjusted p" are two things under one word (as Association).
+        p = {**p, "text": p["text"].replace("an adjusted p below", "a corrected p below")}
     lead = rows[0] if rows else None
     could = _could(f"{_cap(name(lead['feature']))} may go with outcome; with fewer than about 20 events this is a lead to test "
                    "in a new cohort.", group=str(lead["feature"])) if lead else None
@@ -1404,8 +1407,8 @@ def _interaction(tool_id, view_id, body, opts, entry, mode):
         if across.get("can_reach_alpha") and _finite(up.get("p_adjusted")) is not None:
             from plexora.plugins.scimap.server import headlines
 
-            caveats.append(_fact(f"Tested across {across.get('n')} {across.get('unit')}s, that pair's adjusted p is "
-                                 f"{headlines.p_text(up['p_adjusted'])}.", tip=across.get("test")))
+            # Set against chance inside each image: no p is given as evidence for a pair (`headlines.chance_said`).
+            caveats.append(_fact(headlines.chance_said((body.get("contract") or {}).get("chance_model"))))
         elif int(across.get("n") or 0) >= 2:
             caveats.append(_fact(f"With {across.get('n')} {across.get('unit') or sample}s, a test across them cannot "
                                  "reach p below 0.05: this describes."))
@@ -1553,9 +1556,7 @@ def _distance(tool_id, view_id, body, opts, entry, mode):
         if across.get("tested") and across.get("can_reach_alpha") and said and _finite(said.get("p_adjusted")) is not None:
             from plexora.plugins.scimap.server import headlines
 
-            tested = _fact(f"Tested across {across.get('n')} {across.get('unit')}s, "
-                           f"{'the first' if near and far else 'that'} pair's adjusted p is "
-                           f"{headlines.p_text(said['p_adjusted'])}.", tip=across.get("test"))
+            tested = _fact(headlines.chance_said((body.get("contract") or {}).get("chance_model")))
         elif int(across.get("n") or 0) >= 2 and not across.get("can_reach_alpha"):
             tested = _fact(f"With {across.get('n')} {across.get('unit') or sample}s, a test across them cannot "
                            "reach p below 0.05: this describes.")
@@ -2009,11 +2010,10 @@ def _zone_shared(tool_id, view_id, body, w):
     names = _and([name(k) for k in body.get("kinds") or []])
     read = bool(across.get("can_reach_alpha"))
     held = shared.get("fixed")
-    passes = read and (whole.get("p_adjusted") or 1) < headlines.ALPHA and (whole.get("log2") or 0) > 0
+    passes = read and (whole.get("log2") or 0) > 0
 
     def said(r):
-        p = f" (adjusted p {headlines.p_text(r['p_adjusted'])})" if read and r.get("p_adjusted") is not None else ""
-        return f"{headlines.times(r['log2'])} what chance gives{p}"
+        return f"{headlines.times(r['log2'])} what chance gives"
 
     facts, caveats = [], []
     if view_id == "against":
@@ -2034,13 +2034,13 @@ def _zone_shared(tool_id, view_id, body, w):
             facts.append(_fact(f"All of them together: {headlines.times(first['log2'])} chance at the smallest radius, "
                                f"{headlines.times(last['log2'])} at the largest."))
             if read:
-                n = sum(1 for r in rows if (r.get("p_adjusted") or 1) < headlines.ALPHA and r["log2"] > 0)
-                facts.append(_fact(f"It passes the test at {n} of {len(rows)} radii.", tip=across.get("test")))
+                n = sum(1 for r in rows if r["log2"] > 0)
+                facts.append(_fact(f"It is above chance at {n} of {len(rows)} radii."))
         caveats.append(_fact("Every line nears chance as the radius grows: a wide neighborhood holds nearly every "
                              "type."))
     else:
         if whole.get("log2") is not None:
-            facts.append(_fact(f"All together: {said(whole)}.", tip=across.get("test")))
+            facts.append(_fact(f"All together: {said(whole)}."))
         pairs = [r for r in shared["pairs"] if r.get("log2") is not None]
         if len(pairs) > 1:
             top = max(pairs, key=lambda r: r["log2"])
@@ -2048,6 +2048,8 @@ def _zone_shared(tool_id, view_id, body, w):
         if across and not read:
             caveats.append(_fact(f"With {across['n']} {across['unit']}s the test cannot reach p below 0.05: this "
                                  "describes."))
+        elif read:
+            caveats.append(_fact(headlines.INSIDE_SAID))
     caveats.append(_fact(f"{_and([_cap(name(f)) for f in held])} held in place when chance was worked out." if held else
                          "Types kept out of one structure, such as tumor nests, meet more for that alone; Held in "
                          "place leaves that out."))
@@ -2213,8 +2215,7 @@ def _patch_facts(tool_id, view_id, body, opts, entry, w):
     held = found["fixed"]
 
     def above(r):
-        p = f" (adjusted p {headlines.p_text(r['p_adjusted'])})" if read and r.get("p_adjusted") is not None else ""
-        return f"{headlines._points(r['beyond'])} points above chance{p}"  # noqa: SLF001
+        return f"{headlines._points(r['beyond'])} points above chance"  # noqa: SLF001
 
     facts, caveats, could = [], [], None
     rows = [r for r in _table_rows(body) if r.get("type") is not None]
@@ -2227,7 +2228,7 @@ def _patch_facts(tool_id, view_id, body, opts, entry, w):
                                f"the largest {headlines.count(r['largest'], w['unit'])}.", image=image, group=r["type"]))
         if image and not mine:
             facts.append(_fact(f"No patch in {image} at these settings.", image=image))
-        caveats.append(_fact("One image, read by eye. Samples says whether a type gathers more than by chance."))
+        caveats.append(_fact("One image, read by eye. Samples shows each image against chance."))
     elif view_id == "against" and pick:
         facts.append(_fact(f"{_int(pick['above'])} of {_int(pick['scored'])} {w['sample']}s are above the line.",
                            tip="More of the type's cells are in a patch than chance gives."))
@@ -2264,9 +2265,8 @@ def _patch_facts(tool_id, view_id, body, opts, entry, w):
     elif view_id == "settings" and pick:
         rows = [r for r in found["settings"].get(pick["key"]) or [] if r[2] is not None]
         if rows and read:
-            n = sum(1 for r in rows if r[2] > 0 and r[3] is not None and r[3] < headlines.ALPHA)
-            facts.append(_fact(f"{_cap(name(pick['key']))} is above chance at {n} of {len(rows)} settings.",
-                               tip=across.get("test")))
+            n = sum(1 for r in rows if r[2] > 0)
+            facts.append(_fact(f"{_cap(name(pick['key']))} is above chance at {n} of {len(rows)} settings."))
         low = [r for r in rows if r[2] <= 0]
         if low:
             facts.append(_fact(f"From {min(r[1] for r in low):g}% purity the median {w['sample']} can be at chance: few "
@@ -2274,7 +2274,7 @@ def _patch_facts(tool_id, view_id, body, opts, entry, w):
         caveats.append(_fact("Choose the purity and radius before looking at the result, and quote both."))
     elif scored:
         for r in scored[:2]:
-            facts.append(_fact(f"{_cap(name(r['key']))}: {above(r)}.", tip=across.get("test")))
+            facts.append(_fact(f"{_cap(name(r['key']))}: {above(r)}."))
         if across and not read:
             caveats.append(_fact(f"With {across['n']} {across['unit']}s the test cannot reach p below 0.05: this "
                                  "describes."))
@@ -2283,7 +2283,9 @@ def _patch_facts(tool_id, view_id, body, opts, entry, w):
                              else "Types kept out of one structure, such as tumor nests, form patches for that alone; "
                                   "Held in place leaves that out."))
         lead = pick if view_id != "samples" else (scored[0] if scored else None)
-        if lead and read and (lead.get("p_adjusted") or 1) < headlines.ALPHA and lead["beyond"] > 0:
+        if read:
+            caveats.append(_fact(headlines.INSIDE_SAID))
+        if lead and read and lead["beyond"] > 0:
             could = _could(f"{_cap(name(lead['key']))} may form structures of its own; the markers and the "
                            "image say what they are.", group=lead["key"])
     return facts, caveats, could
@@ -2350,14 +2352,14 @@ def _hot_shared(tool_id, view_id, body, shown, w):
         return f"{name(r['a'])} with {name(r['b'])}" if r["b"] else r["a"]
 
     top = max(pairs, key=lambda r: r["log2"])
-    p = f", adjusted p {headlines.p_text(top['p_adjusted'])}" if top.get("p_adjusted") is not None else ""
-    facts = [_fact(f"{_cap(said(top))}: hotspots meet {headlines.times(top['log2'])} as often as by chance{p}.",
+    facts = [_fact(f"{_cap(said(top))}: hotspots meet {headlines.times(top['log2'])} as often as chance gives.",
                    tip=f"{100 * (top.get('overlap') or 0):.2g}% of {w['units']} are hot for both, "
                        f"{100 * (top.get('expected') or 0):.2g}% by chance.")]
     if across.get("can_reach_alpha"):
-        passing = sum(1 for r in pairs if (r.get("p_adjusted") or 1) < headlines.ALPHA and r["log2"] > 0)
-        facts.append(_fact(f"{passing} of {len(pairs)} pass across {across['n']} {across['unit']}s, each counted once.",
-                           tip=across.get("test")))
+        passing = sum(1 for r in pairs if r["log2"] > 0)
+        facts.append(_fact(f"{passing} of {len(pairs)} meet more often than chance gives, the median across "
+                           f"{across['n']} {across['unit']}s."))
+        facts.append(_fact(headlines.INSIDE_SAID))
     elif across:
         facts.append(_fact(f"With {across['n']} {across['unit']}s the test cannot reach p below 0.05: this describes."))
     held = shared.get("fixed")

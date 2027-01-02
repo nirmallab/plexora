@@ -160,11 +160,11 @@ def test_a_sentence_never_leaves_out_what_could_not_be_tested():
     row = {"key": "CD8 T cell::Macrophage", "a": "CD8 T cell", "b": "Macrophage", "images": 12, "read_in": 12, "above": 11,
            "tested": 0.82, "share": 0.071, "expected": 0.011, "beyond": 0.06, "p_adjusted": 0.01, "n": 12}
     assert tissueshare.said(row, held, "interaction") == (
-        "CD8 T cell and Macrophage meet in 6% of the tissue, beyond chance in the median image; 82% could be tested.")
+        "CD8 T cell and Macrophage meet in 6% of the tissue, above chance in the median image; 82% could be tested.")
     assert tissueshare.said({**row, "certain": 0.05}, held, "interaction") == (
-        "CD8 T cell and Macrophage meet in 6% of the tissue, beyond chance in the median image (5% at 5% FDR); 82% could be "
+        "CD8 T cell and Macrophage meet in 6% of the tissue, above chance in the median image (5% at 5% FDR); 82% could be "
         "tested.")
-    assert "no more of the tissue than by chance" in tissueshare.said({**row, "beyond": 0.0}, held, "interaction")
+    assert "no more of the tissue than chance gives" in tissueshare.said({**row, "beyond": 0.0}, held, "interaction")
     assert "no square held enough" in tissueshare.said({**row, "beyond": None}, held, "interaction")
     assert tissueshare.said({**row, "key": "T cell::outer edge", "b": "outer edge", "beyond": 0.3}, {"of": "edge"}, "boundary",
                             focus="Tumor").startswith("T cell just outside Tumor gather along 30% of the edge")

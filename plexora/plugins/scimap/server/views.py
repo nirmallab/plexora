@@ -1448,14 +1448,29 @@ def _significant_note(c: Ctx) -> str:
     return out
 
 
+def _cut_offered(c: Ctx) -> bool:
+    """Whether Significant only is offered: the step tested across images, and not against chance inside each image,
+    where that p picks out nothing (`headlines.seen_against`)."""
+    return bool(c.significance) and not _significant_off(c) == _no_cut()
+
+
+def _no_cut() -> str:
+    from plexora.plugins.scimap.server.headlines import NO_CUT
+
+    return NO_CUT
+
+
 def _significant_off(c: Ctx) -> str | None:
     """Why Significant only cannot be turned on: no cut the slider offers is reachable with this many
     replicates (3 images: the smallest p is 0.25). None while some cut is."""
+    from plexora.plugins.scimap.server.headlines import INSIDE_STEPS, NO_CUT, plural
+
     sig = c.significance or {}
+    if sig and c.tool in INSIDE_STEPS:
+        return NO_CUT    # set against chance inside each image: that p picks out nothing (`headlines.seen_against`)
     floor = sig.get("min_p")
     if floor is None or floor <= P_MAX:
         return None
-    from plexora.plugins.scimap.server.headlines import plural
 
     n, unit = int(sig.get("n") or 0), str(sig.get("unit") or "image")
     return f"With {n} {plural(n, unit)} the smallest possible p is {floor:.3g}: no pair can pass a cut."
@@ -3453,7 +3468,7 @@ def _zone_tissue(c, o):
 
 
 CATALOGUE["proximity"] = (
-    View("samples", "Samples", "The zone against chance in each patient or image, with the test across them", "forest",
+    View("samples", "Samples", "The zone against chance in each patient or image", "forest",
          "spatialProximityScore",
          lambda c, o: dict(kind="samples", label=c.label, significance=c.significance["key"], pVal=P_CUT,
                            top=pair_count(o, HOT_PAIRS)),
@@ -3595,7 +3610,7 @@ CATALOGUE["hotspots"] = (
          controls=("pair_count",) + SIGNIFICANCE + ("order",), quick=("significant",), axes=PAIR,
          defaults={**SIGNIFICANCE_DEFAULTS, "pair_count": HOT_ROWS, "order": "cluster"}, when=_hot_plots("overlap"),
          kind="squares"),
-    View("samples", "Samples", "Each pair in each patient or image, with the test across them", "dots", "spatialHotspots",
+    View("samples", "Samples", "Each pair in each patient or image, against chance", "dots", "spatialHotspots",
          lambda c, o: dict(kind="samples", label=c.label, significance=c.significance["key"], pVal=P_CUT,
                            top=pair_count(o, HOT_PAIRS)), _hot_samples_title,
          controls=("pair_count",), quick=("pair_count",), defaults={"pair_count": HOT_PAIRS},
@@ -4968,7 +4983,7 @@ def catalogue(tool_id, c: Ctx) -> dict:
                  # Top per group and Show all only where there are too many to show (D4).
                  if (c.many_features or v.fn not in ("heatmap", "dotplot") or k not in ("top", "all"))
                  # Significant only where the step tested its pairs across images.
-                 and (k not in SIGNIFICANCE or c.significance)
+                 and (k not in SIGNIFICANCE or _cut_offered(c))
                  # Per only where a sample column can pool the images.
                  and (k != "sample" or sample_columns(c))
                  # Group images by only where there is something to group them by.
@@ -4983,7 +4998,7 @@ def catalogue(tool_id, c: Ctx) -> dict:
         if v.kind == "embedding" and v.fn in SCATTER_FNS:
             names.append("cmap")  # every page-drawn scatter: its colour map, for a number colour
         given = defaults(v, c)
-        if not c.significance:
+        if not _cut_offered(c):
             given = {k: value for k, value in given.items() if k not in SIGNIFICANCE}
         if tool_id == "svg" and not c.group:
             names = [k for k in names if k != "gene_color"]  # no cell types to set the gene beside

@@ -147,12 +147,18 @@ def _forest(data, layout, said) -> None:
     beside = [(i, said["tests"].get(n)) for i, n in enumerate(rows)]
     if any(p is not None for _, p in beside):
         comparefigs._p_column(layout, beside)  # noqa: SLF001
-        if held:
+        if _corrected(said):
             # "adjusted for age" in the title and "p adj" beside it are two things under one word.
             for note in layout["annotations"]:
                 if note.get("text") == P_ADJ:
                     note["text"] = "<i>p</i>, corrected"
             layout["margin"] = {**layout["margin"], "r": max(layout["margin"].get("r") or 0, 84)}
+
+
+def _corrected(said) -> bool:
+    """Whether a forest's p is called corrected, not adjusted: an Association drawn as its adjusted effect, and a
+    Cox fit with samples held alike in some columns."""
+    return bool(said.get("effects")) if said["kind"] == "separation" else bool(said.get("adjusted"))
 
 
 #: The heading `comparefigs._p_column` gives its column.
@@ -345,8 +351,9 @@ def download(figure, spec) -> bool:
                 p = said["tests"].get(rows.get(round(float(at), 3)))
                 artist.set_math_fontfamily(comparefigs.MATH)
                 label = comparefigs.p_label(p, file=True) if p is not None else ""
-                if held:
+                if _corrected(said):
                     label = label.replace(r"\mathrm{adj}", r"\mathrm{corrected}")
+                if held:
                     artist.set_x(edge)
                 artist.set_text("  " + label if p is not None else "")
             for artist in axis.collections:

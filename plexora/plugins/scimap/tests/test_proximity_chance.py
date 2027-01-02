@@ -160,7 +160,9 @@ def test_places_they_share_are_found_across_patients(ran, tissue):
     assert whole["key"] == " + ".join(MEET) and whole["log2"] > 0.2 and whole["p_adjusted"] < 0.01
     assert whole["images"] == len(IMAGES) and len(shared["pairs"]) == 3 and len(shared["radii"]) == 4
     said = headlines.text(body["headline"])
-    assert "share the same spots more than by chance" in said and "12 patients" in said and "what chance gives" in said
+    # What was seen, against what, and no p: a zone set against chance inside an image is a lead, not a finding.
+    assert said.startswith("The zone where") and "12 patients" in said and "what chance gives" in said and " p " not in said
+    assert body["contract"]["chance_model"] == headlines.REACH and "p_adjusted" not in body["contract"]
     assert "::" not in json.dumps([body["headline"], body["notes"], body["table"]], default=str)
     keys = [c["key"] for c in body["table"]["columns"]]
     row = dict(zip(keys, body["table"]["rows"][0]))
@@ -185,7 +187,9 @@ def test_types_that_do_not_seek_each_other_are_not_said_to_meet(world, tissue):
     # How often random labels pass is measured in SCIMAP Pro's own tests; here, that they are read as what they are.
     assert abs(whole["log2"]) < 0.1
     found = whole["p_adjusted"] < 0.05 and whole["log2"] > 0
-    assert body["headline"]["strong"].startswith("No sign that") != found
+    # Whatever the test across them gave (`found`), the line is what was seen and gives no p.
+    assert found in (True, False) and body["headline"]["strong"].startswith("The zone where")
+    assert " p " not in headlines.text(body["headline"])
 
 
 @needs

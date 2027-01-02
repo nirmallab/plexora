@@ -145,7 +145,10 @@ class _Step:
         #: A test between samples: what a sentence about groups of them needs.
         self.between = agentsteps.between(self.body)
         pairs = self.body.get("pairs")
-        across = isinstance(pairs, list) and any(isinstance(p, dict) and p.get("p_adjusted") is not None for p in pairs)
+        contract = self.body.get("contract") if isinstance(self.body.get("contract"), dict) else {}
+        # A zone, patches or hotspots set against chance inside each image carry no pairs (`headlines.seen_against`).
+        across = (isinstance(pairs, list) and any(isinstance(p, dict) and p.get("p_adjusted") is not None for p in pairs)) \
+            or bool(contract.get("chance_seen") and (contract.get("across_images") or {}).get("tested"))
         #: Any test at all. Over how many samples it ran is a fact for whoever weighs it, not a reason to doubt here.
         self.tested = self.between or across
         #: A script's numbers describe, unless a test of it was written down before it ran.
@@ -530,9 +533,8 @@ def check(notebook_id, text, facts=None) -> dict:
                             for s in tests):
             # A pair's p against chance inside images, told as evidence: nearly any pair of real tissue passes it.
             inside = [s.number for s in tests if s.chance_pairs]
-            doubt("pair_p", f"Step {_and(inside)} sets its pairs against chance inside each image. Nearly any pair of real "
-                            "tissue passes that, so its p is no evidence for a pair; a comparison between groups of "
-                            "patients is.", steps=inside)
+            doubt("pair_p", f"Step {_and(inside)} is set against chance inside each image. Nearly any real tissue passes "
+                            "that, so its p is no evidence; a comparison between groups of patients is.", steps=inside)
         elif said_p and not any(_near(v, d, s.numbers(), False) for v, d, _ in said_p for s in tests):
             # A p a script printed, told beside a tested step: the test behind the sentence did not give it.
             doubt("statistic", f"p {said_p[0][2]} is not a p of the test in step {_and([s.number for s in tests])}.",

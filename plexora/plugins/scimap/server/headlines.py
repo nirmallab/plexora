@@ -60,14 +60,59 @@ SHUFFLE_SAID = ("Against shuffled labels: cell types in clumps, or sharing a com
 EXPERIMENTAL_SAID = "Against an experimental chance model: a lead to test between groups of patients, not a finding."
 
 
+#: Said with any other result set against chance inside each image and tested across them: on real tissue no chance
+#: model inside an image gives a sound test across patients (2027-01-01), so it leans and settles nothing.
+INSIDE_SAID = "Set against chance inside each image: a lead to test between groups of patients, not a finding."
+#: The chance models of the other steps that set a result against chance inside each image (SCIMAP Pro's `null` of
+#: `sp.spatialProximityScore`, `sp.spatialAggregate`, `sp.spatialHotspots`' overlap, the share of the tissue and of an
+#: edge). Each is read across images against 0, as shuffled labels are, and none keeps what a compartment does.
+REACH, LAYOUT, SLID, PLACED, SQUARES, EDGE_DRAW = ("independentReach", "randomLayout", "slidMaps", "placedHotspots",
+                                                   "shuffledInSquares", "drawnAlongEdge")
+
+
+#: The steps whose result is set against chance inside each image, and the model of each: what their plots, tables and
+#: switches name the p by. A step's own result says it too, in its contract (`seen_against`, `chance_model`).
+INSIDE_STEPS = {"interaction": LABEL_SHUFFLE, "distance": LABEL_SHUFFLE, "proximity": REACH, "aggregates": LAYOUT,
+                "hotspots": SLID}
+#: Why no plot of such a step grays or drops what fails a cut on that p.
+NO_CUT = "Every one is drawn: a p against chance inside images is not evidence."
+
+
 def chance_said(model) -> str:
-    """What is said with a pair that passed against chance inside images, under the model it was measured against."""
-    return SHUFFLE_SAID if str(model or LABEL_SHUFFLE) == LABEL_SHUFFLE else EXPERIMENTAL_SAID
+    """What is said with a result that passed against chance inside images, under the model it was measured against."""
+    model = str(model or LABEL_SHUFFLE)
+    return SHUFFLE_SAID if model == LABEL_SHUFFLE else EXPERIMENTAL_SAID if model == "independentPatterns" else INSIDE_SAID
 
 
-#: A chance model in the words the Research page's evidence says it with.
+#: A chance model in the words the Research page's evidence says it with, and short, as a table names its p.
 CHANCE_WORDS = {LABEL_SHUFFLE: "Against shuffled labels",
-                "independentPatterns": "Against each cell type's own pattern, shifted across the tissue, experimental"}
+                "independentPatterns": "Against each cell type's own pattern, shifted across the tissue, experimental",
+                REACH: "Against each type's own reach",
+                LAYOUT: "Against a random layout of the cell types",
+                SLID: "Against each type's map slid over the others",
+                PLACED: "Against hotspots placed independently",
+                SQUARES: "Against labels shuffled inside each square",
+                EDGE_DRAW: "Against that side's cells drawn at random"}
+CHANCE_SHORT = {LABEL_SHUFFLE: "shuffled labels", "independentPatterns": "shifted patterns", REACH: "independent reach",
+                LAYOUT: "a random layout", SLID: "slid maps", PLACED: "placed hotspots", SQUARES: "labels shuffled in squares",
+                EDGE_DRAW: "a random draw"}
+
+
+def chance_p(model, adjusted=False) -> str:
+    """A table's name for the p of a result set against chance inside each image: "p vs shuffled labels". The table
+    keeps that p; no line, note or card gives it as evidence (`seen_against`)."""
+    return f"p vs {CHANCE_SHORT.get(str(model or ''), 'chance')}" + (", corrected" if adjusted else "")
+
+
+def seen_against(contract, model, feature, seen, *, above=0, line=None) -> dict:
+    """Marks a step's `contract` as set against chance inside each image under `model`, and read across the images:
+    what was seen (`feature`, `seen`: "the zone", "1.4x what chance gives") is what every surface says of it, with no
+    p (the how-tested line, the Research card, the assistant's digest and the answer check all read these keys).
+    `above`: how many of its results stand above chance, so that one leads where any does. `line`: what was seen as
+    one sentence, where the step's own line opens on something else (Hotspots opens on the hot cells)."""
+    contract.update(chance_model=model, chance_seen={"feature": feature, "seen": seen, "line": line},
+                    chance_above=int(above))
+    return contract
 
 
 def chance_words(model) -> str:
@@ -1160,6 +1205,9 @@ def survival(rows, params, *, column=None, what="composition", pairs=None, hand=
     if events is not None and int(events) < 20:
         rest += f" With {int(events)} {plural(int(events), 'event')} this is a lead, not a finding."
         contract["few_events"] = True
+    if adjust:
+        # "adjusted for stage" and "adjusted p" in one line are two things under one word (as Association).
+        rest = rest.replace("an adjusted p below", "a corrected p below")
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract,
             "notes": _adjusted_notes(params, adjust, one, many)}
 
@@ -1243,24 +1291,21 @@ def _zone_test(shared, names, sample_word) -> tuple:
     spots more than their numbers give. `strong` None when there is no test to read."""
     whole, across = shared["whole"], shared.get("across")
     contract = {"times": 2 ** whole["log2"] if whole.get("log2") is not None else None, "images_above": whole["above"],
-                "images_scored": whole["images"], "p_adjusted": whole.get("p_adjusted"), "across_images": across,
+                "images_scored": whole["images"], "across_images": across,
                 "fixed": shared.get("fixed") or [],
                 "p_read": bool(across and across.get("can_reach_alpha") and whole.get("p_adjusted") is not None)}
     if whole.get("log2") is None:
         return None, f" No {sample_word} holds enough of each to compare the zone with chance.", contract
     often = f"{times(whole['log2'])} what chance gives"
+    where = f", the median of {count(whole['images'], sample_word)}" if whole["images"] > 1 else ""
     if not contract["p_read"]:
-        where = f", the median of {count(whole['images'], sample_word)}" if whole["images"] > 1 else ""
         return None, f" The zone is {often}{where}.", contract
-    over = f"across {whole['n']} {plural(whole['n'], across['unit'])}"
-    p = f"adjusted p {p_text(whole['p_adjusted'])}"
-    if whole["p_adjusted"] < ALPHA and whole["log2"] > 0:
-        return f"{names} share the same spots more than by chance", f": the zone is {often} {over} ({p}).", contract
-    if whole["p_adjusted"] < ALPHA:
-        # Cells of one type sit in clumps, and that alone can take the zone a little below chance.
-        return (f"No sign that {names} share the same spots more than by chance",
-                f": the zone is {often} {over} ({p}). Below chance does not show that they avoid each other.", contract)
-    return f"No sign that {names} share the same spots more than by chance", f" {over} ({p}).", contract
+    # Read across the images, and told as what was seen: a zone set against chance inside an image passes a test across
+    # them for types that only share a compartment (`seen_against`). The table keeps the p.
+    seen_against(contract, REACH, "The zone", often, above=int(whole["log2"] > 0))
+    agree = f"; larger than chance gives in {whole['above']} of {count(whole['images'], sample_word)}" if whole["images"] > 1 else ""
+    over = f", the median across {whole['n']} {plural(whole['n'], across['unit'])}"
+    return f"The zone where {names} meet is {often}", f"{over}{agree}.", contract
 
 
 def proximity(rows, kinds, *, reach="", sample_word="image", column=None, shared=None) -> dict:
@@ -1292,7 +1337,7 @@ def proximity(rows, kinds, *, reach="", sample_word="image", column=None, shared
         if tested:
             size = (f" It is a median {_share(_median(vol))} of cells ({_share(min(vol))} to {_share(max(vol))} by "
                     f"{sample_word}){reach}.")
-            strong, rest = _capital(tested), said + size
+            strong, rest = tested, said + size
         else:
             rest += said
         notes += _zone_notes(shared, column, sample_word, contract["p_read"])
@@ -1315,6 +1360,8 @@ def _zone_notes(shared, column, sample_word, read) -> list:
     elif not read and shared["whole"].get("log2") is not None:
         out.append(f"With {across['n']} {plural(across['n'], across['unit'])} the test cannot reach p < {ALPHA:g}: "
                    "this describes them.")
+    elif read:
+        out.append(INSIDE_SAID)
     return [{"text": text, "kind": "caveat"} for text in out]
 
 
@@ -1613,24 +1660,24 @@ def _patches(found, contract, within, sample_word, column) -> dict:
     if not scored:
         return {"headline": {"strong": f"No {sample_word} holds enough cells of a type to compare its patches with "
                                        "chance", "rest": "."}, "contract": contract, "notes": notes}
-    lead = (passing or scored)[0]
-    of = f"{_points(lead['beyond'])} points more of its cells are in a patch than by chance"
-    if passing:
-        over = f"across {lead['n']} {plural(lead['n'], across['unit'])} (adjusted p {p_text(lead['p_adjusted'])})"
-        if len(passing) == 1:
-            strong, rest = f"{_capital(name(lead))} gathers in patches more than by chance", f": a median {of} {over}."
+    # Told as what was seen, the type furthest above chance first: patches set against chance inside an image pass a
+    # test across them for a type that is only kept out of a structure (`seen_against`). The table keeps the p.
+    lead = max(scored, key=lambda r: r["beyond"])
+    above = [r for r in scored if r["beyond"] > 0]
+    of = f"{_points(lead['beyond'])} points more of its cells are in a patch than chance gives"
+    strong = f"{_capital(name(lead))} is furthest above chance"
+    rest = f": {of}" + (f", the median across {lead['n']} {plural(lead['n'], across['unit'])}." if read and lead.get("n")
+                        else f", the median of {count(lead['scored'], sample_word)}." if lead["scored"] > 1 else ".")
+    if lead["beyond"] <= 0:
+        strong, rest = "No cell type is in patches more than chance gives", "."
+    elif read and len(scored) > 1:
+        rest += f" {len(above)} of {count(len(scored), 'cell type')} {plural(len(above), 'is', 'are')} above chance."
+    if read:
+        if above:
+            seen_against(contract, LAYOUT, name(lead), f"{_points(lead['beyond'])} points above chance", above=len(above))
         else:
-            strong = (_capital(_and([name(r) for r in passing])) if len(passing) < 4 else
-                      f"{len(passing)} of {len(scored)} cell types") + " gather in patches more than by chance"
-            rest = f": {name(lead)} the most, a median {of} {over}."
-    elif read:
-        strong = "No sign that a cell type gathers in patches more than by chance"
-        rest = f" across {across['n']} {plural(across['n'], across['unit'])} (adjusted p < {ALPHA:g})."
-    else:
-        strong = f"{_capital(name(lead))} is furthest above chance"
-        rest = f": {of}" + (f", the median of {count(lead['scored'], sample_word)}." if lead["scored"] > 1 else ".")
-        if lead["beyond"] <= 0:
-            strong, rest = "No cell type is in patches more than by chance", "."
+            seen_against(contract, LAYOUT, "Cell types", "none above chance")
+        notes.append({"text": INSIDE_SAID, "kind": "caveat"})
     return {"headline": {"strong": strong, "rest": rest}, "contract": contract, "notes": notes}
 
 
@@ -1664,10 +1711,7 @@ def hotspot_rank(rows) -> list:
 
 def _meet_words(row, across) -> str:
     """How often hotspots meet against chance, and what the test across the replicates says of it."""
-    often = f"{times(row['log2'])} as often as by chance"
-    if across is None or row.get("p_adjusted") is None:
-        return often
-    return f"{often} (adjusted p {p_text(row['p_adjusted'])})"
+    return f"{times(row['log2'])} as often as chance gives"
 
 
 def _shared_said(shared, named, sample_word) -> tuple:
@@ -1676,12 +1720,13 @@ def _shared_said(shared, named, sample_word) -> tuple:
     across, whole, pairs = shared.get("across"), shared.get("whole"), shared.get("pairs") or []
     tested = across is not None and across.get("can_reach_alpha")
     over = (f" across {across['n']} {plural(across['n'], across['unit'])}" if across else "")
-    more = [r for r in pairs if r.get("log2") is not None and r["log2"] > 0
-            and (not tested or (r.get("p_adjusted") is not None and r["p_adjusted"] < ALPHA))]
+    more = [r for r in pairs if r.get("log2") is not None and r["log2"] > 0]
     more.sort(key=lambda r: -r["log2"])
     readable = [r for r in more if not {str(r["a"]).lower(), str(r["b"]).lower()} & NOT_A_TYPE] or more
     contract = {"across_images": across, "pairs": len(pairs), "pairs_more": len(more) if tested else None,
                 "p_read": bool(tested)}
+    model = PLACED if shared.get("marker") else SLID
+    median = f", the median{over}" if across else ""
     strong, rest = None, ""
     least, members = shared.get("least"), shared.get("members") or []
     if members:
@@ -1689,8 +1734,7 @@ def _shared_said(shared, named, sample_word) -> tuple:
         names = _and([named(m) for m in members])
         what = names if least == len(members) else f"at least {least} of {names}"
         contract.update(together=shared["name"], together_images=held["images_with"],
-                        together_share=held["share"], together_log2=(whole or {}).get("log2"),
-                        together_p=(whole or {}).get("p_adjusted"))
+                        together_share=held["share"], together_log2=(whole or {}).get("log2"))
         n = held["images"]
         if held["images_with"]:
             where = (f" in {held['images_with']} of {count(n, sample_word)}" if n > 1 else "")
@@ -1699,24 +1743,23 @@ def _shared_said(shared, named, sample_word) -> tuple:
         else:
             strong = f"No place where {what} are concentrated together"
             rest = "."
-        if whole and whole.get("log2") is not None:
-            passes = tested and whole.get("p_adjusted") is not None and whole["p_adjusted"] < ALPHA
-            if passes and whole["log2"] > 0:
-                rest += f" Their hotspots meet {_meet_words(whole, across)}{over}."
-            elif tested and whole.get("p_adjusted") is not None:
-                rest += (f" No sign that their hotspots meet more often than by chance{over} "
-                         f"(adjusted p {p_text(whole['p_adjusted'])}).")
-        if len(members) > 2 and tested:
+        if tested and whole and whole.get("log2") is not None:
+            rest += f" Their hotspots meet {_meet_words(whole, across)}{median}."
+            seen_against(contract, model, "Their hotspots", _meet_words(whole, across), above=int(whole["log2"] > 0),
+                         line=f"Hotspots of {names} meet {_meet_words(whole, across)}")
+        if len(members) > 2 and tested and readable[:2]:
             two = readable[:2]
             rest += (" Of the pairs, " + _and([f"{named(r['a'])} with {named(r['b'])}" for r in two])
-                     + f" {plural(len(two), 'does', 'do')}: "
-                     + _and([_meet_words(r, across) for r in two]) + "." if two and not (
-                         whole and whole.get("p_adjusted") is not None and whole["p_adjusted"] < ALPHA
-                         and whole["log2"] > 0) else "")
+                     + f" {plural(len(two), 'meets', 'meet')} most: " + _and([times(r["log2"]) for r in two]) + ".")
     elif tested and pairs:
-        rest = (f" Hotspots meet more often than by chance in {len(more)} of {count(len(pairs), 'pair')}{over}"
+        rest = (f" Hotspots meet more often than chance gives in {len(more)} of {count(len(pairs), 'pair')}{median}"
                 + (f", most {named(readable[0]['a'])} with {named(readable[0]['b'])} ({times(readable[0]['log2'])})"
                    if readable else "") + ".")
+        lead = readable[0] if readable else None
+        seen_against(contract, model, f"{named(lead['a'])} with {named(lead['b'])}" if lead else "Hotspots",
+                     _meet_words(lead, across) if lead else "no more often than chance gives", above=len(more),
+                     line=(f"Hotspots of {named(lead['a'])} and {named(lead['b'])} meet {_meet_words(lead, across)}"
+                           if lead else "No two cell types' hotspots meet more often than chance gives"))
     notes = []
     if members:
         notes.append("Together: a cell counts when it is hot for " + (
@@ -1734,6 +1777,8 @@ def _shared_said(shared, named, sample_word) -> tuple:
             notes.append(f"With {across['n']} {plural(across['n'], across['unit'])} the test cannot reach "
                          f"p < {ALPHA:g}" + (f" (smallest possible p {floor:.3g})" if floor is not None else "")
                          + ": this describes them.")
+        elif tested:
+            notes.append(INSIDE_SAID)
         if not shared.get("marker"):
             notes.append(f"{_and([named(f) for f in shared['fixed']])} kept in place when chance was measured."
                          if shared.get("fixed") else
@@ -2639,11 +2684,8 @@ def interaction(pairs, *, n_images, symmetric, hand=False, across=None, kinds=No
         rest += " " + chance_said(model)
         notes.append(across_said)
     elif lead is not None and contract["p_read"]:
-        # Tested, and nothing holds: that is the finding, the strongest pair only what was seen.
-        n = int(across.get("n") or 0)
-        seen = f"{strong}{rest}"
-        strong = f"No pair differs from chance across {n} {plural(n, str(across.get('unit') or 'image'))}"
-        rest = f" at an adjusted p below {ALPHA:g}. The strongest seen: {seen}"
+        # No pair passes the test across them: still what was seen, and still no finding either way under this model.
+        rest += " " + chance_said(model)
         notes.append(across_said)
     elif across_said:
         notes.append(across_said)
@@ -2716,10 +2758,6 @@ def _across_line(readable, across, n_images=0, column=None, named=True, model=LA
         return (f" Across {units} the test cannot reach p < {ALPHA:g}"
                 + (f" (smallest possible p {floor:.3g})" if floor is not None else "")
                 + ": this describes the images, and does not show the pairs are like chance.")
-    hits = _across_hits(readable, across)
-    if not hits:
-        return (f" Across {units}, no pair differs from chance at an adjusted p below {ALPHA:g}; "
-                "that does not show they are like chance.")
     # What was seen, counted without the p: inside images that p is below 0.05 for nearly every pair of real tissue,
     # related or not, so "k pairs differ from chance at an adjusted p below 0.05" read as k findings.
     return " " + pairs_seen(readable, units, model, near=not named)
@@ -2874,10 +2912,7 @@ def distance(pairs, *, unit, null, hand=False, kinds=None, floor=None, column=No
         if shuffled:
             rest += " " + chance_said(model)
         elif (across or {}).get("n_tested") and across.get("can_reach_alpha"):
-            # Tested, and nothing holds: that leads, as in Cell-cell interaction.
-            n = int(across.get("n") or 0)
-            rest = f" at an adjusted p below {ALPHA:g}. The closest seen: {strong}{rest}"
-            strong = f"No pair differs from chance across {n} {plural(n, str(across.get('unit') or 'image'))}"
+            rest += " " + chance_said(model)    # no pair passes: still what was seen, as in Cell-cell interaction
         extreme = max(measured, key=lambda p: abs(p["log_ratio"]))
         return out(strong, rest, ([under] if few or not large(extreme) else [])
                    + ([across_said] if across_said and (shuffled or not hits) else []) + [DISTANCE_NULL])

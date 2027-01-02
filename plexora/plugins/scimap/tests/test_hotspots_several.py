@@ -192,7 +192,7 @@ def test_the_planted_pair_is_found_and_the_third_is_not(ran, tissue):
         assert row["log2"] < 0.3 or row["p_adjusted"] > 0.05, row
     said = headlines.text(body["headline"])
     assert "T cells" in said or "T cell" in said
-    assert "with" in said and "as often as by chance" in said and "12 patients" in said, said
+    assert "with" in said and "as often as chance gives" in said and "12 patients" in said and " p " not in said, said
     assert "::" not in json.dumps([body["headline"], body["notes"], body["table"]], default=str)
     notes = " ".join(n["text"] for n in body["notes"])
     assert "Held in place" in notes and "one value per" in notes
@@ -240,25 +240,28 @@ def test_every_type_opens_on_one_and_reads_every_pair(world, tissue):
     eff = _run(tissue, _step(tissue, replicate="patient", label="hotall"))
     work = _work(tissue)
     body = results.summarize("hotspots", eff, tissue, work)
-    assert "of 10 pairs across 12 patients" in body["headline"]["rest"], body["headline"]
+    assert "of 10 pairs, the median across 12 patients" in body["headline"]["rest"], body["headline"]
+    assert body["contract"]["chance_model"] == headlines.SLID and "adjusted p" not in body["headline"]["rest"]
     c = views.context("hotspots", eff, work)
     assert [v.id for v in views.offered("hotspots", c)] == ["tissue", "overlap", "samples", "byimage", "table"]
     assert "where" not in views.controls(c)["feature"]["choices"]
     drawn = figures.draw("hotspots", eff, tissue, work, "overlap")
     shown = json.dumps({k: v for k, v in drawn.items() if k != "call"}, default=str)
-    assert "Vessel" in shown and "across patients" in shown and "::" not in shown
+    assert "Vessel" in shown and "::" not in shown and "adjusted p <" not in shown
     assert headlines.unit_line(results.hotspots_summary(tissue, "hotall", work, eff)["experimental_unit"], work)["text"].startswith("12 patients, each counted once")
 
 
 @needs
-def test_a_row_of_samples_keeps_its_patients_apart_and_says_its_p(ran, tissue):
+def test_a_row_of_samples_keeps_its_patients_apart_and_stands_no_p_beside_it(ran, tissue):
     eff, work = ran
     figure = figures.draw("hotspots", eff, tissue, work, "samples")["figure"]
     middle = next(t for t in figure["data"] if t.get("error_x"))
     dots = next(t for t in figure["data"] if not t.get("error_x"))
     assert middle["marker"]["size"] > dots["marker"]["size"] and len(set(dots["y"])) > len(middle["y"])
     assert "All 3 together" in figure["layout"]["yaxis"]["ticktext"][0]
-    assert any("sub>adj" in str(a.get("text")) for a in figure["layout"]["annotations"])
+    # Set against chance inside each image: no p stands beside the rows, and the hover names it for what it is.
+    assert not any("sub>adj" in str(a.get("text")) for a in figure["layout"].get("annotations") or ())
+    assert "adjusted p:" not in str(middle.get("hovertemplate"))
 
 
 @needs

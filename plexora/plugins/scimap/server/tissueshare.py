@@ -259,16 +259,17 @@ def said(row, held, tool_id, *, focus=None, column=None, sample="image", brief=F
         could = f"only {percent(row['tested'])} of it held enough of {both} to test"
     whole = brief and row["tested"] >= MOSTLY
     if row["beyond"] <= 0:
-        return f"{name} {does} no more of the {of} than by chance{many}{'' if whole else '; ' + could}."
+        return f"{name} {does} no more of the {of} than chance gives{many}{'' if whole else '; ' + could}."
     if brief:
-        return f"{name} {does} {percent(row['beyond'])} of the {of}, beyond chance{many}{'' if whole else '; ' + could}."
+        return f"{name} {does} {percent(row['beyond'])} of the {of}, above chance{many}{'' if whole else '; ' + could}."
     sure = "" if row.get("certain") is None else f" ({percent(row['certain'])} at 5% FDR)"
-    return f"{name} {does} {percent(row['beyond'])} of the {of}, beyond chance{many}{sure}; {could}."
+    return f"{name} {does} {percent(row['beyond'])} of the {of}, above chance{many}{sure}; {could}."
 
 
 def tested_said(row, held) -> str | None:
-    """Whether the share above chance holds across the images or patients."""
-    from plexora.plugins.scimap.server.headlines import p_text, plural
+    """What a share above chance is worth across the images or patients: set against chance inside each image, it is
+    a lead (`headlines.seen_against`), and its p stays in the table."""
+    from plexora.plugins.scimap.server.headlines import INSIDE_SAID, plural
 
     across = held.get("across") or {}
     if row["beyond"] is None or not across.get("n"):
@@ -276,9 +277,7 @@ def tested_said(row, held) -> str | None:
     units = f"{across['n']} {plural(across['n'], across['unit'])}"
     if not across.get("can_reach_alpha"):
         return f"With {units} the test cannot reach p below 0.05: this describes."
-    if row.get("p_adjusted") is None:
-        return None
-    return f"Tested across {units}: adjusted p {p_text(row['p_adjusted'])}."
+    return None if row.get("p_adjusted") is None else INSIDE_SAID
 
 
 def note(held, tool_id, lead=None, *, focus=None, column=None, sample="image") -> str | None:
@@ -332,7 +331,10 @@ def lead_table(held, tool_id, *, focus=None, column=None) -> dict:
                {"key": "images", "label": "Images tested", "num": True}]
     across = held.get("across")
     if across:
-        columns.append({"key": "padj", "label": "Adjusted p", "num": True})
+        from plexora.plugins.scimap.server import headlines
+
+        model = headlines.SQUARES if tool_id == "interaction" else headlines.EDGE_DRAW
+        columns.append({"key": "padj", "label": headlines.chance_p(model, adjusted=True), "num": True})
 
     def cell(v):
         return None if v is None else round(100 * v, 2)

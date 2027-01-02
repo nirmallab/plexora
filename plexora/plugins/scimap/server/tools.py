@@ -62,9 +62,9 @@ LIBRARY = frozenset({"advanced"})
 #: sentence and every diagram drawn.
 CARDS = {
     "proximity": {"diagram": "proximity", "group": "Spatial",
-                  "line": "Where several cell types meet, and whether more than by chance."},
+                  "line": "Where several cell types meet, set against chance."},
     "aggregates": {"diagram": "aggregates", "group": "Spatial",
-                   "line": "Patches one cell type fills, and whether more than by chance."},
+                   "line": "Patches one cell type fills, set against chance."},
     "hotspots": {"diagram": "hotspots", "group": "Spatial",
                  "line": "Where cell types or markers are concentrated, each and together."},
     "gradients": {"diagram": "gradients", "group": "Spatial",
@@ -707,8 +707,7 @@ TOOLS = {
     # Advanced: spatial steps used less often than the Spatial ones, each image on its own.
     "proximity": {
         "name": "Proximity score", "icon": "radii", "call": "sp.spatialProximityScore", "produces": "table",
-        "summary": "Where several cell types meet: how much of each image, and whether that is more than "
-                   "their numbers explain.",
+        "summary": "Where several cell types meet: how much of each image, set against chance.",
         "fields": [_f("source", "Cell labels", "column", None, role="labels"),
                    # A value list of the column chosen above (scimapCells.js `categories`).
                    # `need`: how many the step cannot run without; Run waits for them (scimapCells.js `needs`).
@@ -733,7 +732,7 @@ TOOLS = {
     "aggregates": {
         "name": "Cell aggregates", "icon": "clump", "call": "sp.spatialAggregate", "produces": "aggregates",
         "summary": "Patches where one cell type fills most of each cell's neighborhood, such as tumor nests or "
-                   "lymphoid aggregates: how many, how large, and whether more than by chance.",
+                   "lymphoid aggregates: how many, how large, set against chance.",
         "fields": [_f("source", "Cell labels", "column", None, role="labels",
                       help="Coarse labels work best: fine ones split each neighborhood, and few cells pass. "
                            "Name groups can give several types one name."),

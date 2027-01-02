@@ -97,6 +97,10 @@ def _stands_out(row, trend) -> bool:
         return bool(of) and above in (0, of) and abs(row["effect"]) >= TREND_FLOOR
     q = row.get("q") if row.get("q") is not None else row.get("p")
     small = row.get("scale") == "log2" and abs(row["effect"]) < TESTED_FLOOR
+    if row.get("of") == "chance" and row.get("chance"):
+        # Set against chance inside each image: its p picks out nothing (nearly any pair of real tissue passes), so a
+        # pair leads by how far from chance it was seen.
+        return q is not None and not small
     return q is not None and q <= ALPHA and not small
 
 
@@ -152,6 +156,17 @@ def _between(row) -> dict | None:
             "row": _kept(row)}
 
 
+def _seen(found) -> dict:
+    """A zone, patches or hotspots set against chance inside each image: the step's own line, which says what was
+    seen (`headlines.seen_against`), as a title and the rest."""
+    line = (found.get("chance") or {}).get("line")
+    if line:
+        return {"title": _tidy(line), "detail": _tidy(found["strong"] + found["rest"]), "way": None, "stat": None}
+    rest = _tidy(found["rest"]).strip(",;:. ")
+    return {"title": _cap(_tidy(found["strong"])), "detail": _cap(rest) + ("." if rest else ""),
+            "way": None, "stat": None}
+
+
 def _headline(found) -> dict:
     """A step with no rows to read: its own headline, the number in it set apart."""
     strong, rest = _tidy(found["strong"]), _tidy(found["rest"])
@@ -192,7 +207,7 @@ def _distances(body) -> list:
         if a == b or r.get("log_ratio") is None or not all((kinds.get(k) or {}).get("large", True) for k in (a, b)):
             continue
         out.append({"names": [a, b], "label": f"{a} to {b}", "effect": r["log_ratio"], "q": r.get("p_adjusted"),
-                    "p": r.get("p"), "scale": "log2", "agree": [r.get("below") or 0, r.get("n_images") or 0],
+                    "p": r.get("p"), "scale": "log2", "of": "chance", "agree": [r.get("below") or 0, r.get("n_images") or 0],
                     # Closer than chance is together, as more neighbors than chance is.
                     "chance": contract.get("chance_model"), "together": r["log_ratio"] < 0,
                     "n": r.get("n_replicates") or across.get("n"), "tested_unit": across.get("unit"),
@@ -340,11 +355,12 @@ def highlights(notebook_id, shown=None, found=None) -> list:
             kept = [{**said, "detail": f"{said['detail']} {caution}", "caution": caution} for said in kept]
         mine = []
         # Nothing passed, or (pairs against chance) none that did is large enough to lead with.
-        unclear = ("clear" in f or bool(f.get("chance"))) and not kept
+        seen = (f.get("chance") or {}).get("seen")
+        unclear = ("clear" in f or bool(f.get("chance"))) and not kept and not seen
         if unclear:
             settled = next((c for c in f["hypotheses"] if c.get("tone") == "good"), None)
             kept, unclear = [_as_asked(settled, f) if settled else _nothing_clear(f)], not settled
-        for i, said in enumerate(kept or [_described(cell["tool"], body) or _headline(f)]):
+        for i, said in enumerate(kept or [(_seen(f) if seen else None) or _described(cell["tool"], body) or _headline(f)]):
             if f.get("on"):    # computed on part of the cells: said with it, so two steps on different cells are not read as one
                 said = {**said, "detail": " ".join(filter(None, (said.get("detail"), f["on"])))}
             mine.append({"id": f"{f['cell_id']}:{i}", "cell_id": f["cell_id"], "number": f["number"], "step": f["name"],

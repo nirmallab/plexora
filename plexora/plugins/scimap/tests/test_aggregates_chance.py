@@ -163,7 +163,10 @@ def test_planted_clumps_are_found_across_patients(ran, tissue):
     assert held["held"] and held["beyond"] is None and held["patches"] == len(IMAGES)
     said = headlines.text(body["headline"])
     # Stroma too: it is kept out of the clumps.
-    assert said.startswith("Lymphocyte") and "in patches more than by chance" in said and "12 patients" in said
+    # What was seen, against what, and no p: patches set against chance inside an image are a lead, not a finding.
+    assert said.startswith("Lymphocyte is furthest above chance") and "than chance gives" in said and "12 patients" in said
+    assert " p " not in said and body["contract"]["chance_model"] == headlines.LAYOUT
+    assert any(n["text"] == headlines.INSIDE_SAID for n in body["notes"])
     notes = " ".join(n["text"] for n in body["notes"])
     assert "Tumor held in place" in notes and "10 or more neighboring cells" in notes and "at least 60%" in notes
     assert "::" not in json.dumps([body["headline"], body["notes"], body["table"]], default=str)
@@ -189,7 +192,7 @@ def test_labels_handed_out_at_random_are_not_said_to_gather(world, tissue):
     scored = [r for r in body["patches"]["types"] if r["beyond"] is not None]
     assert scored and all(abs(r["beyond"]) < 0.04 for r in scored)
     passing = [r for r in scored if (r["p_adjusted"] or 1) < 0.05 and r["beyond"] > 0]
-    assert body["headline"]["strong"].startswith("No sign that a cell type gathers") != bool(passing)
+    assert not passing and " p " not in headlines.text(body["headline"])
 
 
 @needs
@@ -307,7 +310,7 @@ def test_three_hundred_images_and_forty_types(world, tmp_path, monkeypatch):
     body = results.summarize("aggregates", eff, path, work)
     assert body["patches"]["across"]["n"] == 150
     assert {r["key"] for r in body["patches"]["types"][:3]} == set(names[:3])
-    assert "3 of" not in body["headline"]["strong"] and "Cell type 00" in headlines.text(body["headline"])
+    assert "3 of" not in body["headline"]["strong"] and "is furthest above chance" in body["headline"]["strong"]
     for view, opts in (("samples", {}), ("against", {"image_group": "arm"}), ("byimage", {"image_group": "arm"}),
                        ("patches", {}), ("settings", {})):
         drawn = figures.draw("aggregates", eff, path, work, view, opts, {"image_groups": ["arm"]})

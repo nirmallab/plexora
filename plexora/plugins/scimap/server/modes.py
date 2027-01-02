@@ -132,13 +132,12 @@ TEXT = {
     # `line`: the tool's card in the Advanced analysis library (tools.CARDS).
     "polarization": {"line": "Which proteins point toward which neighbors, inside each {unit}.",
                      "fields": {"source": {"label": "{Unit} labels"}}},
-    "proximity": {"summary": "Where several {identity}s meet: how much of each {sample}, and whether that is "
-                             "more than their numbers explain.",
-                  "line": "Where several {identity}s meet, and whether more than by chance.",
+    "proximity": {"summary": "Where several {identity}s meet: how much of each {sample}, set against chance.",
+                  "line": "Where several {identity}s meet, set against chance.",
                   "fields": {"source": {"label": "{Unit} labels"}}},
     "aggregates": {"summary": "Patches where one {identity} fills most of each {unit}'s neighborhood, such as "
-                              "tumor nests or lymphoid aggregates: how many, how large, and whether more than by chance.",
-                   "line": "Patches one {identity} fills, and whether more than by chance.",
+                              "tumor nests or lymphoid aggregates: how many, how large, set against chance.",
+                   "line": "Patches one {identity} fills, set against chance.",
                    "fields": {"source": {"label": "{Unit} labels"}}},
     "hotspots": {"summary": "Where {identity}s or {features} are concentrated (hot spots) or missing (cold spots, deserts), each and together, a p-value "
                             "per {unit} (Getis-Ord, per {sample}).",

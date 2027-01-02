@@ -123,18 +123,19 @@ def _draw(eff, tissue, work, view, opts, display=None):
     return figures.draw("distance", eff, str(tissue), work, view, opts, display or {})
 
 
-def test_against_chance_grays_what_fails_and_the_hover_says_its_p(step, tissue):
+def test_against_chance_grays_nothing_and_the_hover_names_its_p_for_what_it_is(step, tissue):
+    """A pair's p against shuffled labels inside images is no evidence for the pair (2027-01-01): every pair is drawn,
+    and the hover names the p by what it is against."""
     eff, work = step
     entry = _draw(eff, tissue, work, "chance", {})
-    assert "Gray: adjusted p ≥ 0.05 across 6 patients" in entry["note"] and "did not pass the cut" not in entry["note"]
-    heat = next(t for t in entry["figure"]["data"] if t["type"] == "heatmap" and "Adjusted p" in str(t.get("hovertemplate")))
-    assert "Adjusted p, across patients" in heat["hovertemplate"] and "Patients tested" in heat["hovertemplate"]
-    # Off, or with some images left out, nothing is grayed: the test is of all of them.
+    assert "Gray" not in entry["note"] and "adjusted p" not in entry["note"]
+    heat = next(t for t in entry["figure"]["data"] if t["type"] == "heatmap" and "shuffled labels" in str(t.get("hovertemplate")))
+    assert "P vs shuffled labels, corrected, across patients" in heat["hovertemplate"] and "Patients tested" in heat["hovertemplate"]
     c = views.context("distance", eff, work, {})
     view = views.find("distance", "chance", c)
-    assert views.spec("distance", view, c, {})["kwargs"]["significance"] == eff["after"][0]["label"]
-    assert "significance" not in views.spec("distance", view, c, {"significant": False})["kwargs"]
-    assert "significance" not in views.spec("distance", view, c, {"images": ["ctrl0", "trt0"]})["kwargs"]
+    for opts in ({}, {"significant": True}, {"significant": False}, {"images": ["ctrl0", "trt0"]}):
+        assert "significance" not in views.spec("distance", view, c, opts)["kwargs"]
+    assert "significant" not in next(v for v in views.catalogue("distance", c)["views"] if v["id"] == "chance")["controls"]
 
 
 def test_by_image_shows_the_leading_pairs_group_by_group(step, tissue):

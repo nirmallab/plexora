@@ -127,20 +127,18 @@ def test_the_views_read_the_test_scimap_pro_recorded(ran):
 # -- the view kwargs --------------------------------------------------------------------------------------------
 
 
-def test_significance_is_passed_to_matrix_network_and_binary_only_when_on(ran):
+def test_no_plot_of_pairs_against_chance_takes_a_cut_on_that_p(ran):
+    """A pair's p against shuffled labels inside images is no evidence for the pair (2027-01-01): the matrix and the
+    network draw every pair, whatever was stored for Significant only."""
     eff, work = ran
     c = views.context("interaction", eff, work)
-    key = c.significance["key"]
-    for view_id in ("matrix", "network"):
+    assert c.significance["key"] and views._significant_off(c) == headlines.NO_CUT  # noqa: SLF001
+    for view_id in ("matrix", "network", "byimage"):
         view = views.find("interaction", view_id, c)
-        on = views.spec("interaction", view, c, {"significant": True, "pval": 0.01})["kwargs"]
-        assert on["significance"] == key and on["pVal"] == 0.01
-        off = views.spec("interaction", view, c, {"significant": False})["kwargs"]
-        assert "significance" not in off and "pVal" not in off
-    # Per image there is no pooled p: By image never takes it.
-    byimage = views.spec("interaction", views.find("interaction", "byimage", c), c, {"significant": True})
-    assert "significance" not in byimage["kwargs"]
-    # The cut stays within the control's range.
+        for opts in ({"significant": True, "pval": 0.01}, {"significant": False}):
+            kwargs = views.spec("interaction", view, c, opts)["kwargs"]
+            assert "significance" not in kwargs and "pVal" not in kwargs
+    # The cut stays within the control's range, for the steps that offer it.
     assert views.p_cut({"pval": 5}) == 0.2 and views.p_cut({"pval": 0}) == views.P_CUT
     assert views.p_cut({"pval": 0.0001}) == 0.001
 
@@ -157,38 +155,24 @@ def test_without_a_test_across_images_nothing_is_passed(ran):
 # -- the control ------------------------------------------------------------------------------------------------
 
 
-def test_significant_only_is_a_statistic_control_with_an_editable_cut(ran):
+def test_significant_only_is_not_offered_for_pairs_against_chance(ran):
     eff, work = ran
     c = views.context("interaction", eff, work)
     cat = views.catalogue("interaction", c)
-    by = {v["id"]: v for v in cat["views"]}
-    for view_id in ("matrix", "network"):
-        assert {"significant", "pval"} <= set(by[view_id]["controls"])
-        # Seven images can reach 0.05: on from the start, at 0.05.
-        assert by[view_id]["defaults"]["significant"] is True and by[view_id]["defaults"]["pval"] == 0.05
-    assert "significant" not in by["byimage"]["controls"]
-    toggle, cut = cat["controls"]["significant"], cat["controls"]["pval"]
-    assert toggle["type"] == "toggle" and toggle["section"] == "statistic" and toggle["label"] == "Significant only"
-    assert "7 images" in toggle["note"] and "each image counted once" in toggle["note"]
-    assert cut["type"] == "range" and cut["min"] < 0.05 < cut["max"] and cut["requires"] == "significant"
-    # Kept with the notebook's display settings.
+    for v in cat["views"]:
+        assert not {"significant", "pval"} & set(v["controls"]) and "significant" not in v["defaults"]
+    # Kept with the notebook's display settings, for the steps that offer it.
     assert views.clean_opts({"significant": True, "pval": 0.01, "junk": 1}) == {"significant": True, "pval": 0.01}
 
 
-def test_the_control_opens_off_when_the_images_cannot_reach_the_cut(ran, monkeypatch):
+def test_a_plot_that_takes_a_cut_says_it_and_why_every_square_is_gray(ran, monkeypatch):
+    """The words of a cut, for the plots that still take one (a stored spec, another step's matrix)."""
     eff, work = ran
     monkeypatch.setattr(views, "across_test", lambda eff, work: {"key": "co_across", "n": 4, "unit": "image",
                                                                  "min_p": 0.125, "can_reach": False})
     c = views.context("interaction", eff, work)
-    cat = views.catalogue("interaction", c)
-    matrix = next(v for v in cat["views"] if v["id"] == "matrix")
-    assert matrix["defaults"]["significant"] is False
-    assert "With 4 images the smallest possible p is 0.125." in cat["controls"]["significant"]["note"]
-    # A cut on the slider (up to 0.2) can still be reached: the toggle stays on offer, off by default.
-    assert not cat["controls"]["significant"].get("disabled")
     spec = {"fn": "spatialCooccurrence", "kwargs": {"significance": "co_across", "pVal": 0.05}}
     assert figures._significance_note(spec, c, "") == "Gray: adjusted p ≥ 0.05 across 4 images"
-    # Turned on, the plot says why every square is grey, over it.
     assert figures.significance_notice(spec, c) == (
         "No pair reaches p < 0.05; with 4 images the smallest possible p is 0.125.")
     # A cut above the floor: no notice without the p values to check.
@@ -222,7 +206,8 @@ def test_each_cell_says_its_adjusted_p_and_images_on_and_off(ran):
         assert not entry.get("error"), entry.get("error")
         main = _main(entry)
         template = main["hovertemplate"]
-        assert "Adjusted p, across images: %{customdata[" in template and "Images tested: %{customdata[" in template
+        # Named for what it is against, so that it is not read as evidence for the pair.
+        assert "P vs shuffled labels, corrected, across images: %{customdata[" in template and "Images tested: %{customdata[" in template
         assert "<br>p: " not in template  # SCIMAP Pro's own line, named "adjusted" now
         rows, cols = _labels(main)
         width = len(main["customdata"][0][0])
@@ -236,52 +221,24 @@ def test_each_cell_says_its_adjusted_p_and_images_on_and_off(ran):
                 assert cell[width - 2] == (headlines.p_text(p) if p is not None else "not tested")
 
 
-def test_significant_only_greys_every_pair_at_or_above_the_cut_mirrors_too(ran):
+def test_every_pair_is_drawn_in_color_whatever_its_p(ran):
     eff, work = ran
     path = work["path"]
-    evidence = results.interaction_evidence(path, eff["label"], f"{eff['label']}_across")
-    # The test stores the pair once, first in text order: "10::2", never "2::10".
-    table = results._uns_frame(path, f"{eff['label']}_across")
-    assert "10::2" in set(map(str, table.index)) and "2::10" not in set(map(str, table.index))
-    entry = figures.draw("interaction", eff, path, work, "matrix", {"significant": True, "pval": 0.05})
-    assert "significance=" in entry["call"] and "pVal=0.05" in entry["call"]
-    assert "Gray: adjusted p ≥ 0.05 across 7 images" in entry["note"]
-    main = _main(entry)
-    rows, cols = _labels(main)
-    z = np.array(figures._decode(main["z"]), dtype="float64").reshape(len(rows), len(cols))
-    kept = grey = 0
-    for i, a in enumerate(rows):
-        for j, b in enumerate(cols):
-            p, _n = evidence[(a, b)]
-            if j < i:
-                continue
-            if p is not None and p < 0.05:
-                kept += 1
-                assert np.isfinite(z[i, j]), (a, b, p)
-            else:
-                grey += 1
-                assert not np.isfinite(z[i, j]), (a, b, p)
-    assert kept and grey
-    # Row 2, column 10 is one of the mirrored pairs and greys out like the rest.
-    p_2_10 = evidence[("2", "10")][0]
-    assert p_2_10 is None or p_2_10 >= 0.05
-    assert not np.isfinite(z[rows.index("2"), cols.index("10")])
-    # The greyed cells keep their hover, value included.
-    grey_trace = next(t for t in entry["figure"]["data"] if t is not main and t.get("type") == "heatmap")
-    assert grey_trace.get("hoverinfo") != "skip" and grey_trace["hovertemplate"] == main["hovertemplate"]
-    assert grey_trace["customdata"][rows.index("2")][cols.index("10")][0] is not None
-    # Off: every pair coloured, as before.
-    off = _main(figures.draw("interaction", eff, path, work, "matrix", {"significant": False}))
-    z_off = np.array(figures._decode(off["z"]), dtype="float64").reshape(len(rows), len(cols))
-    assert np.isfinite(z_off[np.triu_indices(len(rows))]).all()
+    for opts in ({"significant": True, "pval": 0.05}, {}):
+        entry = figures.draw("interaction", eff, path, work, "matrix", opts)
+        assert "significance=" not in entry["call"] and "pVal" not in entry["call"]
+        assert "Gray" not in (entry.get("note") or "") and "adjusted p" not in (entry.get("note") or "")
+        main = _main(entry)
+        rows, cols = _labels(main)
+        z = np.array(figures._decode(main["z"]), dtype="float64").reshape(len(rows), len(cols))
+        assert np.isfinite(z[np.triu_indices(len(rows))]).all()
 
 
-def test_the_network_keeps_only_the_significant_pairs(ran):
+def test_the_network_draws_without_a_cut_on_p(ran):
     eff, work = ran
     entry = figures.draw("interaction", eff, work["path"], work, "network", {"significant": True})
     assert not entry.get("error"), entry.get("error")
-    assert "significance=" in entry["call"]
-    assert "Only pairs with adjusted p < 0.05 across 7 images" in entry["note"]
+    assert "significance=" not in entry["call"] and "adjusted p" not in (entry.get("note") or "")
 
 
 def test_one_image_hover_reads_that_images_own_adjusted_p(tmp_path, monkeypatch):
@@ -352,15 +309,17 @@ def test_the_plot_says_when_no_pair_reaches_the_cut(monkeypatch):
 
 
 def test_the_toggle_is_off_limits_when_no_cut_on_the_slider_is_reachable():
+    """For a step that offers the cut (Gradients here): with three images no cut on the slider can be reached."""
     three = _sig_ctx(3, 0.25, False)
+    three.tool = "gradients"
     toggle = views.controls(three)["significant"]
     assert toggle["disabled"] == "With 3 images the smallest possible p is 0.25: no pair can pass a cut."
-    # The drawn view ignores a stored "on" then.
-    kw = views._cooccurrence()(three, {"significant": True})
-    assert "significance" not in kw
     four = _sig_ctx(4, 0.125, False)
+    four.tool = "gradients"
     assert views.controls(four)["significant"]["disabled"] is None
-    assert views._cooccurrence()(four, {"significant": True, "pval": 0.15})["pVal"] == 0.15
+    # Pairs against chance inside images: never, whatever the images could reach.
+    assert views.controls(_sig_ctx(8, 0.0078, True))["significant"]["disabled"] == headlines.NO_CUT
+    assert "significance" not in views._cooccurrence()(_sig_ctx(8, 0.0078, True), {"significant": True, "pval": 0.15})  # noqa: SLF001
 
 
 def test_the_page_draws_the_notice_and_a_disabled_switch():
@@ -422,8 +381,10 @@ def test_pairs_the_test_finds_stay_in_the_headline():
     # Against shuffled labels the pairs that pass are a note, and the line says what gives them by itself (2027-01-01).
     made = headlines.interaction(pairs, n_images=8, symmetric=True, across=across)
     assert made["headline"]["rest"].endswith(" " + headlines.SHUFFLE_SAID) and found.strip() in [n["text"] for n in made["notes"]]
-    # None below the cut: that is the headline, the strongest pair only what was seen.
+    # None below the cut: the line is still what was seen, with the same caution and no p (2027-01-01: "No pair differs
+    # from chance ... at an adjusted p below 0.05" gave that p as evidence the other way).
     none = headlines.interaction([{**pairs[0], "p_adjusted": 0.2}], n_images=8, symmetric=True, across=across)
-    assert none["headline"]["strong"] == "No pair differs from chance across 8 images"
-    assert "The strongest seen: A next to B" in none["headline"]["rest"]
-    assert any("no pair differs from chance" in n["text"] for n in none["notes"])
+    said = headlines.text(none["headline"])
+    assert none["headline"]["strong"].startswith("A next to B") and said.endswith(headlines.SHUFFLE_SAID)
+    assert "adjusted p" not in said and "differs from chance" not in said
+    assert not any("adjusted p" in n["text"] for n in none["notes"])

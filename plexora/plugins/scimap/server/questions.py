@@ -1022,7 +1022,7 @@ def _lined_up(notebook_id, declared) -> list | None:
 
 
 #: Said of a result set against chance inside each image where the step names no chance model.
-INSIDE_SAID = "Set against chance inside each image: a lead to test between groups of patients, not a finding."
+from plexora.plugins.scimap.server.headlines import INSIDE_SAID  # noqa: E402 -- said here and on a step's card
 
 
 def _by_chance_alone(row) -> list | None:
@@ -1543,7 +1543,7 @@ def loops(said) -> list:
 def findings(notebook_id, shown=None, asked=None) -> list:
     """What the notebook's finished steps found, whoever ran them: each step's own headline, how far it carries
     (`tested` across enough samples, `trend` in too few, `described`), and the questions and hypotheses it is about."""
-    from plexora.plugins.scimap.server import agentsteps, headlines, notebooks, store
+    from plexora.plugins.scimap.server import agentsteps, headlines, notebooks, store, story
     from plexora.plugins.scimap.server.asked import SETUP
 
     shown = shown or notebooks.view(notebook_id)
@@ -1581,18 +1581,25 @@ def findings(notebook_id, shown=None, asked=None) -> list:
         # Pairs of cell types set against chance: the model, the test across the samples, and whether any pair passed.
         pairs = [r for r in body.get("pairs") or body.get("null") or () if isinstance(r, dict) and "log_ratio" in r]
         chance = None
-        if tested and pairs and contract.get("chance_model"):
+        if tested and contract.get("chance_model"):
+            # Any step set against chance inside each image and read across them (`headlines.seen_against`): pairs of
+            # cell types, a zone, patches, hotspots that meet.
             across = contract.get("across_images") or {}
             chance = {"model": contract["chance_model"], "test": across.get("test"), "n": across.get("n"),
                       "unit": across.get("unit") or "image", "way": "distance" if not body.get("pairs") else "neighbors",
+                      # How many stand away from chance, by what was seen: the p picks out nothing (`story._stands_out`).
                       "passing": sum(1 for r in pairs if not r.get("floored") and r.get("p_adjusted") is not None
-                                     and r["p_adjusted"] < headlines.ALPHA)}
+                                     and abs(r["log_ratio"] or 0) >= story.TESTED_FLOOR) if pairs
+                      else int(contract.get("chance_above") or 0),
+                      **({} if pairs else {"seen": True, "line": (contract.get("chance_seen") or {}).get("line")})}
         out.append({"cell_id": cell["id"], "number": number, "name": agentsteps.step_name(cell),
                     "strong": head.get("strong") or "", "rest": head.get("rest") or "",
                     "strength": "trend" if few else "tested" if tested else "described",
                     # Tested, and nothing in it passed: a result, but not a finding to lead with.
-                    **({"clear": False, "groups": [str(g) for g in contract.get("groups") or ()][:2]}
-                       if tested and (contract.get("passing") == 0 or (chance and not chance["passing"])) else {}),
+                    **({"clear": False, "groups": [str(g.get("group") if isinstance(g, dict) else g)
+                                                   for g in contract.get("groups") or ()][:2]}
+                       if tested and (contract.get("passing") == 0
+                                      or (chance and not chance["passing"] and not chance.get("seen"))) else {}),
                     **({"chance": chance} if chance else {}),
                     "over": f"{n} {name}{'' if n == 1 else 's'}" if n else None, "outdated": cell["state"] == "outdated",
                     "by": by.get("kind") or "person", "questions": about.get(cell["id"], []),

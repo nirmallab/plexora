@@ -136,9 +136,21 @@ def _against_chance(body, contract, across, step, feature) -> dict | None:
     """The record of pairs set against chance inside each image and tested across the images or patients."""
     from plexora.plugins.scimap.server import headlines
 
+    seen = contract.get("chance_seen")
+    if isinstance(seen, dict):
+        # A zone, patches, hotspots that meet (`headlines.seen_against`): what was seen, against what, and no p.
+        unit = across.get("unit") or "image"
+        record = {"step": step, "feature": seen.get("feature"), "test_name": None, "test_words": None, "unit_words": unit,
+                  "n": across.get("n"), "groups": [], "paired_by": None, "adjusted_for": [], "p": None, "p_adjusted": None,
+                  "tests_in_family": None, "effect": None, "effect_words": None, "interval": None, "describes": True,
+                  "chance_model": contract["chance_model"], "against": headlines.chance_words(contract["chance_model"]),
+                  "seen": seen.get("seen"), "pairs_seen": None}
+        record["text"] = said_of(record)
+        return record
     near = isinstance(body.get("null"), list)
-    pairs = [q for q in (body.get("null") if near else body.get("pairs")) or []
-             if isinstance(q, dict) and q.get("p") is not None and not q.get("left_out") and not q.get("floored")]
+    counted = [q for q in (body.get("null") if near else body.get("pairs")) or []
+               if isinstance(q, dict) and q.get("p") is not None and not q.get("floored")]
+    pairs = [q for q in counted if not q.get("left_out")]
 
     def name(q):
         return f"{q.get('from')} to the nearest {q.get('to')}" if near else f"{q.get('from')} next to {q.get('to')}"
@@ -161,7 +173,8 @@ def _against_chance(body, contract, across, step, feature) -> dict | None:
         "describes": True, "chance_model": contract["chance_model"], "against": headlines.chance_words(contract["chance_model"]),
         "seen": (f"{headlines.times(lead['log_ratio'])} {'the distance expected by chance' if near else 'chance'}"
                  if lead.get("log_ratio") is not None else None),
-        "pairs_seen": headlines.pairs_seen(pairs, headlines.count(int(n), unit), contract["chance_model"], near=near) if n else None,
+        # Counted as the step's own note counts them: a pair read in fewer images is still one of them.
+        "pairs_seen": headlines.pairs_seen(counted, headlines.count(int(n), unit), contract["chance_model"], near=near) if n else None,
     }
     record["text"] = said_of(record)
     return record
@@ -190,7 +203,9 @@ def said_of(record) -> str:
         # Against chance inside each image: what ran, and that its p describes the images.
         from plexora.plugins.scimap.server.headlines import LABEL_SHUFFLE
 
-        why = ", not attraction or avoidance" if record.get("chance_model") == LABEL_SHUFFLE else ": the chance model is experimental"
+        why = ", not attraction or avoidance" if record.get("chance_model") == LABEL_SHUFFLE else \
+            ": the chance model is experimental" if record.get("chance_model") == "independentPatterns" else \
+            ": a lead to test between groups of patients"
         seen = f" {record.get('feature')}: {record['seen']}." if record.get("seen") else ""
         counted = f" {record['pairs_seen']}" if record.get("pairs_seen") else ""
         return f"{record.get('against') or 'Against chance'} in each image.{seen}{counted} This describes the images{why}."

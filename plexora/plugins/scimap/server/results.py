@@ -2849,6 +2849,13 @@ def _association_adjusted(records, params, what, pairs, hand, share, said, held,
         one, many = headlines._replicate_word(params.get("replicateBy"), sample)  # noqa: SLF001
         out["notes"] = [{"text": f"{lacking} {one if lacking == 1 else many} left out: no {' or '.join(held)} is known "
                                  f"for {'it' if lacking == 1 else 'them'}.", "kind": "caveat"}]
+    # SCIMAP Pro gives no ratio where a group's median sample holds under one cell of the type (`ci_note`).
+    bare = [str(r["feature"]) for r in order if _finite_num(r.get("effect")) is None
+            and "under one cell" in str(r.get("ci_note") or "")]
+    if bare:
+        out["notes"] = [*(out.get("notes") or ()), {
+            "text": f"No ratio for {headlines._and(bare)}: a group's median sample holds under one cell of "  # noqa: SLF001
+                    f"{'it' if len(bare) == 1 else 'them'}.", "kind": "caveat"}]
     return out
 
 
@@ -2911,7 +2918,8 @@ def survival_summary(path, label, work, eff):
                + ([] if not derive else [{"key": "hr10", "label": "Per 10 points of share", "num": True},
                                       {"key": "lo10", "label": "95% low", "num": True},
                                       {"key": "hi10", "label": "95% high", "num": True}])
-               + ([] if hand else [{"key": "padj", "label": "Adjusted p", "num": True},
+               + ([] if hand else [{"key": "padj", "label": "Corrected p" if (made.get("contract") or {}).get("adjusted")
+                                    else "Adjusted p", "num": True},
                                    {"key": "p", "label": "p", "num": True}])
                + ([{"key": "sd", "label": "SD (points of share)" if share else "SD", "num": True}] if sds else [])
                + [{"key": "n", "label": "n", "num": True}, {"key": "events", "label": "Events", "num": True}]
