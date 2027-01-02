@@ -108,7 +108,7 @@ def test_the_three_steps_open_the_advanced_category():
     assert tools.TOOLS["proximity"]["call"] == "sp.spatialProximityScore"
     assert tools.TOOLS["aggregates"]["call"] == "sp.spatialAggregate"
     assert tools.TOOLS["hotspots"]["call"] == "sp.spatialHotspots"
-    assert "than their numbers explain" in tools.TOOLS["proximity"]["summary"]
+    assert "set against chance" in tools.TOOLS["proximity"]["summary"]
     # Hotspots' own `not_when` (SCIMAP Pro): clumps of one cell type are Cell aggregates.
     what = next(f for f in tools.TOOLS["hotspots"]["fields"] if f["name"] == "what")
     assert "Cell aggregates" in what["help"]
