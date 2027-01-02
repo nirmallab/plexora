@@ -5038,21 +5038,23 @@ def summarize(tool_id, eff, path, work, hand=(), warnings=()) -> dict:
             body["mapping"] = kwargs.get("rename")
         from plexora.plugins.scimap.server import phenostep
 
+        # Merged in Related cell types: what the calls rest on is written beside the step's own column.
+        own = (eff.get("edited") or {}).get("from") or label
         if tool_id == "celltypes" and phenostep.is_graph(eff):
-            body["sure"] = _strict_report(path, label)
+            body["sure"] = _strict_report(path, own)
         if tool_id == "celltypes":
             # WP36 (BIOLOGIST-R5-02, BIOLOGIST-R5-10): what the labels rest on, from SCIMAP Pro's counts; the
             # labels are unchanged.
             from plexora.plugins.scimap.server import labelbasis
 
-            found = labelbasis.read(path, label) if phenostep.is_graph(eff) else None
+            found = labelbasis.read(path, own) if phenostep.is_graph(eff) else None
             try:
-                gone = labelbasis.absent(path, label, (work or {}).get("image_column") or "imageid") if found else None
+                gone = labelbasis.absent(path, own, (work or {}).get("image_column") or "imageid") if found else None
             except Exception:  # noqa: BLE001 -- the older lines still say it
                 gone = None
             lines = labelbasis.check_these(found, body.get("groups"), n_images, gone)
             try:
-                bare = labelbasis.unnamed(path, label, kwargs.get("unknown") or "Unknown") if phenostep.is_graph(eff) else None
+                bare = labelbasis.unnamed(path, own, kwargs.get("unknown") or "Unknown") if phenostep.is_graph(eff) else None
             except Exception:  # noqa: BLE001 -- the labels stand without it
                 bare = None
             if bare and bare["cells"]:

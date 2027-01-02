@@ -699,6 +699,47 @@ input[type="checkbox"].sm-check {
     padding: 2px 8px 12px;
 }
 
+/* The sidebar's lists: the scrollbar keeps its 8px (the list's right padding) and is drawn only under the pointer or
+   with the keyboard in the list, so nothing moves when it shows (owner, 2027-01-02: always on in Chromium on Linux). */
+.sm-sidebar .sm-tools,
+.sm-sidebar .sm-wf-list {
+    /* The thumb's color, read by both ways of drawing a bar below. */
+    --sm-bar: transparent;
+    overflow: hidden scroll;
+    padding-right: 0;
+}
+
+.sm-sidebar .sm-tools:hover,
+.sm-sidebar .sm-wf-list:hover,
+.sm-sidebar .sm-tools:has(:focus-visible),
+.sm-sidebar .sm-wf-list:has(:focus-visible) {
+    --sm-bar: #cdd3dc;
+}
+
+.sm-sidebar .sm-tools::-webkit-scrollbar,
+.sm-sidebar .sm-wf-list::-webkit-scrollbar {
+    width: 8px;
+}
+
+.sm-sidebar .sm-tools::-webkit-scrollbar-track,
+.sm-sidebar .sm-wf-list::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.sm-sidebar .sm-tools::-webkit-scrollbar-thumb,
+.sm-sidebar .sm-wf-list::-webkit-scrollbar-thumb {
+    background: var(--sm-bar);
+    background-clip: padding-box;
+    border: 2px solid transparent;
+    border-radius: 8px;
+}
+
+/* Firefox has no ::-webkit-scrollbar. */
+@supports not selector(::-webkit-scrollbar) {
+    .sm-sidebar .sm-tools,
+    .sm-sidebar .sm-wf-list { scrollbar-color: var(--sm-bar) transparent; scrollbar-width: thin; }
+}
+
 /* A row with a reason and its link is taller than one line: rows never shrink. */
 .sm-tools > * {
     flex-shrink: 0;
@@ -7381,6 +7422,7 @@ html:not([data-guide-icons-off]) .sm-wf-main:has(+ .sm-compass) {
     height: 30px; padding: 0 12px;
     transition: background-color var(--sm-fast) var(--sm-ease), border-color var(--sm-fast) var(--sm-ease), color var(--sm-fast) var(--sm-ease);
 }
+.sm-setup-forall { margin-left: auto; }
 .sm-setup-group:hover { border-color: var(--border-strong); color: var(--sm-ink); }
 .sm-setup-group.is-on { background: var(--sm-primary); border-color: var(--sm-primary); color: var(--surface-1); }
 .sm-setup-group.is-warn:not(.is-on) { border-color: var(--sm-warn-edge); color: var(--sm-warn-ink); }
@@ -12207,6 +12249,7 @@ body .color-swatch-popover { z-index: 1300; }
 .sm-related-name.is-merged { fill: #1F2937; font-weight: 600; }
 .sm-related-ex { fill: #8A5A0B; font-weight: 600; }
 .sm-related-cells { fill: #667085; font-variant-numeric: tabular-nums; }
+.sm-related-quick { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; }
 .sm-related-legend { align-items: center; color: var(--text-muted); display: flex; flex-wrap: wrap; font-size: 11px; gap: 6px 14px; }
 .sm-related-key { align-items: center; display: inline-flex; gap: 5px; }
 .sm-related-dot { border-radius: 4px; display: inline-block; height: 8px; width: 8px; }

@@ -9,19 +9,24 @@ sample in the same dataset that has -- when, and only when, they fit:
 
 - A **table** borrows a sibling's confirmed answers (column roles, the
   marker/metadata split, coordinates, the matrix and its log1p switch, the
-  one-image and row-id flags) when it is the same file, or has exactly the
-  same columns as the sibling's table: the same header for a CSV, the same obs
-  columns and obsm arrays for an AnnData. Anything else is asked as before, so
-  a sample whose table differs is the one that gets the question. Answer by
-  answer: a sample keeps every answer it gave itself and borrows the ones it
+  one-image and row-id flags). Answer by answer: each is taken when what it
+  names is in this table too -- the X and Y columns, the obsm array, the
+  layer (`fits`) -- so a cluster label or a UMAP only one sample has no longer
+  sends every question round again (owner, 2027-01-02: coordinates chosen for
+  gating on one image were asked on the next). What does not fit is asked as
+  before. A sample keeps every answer it gave itself and borrows the ones it
   never gave (owner, 2026-12-15: one image set, its siblings neither took the
   matrix and log switch nor were asked -- they had confirmed their cell id, and
-  a sample that had answered anything borrowed nothing). The position
+  a sample that had answered anything borrowed nothing). A sibling whose table
+  has exactly the same columns is asked first, then the others in the
+  dataset's order. The position
   answers go together (`_GROUPS`): an X of one's own and a Y borrowed is no
   one's answer. The borrowed answers are only kept if the table then reads
   (`tool_routes._reload_or_restore`), and a borrowed matrix or switch is told
   to the plugins as any change of scale is (`features.tell_plugins`), so a
   gate already set on the sample keeps its cells.
+- The **segmentation mask** offered and left empty on one sample is not
+  offered on the next, as long as no sample of the dataset has one.
 - An **image** whose channels still carry names nothing gave them
   (`Channel 1`, `S1.ome.tiff_1`, the tile key a data node served the file
   under) takes the names of a sibling with the same number of channels whose
@@ -113,19 +118,76 @@ def same_table(mine, theirs) -> bool:
             and obsm(mine) == obsm(theirs))
 
 
-def table_donor(project):
-    """The sibling with the same table whose answers `project` can borrow (one
-    it never gave), or None."""
+def _key_of(array) -> str:
+    return str(array.get("key") or array.get("name") or array)
+
+
+def fits(key, mine, theirs) -> bool:
+    """Whether the answer `theirs` gives to `key` can be read from `mine`:
+    every column, array or matrix it names is there too."""
+    from plexora.server.models.adapters import is_flat_table
+
+    flat = is_flat_table(mine.type)
+    columns = _header(mine) if flat else frozenset(mine.obs_columns)
+    if key.startswith("role:"):
+        role = key.split(":", 1)[1]
+        if flat or role == "image_id":
+            named = getattr(theirs.roles, role, None)
+        else:
+            named = theirs.obs_id_field if role == "cell_id" else None
+        return not named or named in columns
+    if key == "coordinates":
+        chosen = theirs.coordinates or {}
+        if chosen.get("source") == "obsm":
+            return str(chosen.get("obsm_key")) in {_key_of(entry) for entry in mine.obsm}
+        named = [chosen.get("x_column"), chosen.get("y_column")]
+        return all(named) and set(named) <= columns
+    if key == "features":
+        layer = (theirs.features or {}).get("layer")
+        return not layer or layer in mine.layers
+    if key == "markers":
+        # Every column of this table is one the sibling sorted.
+        return (bool(columns) and columns <= _header(theirs)) if flat else _header(mine) == _header(theirs)
+    return False
+
+
+def _takes(project, donor) -> list:
+    """The answers of `donor` that `project` lacks and can read."""
+    keys = borrowable(project, donor)
+    if same_table(project.dataset, donor.dataset):
+        return keys
+    if project.dataset.type != donor.dataset.type:
+        return []
+    kept = {key for key in keys if fits(key, project.dataset, donor.dataset)}
+    return [key for key in keys
+            if all(other in kept for other in keys if other in _group(key))]
+
+
+def table_donors(project) -> list:
+    """`[(sibling, the answers project takes from it)]`, each answer from the
+    first sibling that gave it: those with exactly the same columns, then the
+    rest, in the dataset's order."""
     from plexora.server.models.project import Project
 
     if project is None or project.dataset is None or project.dataset.unresolved:
-        return None
-    for other in siblings(project.name):
-        donor = Project.find(other)
-        if donor is not None and donor.dataset is not None \
-                and same_table(project.dataset, donor.dataset) and borrowable(project, donor):
-            return donor
-    return None
+        return []
+    others = [donor for donor in map(Project.find, siblings(project.name))
+              if donor is not None and donor.dataset is not None]
+    others.sort(key=lambda donor: not same_table(project.dataset, donor.dataset))
+    out, taken = [], set()
+    for donor in others:
+        keys = [key for key in _takes(project, donor) if not taken & set(_group(key))]
+        if keys:
+            out.append((donor, keys))
+            taken.update(keys)
+    return out
+
+
+def table_donor(project):
+    """The first sibling whose answers `project` can borrow (one it never
+    gave), or None."""
+    found = table_donors(project)
+    return found[0][0] if found else None
 
 
 def _borrowed(spec, theirs, keys):
@@ -153,10 +215,29 @@ def _borrowed(spec, theirs, keys):
             if theirs.layers and not spec.layers:
                 changes["layers"] = theirs.layers
         elif key == "markers":
-            changes["columns"] = theirs.columns
+            own = _header(spec)
+            changes["columns"] = theirs.columns if own == _header(theirs) else replace(
+                theirs.columns, markers=tuple(c for c in theirs.columns.markers if c in own),
+                metadata=tuple(c for c in theirs.columns.metadata if c in own))
     if roles:
         changes["roles"] = replace(spec.roles, **roles)
     return replace(spec, **changes)
+
+
+def adopt_no_mask(name) -> bool:
+    """Take a sibling's "no mask" for `name`: the offer was shown there and left empty, and no sample of the
+    dataset has a mask. The mask itself is each image's own, so it is never borrowed."""
+    from plexora.server.models.project import Project
+
+    project = Project.find(name)
+    key = "segmentation"
+    if project is None or key in project.confirmed or project.segmentation.requested:
+        return False
+    others = [other for other in map(Project.find, siblings(name)) if other is not None]
+    if any(other.segmentation.requested for other in others) or not any(key in other.confirmed for other in others):
+        return False
+    Project.mutate(name, lambda now: now.with_confirmed([key]))
+    return True
 
 
 def adopt_for_page(name):
@@ -179,40 +260,51 @@ def take_untold(name):
 
 
 def adopt_table_answers(name):
-    """Borrow a sibling's table answers for `name`; the sibling's name, or None.
+    """Borrow the siblings' table answers for `name`; the first sibling's name, or None.
 
-    Only the answers `name` never gave (`borrowable`), and kept only if the
-    table reads with them. A sibling whose answers do not read here is not
-    tried a second time in the same call: the next sibling with the same
-    columns would carry the same answers.
+    Only the answers `name` never gave (`borrowable`) and can read (`fits`),
+    and kept only if the table reads with them. Refused, they are tried once
+    more from the siblings with exactly the same columns alone.
     """
     from plexora.api import features
     from plexora.server.models.project import Project
-    from plexora.server.routes.tool_routes import _reload_or_restore
 
     previous = Project.find(name)
-    donor = table_donor(previous)
-    if donor is None:
-        return None
-    keys = borrowable(previous, donor)
-
-    def borrow(project):
-        return project.patch(dataset=_borrowed(project.dataset, donor.dataset, keys)).with_confirmed(keys)
-
-    Project.mutate(name, borrow)
-    try:
-        refused = _reload_or_restore(name, previous)
-    except Exception:  # noqa: BLE001 -- restored; the sample asks as it would have
-        log.exception("Borrowing %s's table answers for %s", donor.name, name)
-        return None
-    if refused:
-        log.info("%s's table answers do not read for %s: %s", donor.name, name, refused)
+    found = table_donors(previous)
+    alike = [(donor, keys) for donor, keys in found if same_table(previous.dataset, donor.dataset)]
+    for plan in [found] + ([alike] if alike and len(alike) < len(found) else []):
+        if plan and _take(name, previous, plan):
+            break
+    else:
         return None
     now = Project.find(name)
     if now is not None:
         features.tell_plugins(name, _scale(previous), _scale(now))
-    log.info("%s took %s from %s (same dataset, same columns)", name, ", ".join(keys), donor.name)
-    return donor.name
+    for donor, keys in plan:
+        log.info("%s took %s from %s (same dataset)", name, ", ".join(keys), donor.name)
+    return plan[0][0].name
+
+
+def _take(name, previous, plan) -> bool:
+    """Record `plan`'s answers on `name`; False, and `previous` back, when the table does not read with them."""
+    from plexora.server.models.project import Project
+    from plexora.server.routes.tool_routes import _reload_or_restore
+
+    def borrow(project):
+        for donor, keys in plan:
+            project = project.patch(dataset=_borrowed(project.dataset, donor.dataset, keys)).with_confirmed(keys)
+        return project
+
+    whose = ", ".join(donor.name for donor, _keys in plan)
+    Project.mutate(name, borrow)
+    try:
+        refused = _reload_or_restore(name, previous)
+    except Exception:  # noqa: BLE001 -- restored; the sample asks as it would have
+        log.exception("Borrowing the table answers of %s for %s", whose, name)
+        return False
+    if refused:
+        log.info("The table answers of %s do not read for %s: %s", whose, name, refused)
+    return not refused
 
 
 def _scale(project) -> dict:

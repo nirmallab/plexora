@@ -145,6 +145,8 @@ class Ctx:
     mode: str | None = None
     #: The coordinates' unit as printed: "µm" or "px".
     unit: str = "px"
+    #: Cell types from gates: the run's own call, whose table says what each type is a kind of (related.families).
+    call: dict = field(default_factory=dict)
     #: Micrometres per pixel, when the coordinates are pixels of one known size (a distance's Near within is set in
     #: µm then); None otherwise.
     um_per_px: float | None = None
@@ -502,6 +504,7 @@ def context(tool_id, eff, work, display=None) -> Ctx:
             inherited=frozenset(name for name, info in columns.items() if info.get("colors_from")))
     shown = set(c.markers)
     c.hidden = [str(m) for m in work.get("markers") or [] if m not in shown]
+    c.call = dict(eff.get("kwargs") or {}) if tool_id == "celltypes" else {}
     c.shuffled = bool((eff.get("kwargs") or {}).get("nPerms")) if tool_id == "distance" else False
     if tool_id == "distance" and (eff.get("kwargs") or {}).get("within"):
         # The step's Count within, in the unit the view's own distance is set in.
@@ -2664,6 +2667,12 @@ RELATED = View("related", "Related clusters", "Which clusters look alike, and wh
                defaults={"tree_from": "default"}, kind="related",
                when=lambda c: c.tool == "cluster" and bool(c.group) and len(c.groups) > 1 and bool(c.markers))
 
+#: Cell types from gates' tree (owner, 2027-01-02): the same view, the cell types in place of the clusters, with the
+#: "(likely)" ones and the kinds of one type joined in a click (`related.families`).
+RELATED_TYPES = replace(RELATED, name="Related cell types", hint="Which cell types look alike, and which to merge",
+                        title="Related cell types",
+                        when=lambda c: c.tool == "celltypes" and bool(c.group) and len(c.groups) > 1 and bool(c.markers))
+
 #: Neighborhoods' tree (owner, 2026-12-16): the same view as Related clusters, the neighborhoods compared by their
 #: cell-type make-up (default) or their marker means, merged by naming them in Name the neighborhoods.
 RELATED_NEIGHBORHOODS = View("related", "Related neighborhoods", "Which neighborhoods look alike, and which to merge",
@@ -2708,7 +2717,7 @@ MARKER_VIEWS = (
 
 CATALOGUE = {
     "groups": (
-        HEATMAP, DOTPLOT, ABOVE_GATE, VIOLIN, _tissue(), SIZES, RELATED, *MARKER_VIEWS,
+        HEATMAP, DOTPLOT, ABOVE_GATE, VIOLIN, _tissue(), SIZES, RELATED, RELATED_TYPES, *MARKER_VIEWS,
     ),
     "embedding": (
         # Drawn by the page from every cell (scimapEmbed.js); downloads as

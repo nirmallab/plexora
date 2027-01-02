@@ -182,3 +182,48 @@ def test_a_gate_set_while_the_carry_runs_is_kept(client, tmp_path, monkeypatch):
     assert set_gate.other not in applied
     assert _gate("two", set_gate.other)[0] == pytest.approx(555.0)
     assert len(applied) == 1
+
+
+def _clear(client, name, markers=None):
+    body = {"datasource": name, **({"markers": markers} if markers else {})}
+    assert client.post("/plugins/gating/clear_gates", data=json.dumps(body)).status_code == 200
+
+
+def test_a_cleared_gate_is_not_carried_to_the_next_image(client, tmp_path):
+    """Owner, 2027-01-02: cleared on image 1, the gate was still put on image 2."""
+    _cohort(tmp_path)
+    _save(client, "one", "CD3", 300.0, 900.0)
+    _save(client, "one", "CD8", 400.0, 900.0)
+    _clear(client, "one", ["CD3"])
+    assert _open(client, "two")["applied"] == {"CD8": "one"}
+    _clear(client, "two")                                        # Clear all, where the gate was only carried
+    assert _open(client, "three")["applied"] == {}
+    assert _gate("three", "CD3") is None and _gate("three", "CD8") is None
+    assert _gate("one", "CD8") == pytest.approx((400.0, 900.0))  # set by hand there: it stays
+
+
+def test_a_gate_already_carried_goes_with_the_one_cleared(client, tmp_path):
+    _cohort(tmp_path)
+    _save(client, "one", "CD3", 300.0, 900.0)
+    _open(client, "two")
+    _open(client, "three")
+    _save(client, "three", "CD8", 200.0, 900.0)
+    _open(client, "two")
+    _save(client, "two", "CD8", 250.0, 900.0)                    # image 2's own
+    _clear(client, "one", ["CD3"])
+    _clear(client, "three", ["CD8"])
+    _open(client, "two")
+    assert _gate("two", "CD3") is None
+    assert _gate("two", "CD8") == pytest.approx((250.0, 900.0))
+    _save(client, "four", "CD3", 500.0, 900.0)                   # a new gate is carried again
+    assert _open(client, "two")["applied"] == {"CD3": "four"}
+
+
+def test_a_carried_gate_changed_here_stays_when_its_source_is_cleared(client, tmp_path):
+    _cohort(tmp_path)
+    _save(client, "one", "CD3", 300.0, 900.0)
+    _open(client, "two")
+    _save(client, "two", "CD3", 350.0, 900.0)
+    _clear(client, "one", ["CD3"])
+    _open(client, "two")
+    assert _gate("two", "CD3") == pytest.approx((350.0, 900.0))

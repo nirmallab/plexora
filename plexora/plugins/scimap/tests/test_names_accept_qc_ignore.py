@@ -169,6 +169,36 @@ def test_every_accept_makes_the_suggestion_the_fields_typed_value_and_saves_it()
     assert all(r["typed"] for r in got["redrawn"])
 
 
+_OWN = _DOM + r"""
+load(process.argv[1]); load(process.argv[2]); load(process.argv[3]);
+const run = (ids, names) => {
+    const cell = { id: "n", tool: "name_groups", params: { source: "phenotype", names } };
+    const local = { nameActs: new Node_("span") };
+    const ctx = { nb: { cells: [cell] }, local: () => local, colorOf: () => () => "#000", rerender() {}, run() {},
+        setParams: (id, params) => Object.assign(cell.params, params) };
+    const table = window.ScimapCells.nameTable(cell, ctx, { groups: ids.map((id) => ({ id, count: 5 })), top_markers: [] }, local, "phenotype");
+    const fields = table.querySelectorAll("input.sm-ui-combo-input").map((i) => i.placeholder);
+    const all = find(local.nameActs, "button.sm-btn", "Accept all");
+    if (all) all.click();
+    return { fields, button: Boolean(all), names: cell.params.names, inferred: /inferred/i.test(table.textContent) };
+};
+const types = ["B cell", "CD8 T cell", "CD8 T cell (likely)", "Unknown"];
+for (let i = 0; i < 12; i += 1) types.push("Type " + "abcdefghijkl"[i]);
+process.stdout.write(JSON.stringify({ types: run(types, { "B cell": "My B" }), numbers: run(["0", "1"], {}), words: run(["Cluster 1", "Cluster 2"], {}) }));
+"""
+
+
+def test_groups_that_are_cell_types_can_all_be_accepted_as_they_are():
+    """After Cell types from gates nothing could be accepted (owner, 2027-01-02): each type is offered its own
+    name, a likely one its type's; a name typed stays; rows not drawn yet are filled too."""
+    got = _node(_OWN, str(STATIC / "scimapApi.js"), str(STATIC / "scimapUi.js"), str(STATIC / "scimapCells.js"))
+    types = got["types"]
+    assert types["button"] and types["fields"][1:4] == ["CD8 T cell", "CD8 T cell", "Enter a name"]
+    assert types["names"]["B cell"] == "My B" and types["names"]["CD8 T cell (likely)"] == "CD8 T cell"
+    assert types["names"]["Type l"] == "Type l" and "Unknown" not in types["names"] and not types["inferred"]
+    assert not got["numbers"]["button"] and not got["words"]["button"]
+
+
 _RACE = _DOM + r"""
 load(process.argv[1]); load(process.argv[2]);
 const W = window.ScimapWorkspace.Workspace;

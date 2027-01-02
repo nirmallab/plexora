@@ -112,15 +112,41 @@ def test_an_h5ad_naming_its_one_image_as_prepare_does_is_looked_at(tmp_path, mon
     an `imageid`, so a Segment & Quantify sample's pieces were never asked about."""
     info = _h5ad_info(_quantified(tmp_path / "q.h5ad", "P"))
     monkeypatch.setattr(context, "anndata_path", lambda i: i["src"])
-    image, x, y = piecesearly._read(info)  # noqa: SLF001
-    assert len(x) == 1000 and set(image) == {"P"}
+    image, x, y = piecesearly._read(info, working.obs_columns(info["src"], piecesearly._columns(info)))  # noqa: SLF001
+    assert len(x) == 1000 and image == "P"
 
 
 def test_an_h5ad_naming_other_images_still_waits_for_prepare(tmp_path, monkeypatch):
     info = _h5ad_info(_quantified(tmp_path / "q.h5ad", "slide_7"))
     monkeypatch.setattr(context, "anndata_path", lambda i: i["src"])
     with pytest.raises(LookupError, match="names its own images"):
-        piecesearly._read(info)  # noqa: SLF001
+        piecesearly._read(info, working.obs_columns(info["src"], piecesearly._columns(info)))  # noqa: SLF001
+
+
+def test_a_file_split_into_a_project_per_image_is_read_once(nb, monkeypatch):
+    """Each project's look read the whole file again: 40 images of one table, 40 reads (2027-01-02)."""
+    import polars as pl
+
+    infos = [{**nb["info"], "project": i, "image_name": i, "subset": {"column": "sample", "value": i}} for i in "AB"]
+    whole = [{**nb["info"], "image_name": "P"}]
+    reads, real = [], pl.read_csv
+    monkeypatch.setattr(pl, "read_csv", lambda *a, **k: reads.append(a) or real(*a, **k))
+
+    def look(of):
+        piecesearly._STATE["nb_e"] = {"sig": "s"}  # noqa: SLF001
+        piecesearly._look("nb_e", of, "s", None)  # noqa: SLF001
+        with np.load(nb["tmp"] / "pieces_early.npz") as kept:
+            return piecesearly._cached("nb_e", "s"), {k: kept[k] for k in kept.files}  # noqa: SLF001
+
+    split, cells = look(infos)
+    assert len(reads) == 1
+    one, same = look(whole)
+    assert split == one and split["multi"] == ["A"]
+    assert all(np.array_equal(cells[k], same[k]) for k in cells)
+    # Cut into batches of one image, the answer is the same.
+    monkeypatch.setattr(piecesearly, "BATCH", 1)
+    small, each = look(whole)
+    assert small == one and all(np.array_equal(each[k], same[k]) for k in each)
 
 
 def test_a_change_to_the_columns_looks_again(nb):

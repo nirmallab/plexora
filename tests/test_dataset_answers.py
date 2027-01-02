@@ -8,6 +8,8 @@ and a sample that differs is asked as before.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 import plexora
@@ -55,11 +57,73 @@ def test_a_sample_with_the_same_columns_takes_the_first_ones_answers(client, tmp
     assert list(after.dataset.columns.markers) == ["CD3"]
 
 
-def test_a_sample_whose_table_differs_is_asked(client, tmp_path):
+def test_a_column_only_one_sample_has_does_not_bring_the_questions_back(client, tmp_path):
+    """The columns chosen on A are in B too: they are not asked again, and only how to sort B's own
+    column is (owner, 2027-01-02)."""
     _cohort(tmp_path, extra={"B": ["Phenotype"]})
     client.post("/A/requirements", json=ANSWER)
+    missing = client.get("/B/requirements?keys=role:cell_id,role:x,role:y").get_json()["missing"]
+    assert missing == []
+    after = Project.load("B")
+    assert (after.roles.cell_id, after.roles.x, after.roles.y) == ("CellID", "X_centroid", "Y_centroid")
+    assert {"role:cell_id", "role:x", "role:y"} <= set(after.confirmed)
+    assert "markers" not in after.confirmed
+
+
+def test_a_sample_with_fewer_columns_takes_the_sorting_of_those_it_has(client, tmp_path):
+    _cohort(tmp_path, extra={"A": ["Phenotype"]})
+    client.post("/A/requirements", json={**ANSWER, "metadata": [*ANSWER["metadata"], "Phenotype"]})
     client.get("/B/requirements")
-    assert "role:cell_id" not in Project.load("B").confirmed
+    after = Project.load("B")
+    assert "markers" in after.confirmed
+    assert list(after.columns.markers) == ["CD3"] and "Phenotype" not in after.columns.metadata
+
+
+def test_a_sample_without_the_chosen_columns_is_asked(client, tmp_path):
+    """X is there and Y is named otherwise: neither is taken, the cell id is."""
+    _cohort(tmp_path)
+    table = tmp_path / "tables" / "C.csv"
+    table.write_text("CellID,X_centroid,Row,CD3\n1,10,20,5\n2,11,21,5\n", encoding="utf-8")
+    plexora.create_project(image=str(fx.image(tmp_path / "images" / "C.ome.tiff")), data=str(table), name="C")
+    from plexora.server.models import datasets
+
+    held = next(iter(datasets.membership().values()))
+    plexora.api.update_dataset(held.id, projects=[*held.projects, "C"])
+    client.post("/A/requirements", json=ANSWER)
+    client.get("/C/requirements")
+    after = Project.load("C")
+    assert "role:cell_id" in after.confirmed
+    assert not {"role:x", "role:y"} & set(after.confirmed)
+
+
+def _h5ad(path, *, obsm=("spatial",), extra=()):
+    import anndata
+    import numpy as np
+    import pandas as pd
+
+    rng = np.random.default_rng(0)
+    obs = pd.DataFrame({"CellID": np.arange(1, 9), "col": rng.uniform(0, 50, 8), "row": rng.uniform(0, 50, 8),
+                        **{c: ["a"] * 8 for c in extra}}, index=[str(i) for i in range(8)])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    anndata.AnnData(X=rng.random((8, 2)).astype("float32"), obs=obs, var=pd.DataFrame(index=["CD3", "CD8"]),
+                    obsm={k: rng.random((8, 2)) * 50 for k in obsm}).write_h5ad(path)
+    return path
+
+
+@pytest.mark.parametrize("chosen", [{"source": "obs", "x_column": "col", "y_column": "row"},
+                                    {"source": "obsm", "obsm_key": "spatial"}])
+def test_the_coordinates_of_an_anndata_are_asked_once_for_the_dataset(client, tmp_path, chosen):
+    """B has a cluster label and a UMAP that A has not: gating opens on it with A's coordinates."""
+    specs = [{"name": name, "image": str(fx.image(tmp_path / "images" / f"{name}.ome.tiff")), "data": str(table)}
+             for name, table in (("A", _h5ad(tmp_path / "t" / "A.h5ad")),
+                                 ("B", _h5ad(tmp_path / "t" / "B.h5ad", obsm=("spatial", "X_umap"), extra=["leiden"])))]
+    plexora.create_dataset("Cohort", projects=specs)
+    saved = client.post("/A/requirements", json={"coordinates": chosen, "confirm": ["coordinates"]})
+    assert saved.status_code == 200, saved.get_json()
+    client.get("/B/tools/gating/requirements")
+    after = Project.load("B")
+    assert "coordinates" in after.confirmed
+    assert {k: v for k, v in after.dataset.coordinates.items() if k in chosen} == chosen
 
 
 def test_a_sample_answered_by_hand_keeps_its_own_answers(client, tmp_path):
@@ -232,3 +296,21 @@ def test_the_page_borrows_before_it_reads_a_value(client, tmp_path):
     assert client.get("/B/tools/gating/panel").get_json()["answered_from"] == "A"
     assert client.get("/B/tools/gating/panel").get_json()["answered_from"] is None
     assert _page_data(client, "/B?tool=gating")["active_tool"] == "gating"
+
+
+def test_a_mask_left_empty_on_one_sample_is_not_offered_on_the_next(client, tmp_path):
+    """The optional mask alone opened gating's popup on every image (owner, 2027-01-02)."""
+    _cohort(tmp_path)
+    offered = lambda name: [r["key"] for r in client.get(f"/{name}/tools/gating/requirements").get_json()["optional"]]  # noqa: E731
+    assert "segmentation" in offered("A") and "segmentation" in offered("B")
+    client.post("/A/requirements", json={"confirm": ["segmentation"]})
+    assert "segmentation" not in offered("B")
+
+
+def test_a_dataset_with_a_mask_still_offers_one(client, tmp_path):
+    _cohort(tmp_path)
+    client.post("/A/requirements", json={"confirm": ["segmentation"]})
+    Project.mutate("A", lambda p: p.patch(segmentation=replace(p.segmentation, source=str(fx.mask(tmp_path / "A.tif")))))
+    assert Project.load("A").segmentation.requested
+    client.get("/B/tools/gating/requirements")
+    assert "segmentation" not in Project.load("B").confirmed

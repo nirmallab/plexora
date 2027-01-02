@@ -222,12 +222,14 @@ def payload(path, column, markers, *, layer=None, log=False, logged=True, image=
 
 #: The words the page writes for each kind of tree (scimapRelated.js `words`).
 #: What the tree views send, versioned on its own (notebooks._view_key). 4: genes by their word (2026-12-29); 3: Show, every feature by default or the
-#: differing ones (2026-12-22); 2: neighborhoods by cell type or marker, the words of each (2026-12-16).
-VERSION = 4
+#: differing ones (2026-12-22); 5: cell types, with what each is a kind of (2027-01-02); 2: neighborhoods by cell type or marker, the words of each (2026-12-16).
+VERSION = 5
 
 WORDS = {
     "clusters": {"group": "cluster", "groups": "clusters", "feature": "{feature}", "features": "{features}",
                  "step": "Name the clusters", "scale": "Mean expression, scaled per {feature}"},
+    "celltypes": {"group": "cell type", "groups": "cell types", "feature": "{feature}", "features": "{features}",
+                  "step": "Name the cell types", "scale": "Mean expression, scaled per {feature}"},
     "neighborhoods": {"group": "neighborhood", "groups": "neighborhoods", "feature": "{feature}", "features": "{features}",
                       "step": "Name the neighborhoods", "scale": "Mean expression, scaled per {feature}"},
     "kinds": {"group": "neighborhood", "groups": "neighborhoods", "feature": "cell type", "features": "cell types",
@@ -240,6 +242,57 @@ def words(kind, mode=None) -> dict:
     from plexora.plugins.scimap.server import lexicon
 
     return {key: lexicon.fill(text, mode) for key, text in WORDS[kind].items()}
+
+
+#: Ancestors no one names cells by: what they hold is under the next one up.
+_UNSAID = frozenset({"Alpha-beta T cell"})
+
+
+def families(types, call=None) -> dict:
+    """What the cell types of a Cell types run can be joined into at once: `{likely: {label: its type}, parents:
+    [{name, members}], untyped: [label]}`. `likely`: each "<type> (likely)". `parents`: the types two or more of them are kinds of, the
+    smallest group first, from the run's own table (`call["workflow"]`) and then the knowledge base's tree; one every
+    type is a kind of joins nothing apart, so it is left out. `untyped`: the cells with no type, which no cut of the
+    tree puts in a group: only a person does."""
+    from plexora.plugins.scimap.server import naming, phenostep
+
+    call = call or {}
+    said = {k: call[k] if k in call else v for k, v in phenostep.LABELS.items()}
+    suffix = said["likely"] or ""
+    bare = {str(said["unknown"]), str(said["conflict"]), *phenostep.LABELS.values(), "nan"}
+    kept = [str(t) for t in types if str(t) not in bare]
+    likely = {t: t[:-len(suffix)] for t in kept if suffix and t.endswith(suffix) and len(t) > len(suffix)}
+    above = {}
+    if isinstance(call.get("workflow"), dict):
+        above = {row["name"]: row["parent"] for row in phenostep.rows_from_tree(call["workflow"]) if row["parent"] != "all"}
+
+    def known(name):
+        found = naming.cell_type(name)
+        # A tumor is a kind of whatever it came from, which the panel does not say.
+        return [] if found.get("tumor") else [n for _id, n in found.get("kinds") or () if n not in _UNSAID]
+
+    def chain(name):
+        out = [name]
+        while out[-1] in above and above[out[-1]] not in out:
+            out.append(above[out[-1]])
+        return out + known(out[-1])
+
+    of = {}
+    for t in kept:
+        for name in chain(likely.get(t, t)):
+            # "T cells" in the table and "T cell" in the tree are one: the name met first, the labels' own before all.
+            of.setdefault(next(iter(known(name)), name), []).append((t, name))
+    own = {next(iter(known(b)), b): b for b in (likely.get(t, t) for t in kept)}
+    parents = []
+    for key, rows in of.items():
+        members = list(dict.fromkeys(t for t, _n in rows))
+        kinds = {likely.get(t, t) for t in members}
+        if len(kinds) < 2 or len(members) == len(kept) or any(p["members"] == members for p in parents):
+            continue
+        name = own.get(key) or next((n for _t, n in rows if n in above.values()), key)
+        parents.append({"name": name, "members": members})
+    parents.sort(key=lambda p: (len(p["members"]), p["name"]))
+    return {"likely": likely, "parents": parents, "untyped": [str(t) for t in types if str(t) in bare]}
 
 
 def kind_shares(path, column, source):

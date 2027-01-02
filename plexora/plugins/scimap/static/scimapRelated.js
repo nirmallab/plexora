@@ -13,6 +13,10 @@
 // there is none, then saved and run. Nothing is reclustered. Clusters that already share a name there are shown
 // as merged; Undo puts back each member's name from before the merge (kept in the view's `prior`), or none.
 //
+// Related cell types (Cell types from gates) has the merges a person makes at once right under the plot: every
+// "(likely)" type into its type, and the kinds of one type into it (`payload.likely`, `payload.parents`, from
+// related.families). They are the same merge by naming, with the same Undo.
+//
 // Everything the person sets is kept with the view (`cut`, `apart`, `joined`, `group_names`, `prior`), so a reload
 // shows the same cut. The model functions are plain and tested under node (`ScimapRelated.model`).
 //
@@ -110,7 +114,9 @@ window.ScimapRelated = (function () {
         const { base, parts } = cutAt(root, t);
         const g = Object.assign({}, base);
         let next = parts.length;
-        (s.apart || []).forEach((id) => {
+        // `held`: rows no cut groups (cells with no type), kept apart without being a change the person made.
+        const alone = (s.apart || []).concat((s.held || []).filter((id) => !(s.apart || []).map(String).includes(String(id))));
+        alone.forEach((id) => {
             const i = index.get(String(id));
             if (i !== undefined) { g[i] = next; next += 1; }
         });
@@ -118,7 +124,7 @@ window.ScimapRelated = (function () {
         // apart that leads it, or the made group.
         const identity = {};
         parts.forEach((p, k) => { identity[k] = "p:" + p.map((l) => ids[l]).join("|"); });
-        (s.apart || []).forEach((id) => { const i = index.get(String(id)); if (i !== undefined) identity[g[i]] = "a:" + String(id); });
+        alone.forEach((id) => { const i = index.get(String(id)); if (i !== undefined) identity[g[i]] = "a:" + String(id); });
         const made = (s.made || []).map(String);
         const madeAt = {};
         const madeKey = {};
@@ -202,8 +208,9 @@ window.ScimapRelated = (function () {
         return members.map(String).slice().sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join("|");
     }
 
-    /** The merges already in Name the clusters: every name two or more of these clusters share. */
-    function mergedGroups(names, clusters) {
+    /** The merges already in Name the clusters: every name two or more of these clusters share, and a "(likely)" cell
+     *  type given its type's name (`likely`: {label: type}). */
+    function mergedGroups(names, clusters, likely) {
         const by = new Map();
         (clusters || []).forEach((c) => {
             const v = String((names || {})[String(c)] || "").trim();
@@ -211,7 +218,23 @@ window.ScimapRelated = (function () {
             if (!by.has(v)) by.set(v, []);
             by.get(v).push(String(c));
         });
-        return Array.from(by.entries()).filter(([, m]) => m.length > 1).map(([name, members]) => ({ name, members }));
+        return Array.from(by.entries()).filter(([name, m]) => m.length > 1 || (likely || {})[m[0]] === name)
+            .map(([name, members]) => ({ name, members }));
+    }
+
+    /** The merges made at once: `{likely: [{name, members}], parents: [{name, members}]}`, those `names` has already
+     *  left out. A "(likely)" type goes where its type went; one with a name already keeps it. */
+    function quickMerges(payload, names) {
+        const ids = (payload.clusters || []).map(String), now = (id) => String((names || {})[id] || "").trim();
+        const likely = payload.likely || {}, by = new Map();
+        ids.forEach((id) => {
+            const type = likely[id];
+            if (!type || (now(id) && now(id) !== id)) return;
+            if (!by.has(type)) by.set(type, ids.includes(type) ? [type] : []);
+            by.get(type).push(id);
+        });
+        return { likely: Array.from(by.entries()).map(([type, members]) => ({ name: now(type) || type, members })),
+            parents: (payload.parents || []).filter((p) => !p.members.every((id) => now(id) === p.name)) };
     }
 
     /** Merging is naming: each member gets the group's name; the name it had before is kept in `prior` ("" for
@@ -319,8 +342,12 @@ window.ScimapRelated = (function () {
         const WORDS = Object.assign({ group: "cluster", groups: "clusters", feature: "marker", features: "markers",
             step: "Name the clusters", scale: "Mean expression, scaled per marker" }, payload.words || {});
         const kinds = payload.compare === "kinds";
-        const Cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+        // Cell types are their own names: shown whole, and a group is named by what its members are kinds of.
+        const types = Boolean(payload.likely);
         const nameOf = args.nameOf || (() => null);
+        const typeOf = types ? (id) => ({ name: payload.likely[id] || String(id) }) : nameOf;
+        const ID_CHARS = types ? 32 : 12;
+        const Cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
         const colorOf = args.colorOf || (() => "#98A2B3");
         const clusters = (payload.clusters || []).map(String);
         const cellsOf = new Map(clusters.map((c, i) => [c, Number((payload.cells || [])[i]) || 0]));
@@ -343,9 +370,9 @@ window.ScimapRelated = (function () {
         const typedNames = () => Object.assign({}, ((nameStep() || {}).params || {}).names || {});
 
         function state() {
-            const merged = mergedGroups(typedNames(), clusters);
+            const merged = mergedGroups(typedNames(), clusters, payload.likely);
             return { cut: local.opts.cut, apart: local.opts.apart || [], joined: local.opts.joined || {},
-                made: local.opts.made || [], merged: merged.flatMap((g) => g.members), mergedGroups: merged };
+                made: local.opts.made || [], held: payload.untyped || [], merged: merged.flatMap((g) => g.members), mergedGroups: merged };
         }
 
         // The slider stays put while it is dragged: only what it cuts is drawn again.
@@ -391,7 +418,7 @@ window.ScimapRelated = (function () {
             const before = chipsAt();
             const st = state();
             const plan = ordered(proposal(clusters, root, st));
-            body.replaceChildren(h("div.sm-related-left", null, matrix(st, plan), legend()), groupsTable(st, plan));
+            body.replaceChildren(h("div.sm-related-left", null, matrix(st, plan), quickRow(), legend()), groupsTable(st, plan));
             if (local.focusName && typeof body.querySelector === "function") {
                 const input = body.querySelector('input[data-made="' + local.focusName + '"]');
                 local.focusName = null;
@@ -480,22 +507,23 @@ window.ScimapRelated = (function () {
             const shown = (payload.shown || []).filter((m) => (payload.markers || []).includes(m));
             const col = new Map((payload.markers || []).map((m, j) => [m, j]));
             const checked = Boolean(args.stable);
-            // The id column as wide as the longest id (at most 12 characters), so a name never runs over it.
-            const IDW = Math.max(24, Math.min(12, Math.max(...clusters.map((c) => c.length))) * 6.6 + 8);
+            // The id column as wide as the longest id (at most ID_CHARS), so a name never runs over it.
+            const IDW = Math.max(24, Math.min(ID_CHARS, Math.max(...clusters.map((c) => c.length))) * 6.6 + 8);
             // The card's width (owner, 2026-12-16: the plot uses the full width, the tree stays compact) goes first
             // to the names, so a whole name and its "· kept apart" show, then to the matrix's columns, the text
             // staying its size. The tree keeps a small width: only its shape is read, not its length.
             const CH = 6.3;
             const merging = new Map();
             st.mergedGroups.forEach((g) => g.members.forEach((id) => merging.set(id, g.name)));
-            const longest = Math.max(NAME_CHARS, ...clusters.map((id) => {
+            const least = types ? (merging.size ? 18 : 12) : NAME_CHARS;
+            const longest = Math.max(least, ...clusters.map((id) => {
                 const rec = nameOf(id);
                 const text = merging.has(id) ? "→ " + merging.get(id) : (rec && rec.name ? String(rec.name) : "");
                 return text.length + 14;
             }));
             const TREE = 84;
             const fixed = 14 + 14 + IDW + 14 + 14 + (checked ? 18 : 0) + 44 + 4;
-            const minName = NAME_CHARS * CH;
+            const minName = least * CH;
             const base = TREE + fixed + minName + shown.length * 26;
             const spare = Math.max(0, Math.floor(local.width || 0) - base);
             const toNames = Math.min(spare, Math.max(0, Math.min(64, longest) * CH - minName));
@@ -543,7 +571,7 @@ window.ScimapRelated = (function () {
                 const extra = (payload.default || []).includes(m) ? "" : " is-added";
                 s += '<text class="sm-related-head' + extra + '" x="' + x + '" y="' + y + '" transform="rotate(-50 ' + x + " " + y + ')">' + esc(cut(m, 14)) + "</text>";
             });
-            s += '<text class="sm-related-head is-col" x="' + NX + '" y="' + (TOP - 8) + '">' + esc(Cap(WORDS.group)) + ' and suggestion</text>';
+            s += '<text class="sm-related-head is-col" x="' + NX + '" y="' + (TOP - 8) + '">' + esc(Cap(WORDS.group)) + (types ? "" : " and suggestion") + "</text>";
             if (checked) s += '<text class="sm-related-head is-col" x="' + (SX - 4) + '" y="' + (TOP - 8) + '">Stable</text>';
             s += '<text class="sm-related-head is-col" x="' + RX + '" y="' + (TOP - 8) + '" text-anchor="end">Cells</text>';
             // The tree.
@@ -585,7 +613,7 @@ window.ScimapRelated = (function () {
                 s += '<rect x="' + (TW + 4) + '" y="' + y + '" width="' + (CX - TW - 4) + '" height="' + RH + '" fill="transparent"/>';
                 if (g !== undefined) s += '<rect x="' + (TW + 4) + '" y="' + y + '" width="4" height="' + RH + '" fill="' + ink(g) + '"/>';
                 s += '<rect x="' + NX + '" y="' + (y + RH / 2 - 4.5) + '" width="9" height="9" rx="2" fill="' + esc(colorOf(id, k)) + '"/>';
-                s += '<text class="sm-related-id" x="' + (NX + 14) + '" y="' + ty + '">' + esc(cut(id, 12)) + "</text>";
+                s += '<text class="sm-related-id" x="' + (NX + 14) + '" y="' + ty + '">' + esc(cut(id, ID_CHARS)) + "</text>";
                 s += '<text class="sm-related-name' + (merged ? " is-merged" : "") + '" x="' + NAMEX + '" y="' + ty + '">' +
                     esc(cut(name, Math.max(8, nameChars - ex.length))) + (ex ? '<tspan class="sm-related-ex">' + esc(ex) + "</tspan>" : "") +
                     "<title>" + esc(id + (name ? ": " + name : "") + (rec && rec.name && !merged ? " (suggested, inferred)" : "")) + "</title></text>";
@@ -622,6 +650,23 @@ window.ScimapRelated = (function () {
                 paint();
             });
             return svg;
+        }
+
+        // -- the merges made at once, right under the plot (Related cell types) ----------------------------------
+        function quickRow() {
+            if (!types) return null;
+            const quick = quickMerges(payload, typedNames());
+            const said = (g) => g.members.filter((id) => id !== g.name).join(", ") + " into " + g.name;
+            const act = (label, groups) => {
+                const b = button(label, { class: "sm-btn-sm", icon: "merge", onclick: () => mergeNow(groups, b) });
+                b.setAttribute("data-tooltip", groups.map(said).join("; "));
+                return b;
+            };
+            const n = quick.likely.reduce((a, g) => a + g.members.filter((id) => (payload.likely || {})[id]).length, 0);
+            if (!n && !quick.parents.length) return null;
+            return h("div.sm-related-quick", null, n ? act("Merge likely (" + n + ")", quick.likely) : null,
+                quick.parents.length ? h("span.sm-section-label", null, "Merge into") : null,
+                quick.parents.map((g) => act(g.name + " (" + g.members.length + ")", [g])));
         }
 
         function legend() {
@@ -717,14 +762,17 @@ window.ScimapRelated = (function () {
             const mergedIds = new Set(st.merged);
             const free = root.leaves.map((l) => clusters[l]).filter((id) => !mergedIds.has(id));
             const stay = free.length - plan.groups.reduce((a, m) => a + m.length, 0);
+            // The nearest type every member is a kind of, when they are several types.
+            const shared = (members) => (suggestions(members, typeOf).length < 2 ? null
+                : ((payload.parents || []).find((p) => members.every((id) => p.members.includes(id))) || {}).name);
             const nameFor = (members, made) => {
                 if (made) {
                     const own = String(groupNames["@" + made] || "").trim();
-                    return own || suggestions(members, nameOf)[0] || "New group";
+                    return own || shared(members) || suggestions(members, typeOf)[0] || "New group";
                 }
                 const key = groupKey(members);
                 if (groupNames[key] !== undefined && String(groupNames[key]).trim()) return String(groupNames[key]).trim();
-                return suggestions(members, nameOf)[0] || members.map((id) => String(typed[id] || "").trim()).find(Boolean)
+                return shared(members) || suggestions(members, typeOf)[0] || members.map((id) => String(typed[id] || "").trim()).find(Boolean)
                     || members.join("+");
             };
             // Each proposed group as a card: its name, its rows (drag one out, or onto another card), what they are
@@ -771,7 +819,7 @@ window.ScimapRelated = (function () {
                 const short2 = members.length < 2;
                 const sugText = short2 ? (members.length ? "Drag one more " + WORDS.group + " here to make it a group"
                     : "Drag " + WORDS.groups + " here from a group or from Not in a group")
-                    : !sug.length ? "No suggestions" : sug.length === 1 ? (told === members.length ? "All " : told + " of " + members.length + ": ") + sug[0]
+                    : types ? "" : !sug.length ? "No suggestions" : sug.length === 1 ? (told === members.length ? "All " : told + " of " + members.length + ": ") + sug[0]
                     : sug.length + " different: " + sug.slice(0, 3).join(", ") + (sug.length > 3 ? "…" : "");
                 const diffText = diff && diff.d > 0 ? diff.marker + " higher in " + diff.hi + " than " + diff.lo + " (" +
                     (kinds ? Math.round(diff.d) + " points" : diff.d.toFixed(1) + " log") + ")" : null;
@@ -782,7 +830,7 @@ window.ScimapRelated = (function () {
                     h("div.sm-related-ghead", null, input,
                         h("span.sm-related-gcells", { "data-tooltip": exact(cellsN) + " cells" }, short(cellsN) + " cells"), drop),
                     h("div.sm-related-tags", null, tags, addable.length ? add : null),
-                    h("div.sm-related-gnote" + (short2 ? ".is-muted" : sug.length > 1 ? ".is-warn" : sug.length === 1 ? ".is-ok" : ".is-muted"), null, sugText,
+                    !sugText && !renamed.length ? null : h("div.sm-related-gnote" + (short2 ? ".is-muted" : sug.length > 1 ? ".is-warn" : sug.length === 1 ? ".is-ok" : ".is-muted"), null, sugText,
                         renamed.map((id) => h("span.sm-related-renamed", null,
                             id + " is named " + String(typed[id]).trim() + " in " + WORDS.step))),
                     diffText ? h("div.sm-related-gnote.is-muted", { "data-tooltip": kinds
@@ -904,5 +952,5 @@ window.ScimapRelated = (function () {
         return node;
     }
 
-    return { render, model: { tree, cutAt, groupsAt, cutFor, proposal, detached, groupKey, mergedGroups, mergeNames, undoNames, changes, DEFAULT_CUT } };
+    return { render, model: { tree, cutAt, groupsAt, cutFor, proposal, detached, groupKey, mergedGroups, quickMerges, mergeNames, undoNames, changes, DEFAULT_CUT } };
 })();

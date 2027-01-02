@@ -582,5 +582,5 @@ window.ScimapColumns = (function () {
         return window.CSS && window.CSS.escape ? window.CSS.escape(text) : String(text).replace(/["\\]/g, "\\$&");
     }
 
-    return { mount, ROLES };
+    return { mount, ROLES, missingRoles };
 })();

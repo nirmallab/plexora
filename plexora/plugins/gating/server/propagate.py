@@ -12,8 +12,13 @@ Two records, both small JSON files:
   (`note_saved`), with the scale it was set on (the matrix and the log1p switch) and whether each end was
   the column's own edge, so a gate open at the top stays open at the top on an image whose values reach
   higher.
+  A gate cleared on any of its images is the latest of none: it is taken out, and noted as `cleared`.
 - Each image's (gating's own store, `propagation.json`): the gates propagation put there (`carried`), and
   the markers a person settled here by clearing a gate (`own`).
+
+Clearing reaches as far as carrying did (owner, 2027-01-02: a gate cleared was still on the next image): an
+image that holds the cleared gate only because propagation put it there loses it when it is next opened. A gate
+set by hand on another image stays.
 
 What propagates onto an image is never a gate it already has of its own: only a marker at its full range,
 or one still holding the gate propagation put there, takes the dataset's latest. A gate a person set, an
@@ -176,8 +181,8 @@ def _note_saved(name, before, after) -> list:
 
 def mark_own(name, markers, *, now=None, edges=None) -> None:
     """Markers of project `name` a person settled: no longer carried here, and each one gated becomes the
-    dataset's latest for its marker. `now`/`edges`: the stored rows and the columns' edges, when known (a
-    gate cleared needs neither: it is the image's own, and no one's latest)."""
+    dataset's latest for its marker. One cleared is the dataset's latest no more, whichever image it was set on.
+    `now`/`edges`: the stored rows and the columns' edges, when known (a gate cleared needs neither)."""
     dataset = dataset_of(name)
     scale = _scale(name)
     at = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -186,7 +191,7 @@ def mark_own(name, markers, *, now=None, edges=None) -> None:
         mine = _read(mine_path)
         carried = dict(mine.get("carried") or {})
         own = set(mine.get("own") or [])
-        latest = {}
+        latest, gone = {}, []
         for marker in markers:
             carried.pop(marker, None)
             row = (now or {}).get(marker)
@@ -199,11 +204,18 @@ def mark_own(name, markers, *, now=None, edges=None) -> None:
                                   "high_at_edge": bool(edge[1] is not None and _at(high, edge[1]))}
             else:
                 own.add(marker)              # cleared here: stays clear, never filled again
+                gone.append(marker)
         _write(mine_path, {"carried": carried, "own": sorted(own)})
-        if dataset is not None and latest:
+        if dataset is not None and (latest or gone):
             path = _dataset_path(dataset.id)
             record = _read(path)
-            record.setdefault("markers", {}).update(latest)
+            held, cleared = record.setdefault("markers", {}), record.setdefault("cleared", {})
+            held.update(latest)
+            for marker in latest:
+                cleared.pop(marker, None)
+            for marker in gone:
+                held.pop(marker, None)
+                cleared[marker] = at
             _write(path, record)
 
 
@@ -235,7 +247,7 @@ def _propagate(name) -> dict:
     if dataset is None:
         return {}
     record = _read(_dataset_path(dataset.id))
-    if not record.get("enabled", True) or not record.get("markers"):
+    if not record.get("enabled", True) or not (record.get("markers") or record.get("cleared")):
         return {}
     scale = _scale(name)
     ds = api.project_data(name)
@@ -246,8 +258,9 @@ def _propagate(name) -> dict:
     carried = dict(mine.get("carried") or {})
     own = set(mine.get("own") or [])
     applied, put = {}, {}
+    dropped = _drop_cleared(name, ds, record, rows, carried)
     # Not under _LOCK: set_gate takes gating's own lock, and the save route holds that one while it notes.
-    for marker, latest in record["markers"].items():
+    for marker, latest in (record.get("markers") or {}).items():
         if latest.get("project") == name or marker in own or marker in by_agent or marker not in edges:
             continue
         if latest.get("scale") != scale:
@@ -276,10 +289,29 @@ def _propagate(name) -> dict:
             continue
         put[marker] = {"low": float(low), "high": float(high), "from": latest.get("project")}
         applied[marker] = latest.get("project")
-    if put:
+    if put or dropped:
         with _LOCK:
             path = _image_path(name)
             now = _read(path)
-            carried = {**(now.get("carried") or {}), **put}
+            carried = {**{m: g for m, g in (now.get("carried") or {}).items() if m not in dropped}, **put}
             _write(path, {"carried": carried, "own": list(now.get("own") or [])})
     return applied
+
+
+def _drop_cleared(name, ds, record, rows, carried) -> set:
+    """Take off project `name` the gates propagation put there that were cleared on another image since, as
+    long as nobody touched them here. Returns the markers; a locked one is kept (`model.clear_gates`)."""
+    from plexora.plugins.gating.server import model
+
+    def untouched(marker, held):
+        was = carried[marker]
+        return _same(held.get(marker), {"gate_start": was["low"], "gate_end": was["high"]})
+
+    gone = [m for m in (record.get("cleared") or {})
+            if m in carried and m in ds.table.markers and untouched(m, rows)]
+    if not gone:
+        return set()
+    with model._lock_for(name):
+        now = _rows(model.gate_rows(ds))
+        cleared, _kept = model.clear_gates(ds, [m for m in gone if untouched(m, now)])
+    return set(cleared)

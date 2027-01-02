@@ -739,7 +739,10 @@ def related_entry(spec, data, c) -> dict:
     body = related.payload(data, column, list(c.markers), layer=layer, log=log, logged=logged, image=c.image,
                            shown=kw.get("shown"), tree_from=kw.get("tree_from") or "default", counts=counts,
                            pick=kw.get("pick"))
-    body["words"] = related.words("neighborhoods" if c.tool == "neighborhoods" else "clusters", c.mode)
+    body["words"] = related.words(c.tool if c.tool in related.WORDS else "clusters", c.mode)
+    if c.tool == "celltypes":
+        # Related cell types: what each is a kind of, for the one-click merges, and the plots' colours.
+        body.update(related.families(body["clusters"], c.call), colors=c.colors.get(column) or {})
     body["reads"] = views.reads_text(c, layer or "X", log)
     layer_arg = "" if layer in (None, "X") else f", layer={layer!r}"
     call = (f"means = sm.pl.dotplot(adata, markers=markers, groupBy={column!r}{layer_arg}, log={log!r}, "

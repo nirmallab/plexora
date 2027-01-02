@@ -911,11 +911,11 @@ window.PlexoraToolLoader = (function () {
 
         if (payload.answered_from && !options.quiet) {
             // This sample's table was set up from another sample in its
-            // dataset with the same columns (dataset_answers.py) rather than
+            // dataset (dataset_answers.py) rather than
             // asked about again. Said once, so a table that differs is caught.
             window.PlexoraToast?.show({
                 title: `Table set up like ${payload.answered_from}`,
-                note: "Same columns, same dataset. If this table differs, change it "
+                note: "Same dataset. If this table differs, change it "
                       + "in the sample's settings.",
             });
         }

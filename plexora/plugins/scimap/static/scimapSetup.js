@@ -281,10 +281,14 @@ window.ScimapSetup = (function () {
                 return;
             }
             this.refreshWaiting = false;
-            const dirty = Object.values(this.state.drafts).some((d) => d && d.dirty);
             try {
                 const answer = await API.data(this.nb.id);
-                if (dirty && this.state.step === "columns") {
+                const edited = Object.keys(this.state.drafts).filter((k) => (this.state.drafts[k] || {}).dirty);
+                if (edited.length && this.state.step === "columns") {
+                    // The stamp moves with any record, this page's own saves and a project only opened among them
+                    // (owner, 2027-01-02: choosing the image ID column said the data had changed). Only tables
+                    // being edited here that read differently now are a change to ask about.
+                    if (edited.every((k) => this.sameTables(k, answer.data))) { this.takeQuietly(answer.data); return; }
                     this.pendingData = answer.data;
                     this.state.notice = "This data changed in Plexora.";
                     this.paintFoot();
@@ -294,6 +298,30 @@ window.ScimapSetup = (function () {
                 this.state.drafts = {};
                 this.paint();
             } catch (err) { /* the next tick tries again */ }
+        }
+
+        /** Whether the tables of a group being edited read the same in `data` as in what the page shows. */
+        sameTables(key, data) {
+            const group = this.groups().find((g) => g.key === key);
+            if (!group) return false;
+            const said = (r) => r && JSON.stringify([r.type, r.src, r.subset, r.columns, r.marker_names, r.metadata, r.roles,
+                r.single_image, r.pixel_size, r.missing]);
+            const now = new Map((data.rows || []).map((r) => [r.project, r]));
+            return group.rows.every((r) => said(r) === said(now.get(r.project)));
+        }
+
+        /** Fresh data behind answers still being given: they stay, and the page is drawn again only when the
+         *  tables listed changed. */
+        takeQuietly(data) {
+            const listed = () => JSON.stringify(this.groups().map((g) => [g.key, g.rows.map((r) => r.project)]));
+            const before = listed(), open = (this.groups()[this.state.group] || {}).key;
+            this.adoptData(data);
+            this.state.notice = null;
+            this.pendingData = null;
+            if (listed() === before) { this.paintRail(); this.paintFoot(); return; }
+            const at = this.groups().findIndex((g) => g.key === open);
+            this.state.group = at < 0 ? 0 : at;
+            this.paint();
         }
 
         // The notebook view changed (a run started, ended, a setting saved).
@@ -1551,6 +1579,9 @@ window.ScimapSetup = (function () {
                     }, missing ? icon("warning", "xs") : icon(g.anndata ? "database" : "fileTable", "xs"),
                     h("span", null, g.rows[0].project + (g.rows.length > 1 ? " + " + (g.rows.length - 1) : ""))));
                 });
+                tabs.append(h("button.sm-btn.sm-btn-sm.sm-setup-forall", { type: "button",
+                    "data-tooltip": "Use these columns for every table", onclick: () => this.useForAll() },
+                icon("copy", "xs"), h("span", null, "Use for all")));
                 node.append(tabs);
             }
             if (group.rows.length > 1) {
@@ -1588,6 +1619,53 @@ window.ScimapSetup = (function () {
                 },
             });
             node.append(this.pixelCard(group));
+        }
+
+        /** Give every other table the columns chosen on the one shown: cell ID, positions, image ID, and the side
+         *  each shared column is on. What a table does not have stays as it was there, and is named. */
+        useForAll() {
+            const groups = this.groups(), from = groups[this.state.group];
+            const mine = this.draftOf(from), roles = mine.roles || {};
+            const lacks = [];
+            let changed = 0;
+            groups.forEach((g) => {
+                if (g === from) return;
+                const first = g.rows[0], was = this.draftOf(g);
+                const has = new Set((g.anndata ? first.metadata : first.columns) || []);
+                const next = Object.assign({}, was.roles), absent = [];
+                const give = (keys) => {
+                    const gone = keys.filter((k) => roles[k] && !has.has(roles[k]));
+                    absent.push(...gone.map((k) => roles[k]));
+                    if (!gone.length) keys.forEach((k) => { next[k] = roles[k] || null; });
+                };
+                if (roles.cell_id && first.type !== "xenium") give(["cell_id"]);
+                // X and Y are one answer. None chosen on an AnnData table is its own positions, which another has too or not.
+                if (roles.x && roles.y && first.type !== "xenium") give(["x", "y"]);
+                // A file split into a project per image has its image column already. "One image" is an answer too.
+                if (first.type !== "xenium" && !(first.subset || {}).column && (roles.image_id || from.anndata === g.anndata)) give(["image_id"]);
+                const draft = Object.assign({}, was, { roles: next });
+                if (!g.anndata) {
+                    const named = new Set(["cell_id", "x", "y", "image_id"].map((k) => next[k]).filter(Boolean));
+                    const toMarkers = new Set(from.anndata ? [] : mine.markers), toMeta = new Set(from.anndata ? [] : mine.metadata);
+                    const marker = new Set((was.markers || []).filter((c) => !toMeta.has(c) && !named.has(c)));
+                    (first.columns || []).forEach((c) => { if (toMarkers.has(c) && !named.has(c)) marker.add(c); });
+                    draft.markers = (first.columns || []).filter((c) => marker.has(c));
+                    draft.metadata = (first.columns || []).filter((c) => !marker.has(c));
+                    draft.single_image = !next.image_id;
+                    draft.missing = window.ScimapColumns.missingRoles(next);
+                } else {
+                    draft.missing = (first.missing || []).filter((m) => !next[m]);
+                }
+                if (mine.pixel_size && !was.pixel_size) draft.pixel_size = mine.pixel_size;
+                if (absent.length) lacks.push(first.project + (g.rows.length > 1 ? " + " + (g.rows.length - 1) : "") + " has no " + listWords(absent));
+                const said = (d) => JSON.stringify([d.roles, d.markers, d.metadata, d.single_image, d.pixel_size]);
+                if (said(draft) === said(was)) return;
+                this.state.drafts[g.key] = Object.assign(draft, { dirty: true });
+                changed += g.rows.length;
+            });
+            this.paint();
+            this.ws.toast([changed ? "Used for " + plural(changed, "more table") + "." : lacks.length ? "" : "Every table has these already.",
+                lacks.length ? some(lacks, 3) + "." : ""].filter(Boolean).join(" "));
         }
 
         /** Pixel size, on the form itself: distances, radii and the scale bar read it. A project with an image

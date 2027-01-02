@@ -1,6 +1,6 @@
 """A step's edited version: "v1-edit" (owner 2026-12-16).
 
-Merging groups in Related clusters or Related neighborhoods is naming: the merged groups share one name in the
+Merging groups in Related clusters, Related neighborhoods or Related cell types is naming: the merged groups share one name in the
 Name groups step on that column, which writes a new column (`tl.rename`, scimapRelated.js). Once that step has
 run with at least one merge, the Clustering or Neighborhoods step it named shows that column in place of its own:
 every table, map and plot of the step reads the merged groups, and its version chip says "v1-edit". The Related
@@ -14,9 +14,10 @@ every merge does too.
 from __future__ import annotations
 
 #: The steps whose groups Related merges.
-EDITABLE = ("cluster", "neighborhoods")
+EDITABLE = ("cluster", "neighborhoods", "celltypes")
 #: The Name groups step as Related names it (scimapRelated.js WORDS.step).
-STEP_WORDS = {"cluster": "Name the clusters", "neighborhoods": "Name the neighborhoods"}
+STEP_WORDS = {"cluster": "Name the clusters", "neighborhoods": "Name the neighborhoods",
+              "celltypes": "Name the cell types"}
 #: The views that read the step's own column even in its edited version: where merges are made.
 OWN_VIEWS = frozenset({"related"})
 
@@ -28,10 +29,12 @@ def _done(cell):
 
 
 def merges(run) -> list:
-    """`[{name, members}]`: the names a Name groups run gave to two or more groups (its `rename`)."""
+    """`[{name, members}]`: the names a Name groups run gave to two or more groups (its `rename`), or to a
+    "<type> (likely)" that took its type's."""
     rename = ((run or {}).get("effective") or {}).get("kwargs", {}).get("rename") or {}
     return [{"name": str(name), "members": [str(m) for m in olds]}
-            for name, olds in rename.items() if isinstance(olds, (list, tuple)) and len(olds) >= 2]
+            for name, olds in rename.items() if isinstance(olds, (list, tuple))
+            and (len(olds) >= 2 or [str(m) for m in olds] == [f"{name} (likely)"])]
 
 
 def namer(document, cell, run=None):
@@ -52,8 +55,8 @@ def namer(document, cell, run=None):
 
 
 def edit_of(document, cell, work=None) -> dict | None:
-    """The step's edit: `{column, from, by, by_name, run_id, merged, off}`, or None (not a Clustering or
-    Neighborhoods step, no Name groups run on its column, no merge in it, or that run no longer stands on this
+    """The step's edit: `{column, from, by, by_name, run_id, merged, off}`, or None (not a Clustering, Cell
+    types or Neighborhoods step, no Name groups run on its column, no merge in it, or that run no longer stands on this
     step's groups). `off`: the person chose the step's own version in History."""
     if not cell or cell.get("tool") not in EDITABLE:
         return None

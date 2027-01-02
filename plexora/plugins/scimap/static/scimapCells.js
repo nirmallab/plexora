@@ -1325,6 +1325,14 @@ window.ScimapCells = (function () {
         return Array.from(seen).sort((a, b) => a.localeCompare(b));
     }
 
+    /** Each group's own name as the name offered for it, or null when the groups are numbers: "3", "Cluster 3". */
+    function ownTypeNames(groups) {
+        const words = groups.map((g) => String(g.id).trim()).filter((t) => !/^(unknown|conflict|unassigned|nan|none)$/i.test(t));
+        const numbered = (t) => /^[^a-z]*$/i.test(t) || /^[a-z]+[ _-]*\d+$/i.test(t);
+        if (!words.length || words.every(numbered)) return null;
+        return new Map(words.map((t) => [t, { name: t.replace(/ \(likely\)$/, ""), tier: "high", own: true }]));
+    }
+
     function nameTable(cell, ctx, summary, local, source) {
         const U = window.ScimapUi;
         const names = Object.assign({}, cell.params.names || {});
@@ -1353,10 +1361,14 @@ window.ScimapCells = (function () {
         const N = U.names;
         const data = cell.data_id || "main";
         const nameOf = N && N.has(source, data) ? N.of(source, data) : null;
+        // Groups that are cell types already (Cell types from gates, labels that came with the data): each is offered
+        // its own name, a "(likely)" one its type's (owner, 2027-01-02: nothing could be accepted after it).
+        const ownNames = nameOf ? null : ownTypeNames(groups);
+        const offerOf = nameOf || (ownNames && ((id) => ownNames.get(String(id)) || null));
         const conf = (c) => (c === null || c === undefined ? null : Number(c).toFixed(2));
         const suggested = (rec) => {
             if (!rec || !rec.name) return [];
-            if (rec.made) return rec.tier === "unknown" ? [] : [{ value: rec.name, section: "Suggested", icon: "wand" }];
+            if (rec.made || rec.own) return rec.tier === "unknown" ? [] : [{ value: rec.name, section: "Suggested", icon: "wand" }];
             const top = (rec.top || []).slice(0, 3);
             const named = !NO_TYPE_TIERS.has(rec.tier) && top.length;
             // A named suggestion is its first candidate as the tier says it ("T cell (likely)"); an Unknown, a
@@ -1404,7 +1416,7 @@ window.ScimapCells = (function () {
             const made = byType ? ((nameOf(g.id) || {}).made || []) : null;
             const markers = made || (summary.top_markers || [])[groups.indexOf(g)] || [];
             const row = h("div.sm-annot-row", { role: "row" });
-            const rec = nameOf ? nameOf(g.id) : null;
+            const rec = offerOf ? offerOf(g.id) : null;
             const combo = U.combo({ value: names[g.id] || "", placeholder: "Enter a name", label: "Name for " + g.id,
                 accept: rec && rec.name ? { value: rec.name, label: "Use the suggestion" } : null,
                 suggest: () => {
@@ -1468,9 +1480,9 @@ window.ScimapCells = (function () {
         // "Accept suggestions": every empty row with a real suggestion, high or likely (owner, 2026-12-06: high
         // alone left the button idle). Low, Unknown, Mixed and Artifact are never filled in bulk.
         const ACCEPTED = ["high", "likely"];
-        const sure = nameOf ? groups.filter((g) => { const r = nameOf(g.id); return r && ACCEPTED.includes(r.tier) && r.name; }) : [];
-        const acceptAll = sure.length ? button("Accept suggestions", { icon: "check", onclick: () => {
-            sure.forEach((g) => { if (!String(names[g.id] || "").trim()) names[g.id] = nameOf(g.id).name; });
+        const sure = offerOf ? groups.filter((g) => { const r = offerOf(g.id); return r && ACCEPTED.includes(r.tier) && r.name; }) : [];
+        const acceptAll = sure.length ? button(ownNames ? "Accept all" : "Accept suggestions", { icon: "check", onclick: () => {
+            sure.forEach((g) => { if (!String(names[g.id] || "").trim()) names[g.id] = offerOf(g.id).name; });
             // Each field takes its name as its typed value, in place: no redraw that could draw it from older settings.
             shown.forEach((g, i) => { combos[i].set(names[g.id] || ""); statusOf(rows[i][0], g); });
             paintProgress();
@@ -1483,7 +1495,7 @@ window.ScimapCells = (function () {
             const open = sure.filter((g) => !String(names[g.id] || "").trim()).length;
             acceptAll.disabled = !open;
             acceptAll.setAttribute("data-tooltip", open ? (open === 1 ? "Fills 1 empty group with its suggested name"
-                : "Fills " + open + " empty groups with their suggested names") + "; uncertain ones (?, Unknown) stay empty"
+                : "Fills " + open + " empty groups with their suggested names") + (ownNames ? "" : "; uncertain ones (?, Unknown) stay empty")
                 : "Every suggestion is in");
         };
         paintAccept();
@@ -2071,6 +2083,15 @@ window.ScimapCells = (function () {
             const stable = body.stable_checked
                 ? Object.fromEntries((body.names || []).map((r) => [String(r.cluster), r.stable || null])) : null;
             hooks.related = (args) => window.ScimapRelated.render(Object.assign({ cell, ctx, colorOf, nameOf, stable }, args));
+        }
+        if (tool === "celltypes" && window.ScimapRelated) {
+            // Related cell types (owner, 2027-01-02): the types as called, in the plots' colours; a type is its own name.
+            hooks.related = (args) => {
+                const lookup = ctx.colorOf(args.payload.column), stored = args.payload.colors || {};
+                const at = (args.payload.clusters || []).map(String);
+                return window.ScimapRelated.render(Object.assign({ cell, ctx, nameOf: null, stable: null,
+                    colorOf: (id, i) => stored[String(id)] || lookup(id, at.includes(String(id)) ? at.indexOf(String(id)) : i) }, args));
+            };
         }
         if (tool === "neighborhoods" && window.ScimapRelated) {
             // Related neighborhoods (owner, 2026-12-16): the same tree and merge-by-naming, in the plot's colours,

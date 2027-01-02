@@ -68,8 +68,8 @@ def _resolve(datasource, tool_name):
 def _with_dataset_answers(datasource):
     """The project, after borrowing its dataset's table answers if it can.
 
-    Before anything is asked: a sample whose table has the same columns as one
-    already answered in its dataset is not asked again (`dataset_answers`).
+    Before anything is asked: what was answered on one sample of its dataset is
+    not asked again on a table it can be read from (`dataset_answers`).
     """
     from flask import g
 
@@ -83,6 +83,8 @@ def _with_dataset_answers(datasource):
             # these are and the user can tell a table that differs.
             g.answered_from = donor
             project = Project.find(datasource)
+    if project is not None and dataset_answers.adopt_no_mask(datasource):
+        project = Project.find(datasource)
     if not g.get("answered_from"):
         # Borrowed already, as the page opened.
         g.answered_from = dataset_answers.take_untold(datasource)
